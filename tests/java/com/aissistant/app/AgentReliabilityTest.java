@@ -329,6 +329,13 @@ public final class AgentReliabilityTest {
                 "prompt labels generic candidates and volatile probe");
         check(prompt.contains("CAPABILITY GAP RESOLUTION") && prompt.contains("minimum compatible item/spec/action"),
                 "prompt requires evidence-backed external requirements");
+        check(prompt.contains("EVIDENCE SATURATION AND REPAIR LADDER")
+                        && prompt.contains("two independent current signals")
+                        && prompt.contains("current error signature plus one correlated symptom")
+                        && prompt.contains("Do not keep deep-inspecting")
+                        && prompt.contains("After each action, verify the user's symptom directly")
+                        && prompt.contains("Do not ask the user whether to continue"),
+                "prompt moves from sufficient evidence into repair and verification");
         check(prompt.contains("agent_tool_list") && prompt.contains("agent_tool_find") && prompt.contains("agent_tool_require")
                         && prompt.contains("agent_tool_acquire")
                         && prompt.contains("agent_tool_shared") && prompt.contains("agent_tool_session")
@@ -357,9 +364,16 @@ public final class AgentReliabilityTest {
                         && prompt.contains("behavior-changing tasks on a named installed app")
                         && prompt.contains("trust only a TARGET WINDOW result as the baseline"),
                 "prompt keeps ordinary Android UI on target-window Accessibility");
-        check(!low.contains("proven recipes on this phone") && !low.contains("unlocking a feature")
-                        && !low.contains("vip camera") && !low.contains("tricky_store"),
+        check(!low.contains("proven recipes on this phone") && !low.contains("case-specific route")
+                        && !low.contains("known device-specific recipe"),
                 "prompt has no case-specific route or stale device claim");
+        try {
+            String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+            check(main.contains("Never ask the user whether to continue")
+                            && main.contains("next automatic action")
+                            && main.contains("work paused before the repair ladder"),
+                    "runtime final report cannot ask for routine continuation");
+        } catch (IOException e) { throw new RuntimeException(e); }
     }
 
     private static void testStreamingResponses() throws Exception {

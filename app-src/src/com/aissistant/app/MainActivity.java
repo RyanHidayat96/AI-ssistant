@@ -4436,8 +4436,9 @@ public class MainActivity extends Activity {
                 }
                 if (finalTurn) msgs.put(new JSONObject().put("role", "user").put("content",
                         "[RUNTIME: execution stopped. Give one final report from recorded evidence. Do not emit tools, RUN commands, or claim unverified success. "
-                        + "Do not ask the user to type continue or request permission for routine next work. "
-                        + "State verified status, what runtime guard stopped, and the exact next action only as a task plan, not as a question. "
+                        + "Never ask the user whether to continue, never end with a continuation question, and never write 'kalau mau', 'mau lanjut', or equivalent. "
+                        + "If a safe local next action remains, state it as the next automatic action with no question mark. "
+                        + "If enough evidence identified a likely root cause but no repair was attempted, state that work paused before the repair ladder, not that the task is complete. "
                         + "Use BLOCKED only when an unmet requirement is proven. "
                         + "For BLOCKED, start exactly with BLOCKED then list: requested outcome; missing required capability; observed evidence; meaningful approaches attempted and why they failed; what you prepared or can still prepare; minimum compatible item/spec/action required from user; and exact resume/verification step. "
                         + "Budget exhaustion alone is never a blocker.]"));

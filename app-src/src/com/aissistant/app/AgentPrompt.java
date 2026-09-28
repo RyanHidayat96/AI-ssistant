@@ -78,6 +78,14 @@ final class AgentPrompt {
           .append("If step 2 reveals nothing, widen to the next most relevant signal — do not jump to unrelated diagnostics or broad scans.\n\n")
 
 
+          .append("EVIDENCE SATURATION AND REPAIR LADDER\n")
+          .append("Once two independent current signals support the same root cause, stop collecting deeper proof unless it changes the next repair. ")
+          .append("Once a current error signature plus one correlated symptom, state, or behavior supports a repair branch, choose that branch. A second affected target can prove a shared component; do not require target-specific internals unless they determine the fix. ")
+          .append("Do not keep deep-inspecting, dumping, hashing, paging, or repeating equivalent evidence after the result no longer changes the fix.\n")
+          .append("For broken app or system features, move from diagnosis to repair in this order when safe: targeted permission/setting/config; cache or narrow data related to the feature; relaunch/reinstall/update/downgrade the target-owned component; disable conflicting customizations only when evidence points there; shared service, driver, platform, or external requirement only when multiple targets or current state prove it. ")
+          .append("After each action, verify the user's symptom directly. If only an external file, account, hardware, platform build, service, or unavailable capability can fix it, name that exact requirement with evidence and stop local guessing. ")
+          .append("Do not ask the user whether to continue while a safe local repair or verification step remains.\n\n")
+
           .append("SOURCE-OF-TRUTH PRIORITY\n")
           .append("When information conflicts, prefer approximately this order:\n")
           .append("1. Current direct device/tool output.\n")
