@@ -196,6 +196,8 @@ public class MainActivity extends Activity {
     /** App lifecycle reset probes are common during Android testing; tolerate more before stopping. */
     private static final int REPEAT_LIFECYCLE_RESET_STOP_AFTER = 5;
     private static final int REPEAT_RUNAWAY_LIMIT = 12;
+    private static final int MEANINGLESS_PROBE_STOP_AFTER = 8;
+    private int meaninglessProbeStreak = 0;
     private volatile boolean loopBroken = false;
     /** guard stopped the run: give the model one last turn to write the conclusion, with no tools */
     private volatile boolean reportOnly = false;
@@ -3846,6 +3848,7 @@ public class MainActivity extends Activity {
         runOutputs.clear();
         guardHits.clear();
         repeatGuardTotal = 0;
+        meaninglessProbeStreak = 0;
         toolInventorySeen = false;
         observedTargetUi.clear();
         targetUiAnchors.clear();
@@ -3978,6 +3981,7 @@ public class MainActivity extends Activity {
         runOutputs.clear();
         guardHits.clear();
         repeatGuardTotal = 0;
+        meaninglessProbeStreak = 0;
         toolInventorySeen = false;
         observedTargetUi.clear();
         targetUiAnchors.clear();
@@ -4804,7 +4808,7 @@ public class MainActivity extends Activity {
     private String executeCommand(String cmd, boolean echoCommand) {
         cmd = normalizeKnownToolInvocation(cmd);
         if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
-        if (false && !toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {
+        if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {
             String blocked = "[TOOL CACHE CHECK REQUIRED: this command appears to acquire/install tooling. "
                     + "It was NOT executed. Run agent_tool_list or agent_tool_find <name> first, reuse any "
                     + "available $TOOLS/Termux candidate, then acquire only a missing compatible tool into "
@@ -4932,6 +4936,13 @@ public class MainActivity extends Activity {
                     + cached + "\n" + next + "]";
         }
         runCounts.put(cmd, n + 1);
+        String semanticGuard = observeMeaninglessProbe(cmd);
+        if (!semanticGuard.isEmpty()) {
+            loopBroken = true;
+            reportOnly = true;
+            addBubble("note", "Guard: probe loop tidak menghasilkan bukti baru - " + firstLine(cmd));
+            return semanticGuard;
+        }
         final String wd = workDir();
         if (echoCommand) addBubble("tool", "$ " + cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
@@ -5014,50 +5025,34 @@ public class MainActivity extends Activity {
     /** Shell prologue that gives every agent command one strict location per tool scope. */
     private String toolWorkspaceBootstrap(String wd) {
         String tools = toolsDir();
-        return "cd " + wd + " 2>/dev/null; export WD=" + wd + "; export TOOLS=" + tools
-                + "; jadx_jar() { ls \"$TOOLS\"/lib/jadx-*-all.jar \"$TOOLS\"/shared/jadx/*/*/lib/jadx-*-all.jar 2>/dev/null | head -1; } "
-                + "; export TOOL_SESSION=\"$WD/.tools\"; mkdir -p \"$TOOL_SESSION\" \"$TOOLS/shared\"; "
-                + "TERMUX_BIN=/data/data/com.termux/files/usr/bin; BASE_PATH=\"$PATH\"; PATH=\"$TOOLS/bin:$TOOLS/jdk/bin\"; "
-                + "for D in \"$TOOLS/shared/\"*/*/* \"$TOOLS/shared/\"*/*/*/bin \"$TOOLS/shared/\"*/*; do [ -d \"$D\" ] && PATH=\"$PATH:$D\"; done; "
-                + "[ -d \"$TERMUX_BIN\" ] && PATH=\"$PATH:$TERMUX_BIN\"; PATH=\"$PATH:$BASE_PATH\"; export PATH TERMUX_BIN; "
-                + "agent_tool_find() { N=\"$1\"; [ \"$N\" = python ] && N=python3; "
-                + "[ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ] && { printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; }; "
-                + "for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$TERMUX_BIN/$N\" /system/bin/\"$N\" /system/xbin/\"$N\" /vendor/bin/\"$N\"; do [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }; done; return 1; }; "
-                + "agent_tool_require() { P=$(agent_tool_find \"$1\") || { echo \"$1: not found. Run agent_tool_list before acquisition.\" >&2; return 127; }; printf '%s\\n' \"$P\"; }; "
-                + "java() { J=\"$TOOLS/jdk/bin/java\"; [ -x \"$J\" ] || { command java \"$@\"; return; }; mkdir -p \"$WD/tmp\"; case \"$1:$2\" in -jar:*jadx*-all.jar) shift 2; LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -cp \"$(jadx_jar)\" jadx.cli.JadxCLI \"$@\";; *) LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" \"$@\";; esac; }; "
-                + "python3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "python() { python3 \"$@\"; }; "
-                + "node() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "apktool() { P=$(agent_tool_find apktool) || { echo 'apktool: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "smali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "baksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "apksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "zipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
-                + "agent_tool_list() { echo 'REGISTERED TOOLS:'; cat \"$TOOLS/tool-index.tsv\" 2>/dev/null; echo 'LOCAL CANDIDATES (verify selected candidate once):'; cat \"$TOOLS/tool-candidates.tsv\" 2>/dev/null; }; "
-                + "agent_tool_part() { case \"$1\" in ''|*[!A-Za-z0-9._+-]*) echo 'tool scope: invalid name/version/ABI' >&2; return 2;; esac; }; "
-                + "agent_tool_shared() { [ \"$#\" -eq 3 ] || { echo 'usage: agent_tool_shared name version abi' >&2; return 2; }; "
-                + "agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?; "
-                + "D=\"$TOOLS/shared/$1/$2/$3\"; mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"; }; "
-                + "agent_tool_session() { [ \"$#\" -eq 1 ] || { echo 'usage: agent_tool_session name' >&2; return 2; }; "
-                + "agent_tool_part \"$1\" || return $?; D=\"$TOOL_SESSION/$1\"; "
-                + "mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"; }; "
-                + "agent_tool_acquire() { [ \"$#\" -ge 4 ] && [ \"$#\" -le 5 ] || { echo 'usage: agent_tool_acquire name version abi url [filename]' >&2; return 2; }; "
-                + "agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?; "
-                + "case \"$4\" in http://*|https://*) ;; *) echo 'tool acquire: url must be http(s)' >&2; return 2;; esac; "
-                + "D=$(agent_tool_shared \"$1\" \"$2\" \"$3\") || return $?; mkdir -p \"$D/_downloads\" || return $?; "
-                + "F=${5:-${4##*/}}; F=${F%%\\?*}; [ -n \"$F\" ] || F=\"$1-$2.download\"; agent_tool_part \"$F\" || return $?; "
-                + "OUT=\"$D/_downloads/$F\"; if [ -s \"$OUT\" ]; then echo \"cached_download=$OUT\"; echo \"dir=$D\"; return 0; fi; "
-                + "TMP=\"$OUT.tmp.$$\"; rm -f \"$TMP\"; "
-                + "if command -v curl >/dev/null 2>&1; then curl -L --fail --retry 2 -o \"$TMP\" \"$4\"; "
-                + "elif command -v wget >/dev/null 2>&1; then wget -O \"$TMP\" \"$4\"; "
-                + "else echo 'tool acquire: curl/wget missing; install a downloader through the smallest compatible path first' >&2; return 127; fi; "
-                + "RC=$?; [ \"$RC\" -eq 0 ] || { rm -f \"$TMP\"; return \"$RC\"; }; mv \"$TMP\" \"$OUT\" && chmod 600 \"$OUT\"; "
-                + "echo \"downloaded=$OUT\"; echo \"dir=$D\"; echo 'next: unpack/install only inside dir, run harmless --help/--version or sample test, then agent_tool_register_shared name version abi executable context'; }; "
-                + "agent_tool_register_shared() { [ \"$#\" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }; "
-                + "agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" && agent_tool_part \"$5\" || return $?; "
-                + "[ -x \"$4\" ] || { echo 'tool register: executable test failed' >&2; return 1; }; "
-                + "printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/tool-index.tsv\"; "
-                + "printf '%s | %s | %s | %s | %s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/agent-tools.md\"; }; ";
+        String qWd = shQuote(wd);
+        String qTools = shQuote(tools);
+        return "cd " + qWd + " 2>/dev/null; export WD=" + qWd + "; export TOOLS=" + qTools + "\nrt_prefix() {\n  for R in /data/data /data/user/0 /data_mirror/data_ce/null/0 /data_mirror/data_ce/default/0 /data_mirror/data_ce/0 /mnt/user/0; do\n    for D in \"$R\"/*/files/usr; do\n      { [ -x \"$D/bin/sh\" ] || [ -x \"$D/bin/bash\" ]; } || continue\n      case \"$D\" in *aissistant*) continue ;; esac\n      printf '%s\\n' \"$D\"\n      return 0\n    done\n  done\n  return 1\n}\nRT=$(rt_prefix)\nexport RT\nrt_java() {\n  if [ -x \"$TOOLS/jdk/bin/java\" ]; then printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; fi\n  for J in \"$RT\"/lib/jvm/*/bin/java \"$RT\"/bin/java; do\n    if [ -x \"$J\" ]; then printf '%s\\n' \"$J\"; return 0; fi\n  done\n  return 1\n}\nrt_find() {\n  N=\"$1\"\n  P=$(command -v \"$N\" 2>/dev/null)\n  if [ -n \"$P\" ]; then printf '%s\\n' \"$P\"; return 0; fi\n  if [ \"$N\" = java ]; then\n    P=$(rt_java)\n    if [ -n \"$P\" ]; then printf '%s\\n' \"$P\"; return 0; fi\n  fi\n  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n    if [ -x \"$F\" ]; then printf '%s\\n' \"$F\"; return 0; fi\n  done\n  return 1\n}\nrt_list() {\n  echo \"runtime_prefix=${RT:-none}\"\n  for B in \"$RT\"/bin/* \"$RT\"/lib/jvm/*/bin/*; do\n    [ -x \"$B\" ] && [ ! -d \"$B\" ] && printf '%s\\n' \"${B##*/}\"\n  done 2>/dev/null | sort -u | head -40\n  echo \"TOOLING THAT ALREADY COVERS COMMON NEEDS (a JVM alone covers archive create/extract, signing and keystores):\"\n  J=$(rt_java)\n  [ -n \"$J\" ] && echo \"  jvm=$J\"\n}\njadx_jar() { ls \"$TOOLS\"/lib/jadx-*-all.jar \"$TOOLS\"/shared/jadx/*/*/lib/jadx-*-all.jar 2>/dev/null | head -1; }\nexport TOOL_SESSION=\"$WD/.tools\"\nmkdir -p \"$TOOL_SESSION\" \"$TOOLS/shared\"\nTERMUX_BIN=\"$RT/bin\"\nBASE_PATH=\"$PATH\"\nPATH=\"$TOOLS/bin:$TOOLS/jdk/bin\"\nfor D in \"$TOOLS/shared/\"*/*/* \"$TOOLS/shared/\"*/*/*/bin \"$TOOLS/shared/\"*/*; do\n  [ -d \"$D\" ] && PATH=\"$PATH:$D\"\ndone\n[ -d \"$TERMUX_BIN\" ] && PATH=\"$PATH:$TERMUX_BIN\"\nfor D in \"$RT\"/lib/jvm/*/bin; do\n  [ -d \"$D\" ] && PATH=\"$PATH:$D\"\ndone\nPATH=\"$PATH:$BASE_PATH\"\nexport PATH TERMUX_BIN\nagent_tool_find() {\n  N=\"$1\"\n  [ \"$N\" = python ] && N=python3\n  if [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ]; then printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; fi\n  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$TERMUX_BIN/$N\" /system/bin/\"$N\" /system/xbin/\"$N\" /vendor/bin/\"$N\"; do\n    if [ -x \"$F\" ]; then printf '%s\\n' \"$F\"; return 0; fi\n  done\n  rt_find \"$N\"\n}\nagent_tool_require() {\n  P=$(agent_tool_find \"$1\") || { echo \"$1: not found. Run agent_tool_list before acquisition.\" >&2; return 127; }\n  printf '%s\\n' \"$P\"\n}\njava() {\n  J=\"$(rt_java)\"\n  if [ ! -x \"$J\" ]; then command java \"$@\"; return; fi\n  mkdir -p \"$WD/tmp\"\n  case \"$1:$2\" in\n    -jar:*jadx*-all.jar)\n      shift 2\n      LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -cp \"$(jadx_jar)\" jadx.cli.JadxCLI \"$@\"\n      ;;\n    *)\n      LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" \"$@\"\n      ;;\n  esac\n}\npython3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\npython() { python3 \"$@\"; }\nnode() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\napktool() { P=$(agent_tool_find apktool) || { echo 'apktool: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nsmali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nbaksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\napksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nzipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nagent_tool_list() {\n  echo 'REGISTERED TOOLS:'\n  cat \"$TOOLS/tool-index.tsv\" 2>/dev/null\n  echo 'LOCAL CANDIDATES (verify selected candidate once):'\n  cat \"$TOOLS/tool-candidates.tsv\" 2>/dev/null\n  echo 'PLATFORM RUNTIME (discovered live; prefer these over downloading or writing anything):'\n  rt_list\n}\nagent_tool_part() { case \"$1\" in ''|*[!A-Za-z0-9._+-]*) echo 'tool scope: invalid name/version/ABI' >&2; return 2 ;; esac; }\nagent_tool_shared() {\n  [ \"$#\" -eq 3 ] || { echo 'usage: agent_tool_shared name version abi' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?\n  D=\"$TOOLS/shared/$1/$2/$3\"\n  mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"\n}\nagent_tool_session() {\n  [ \"$#\" -eq 1 ] || { echo 'usage: agent_tool_session name' >&2; return 2; }\n  agent_tool_part \"$1\" || return $?\n  D=\"$TOOL_SESSION/$1\"\n  mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"\n}\nagent_tool_acquire() {\n  [ \"$#\" -ge 4 ] && [ \"$#\" -le 5 ] || { echo 'usage: agent_tool_acquire name version abi url [filename]' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?\n  case \"$4\" in http://*|https://*) ;; *) echo 'tool acquire: url must be http(s)' >&2; return 2 ;; esac\n  D=$(agent_tool_shared \"$1\" \"$2\" \"$3\") || return $?\n  mkdir -p \"$D/_downloads\" || return $?\n  F=${5:-${4##*/}}\n  F=${F%%\\?*}\n  [ -n \"$F\" ] || F=\"$1-$2.download\"\n  agent_tool_part \"$F\" || return $?\n  OUT=\"$D/_downloads/$F\"\n  if [ -s \"$OUT\" ]; then echo \"cached_download=$OUT\"; echo \"dir=$D\"; return 0; fi\n  TMP=\"$OUT.tmp.$$\"\n  rm -f \"$TMP\"\n  if command -v curl >/dev/null 2>&1; then\n    curl -L --fail --retry 2 -o \"$TMP\" \"$4\"\n  elif command -v wget >/dev/null 2>&1; then\n    wget -O \"$TMP\" \"$4\"\n  else\n    echo 'tool acquire: curl/wget missing; install a downloader through the smallest compatible path first' >&2\n    return 127\n  fi\n  RC=$?\n  [ \"$RC\" -eq 0 ] || { rm -f \"$TMP\"; return \"$RC\"; }\n  mv \"$TMP\" \"$OUT\" && chmod 600 \"$OUT\"\n  echo \"downloaded=$OUT\"\n  echo \"dir=$D\"\n  echo 'next: unpack/install only inside dir, run harmless --help/--version or sample test, then agent_tool_register_shared name version abi executable context'\n}\nagent_tool_register_shared() {\n  [ \"$#\" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" && agent_tool_part \"$5\" || return $?\n  [ -x \"$4\" ] || { echo 'tool register: executable test failed' >&2; return 1; }\n  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/tool-index.tsv\"\n  printf '%s | %s | %s | %s | %s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/agent-tools.md\"\n}\n";
+    }
+
+    /** Stops shell-health probes from replacing task work when they vary text but add no evidence. */
+    private String observeMeaninglessProbe(String cmd) {
+        if (isMeaninglessProbeCommand(cmd)) {
+            meaninglessProbeStreak++;
+            if (meaninglessProbeStreak >= MEANINGLESS_PROBE_STOP_AFTER) {
+                return "[RUNAWAY LOOP STOPPED: repeated harmless probe commands did not advance the user task. "
+                        + "Diagnose the tool/runtime failure once, then switch to a target-specific action or report the blocker. "
+                        + "No further tools are allowed this run.]";
+            }
+        } else {
+            meaninglessProbeStreak = 0;
+        }
+        return "";
+    }
+
+    private static boolean isMeaninglessProbeCommand(String command) {
+        if (command == null) return false;
+        String c = command.trim();
+        if (c.isEmpty() || c.length() > 80) return false;
+        String low = c.toLowerCase(Locale.ENGLISH);
+        if (low.matches("^(true|:|id|whoami|pwd|date|uptime|echo)(\\s*;?\\s*)?$")) return true;
+        if (low.matches("^echo\\s+['\"]?(hello|hi|ok|test|probe|ping|pong|x|y|z|[0-9]+|test[0-9]+|probe[0-9]+)['\"]?\\s*;?\\s*$")) return true;
+        return false;
     }
 
     /**
@@ -5524,6 +5519,7 @@ public class MainActivity extends Activity {
         runOutputs.clear();
         guardHits.clear();
         repeatGuardTotal = 0;
+        meaninglessProbeStreak = 0;
         toolInventorySeen = false;
         observedTargetUi.clear();
         targetUiAnchors.clear();

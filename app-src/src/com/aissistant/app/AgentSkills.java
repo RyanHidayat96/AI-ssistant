@@ -12,7 +12,7 @@ final class AgentSkills {
     private static final String[][] SKILLS = {
 {"root-shell", "Full root shell (uid 0) plus the real filesystem through nsenter.",
          "Every command goes through run_shell (uid 0). MOUNT NAMESPACE (critical): the agent shell runs in a narrow "
-         + "namespace - if `ls /data/user/0` shows only a few folders (com.aissistant.app, gms, termux, xiaomi) then "
+         + "namespace - if `ls /data/user/0` shows only a few folders instead of every installed app then "
          + "the app data you are hunting is simply invisible there, and that is NOT a missing app. Reach the real "
          + "filesystem with: nsenter -t 1 -m -- <cmd> (works from this shell, uid 0). Example: nsenter -t 1 -m -- "
          + "ls -la /data/user/0. Never repeat the same path probe more than twice: switch namespace, path or tool. "
@@ -22,10 +22,11 @@ final class AgentSkills {
         {"toolchain", "A missing tool is a download job, never a blocker.",
          "Missing tools are never a reason to stop: check $TOOLS + $TOOLS/bin + $TOOLS/lib first, then DOWNLOAD what is "
          + "missing. Mandatory env: export LD_LIBRARY_PATH=$TOOLS/tlib:$LD_LIBRARY_PATH (without it OpenJDK 21 fails with "
-         + "CANNOT LINK) and export PATH=/data/data/com.termux/files/usr/bin:$PATH. Jars to keep: apktool.jar, smali.jar, "
+         + "CANNOT LINK); run `rt_list` to get the real prefix and export PATH=\"$RT/bin:$RT/lib/jvm/*/bin:$PATH\". Jars to keep: apktool.jar, smali.jar, "
          + "baksmali.jar, apksigner.jar, jadx (official GitHub releases; put them in $TOOLS/bin or $TOOLS/lib). Native "
          + "binaries: frida-server arm64 and frida-gadget.so (frida releases), zipalign arm64, sqlite3, radare2, binutils, "
-         + "patchelf (Termux: pkg install sqlite radare2 binutils patchelf; python: pkg install python; pip install "
+         + "patchelf (through the discovered package manager: install sqlite, radare2, binutils, patchelf; python "
+         + "through its own package manager; pip install "
          + "pycryptodome mitmproxy frida-tools). After fetching, verify by running it (e.g. LD_LIBRARY_PATH=$TOOLS/tlib "
          + "$TOOLS/jdk/bin/java -version) and record it in $TOOLS/tool-index.tsv. The runtime never blocks toolchain or "
          + "download steps: ls in $TOOLS, find/which, curl/wget from GitHub, pkg/pip install always run."},

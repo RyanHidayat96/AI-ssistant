@@ -34,6 +34,7 @@ public final class AgentReliabilityTest {
         testOverlayIsolationState();
         testTargetAppHandoffPolicy();
         testRunGuard();
+        testRuntimeShellGuarding();
         testCapabilityTriage();
         testPromptIsGeneral();
         testStreamingResponses();
@@ -232,6 +233,23 @@ public final class AgentReliabilityTest {
                         && main.contains("mInputMethodTarget") && !main.contains("grep -m1 -E 'mCurrentFocus|mFocusedApp"),
                 "raw global input checks full focus/IME target state before execution");
     }
+    private static void testRuntimeShellGuarding() throws Exception {
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        check(main.contains("return \"cd \" + qWd")
+                        && main.contains("export WD=\" + qWd")
+                        && main.contains("export TOOLS=\" + qTools"),
+                "shell bootstrap quotes workspace and tool paths");
+        check(main.contains("agent-tools.md") && main.contains("\\n}\\n\";"),
+                "shell bootstrap separates helper definitions from the user command");
+        check(main.contains("MEANINGLESS_PROBE_STOP_AFTER")
+                        && main.contains("observeMeaninglessProbe(cmd)")
+                        && main.contains("RUNAWAY LOOP STOPPED: repeated harmless probe commands"),
+                "semantic probe loops stop before hundreds of no-op commands");
+        check(main.contains("if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd))")
+                        && !main.contains("if (false && !toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd))"),
+                "raw tool acquisition must check persistent inventory before download/install");
+    }
+
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();
         String note = "";

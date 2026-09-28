@@ -21,6 +21,9 @@ final class RunGuard {
     private static final int STATIC_ARTIFACT_PIVOT_AFTER = 16;
     private int repeated, calls, consecutiveEvidenceReads, consecutiveMicroSlices, consecutiveEmptyLiteralSearches;
     private int consecutiveHelperAttempts, sameHelperFailureCount;
+    /** repeats of one client-side-tool failure class within the same action family (capability-neutral) */
+    private int clientToolFailures;
+    private String clientToolFamily = "";
     /** Cumulative read-only artifact work since last target interaction; prevents analysis becoming task avoidance. */
     private int staticArtifactReads;
     private String microSliceFamily = "";
@@ -37,6 +40,8 @@ final class RunGuard {
         consecutiveEmptyLiteralSearches = 0;
         consecutiveHelperAttempts = 0;
         sameHelperFailureCount = 0;
+        clientToolFailures = 0;
+        clientToolFamily = "";
         staticArtifactReads = 0;
         microSliceFamily = "";
         helperFailureFamily = "";
@@ -68,6 +73,16 @@ final class RunGuard {
         consecutiveEmptyLiteralSearches = emptyLiteralSearch(key, result)
                 ? consecutiveEmptyLiteralSearches + 1 : 0;
         boolean targetInteraction = isTargetInteraction(key);
+        if (!targetInteraction && !toolSlip && clientSideToolWork(key)) {
+            String fam = clientToolFailureFamily(key, result);
+            if (!fam.isEmpty()) {
+                if (fam.equals(clientToolFamily)) clientToolFailures++;
+                else { clientToolFamily = fam; clientToolFailures = 1; }
+            }
+        } else if (targetInteraction) {
+            clientToolFailures = 0;
+            clientToolFamily = "";
+        }
         if (targetInteraction) {
             staticArtifactReads = 0;
             consecutiveHelperAttempts = 0;
@@ -91,6 +106,20 @@ final class RunGuard {
             helperFailureFamily = "";
         }
         String triage = capabilityTriage(previous == null ? failureFamily(result) : null);
+        if (clientToolFailures >= 3) {
+            exhausted = true;
+            return triage + "\n[RUNTIME: the same client-side tool failure (" + clientToolFamily
+                    + ") happened 3 times. Stop rewriting that tool. Run `rt_list`: whatever runtime exists on"
+                    + " this device, plus the $TOOLS inventory, is preferred over a custom implementation."
+                    + " Only acquire a missing equivalent once, inside finite effort, then continue."
+                    + " No further tools this run.]";
+        }
+        if (clientToolFailures == 2) {
+            return triage + "\n[RUNTIME: the same client-side tool failure (" + clientToolFamily
+                    + ") happened twice. Before touching that tool again: run `rt_list` and check the $TOOLS"
+                    + " inventory - installed capability may already cover this. Change method or use what"
+                    + " exists, do not keep patching the same helper.]";
+        }
         if (sameHelperFailureCount >= 3) {
             exhausted = true;
             return triage + "\n[RUNTIME: the same transformed-artifact helper failure (" + helperFailureFamily
@@ -207,6 +236,45 @@ final class RunGuard {
                 || low.contains("/sources") || low.contains("jadx_out") || low.contains("$wd")
                 || low.contains(".java") || low.contains(".py") || low.contains("stringfog")
                 || low.contains("m3256") || low.contains("abstractc");
+    }
+
+    /** Work on tooling the agent itself is building: it writes code, then acts on a produced
+     *  archive, package, signature or device image. This is deliberately capability-neutral -
+     *  no specific format, tool or platform is named. */
+    private static boolean clientSideToolWork(String action) {
+        if (action == null) return false;
+        String low = action.toLowerCase(Locale.US);
+        boolean writesCode = low.contains("cat >") || low.contains("<<'eof'") || low.contains("<< eof")
+                || low.contains("javac") || low.contains("\\.java") || low.contains("\\.py")
+                || low.contains("gcc ") || low.contains("clang") || low.contains("makefile");
+        if (!writesCode) return false;
+        boolean buildsArtifact = low.contains("archive") || low.contains("compress") || low.contains("decompress")
+                || low.contains("encode") || low.contains("decode") || low.contains("serialize")
+                || low.contains("sign") || low.contains("keystore") || low.contains("certificate")
+                || low.contains("package") || low.contains("install") || low.contains("flash")
+                || low.contains("mount") || low.contains("image") || low.contains("writer")
+                || low.contains("parser") || low.contains("converter");
+        return buildsArtifact;
+    }
+
+    /** Why a client-side tool failed: neutral failure classes, applicable to any format or tool. */
+    private static String clientToolFailureFamily(String action, String output) {
+        String low = ((action == null ? "" : action) + "\n" + (output == null ? "" : output))
+                .toLowerCase(Locale.US);
+        if (low.contains("invalid stored block") || low.contains("incorrect header check")
+                || low.contains("unknown compression method") || low.contains("zipexception")
+                || low.contains("deflater") || low.contains("inflater")
+                || low.contains("invalid base64") || low.contains("incorrect padding")
+                || low.contains("malformed") || low.contains("corrupt")
+                || low.contains("bad magic") || low.contains("unexpected end of")) return "TOOL_FORMAT_OR_ENCODING";
+        if (low.contains("classnotfound") || low.contains("no such file") || low.contains("not found")
+                || low.contains("cannot execute") || low.contains("not executable")) return "TOOL_RUNTIME_PATH";
+        if (low.contains("verifyerror") || low.contains("classformaterror")
+                || low.contains("unsupported class") || low.contains("bad bytecode")) return "TOOL_BYTECODE";
+        if (low.contains("signature") || low.contains("certificate") || low.contains("keystore")
+                || low.contains("keysigner") || low.contains("sigalg")) return "TOOL_SIGNATURE";
+        if (low.contains("permission denied") || low.contains("read-only") || low.contains("operation not permitted")) return "TOOL_PERMISSION";
+        return "";
     }
 
     private static String transformedHelperFailureFamily(String action, String output) {
