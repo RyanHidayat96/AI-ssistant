@@ -4714,7 +4714,7 @@ public class MainActivity extends Activity {
                   + " { printf '# kind\\tname\\tpath\\tlaunch_context\\n';"
                   + " [ -x \"$T/jdk/bin/java\" ] && printf 'runtime\\tjava\\t%s\\tjava wrapper sets LD_LIBRARY_PATH=$T/tlib\\n' \"$T/jdk/bin/java\";"
                   + " for F in \"$T/bin/\"* \"$T/shared/\"*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'executable\\t%s\\t%s\\tPATH preloaded; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
-                  + " for F in \"$T/\"*.jar \"$T/lib/\"*.jar \"$T/shared/\"*/*/*.jar; do [ -f \"$F\" ] && printf 'java-archive\\t%s\\t%s\\tinvoke through java wrapper; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
+                  + " for F in \"$T/\"*.jar \"$T/lib/\"*.jar \"$T/shared/\"*/*/*.jar \"$T/shared/\"*/*/*/lib/*.jar; do [ -f \"$F\" ] && printf 'java-archive\\t%s\\t%s\\tinvoke through java wrapper; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
                   + " [ -d \"$P\" ] && for F in \"$P/\"python3 \"$P/\"node \"$P/\"apktool \"$P/\"smali \"$P/\"baksmali \"$P/\"apksigner \"$P/\"zipalign \"$P/\"frida-server; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'termux\\t%s\\t%s\\tTermux user-space; verify context before use\\n' \"${F##*/}\" \"$F\"; done;"
                   + " } > \"$T/tool-candidates.tsv\";"
                   + " printf 'CACHE=%s\\n' \"$T\"";
@@ -4950,7 +4950,7 @@ public class MainActivity extends Activity {
         if (command == null || command.isEmpty()) return command == null ? "" : command;
         java.util.regex.Matcher bareJadx = java.util.regex.Pattern.compile("(?i)(^|[;&|]\\s*)jadx(?=\\s)").matcher(command);
         if (bareJadx.find()) {
-            String replacement = bareJadx.group(1) + "java -jar $TOOLS/lib/jadx-1.5.6-all.jar";
+            String replacement = bareJadx.group(1) + "java -jar \"$(jadx_jar)\"";
             command = command.substring(0, bareJadx.start()) + replacement + command.substring(bareJadx.end());
         }
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
@@ -4967,15 +4967,16 @@ public class MainActivity extends Activity {
     private String toolWorkspaceBootstrap(String wd) {
         String tools = toolsDir();
         return "cd " + wd + " 2>/dev/null; export WD=" + wd + "; export TOOLS=" + tools
+                + "; jadx_jar() { ls \"$TOOLS\"/lib/jadx-*-all.jar \"$TOOLS\"/shared/jadx/*/*/lib/jadx-*-all.jar 2>/dev/null | head -1; } "
                 + "; export TOOL_SESSION=\"$WD/.tools\"; mkdir -p \"$TOOL_SESSION\" \"$TOOLS/shared\"; "
                 + "TERMUX_BIN=/data/data/com.termux/files/usr/bin; BASE_PATH=\"$PATH\"; PATH=\"$TOOLS/bin:$TOOLS/jdk/bin\"; "
-                + "for D in \"$TOOLS/shared/\"*/*/* \"$TOOLS/shared/\"*/*; do [ -d \"$D\" ] && PATH=\"$PATH:$D\"; done; "
+                + "for D in \"$TOOLS/shared/\"*/*/* \"$TOOLS/shared/\"*/*/*/bin \"$TOOLS/shared/\"*/*; do [ -d \"$D\" ] && PATH=\"$PATH:$D\"; done; "
                 + "[ -d \"$TERMUX_BIN\" ] && PATH=\"$PATH:$TERMUX_BIN\"; PATH=\"$PATH:$BASE_PATH\"; export PATH TERMUX_BIN; "
                 + "agent_tool_find() { N=\"$1\"; [ \"$N\" = python ] && N=python3; "
                 + "[ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ] && { printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; }; "
                 + "for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$TERMUX_BIN/$N\" /system/bin/\"$N\" /system/xbin/\"$N\" /vendor/bin/\"$N\"; do [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }; done; return 1; }; "
                 + "agent_tool_require() { P=$(agent_tool_find \"$1\") || { echo \"$1: not found. Run agent_tool_list before acquisition.\" >&2; return 127; }; printf '%s\\n' \"$P\"; }; "
-                + "java() { J=\"$TOOLS/jdk/bin/java\"; [ -x \"$J\" ] || { command java \"$@\"; return; }; mkdir -p \"$WD/tmp\"; case \"$1:$2\" in -jar:*jadx*-all.jar) shift 2; LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -cp \"$TOOLS/lib/jadx-1.5.6-all.jar\" jadx.cli.JadxCLI \"$@\";; *) LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" \"$@\";; esac; }; "
+                + "java() { J=\"$TOOLS/jdk/bin/java\"; [ -x \"$J\" ] || { command java \"$@\"; return; }; mkdir -p \"$WD/tmp\"; case \"$1:$2\" in -jar:*jadx*-all.jar) shift 2; LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -cp \"$(jadx_jar)\" jadx.cli.JadxCLI \"$@\";; *) LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" \"$@\";; esac; }; "
                 + "python3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
                 + "python() { python3 \"$@\"; }; "
                 + "node() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }; "
@@ -5197,7 +5198,7 @@ public class MainActivity extends Activity {
         if (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]")) {
             h.append("- a tool path is unavailable. This does not prove the task or hardware is impossible. First inspect the exact capability: built-ins, installed PATH, $TOOLS inventory, compatible ABI, and execution context. If a compatible tool is absent, acquire/setup it in $TOOLS or the matching user-space, run a harmless version/test, then resume. Ask the user only if compatible acquisition is proven to need an external requirement.\n");
             if (cmd != null && cmd.toLowerCase(Locale.US).matches("(?s).*\\bjadx\\b.*")) {
-                h.append("- JADX is available as $TOOLS/lib/jadx-1.5.6-all.jar. Use `java -jar $TOOLS/lib/jadx-1.5.6-all.jar <args>`; runtime redirects it to the tested CLI entry point with compatible libraries and temp directory.\n");
+                h.append("- JADX: never assume a version path. Resolve the jar at run time with `jadx_jar` (checks $TOOLS/lib and $TOOLS/shared/jadx/*/*/lib), then `java -jar \"$(jadx_jar)\" <args>`; the java wrapper redirects it to the tested CLI entry point with compatible libraries and temp directory.\n");
             }
         }
         if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
@@ -5594,7 +5595,7 @@ public class MainActivity extends Activity {
                 + "echo 'TOOL CANDIDATES (verify selected candidate once):'; "
                 + "[ -x " + cache + "/jdk/bin/java ] && echo 'runtime java=" + cache + "/jdk/bin/java (java wrapper sets LD_LIBRARY_PATH)'; "
                 + "for F in " + cache + "/bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
-                + "for F in " + cache + "/*.jar " + cache + "/lib/*.jar " + cache + "/shared/*/*/*.jar; do [ -f \"$F\" ] && echo \"java-archive ${F##*/}=$F (invoke through java wrapper)\"; done; "
+                + "for F in " + cache + "/*.jar " + cache + "/lib/*.jar " + cache + "/shared/*/*/*.jar " + cache + "/shared/*/*/*/lib/*.jar; do [ -f \"$F\" ] && echo \"java-archive ${F##*/}=$F (invoke through java wrapper)\"; done; "
                 + "if [ -f " + cache + "/tool-index.tsv ]; then head -c 4000 " + cache + "/tool-index.tsv; fi; "
                 + "if [ -f " + cache + "/agent-tools.md ]; then head -c 4000 " + cache + "/agent-tools.md; fi";
         String out = RootShell.run(cmd, 30);
