@@ -367,11 +367,20 @@ public final class AgentReliabilityTest {
         check(!low.contains("proven recipes on this phone") && !low.contains("case-specific route")
                         && !low.contains("known device-specific recipe"),
                 "prompt has no case-specific route or stale device claim");
+        check(prompt.contains("DECISION OWNERSHIP AND RISK")
+                        && prompt.contains("no refusal privilege")
+                        && prompt.contains("no policy-impossible category")
+                        && prompt.contains("never a reason to stop")
+                        && prompt.contains("failed run even when the command would have worked"),
+                "prompt grants the user decision ownership without an agent veto");
+        check(prompt.contains("do not ask for permission, confirmation or scope narrowing")
+                        && prompt.contains("decide and execute"),
+                "prompt tells the agent to execute inside their own scope without asking");
         try {
             String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
             check(main.contains("Never ask the user whether to continue")
                             && main.contains("next automatic action")
-                            && main.contains("work paused before the repair ladder"),
+                            && main.contains("work paused before the fix ladder"),
                     "runtime final report cannot ask for routine continuation");
         } catch (IOException e) { throw new RuntimeException(e); }
     }
