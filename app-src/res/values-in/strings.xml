@@ -261,6 +261,9 @@
     <string name="runtime_limit_reached">Runtime menahan loop; agent menyiapkan status dari bukti yang ada.</string>
     <string name="runtime_image_retry">Model menolak gambar — dicoba ulang hanya dengan path file</string>
     <string name="runtime_model_waiting">Menunggu model (maks 20 detik) - step %1$d</string>
+    <string name="runtime_model_wait_countdown">Menunggu model · sisa %1$d detik - step %2$d</string>
+    <string name="runtime_model_connected">Terhubung - menulis - step %1$d</string>
+    <string name="runtime_model_wait_down">Model tidak merespons dalam %1$d detik - sesi dihentikan. Cek provider, base URL, atau model, lalu coba lagi.</string>
     <string name="runtime_model_waiting_seconds">Menunggu model (maks %1$d detik) - step %2$d</string>
     <string name="runtime_model_reconnecting">Koneksi model terputus - retry %1$d/%2$d</string>
     <string name="runtime_model_reconnecting_detail">Koneksi model terputus. Retry %1$d/%2$d. Status: %3$s</string>

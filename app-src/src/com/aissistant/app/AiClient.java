@@ -82,6 +82,19 @@ final class AiClient {
     /** set by Stop, cleared when a new run starts - so a cancel is never lost to a race */
     private static volatile boolean cancelled;
 
+    /** last provider event for the current request - drives the "waiting for model" label */
+    private static volatile long lastModelEvent = 0L;
+
+    /** the current request received nothing and its wait window is gone */
+    private static volatile boolean modelWaitExpired = false;
+
+    /** true only while a chat request is actually pending: the wait label needs this gate, or a
+     *  long shell command between steps would look like an unresponsive provider */
+    private static volatile boolean requestInFlight = false;
+
+    /** window length of the request in flight, in seconds */
+    private static volatile int waitSeconds = 20;
+
     /** Default user-visible provider wait window when model fallback is off. */
     private static final int DEFAULT_MODEL_WAIT_TIMEOUT_MS = 20000;
 
@@ -91,7 +104,59 @@ final class AiClient {
         if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
     }
 
-    static void resetCancel() { cancelled = false; }
+    static void resetCancel() { cancelled = false; modelWaitExpired = false; lastModelEvent = 0L; }
+
+    /** arm a fresh per-request window: the label reads "waiting" until the first provider event */
+    static void beginModelWait(int seconds) {
+        waitSeconds = seconds <= 0 ? 20 : seconds;
+        lastModelEvent = 0L;
+        modelWaitExpired = false;
+        requestInFlight = false;   // armed again when the request actually starts
+        cancelled = false;
+    }
+
+    /** any provider response for this request counts as connected (wall clock: no Android dep, offline-testable) */
+    static void noteModelEvent() { lastModelEvent = System.currentTimeMillis(); }
+
+    static boolean inFlight() { return requestInFlight; }
+
+    /** silent time inside the current request; no request in flight -> not waiting for anything */
+    static long modelQuietForMs() {
+        if (!requestInFlight) return Long.MAX_VALUE;
+        long t = lastModelEvent;
+        return t == 0L ? Long.MAX_VALUE : System.currentTimeMillis() - t;
+    }
+
+    static boolean modelWaitExpired() { return modelWaitExpired; }
+
+    static int currentWaitSeconds() { return waitSeconds; }
+
+    /** the window closed with nothing received: the loop reports a model wait, not a user Stop */
+    static void expireModelWait() {
+        if (!requestInFlight || lastModelEvent != 0L) return;
+        modelWaitExpired = true;
+        cancelled = true;
+        HttpURLConnection c = active;
+        if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+    }
+
+    /** one watchdog per armed window; disconnects the request when nothing arrived in time */
+    private static void armModelWaitWatchdog() {
+        final long deadlineMs = System.currentTimeMillis() + (waitSeconds <= 0 ? 20 : waitSeconds) * 1000L;
+        Thread watchdog = new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    while (System.currentTimeMillis() < deadlineMs) {
+                        if (!requestInFlight || lastModelEvent != 0L || modelWaitExpired) return;
+                        Thread.sleep(250L);
+                    }
+                    expireModelWait();
+                } catch (Throwable ignored) { }
+            }
+        }, "model-wait");
+        watchdog.setDaemon(true);
+        watchdog.start();
+    }
 
     /** Result of a low-cost configuration probe. A 2xx response is enough to prove acceptance. */
     static final class Probe {
@@ -234,8 +299,15 @@ final class AiClient {
                 stopped.retries = attempt;
                 return stopped;
             }
-            last = completeOnce(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                    timeoutSec, maxTokens, cb, minimal);
+            lastModelEvent = 0L;                       // a retry gets its own full window
+            requestInFlight = true;
+            armModelWaitWatchdog();
+            try {
+                last = completeOnce(baseUrl, apiKey, model, messages, tools, temperature, thinking,
+                        timeoutSec, maxTokens, cb, minimal);
+            } finally {
+                requestInFlight = false;               // commands can now run without the wait label
+            }
             last.retries = attempt;
             if (!shouldRetryTransient(last) || attempt == maxRetries) return last;
             long waitMs = 350L * (attempt + 1);
@@ -344,6 +416,7 @@ final class AiClient {
             }
 
             int code = conn.getResponseCode();
+            noteModelEvent();   // the provider answered: this request is connected, not waiting
             if (code >= 400) {
                 out.error = "HTTP " + code + ": " + cut(slurp(conn.getErrorStream()), 600);
                 android.util.Log.e("AIssistant", "HTTP " + code + " from " + url + " :: " + out.error);
@@ -365,6 +438,7 @@ final class AiClient {
             }
 
             BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
+            noteModelEvent();   // first byte of the body: the model is answering, not waiting
             StringBuilder content = new StringBuilder();
             StringBuilder reasoning = new StringBuilder();
             StringBuilder raw = new StringBuilder();

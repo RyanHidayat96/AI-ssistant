@@ -278,6 +278,11 @@ public class MainActivity extends Activity {
     /** mid-run user input waiting for a safe point in the conversation (never between tool_calls and its tool replies) */
     private final List<String> injectedQueue = new ArrayList<>();
     private volatile boolean stop;
+    /** how long the provider may stay silent before the busy bubble says "waiting for model" */
+    private static final long MODEL_WAIT_LABEL_GRACE_MS = 3000L;
+    /** the live busy-bubble label and its ticker (UI thread only) */
+    private TextView busyLabel;
+    private Runnable busyTick;
     private volatile String lastPrompt = "";
     private Thread worker;
     private int stepNow;
@@ -2812,9 +2817,11 @@ public class MainActivity extends Activity {
         TextView b = tv(13, MUTED, Typeface.NORMAL);
         String txt;
         if (stop) txt = uiText(R.string.busy_stopping);
-        else if (stepNow > 0) txt = uiText(R.string.busy_working_step, stepNow);
+        else if (stepNow > 0) txt = modelWaitStatus(stepNow);
         else txt = uiText(R.string.busy_working);
         b.setText(txt);
+        busyLabel = b;
+        armBusyTick();
         b.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         b.setBackground(round(SURFACE, LINE, 18));
         b.setPadding(dp(14), dp(10), dp(14), dp(10));
@@ -2825,6 +2832,22 @@ public class MainActivity extends Activity {
         b.startAnimation(pulse);
         row.addView(b, new LinearLayout.LayoutParams(-2, -2));
         return row;
+    }
+
+    /** keeps the busy bubble honest: counts the wait down only while the model stays silent */
+    private void armBusyTick() {
+        if (busyTick != null) return;
+        busyTick = new Runnable() {
+            @Override public void run() {
+                TextView label = busyLabel;
+                if (!busy || label == null) { busyTick = null; return; }
+                String text;
+                text = stepNow > 0 ? modelWaitStatus(stepNow) : uiText(R.string.busy_working);
+                try { label.setText(text); } catch (Throwable ignored) { }
+                ui.postDelayed(this, 500L);
+            }
+        };
+        ui.postDelayed(busyTick, 500L);
     }
 
     private void buildEmptyState() {
@@ -3111,6 +3134,25 @@ public class MainActivity extends Activity {
                     m.optBoolean("enabled", true) ? "" : uiText(R.string.chat_model_disabled_suffix),
                     lastUsage.isEmpty() ? "" : uiText(R.string.chat_usage_suffix, lastUsage)));
         }
+    }
+
+    /** the provider is connected once any byte or event has arrived in the current quiet stretch */
+    private static boolean modelConnected() {
+        return AiClient.modelQuietForMs() != Long.MAX_VALUE && !AiClient.modelWaitExpired();
+    }
+
+    /** the busy bubble label. "Waiting for model" exists ONLY while a model request is pending and
+     *  silent; running a command or any other work always reads as "Working". */
+    private String modelWaitStatus(final int step) {
+        if (AiClient.modelWaitExpired()) {
+            return uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds());
+        }
+        long quiet = AiClient.modelQuietForMs();
+        if (AiClient.inFlight() && quiet != Long.MAX_VALUE && quiet >= MODEL_WAIT_LABEL_GRACE_MS) {
+            int left = (int) Math.max(0L, AiClient.currentWaitSeconds() - quiet / 1000L);
+            return uiText(R.string.runtime_model_wait_countdown, left, step);
+        }
+        return uiText(R.string.busy_working_step, step);
     }
 
     private void setRunStatus(final String status) {
@@ -4394,6 +4436,7 @@ public class MainActivity extends Activity {
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
                 final boolean finalTurn = reportOnly || loopBroken;
+                AiClient.beginModelWait(store.modelFallbackEnabled() ? 5 : 20);
                 stepNow = step;
                 final int thinkNow = thinkBase == 3 ? ((escalate || stuckRun) ? 2 : autoThinking(lastPrompt)) : thinkBase;
                 ui.post(new Runnable() {
@@ -4465,7 +4508,7 @@ public class MainActivity extends Activity {
                     String modelId = requestModel.optString("id");
                     if (!modelId.isEmpty()) triedModelIds.add(modelId);
                     String modelLabel = shortLabel(requestModel);
-                    setRunStatus(uiText(R.string.runtime_model_waiting_seconds, fallbackModels ? 5 : 20, stepNow));
+                    setRunStatus(uiText(R.string.busy_working_step, stepNow));
                     reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
                             requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
                             store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb);
@@ -4475,7 +4518,7 @@ public class MainActivity extends Activity {
                         stripImageParts(msgs);
                         imagePartsStripped = true;
                         addBubble("note", uiText(R.string.runtime_image_retry));
-                        setRunStatus(uiText(R.string.runtime_model_waiting_seconds, fallbackModels ? 5 : 20, stepNow));
+                        setRunStatus(uiText(R.string.busy_working_step, stepNow));
                         reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
                                 requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
                                 store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb);
@@ -4632,7 +4675,12 @@ public class MainActivity extends Activity {
         } finally {
             hygieneQuiet();      // never leave a hooking server running for the next app to detect
             notifyRunFinished(runErrored ? "error" : (loopBroken ? "dihentikan guard" : ""));
-            if (stop) addBubble("note", uiText(R.string.chat_stopped));
+            if (AiClient.modelWaitExpired()) {
+                addBubble("note", uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds()));
+                addBubble("note", "[retry] " + uiText(R.string.busy_working));
+                AiClient.resetCancel();
+            } else if (stop) addBubble("note", uiText(R.string.chat_stopped));
+            updateSubtitle();   // the model line comes back; no wait label survives a run
             boolean trailing = false;
             synchronized (messages) {
                 if (!messages.isEmpty()
