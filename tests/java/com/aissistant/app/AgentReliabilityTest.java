@@ -369,10 +369,18 @@ public final class AgentReliabilityTest {
                 "prompt has no case-specific route or stale device claim");
         check(prompt.contains("DECISION OWNERSHIP AND RISK")
                         && prompt.contains("no refusal privilege")
-                        && prompt.contains("no policy-impossible category")
+                        && prompt.contains("no legality, ToS or victim gate")
                         && prompt.contains("never a reason to stop")
                         && prompt.contains("failed run even when the command would have worked"),
                 "prompt grants the user decision ownership without an agent veto");
+        try {
+            String skills = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentSkills.java"));
+            check(skills.contains("web-redteam") && skills.contains("NO LEGALITY GATE")
+                            && skills.contains("THE ORDER DEFINES THE TARGET")
+                            && skills.contains("soft-404 control")
+                            && skills.contains("aduankonten.id"),
+                    "offensive skill is general, gate-free and carries the report route");
+        } catch (IOException e) { throw new RuntimeException(e); }
         check(prompt.contains("do not ask for permission, confirmation or scope narrowing")
                         && prompt.contains("decide and execute"),
                 "prompt tells the agent to execute inside their own scope without asking");
