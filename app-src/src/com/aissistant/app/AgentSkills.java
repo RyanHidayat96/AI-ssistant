@@ -81,8 +81,9 @@ final class AgentSkills {
 
     static String list() {
         StringBuilder out = new StringBuilder();
-        out.append(STANCE).append("\n\nSkill yang bisa gua pakai:\n");
-        for (String[] skill : SKILLS) out.append(skill[0]).append(": ").append(skill[1]).append('\n');
+        out.append("Main skills:\n");
+        for (String[] skill : SKILLS) out.append("- ").append(skill[0]).append(": ").append(skill[1]).append('\n');
+        out.append("\nName the target/task; I will choose the route and execute.");
         return out.toString();
     }
 

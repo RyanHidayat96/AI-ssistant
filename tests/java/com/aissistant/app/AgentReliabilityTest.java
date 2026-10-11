@@ -248,6 +248,21 @@ public final class AgentReliabilityTest {
         check(main.contains("if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd))")
                         && !main.contains("if (false && !toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd))"),
                 "raw tool acquisition must check persistent inventory before download/install");
+        check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)")
+                        && main.contains("Read the candidate gate. If evidence is enough, patch/build/verify"),
+                "tool-call phases create Codex-like progress bubbles");
+        check(main.contains("displayCommand") && main.contains("unset LD_PRELOAD")
+                        && main.contains("addToolCommandBubble(cmd)"),
+                "tool command bubbles hide runtime prefix noise while preserving execution");
+        String skills = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentSkills.java"));
+        check(skills.contains("Main skills:") && skills.contains("Name the target/task")
+                        && !skills.contains("Skills available:"),
+                "list_skills stays compact for mobile reading");
+        check(main.contains("isDiagnosisReportTask")
+                        && main.contains("if (isDiagnosisReportTask(txt)) return false")
+                        && main.contains("if (isDiagnosisReportTask(task)) return false")
+                        && main.contains("untuk saya buat"),
+                "diagnosis-report requests do not become repair or artifact-change tasks");
     }
 
     private static void testRunGuard() {
@@ -282,8 +297,9 @@ public final class AgentReliabilityTest {
         }
         check(note.contains("literal searches produced no match"),
                 "empty literal searches nudge source-to-derived mapping");
-        for (int i = 3; i < 5; i++) guard.observe("grep -rl \"derived-value\" sources", "");
-        check(guard.reportOnly(), "empty literal searches stop before a representation loop");
+        for (int i = 3; i < 5; i++) note = guard.observe("grep -rl \"derived-value\" sources", "");
+        check(note.contains("DIRECT ACTION REQUIRED") && !guard.reportOnly(),
+                "empty literal searches force direct action without final-reporting");
         guard.reset();
         for (int i = 0; i < 8; i++) {
             note = guard.observe("grep gate $WD/dec/sources/Target" + i + ".java", "fact-" + i);
@@ -303,9 +319,10 @@ public final class AgentReliabilityTest {
         check(note.contains("transformed-artifact helper failure")
                         && note.contains("Pivot now to the target UI/source anchor"),
                 "repeated helper index failures force a pivot");
-        guard.observe("java DecryptStrings jadx_out/sources/AbstractC1520.java",
+        note = guard.observe("java DecryptStrings jadx_out/sources/AbstractC1520.java",
                 "java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1");
-        check(guard.reportOnly(), "third equivalent helper failure ends the tool loop");
+        check(note.contains("DIRECT ACTION REQUIRED") && !guard.reportOnly(),
+                "third equivalent helper failure forces direct action without final-reporting");
         guard.reset();
         for (int i = 0; i < 5; i++) {
             note = guard.observe("python helper/decode_" + i + ".py jadx_out/sources/Target.java",
@@ -314,10 +331,11 @@ public final class AgentReliabilityTest {
         check(note.contains("five consecutive helper/decode attempts"),
                 "helper work without a decision receives a focused nudge");
         for (int i = 5; i < 8; i++) {
-            guard.observe("python helper/decode_" + i + ".py jadx_out/sources/Target.java",
+            note = guard.observe("python helper/decode_" + i + ".py jadx_out/sources/Target.java",
                     "decoded fragment " + i);
         }
-        check(guard.reportOnly(), "helper work without a decision has a hard cap");
+        check(note.contains("DIRECT ACTION REQUIRED") && !guard.reportOnly(),
+                "helper work without a decision forces direct action without final-reporting");
         guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
     }
@@ -354,6 +372,11 @@ public final class AgentReliabilityTest {
                         && prompt.contains("After each action, verify the user's symptom directly")
                         && prompt.contains("Do not ask the user whether to continue"),
                 "prompt moves from sufficient evidence into repair and verification");
+        check(prompt.contains("DIAGNOSIS-ONLY SCOPE")
+                        && prompt.contains("the deliverable is the cause report, not a repair")
+                        && prompt.contains("Do not patch, rebuild, reinstall")
+                        && prompt.contains("provide the evidence pack they need and stop"),
+                "prompt keeps diagnosis-only work from drifting into repair or broad artifact work");
         check(prompt.contains("agent_tool_list") && prompt.contains("agent_tool_find") && prompt.contains("agent_tool_require")
                         && prompt.contains("agent_tool_acquire")
                         && prompt.contains("agent_tool_shared") && prompt.contains("agent_tool_session")

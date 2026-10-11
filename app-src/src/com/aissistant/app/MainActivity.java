@@ -205,6 +205,7 @@ public class MainActivity extends Activity {
     private volatile boolean deepScanWarned = false;
     private volatile boolean stuckRun = false;   // guard tripped: think at max for the rest of the run
     private static final String ROLE_AGENT_PROGRESS = "agent_progress";
+    private String lastAutoProgressPhase = "";
 
     /** tool runs the user expanded in the transcript: keys are "sessionId:firstBubbleIndex" */
     private final java.util.Set<String> expandedGroups = new java.util.HashSet<>();
@@ -3673,6 +3674,69 @@ public class MainActivity extends Activity {
     }
 
     /** Codex-like progress: one compact agent bubble is updated during tool work, not duplicated. */
+    private void updateAutoProgress(String phase, String text) {
+        if (phase == null || phase.trim().isEmpty()) return;
+        if (phase.equals(lastAutoProgressPhase)) return;
+        lastAutoProgressPhase = phase;
+        updateAgentProgress(text);
+    }
+
+    private static String progressPhaseForTool(String name, JSONObject args) {
+        if (name == null) return "";
+        if ("run_shell".equals(name)) return progressPhaseForCommand(args == null ? "" : args.optString("command", ""));
+        if ("observe_app".equals(name)) return "ui_observe|Operate the target app. Read the target screen, then choose the smallest action.";
+        if ("act_app".equals(name) || "scroll_app".equals(name)) return "ui_action|Operate the target app. After the action, verify the target screen.";
+        if ("read_skill".equals(name)) return "skill|Select the task guide. Continue execution instead of asking again.";
+        if ("read_reference".equals(name)) return "reference|Check supporting reference. Decide from evidence.";
+        return "";
+    }
+
+    private static String progressPhaseForCommand(String command) {
+        if (command == null) return "";
+        String low = command.toLowerCase(Locale.ENGLISH);
+        if (low.matches("(?s).*(\\bpm\\s+(path|list)|dumpsys\\s+package|cmd\\s+package).*"))
+            return "target_identity|Check the target and artifact location. Continue through the smallest route.";
+        if (low.matches("(?s).*\\b(cp|pull)\\b.*\\.apk.*") || low.contains("base.apk"))
+            return "stage_artifact|Stage the target artifact. Continue with focused decode or patch.";
+        if (low.matches("(?s).*\\b(jadx|apktool|baksmali|smali|aapt2|unzip)\\b.*") && (low.contains(".dex") || low.contains(".apk") || low.contains("-d") || low.contains(" xmltree")))
+            return "materialize_source|Materialize source or DEX. Continue to the specific gate.";
+        if (low.matches("(?s).*\\b(grep|rg|sed|awk|cat|strings|find|readelf|objdump|xxd|hexdump)\\b.*") && (low.contains("jadx-out") || low.contains("/sources") || low.contains(".smali") || low.contains(".java") || low.contains("classes.dex")))
+            return "inspect_candidate|Read the candidate gate. If evidence is enough, patch/build/verify.";
+        if (low.matches("(?s).*\\b(sed\\s+-i|perl\\s+-pi|python[0-9]*\\b.*patch|tee\\b|cat\\s+>|apktool\\s+b|smali\\s+assemble|zipalign|apksigner|jarsigner)\\b.*"))
+            return "apply_change|Apply the smallest change. Continue to build and verify.";
+        if (low.matches("(?s).*\\b(pm\\s+install|install\\s+-r|cmd\\s+package\\s+install)\\b.*"))
+            return "install_verify|Install the built artifact. Continue by opening the target and verifying.";
+        if (low.matches("(?s).*\\b(am\\s+start|monkey|logcat)\\b.*"))
+            return "runtime_verify|Verify target behavior from UI or logs.";
+        if (low.matches("(?s).*\\b(agent_tool_acquire|pkg\\s+install|apt\\s+install|pip[0-9]*\\s+install|npm\\s+install|curl|wget)\\b.*"))
+            return "tool_setup|Prepare the missing tool. Test it once, then return to the task.";
+        return "shell_work|Run a focused check. Each new fact must decide the next action.";
+    }
+
+    private void updateToolProgress(String name, JSONObject args) {
+        String phase = progressPhaseForTool(name, args);
+        int bar = phase.indexOf('|');
+        if (bar <= 0) return;
+        updateAutoProgress(phase.substring(0, bar), phase.substring(bar + 1));
+    }
+
+    private void addToolCommandBubble(String cmd) {
+        addBubble("tool", "$ " + displayCommand(cmd));
+    }
+
+    private static String displayCommand(String cmd) {
+        if (cmd == null) return "";
+        String shown = cmd.trim();
+        shown = shown.replaceAll("(?m)^\\s*export PATH=[^;\\n]+;\\s*", "");
+        shown = shown.replaceAll("(?m)^\\s*unset LD_PRELOAD;\\s*unset LD_LIBRARY_PATH;\\s*", "");
+        shown = shown.replaceAll("(?m)^\\s*export TERMUX=[^;\\n]+;\\s*", "");
+        shown = shown.replaceAll("(?m)^\\s*export LD_LIBRARY_PATH=\\$TERMUX/lib;\\s*", "");
+        shown = shown.replaceAll("(?m)^\\s*export JAVA_HOME=[^;\\n]+;\\s*", "");
+        shown = shown.replaceAll("(?m)^\\s*cd \\\"?\\$WD\\\"?;\\s*", "");
+        shown = shown.replaceAll("\\s+", " ").trim();
+        return shown.isEmpty() ? firstLine(cmd) : shown;
+    }
+
     private void updateAgentProgress(final String text) {
         final String shown = text == null ? "" : text.trim();
         if (shown.isEmpty()) return;
@@ -3862,6 +3926,7 @@ public class MainActivity extends Activity {
         runStartMs = System.currentTimeMillis();
         loopBroken = false; reportOnly = false; deepScanWarned = false;
         stuckRun = false;
+        lastAutoProgressPhase = "";
         ensureWorkDir();
         lastAssistantSaid = "";
         setBusyUi(true);
@@ -3995,6 +4060,7 @@ public class MainActivity extends Activity {
         runStartMs = System.currentTimeMillis();
         loopBroken = false; reportOnly = false; deepScanWarned = false;
         stuckRun = false;
+        lastAutoProgressPhase = "";
         refreshToolProbe(false);
         ensureWorkDir();
         lastAssistantSaid = "";
@@ -4208,9 +4274,34 @@ public class MainActivity extends Activity {
 
     /** true when the local path finished the job (runs on the worker thread) */
 
+    /** true when the user asked for an explanation/report, not local repair */
+    private static boolean isDiagnosisReportTask(String txt) {
+        if (txt == null) return false;
+        String low = txt.toLowerCase(java.util.Locale.US);
+        String[] diagnostic = {"cek penyebab", "cari penyebab", "penyebab", "kenapa", "mengapa",
+                "why", "root cause", "cause", "force close", "crash", "debug", "diagnose",
+                "diagnosis", "analisa", "analisis", "analyze", "audit", "investigate"};
+        boolean diagnosticIntent = false;
+        for (String w : diagnostic) if (low.contains(w)) { diagnosticIntent = true; break; }
+        if (!diagnosticIntent) return false;
+        String[] reportOnly = {"infokan", "laporkan", "report", "beri tahu", "kasih tahu",
+                "hasil analisa", "hasil analisis", "untuk saya buat", "untuk gua buat",
+                "cukup cek", "cukup anda cek", "cukup lu cek", "hanya cek",
+                "jangan anda rombak", "jangan rombak", "tidak usah rombak", "tanpa rombak"};
+        for (String w : reportOnly) if (low.contains(w)) return true;
+        String[] directRepair = {"perbaiki", "fix", "repair", "patch", "rombak", "modif",
+                "modifikasi", "ubah", "ganti", "install", "pasang", "build", "rebuild",
+                "compile", "buat module", "buat modul", "buatkan module", "buatkan modul",
+                "implement", "terapkan", "apply"};
+        for (String w : directRepair) if (low.contains(w)) return false;
+        return true;
+    }
+
+
     /** app diagnostics are only a preflight when the user asked for a change/fix, not only a report */
     private static boolean shouldContinueAfterLocalDiagnosis(String txt) {
         if (txt == null) return false;
+        if (isDiagnosisReportTask(txt)) return false;
         String low = txt.toLowerCase(java.util.Locale.US);
         String[] action = {"buat", "bikin", "perbaiki", "fix", "repair", "ubah", "ganti",
                 "aktifkan", "enable", "disable", "nonaktifkan", "hapus", "pasang", "install",
@@ -4379,6 +4470,7 @@ public class MainActivity extends Activity {
     }
     private String dispatchTool(String name, JSONObject args) throws Exception {
         if (stop || reportOnly) return "[not executed: run stopped]";
+        updateToolProgress(name, args);
         if ("run_shell".equals(name)) return runCommand(args.getString("command").trim());
         if ("observe_app".equals(name)) {
             String pkg = args.optString("package", "").trim().toLowerCase(Locale.US);
@@ -4813,7 +4905,7 @@ public class MainActivity extends Activity {
                     + "It was NOT executed. Run agent_tool_list or agent_tool_find <name> first, reuse any "
                     + "available $TOOLS/Termux candidate, then acquire only a missing compatible tool into "
                     + "$TOOLS/shared/<name>/<version>/<abi> and register it.]";
-            if (echoCommand) addBubble("tool", "$ " + cmd);
+            if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
@@ -4825,14 +4917,14 @@ public class MainActivity extends Activity {
                 foreignTmpWarned = true;
                 addBubble("note", uiText(R.string.runtime_workspace_blocked));
             }
-            if (echoCommand) addBubble("tool", "$ " + cmd);
+            if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
         if (isRawSwipe(cmd)) {
             String redirected = AgentA11y.rawSwipeRedirect();
             if (!redirected.isEmpty()) {
-                if (echoCommand) addBubble("tool", "$ " + cmd);
+                if (echoCommand) addToolCommandBubble(cmd);
                 addBubble("tool", redirected);
                 return redirected;
             }
@@ -4844,7 +4936,7 @@ public class MainActivity extends Activity {
                     + baselinePackage + ". Before static artifact inspection, call observe_app with that exact package. "
                     + "If its window is not visible, launch it, then observe again. Use that gate/UI state to choose and "
                     + "verify the smallest next action.]";
-            if (echoCommand) addBubble("tool", "$ " + cmd);
+            if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
@@ -4855,7 +4947,7 @@ public class MainActivity extends Activity {
                     + "Allowed next paths: run one direct decode/decompile into $WD (jadx -d, apktool d, or baksmali d), "
                     + "or stage only the known base APK into $WD and immediately decode it. "
                     + "Do not unzip/list/hash/inventory the whole archive as a separate detour; after decode, query a visible UI ID with line numbers.]";
-            if (echoCommand) addBubble("tool", "$ " + cmd);
+            if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
@@ -4864,14 +4956,14 @@ public class MainActivity extends Activity {
             String blocked = "[TARGET SOURCE ANCHOR REQUIRED: target UI already exposed "
                     + sourceAnchorSummary() + ". Search one of those exact IDs with a line-number query in the decompiled source first. "
                     + "A path-only match is not enough: it must locate a listener, route, or state predicate before other source reads.]";
-            if (echoCommand) addBubble("tool", "$ " + cmd);
+            if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
         if (false && !baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage) && isWholeSourceDump(cmd)) {
             String blocked = "[BOUNDED SOURCE READ REQUIRED: a whole decompiled source file was not read. "
                     + "Use a UI-id line-number query first, then read only the nearby lines needed to choose one action.]";
-            if (echoCommand) addBubble("tool", "$ " + cmd);
+            if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
@@ -4940,11 +5032,11 @@ public class MainActivity extends Activity {
         if (!semanticGuard.isEmpty()) {
             loopBroken = true;
             reportOnly = true;
-            addBubble("note", "Guard: probe loop tidak menghasilkan bukti baru - " + firstLine(cmd));
+            addBubble("note", "Guard: probe loop produced no new evidence - " + firstLine(cmd));
             return semanticGuard;
         }
         final String wd = workDir();
-        if (echoCommand) addBubble("tool", "$ " + cmd);
+        if (echoCommand) addToolCommandBubble(cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
         // in the shared cache and bind target/task-specific helpers to this session workspace.
         String exec = toolWorkspaceBootstrap(wd) + cmd;
@@ -5138,6 +5230,7 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isBehaviorChangeTask(String task) {
+        if (isDiagnosisReportTask(task)) return false;
         String low = task == null ? "" : task.toLowerCase(Locale.US);
         String[] words = {"fix", "repair", "patch", "modify", "mod", "crack", "unlock", "bypass",
                 "enable", "disable", "change", "make", "work", "function", "buat", "bikin",
@@ -5635,7 +5728,7 @@ public class MainActivity extends Activity {
                 + "sqlite3 strings xxd base64 openssl nc busybox toybox iw wpa_cli tcpdump nmap ffmpeg tesseract "
                 + "apktool jadx baksmali smali frida-server keytool apksigner zipalign; do c=$(command -v $b 2>/dev/null); "
                 + "[ -z \"$c\" ] && [ -x $P/$b ] && c=$P/$b; [ -n \"$c\" ] && echo \"$b=$c\"; done | tr '\\n' ' '; echo; "
-                + "echo \"android=$(getprop ro.build.version.release) root=$(test -d /data/adb/ksu && echo KernelSU || echo other)\"; "
+                + "root_manager() { if [ -d /data/adb/ksu ]; then echo KernelSU; elif [ -d /data/adb/magisk ]; then echo Magisk; elif [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then echo APatch; elif command -v su >/dev/null 2>&1; then echo su; else echo none; fi; }; echo \"android=$(getprop ro.build.version.release) root=$(root_manager)\"; "
                 + "echo 'TOOL CANDIDATES (verify selected candidate once):'; "
                 + "[ -x " + cache + "/jdk/bin/java ] && echo 'runtime java=" + cache + "/jdk/bin/java (java wrapper sets LD_LIBRARY_PATH)'; "
                 + "for F in " + cache + "/bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
@@ -5653,7 +5746,8 @@ public class MainActivity extends Activity {
                     + "getprop ro.build.version.sdk; id; uname -r; getenforce; "
                     + "command -v su >/dev/null 2>&1 && echo 'su: present'; "
                     + "test -d /data/adb/ksu && echo 'root manager: KernelSU'; "
-                    + "test -d /data/adb/magisk && echo 'root manager: Magisk'", 30);
+                    + "test -d /data/adb/magisk && echo 'root manager: Magisk'; "
+                    + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
         } catch (Throwable ignored) { }
         facts = (facts == null ? "" : facts) + "\n" + AgentA11y.statusLine();
         String prompt = AgentPrompt.build(workDir(), store.toolProbe(), facts);

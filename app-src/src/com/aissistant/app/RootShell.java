@@ -4,7 +4,7 @@ import java.io.InputStream;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Runs shell commands on the device as root (uid 0) through the KernelSU/Magisk `su` binary.
+ * Runs shell commands on the device as root (uid 0) through the root-manager `su` binary.
  *
  * The app itself is unprivileged: every privileged action goes through this one door, which is
  * what makes the assistant able to touch anything on the device - app data, /system, the kernel
@@ -16,10 +16,10 @@ final class RootShell {
     /** hard cap on captured output so a chatty command cannot exhaust memory */
     static final int MAX_OUT = 48 * 1024;
 
-    /** what to say while KernelSU has not handed root to this app yet */
+    /** what to say while the root manager has not granted root to this app yet */
     static final String NO_ROOT_HINT =
             "root not granted yet.\n"
-          + "Open the KernelSU / Magisk manager, go to Superuser, enable AI-ssistant "
+          + "Open KernelSU, Magisk, APatch, or your root manager; go to Superuser; enable AI-ssistant "
           + "(or approve the request when it pops up), then tap the status pill to re-check.\n"
           + "Nothing runs as uid 0 until that is done.";
 
@@ -283,7 +283,7 @@ final class RootShell {
             return out + (rc == 0 ? "" : "\n[exit " + rc + "]");
         } catch (Throwable t) {
             return "root shell unavailable: " + t
-                    + "\n(grant root to AI-ssistant in KernelSU/Magisk, then retry)";
+                    + "\n(grant root to AI-ssistant in KernelSU, Magisk, APatch, or your root manager, then retry)";
         } finally {
             if (live == p) live = null;
             if (p != null) p.destroy();

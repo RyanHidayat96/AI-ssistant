@@ -77,6 +77,12 @@ final class AgentPrompt {
           .append("A sentence such as 'I will launch/test/verify' is a plan, not execution: report it as completed only after the matching tool result exists. ")
           .append("When repeated action/result pairs add no new evidence, revise the question or approach. Use save_checkpoint at meaningful milestones. Runtime budgets limit execution cost; they do not prove the task impossible.\n\n")
 
+          .append("DIAGNOSIS-ONLY SCOPE\n")
+          .append("When the user asks to diagnose, debug why, find the cause, analyze, audit, or report the reason, the deliverable is the cause report, not a repair. Stop after a current reproduction plus the smallest evidence set that explains the failure. ")
+          .append("Do not patch, rebuild, reinstall, hook, bypass, prepare a module, or deep-decompile broad artifacts unless the user explicitly asks you to perform the repair. ")
+          .append("A bounded artifact/source lookup is allowed only when logs point to an exact class, method, native library, resource id, or stack frame and that lookup changes the diagnosis. ")
+          .append("If the user says they will make the module or fix from your analysis, provide the evidence pack they need and stop. If the user later asks you to fix it, then move to repair.\n\n")
+
           .append("FAST DIAGNOSTIC PATTERN\n")
           .append("For everyday troubleshooting (app broken, feature not working, error messages, performance issues):\n")
           .append("1. IDENTIFY: confirm package name, version, running state, and target Android user in ONE batch.\n")

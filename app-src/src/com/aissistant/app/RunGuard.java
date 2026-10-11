@@ -121,12 +121,10 @@ final class RunGuard {
                     + " exists, do not keep patching the same helper.]";
         }
         if (sameHelperFailureCount >= 3) {
-            exhausted = true;
-            return triage + "\n[RUNTIME: the same transformed-artifact helper failure (" + helperFailureFamily
-                    + ") occurred three times. Stop debugging the helper. Do not decode the whole table or "
-                    + "rewrite another equivalent helper this run. State the current UI/source anchor, the failed "
-                    + "decoder path, and one direct next action: locate the listener/gate near the visible UI id, "
-                    + "make one structural query, or perform one runtime observation. No further tools this run.]";
+            return triage + "\n[DIRECT ACTION REQUIRED: the same transformed-artifact helper failure (" + helperFailureFamily
+                    + ") occurred three times. Stop debugging the helper now. Do not decode the whole table or "
+                    + "rewrite another equivalent helper. The next tool must perform one bounded action: patch/build/verify, "
+                    + "runtime hook/test, target UI observation, or one structural query at the known gate. Do not final-report.]";
         }
         if (sameHelperFailureCount == 2) {
             return triage + "\n[RUNTIME: the same transformed-artifact helper failure (" + helperFailureFamily
@@ -135,10 +133,9 @@ final class RunGuard {
                     + "candidate call-site, or runtime behavior test.]";
         }
         if (consecutiveHelperAttempts >= 8) {
-            exhausted = true;
-            return triage + "\n[RUNTIME: eight consecutive helper/decode attempts occurred without target interaction "
-                    + "or a verified action branch. Stop helper work. State verified facts and the smallest direct "
-                    + "branch for resume. No further tools this run.]";
+            return triage + "\n[DIRECT ACTION REQUIRED: eight consecutive helper/decode attempts occurred without target interaction "
+                    + "or a verified action branch. Stop helper work now. The next tool must be a concrete action: "
+                    + "patch/build/verify, runtime hook/test, target UI observation, or one structural query at the known gate. Do not final-report.]";
         }
         if (consecutiveHelperAttempts == 5) {
             return triage + "\n[RUNTIME: five consecutive helper/decode attempts. A helper is not progress until it "
@@ -160,10 +157,8 @@ final class RunGuard {
                     + "or behavior test; execute the bounded action that resolves it.]";
         }
         if (consecutiveEmptyLiteralSearches >= 5) {
-            exhausted = true;
-            return triage + "\n[RUNTIME: five literal searches produced no match. Stop searching the same representation. "
-                    + "State the current facts and use source-to-derived mapping or one structural/runtime observation on resume. "
-                    + "No further tools this run.]";
+            return triage + "\n[DIRECT ACTION REQUIRED: five literal searches produced no match. Stop searching the same representation. "
+                    + "Use source-to-derived mapping, a structural query at the known gate, runtime observation, or patch/build/verify. Do not final-report.]";
         }
         if (consecutiveEmptyLiteralSearches == 3) {
             return triage + "\n[RUNTIME: three literal searches produced no match. A decoded, indexed, or normalized value "
