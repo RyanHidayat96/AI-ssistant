@@ -63,6 +63,16 @@ final class AgentSkills {
          "Change settings (settings put, svc, cmd), manage apps (pm disable/uninstall/clear, install -r), back up and "
          + "restore app data (including copying between packages after a rename), wifi/sim, root modules, and recovery "
          + "when the device gets stuck. Record what you changed and how to undo it."},
+{"karpathy-execution", "Disciplined execution: resolve uncertainty, keep scope small, change only what goal needs, verify outcome.",
+         "Use this discipline for every substantial task. Before acting, establish requested outcome, current facts, any "
+         + "assumption that matters, smallest discriminating check, and success condition. Do not silently choose an "
+         + "interpretation when it changes target, mutation, or verification; use current evidence or ask one concise "
+         + "question. Keep solution simple: no speculative feature, single-use abstraction, extra configuration, broad "
+         + "cleanup, or parallel route without evidence. Keep changes surgical: every changed file, command, setting, or "
+         + "artifact must trace to current request; preserve unrelated behavior and report unrelated defects instead of "
+         + "changing them. For repair, reproduce or record baseline, make smallest change, then verify requested symptom. "
+         + "For diagnosis-only, stop after minimal current evidence proves cause; report evidence pack, do not repair. For "
+         + "multi-step work, keep brief internal phases with a check after each one; failed check means pivot, not scope creep."},
         {"evidence-report", "Close the task with evidence, not a story.",
          "Every claim needs a trace: command plus output, file path, session id, or UI state before/after. "
          + "If it fails, name the concrete blocker in one line plus the routes still open. Roll back changes "

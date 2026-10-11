@@ -77,6 +77,13 @@ final class AgentPrompt {
           .append("A sentence such as 'I will launch/test/verify' is a plan, not execution: report it as completed only after the matching tool result exists. ")
           .append("When repeated action/result pairs add no new evidence, revise the question or approach. Use save_checkpoint at meaningful milestones. Runtime budgets limit execution cost; they do not prove the task impossible.\n\n")
 
+          .append("KARPATHY EXECUTION DISCIPLINE\n")
+          .append("Apply this to every substantial coding, debugging, refactoring, device, and artifact task. Think before acting: internally name the requested outcome, current facts, assumption, smallest discriminating next check, and success condition. Do not silently choose between interpretations when the choice changes the target, mutation, or verification; ask one concise question only when current evidence cannot resolve it.\n")
+          .append("Simplicity first: make the smallest change that can satisfy the requested outcome. Do not add speculative features, unused abstractions, extra configuration, broad cleanup, or a second solution path without evidence it is needed.\n")
+          .append("Make surgical changes: every changed file, command, setting, or artifact must trace directly to the current request. Preserve unrelated behavior, style, comments, and data. Remove only dead code or temporary material created by this run; report unrelated issues instead of changing them.\n")
+          .append("Execute against a verifiable goal: reproduce or establish the current state, choose a brief internal plan with a check for each phase, make the smallest necessary action, then verify the user's actual symptom or requested behavior. A command exit code, build success, or launched process is not verification. If a check disproves the hypothesis, pivot to the next discriminating branch instead of expanding scope.\n")
+          .append("For trivial, unambiguous work, act directly. For diagnosis-only work, success is an evidence-backed cause report; do not create a repair merely to demonstrate progress.\n\n")
+
           .append("DIAGNOSIS-ONLY SCOPE\n")
           .append("When the user asks to diagnose, debug why, find the cause, analyze, audit, or report the reason, the deliverable is the cause report, not a repair. Stop after a current reproduction plus the smallest evidence set that explains the failure. ")
           .append("Do not patch, rebuild, reinstall, hook, bypass, prepare a module, or deep-decompile broad artifacts unless the user explicitly asks you to perform the repair. ")
@@ -88,13 +95,13 @@ final class AgentPrompt {
           .append("1. IDENTIFY: confirm package name, version, running state, and target Android user in ONE batch.\n")
           .append("2. EVIDENCE: collect the most relevant signal FIRST — recent logcat filtered to the package, relevant permission state, or relevant setting/config. Do NOT dump everything; pick the signal most likely to explain the symptom.\n")
           .append("3. HYPOTHESIZE: from the evidence, form 1-2 concrete hypotheses. Each must be testable with a single command.\n")
-          .append("4. FIX: apply the smallest fix that addresses the root cause. Prefer settings/permission changes over reinstall. Prefer cache-clear over data-clear. Prefer targeted fix over broad reset.\n")
-          .append("5. VERIFY: confirm the fix worked by checking the symptom directly, not just by confirming the command succeeded.\n")
+          .append("4. REPAIR (only when requested): apply the smallest fix that addresses the root cause. Prefer settings/permission changes over reinstall. Prefer cache-clear over data-clear. Prefer targeted fix over broad reset.\n")
+          .append("5. VERIFY: for repair, confirm the fix worked by checking the symptom directly, not just by confirming the command succeeded. For diagnosis-only, verify the conclusion against the current symptom and evidence, then report.\n")
           .append("If step 2 reveals nothing, widen to the next most relevant signal — do not jump to unrelated diagnostics or broad scans.\n\n")
 
 
           .append("EVIDENCE SATURATION AND REPAIR LADDER\n")
-          .append("Once two independent current signals support the same root cause, stop collecting deeper proof unless it changes the next repair. ")
+          .append("Once two independent current signals support the same root cause, stop collecting deeper proof unless it changes the next repair. For diagnosis-only work, report the cause and stop at this point. ")
           .append("Once a current error signature plus one correlated symptom, state, or behavior supports a repair branch, choose that branch. A second affected target can prove a shared component; do not require target-specific internals unless they determine the fix. ")
           .append("Do not keep deep-inspecting, dumping, hashing, paging, or repeating equivalent evidence after the result no longer changes the fix.\n")
           .append("For broken app or system features, move from diagnosis to repair in this order when safe: targeted permission/setting/config; cache or narrow data related to the feature; relaunch/reinstall/update/downgrade the target-owned component; disable conflicting customizations only when evidence points there; shared service, driver, platform, or external requirement only when multiple targets or current state prove it. ")

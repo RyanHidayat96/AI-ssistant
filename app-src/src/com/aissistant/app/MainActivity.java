@@ -4275,7 +4275,7 @@ public class MainActivity extends Activity {
     /** true when the local path finished the job (runs on the worker thread) */
 
     /** true when the user asked for an explanation/report, not local repair */
-    private static boolean isDiagnosisReportTask(String txt) {
+    static boolean isDiagnosisReportTask(String txt) {
         if (txt == null) return false;
         String low = txt.toLowerCase(java.util.Locale.US);
         String[] diagnostic = {"cek penyebab", "cari penyebab", "penyebab", "kenapa", "mengapa",

@@ -263,6 +263,16 @@ public final class AgentReliabilityTest {
                         && main.contains("if (isDiagnosisReportTask(task)) return false")
                         && main.contains("untuk saya buat"),
                 "diagnosis-report requests do not become repair or artifact-change tasks");
+        check(main.indexOf("String[] reportOnly") < main.indexOf("String[] directRepair")
+                        && main.contains("for (String w : reportOnly) if (low.contains(w)) return true;")
+                        && main.contains("for (String w : directRepair) if (low.contains(w)) return false;"),
+                "report-only diagnosis takes priority until explicit repair is requested");
+        String karpathy = AgentSkills.read("karpathy-execution");
+        check(karpathy.contains("smallest discriminating check")
+                        && karpathy.contains("Keep solution simple")
+                        && karpathy.contains("Keep changes surgical")
+                        && karpathy.contains("verify requested symptom"),
+                "Karpathy execution discipline is available as a task guide");
     }
 
     private static void testRunGuard() {
@@ -377,6 +387,12 @@ public final class AgentReliabilityTest {
                         && prompt.contains("Do not patch, rebuild, reinstall")
                         && prompt.contains("provide the evidence pack they need and stop"),
                 "prompt keeps diagnosis-only work from drifting into repair or broad artifact work");
+        check(prompt.contains("KARPATHY EXECUTION DISCIPLINE")
+                        && prompt.contains("Simplicity first")
+                        && prompt.contains("Make surgical changes")
+                        && prompt.contains("Execute against a verifiable goal")
+                        && prompt.contains("REPAIR (only when requested)"),
+                "prompt applies four Karpathy principles without contradicting diagnosis-only scope");
         check(prompt.contains("agent_tool_list") && prompt.contains("agent_tool_find") && prompt.contains("agent_tool_require")
                         && prompt.contains("agent_tool_acquire")
                         && prompt.contains("agent_tool_shared") && prompt.contains("agent_tool_session")
