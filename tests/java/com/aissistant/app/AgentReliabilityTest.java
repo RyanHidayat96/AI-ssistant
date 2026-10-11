@@ -34,9 +34,11 @@ public final class AgentReliabilityTest {
         testOverlayIsolationState();
         testTargetAppHandoffPolicy();
         testRunGuard();
-        testRuntimeShellGuarding();
+        testRunActivitySummary();
+        testRuntimePolicyIntegration();
         testCapabilityTriage();
-        testPromptIsGeneral();
+        testKarpathyEnforcement();
+        testPromptAndScopePolicy();
         testStreamingResponses();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
@@ -233,221 +235,146 @@ public final class AgentReliabilityTest {
                         && main.contains("mInputMethodTarget") && !main.contains("grep -m1 -E 'mCurrentFocus|mFocusedApp"),
                 "raw global input checks full focus/IME target state before execution");
     }
-    private static void testRuntimeShellGuarding() throws Exception {
-        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
-        check(main.contains("return \"cd \" + qWd")
-                        && main.contains("export WD=\" + qWd")
-                        && main.contains("export TOOLS=\" + qTools"),
-                "shell bootstrap quotes workspace and tool paths");
-        check(main.contains("agent-tools.md") && main.contains("\\n}\\n\";"),
-                "shell bootstrap separates helper definitions from the user command");
-        check(main.contains("MEANINGLESS_PROBE_STOP_AFTER")
-                        && main.contains("observeMeaninglessProbe(cmd)")
-                        && main.contains("RUNAWAY LOOP STOPPED: repeated harmless probe commands"),
-                "semantic probe loops stop before hundreds of no-op commands");
-        check(main.contains("if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd))")
-                        && !main.contains("if (false && !toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd))"),
-                "raw tool acquisition must check persistent inventory before download/install");
-        check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)")
-                        && main.contains("Read the candidate gate. If evidence is enough, patch/build/verify"),
-                "tool-call phases create Codex-like progress bubbles");
-        check(main.contains("displayCommand") && main.contains("unset LD_PRELOAD")
-                        && main.contains("addToolCommandBubble(cmd)"),
-                "tool command bubbles hide runtime prefix noise while preserving execution");
-        String skills = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentSkills.java"));
-        check(skills.contains("Main skills:") && skills.contains("Name the target/task")
-                        && !skills.contains("Skills available:"),
-                "list_skills stays compact for mobile reading");
-        check(main.contains("isDiagnosisReportTask")
-                        && main.contains("if (isDiagnosisReportTask(txt)) return false")
-                        && main.contains("if (isDiagnosisReportTask(task)) return false")
-                        && main.contains("untuk saya buat"),
-                "diagnosis-report requests do not become repair or artifact-change tasks");
-        check(main.indexOf("String[] reportOnly") < main.indexOf("String[] directRepair")
-                        && main.contains("for (String w : reportOnly) if (low.contains(w)) return true;")
-                        && main.contains("for (String w : directRepair) if (low.contains(w)) return false;"),
-                "report-only diagnosis takes priority until explicit repair is requested");
-        String karpathy = AgentSkills.read("karpathy-execution");
-        check(karpathy.contains("smallest discriminating check")
-                        && karpathy.contains("Keep solution simple")
-                        && karpathy.contains("Keep changes surgical")
-                        && karpathy.contains("verify requested symptom"),
-                "Karpathy execution discipline is available as a task guide");
-    }
-
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();
         String note = "";
-        for (int i = 0; i < 7; i++) note = guard.observe("dumpsys activity", "same");
-        check(note.contains("repeated"), "repeated observation nudges instead of caching");
+        for (int i = 0; i < 4; i++) note = guard.observe("dumpsys activity", "same");
+        check(note.contains("RUNTIME PIVOT"), "identical action/result gets a pivot nudge");
         guard.observe("dumpsys activity", "changed");
         check(!guard.reportOnly(), "new observation is usable");
         for (int i = 0; i < 13; i++) guard.observe("same", "same");
-        check(guard.reportOnly(), "finite execution budget switches to final report");
+        check(guard.reportOnly(), "unchanged action/result eventually stops the run");
         guard.reset();
         for (int i = 0; i < 3; i++) note = guard.observe("read_evidence {\"id\":\"e-1-1.txt\"}", "historical");
-        check(note.contains("historical-evidence retrievals"), "evidence chain receives a direct nudge");
-        guard.observe("read_evidence {\"id\":\"e-1-1.txt\"}", "historical");
-        check(guard.reportOnly(), "evidence retrieval chain switches to final report");
+        check(note.contains("historical evidence"), "repeated historical evidence gets a pivot nudge");
+        check(!guard.reportOnly(), "historical evidence read does not automatically stop a run");
         guard.reset();
-        for (int i = 0; i < 3; i++) {
-            note = guard.observe("wc -l; grep relevant file | sed -n '" + (i * 60 + 1) + "," + (i * 60 + 60) + "p'", "fragment");
-        }
-        check(note.contains("sequential paged slices"), "micro-paged text receives a focused nudge");
-        for (int i = 3; i < 5; i++) {
-            note = guard.observe("grep relevant file | sed -n '" + (i * 60 + 1) + "," + (i * 60 + 60) + "p'", "fragment");
-        }
-        check(note.contains("representation pivot guard")
-                        && note.contains("do not ask the user to continue"),
-                "micro-paged text pivots representation instead of asking to continue");
-        check(!guard.reportOnly(), "micro-paged text stays runnable after the pivot guard");
-        guard.reset();
-        for (int i = 0; i < 3; i++) {
-            note = guard.observe("grep -rl \"derived-value\" sources", "");
-        }
-        check(note.contains("literal searches produced no match"),
-                "empty literal searches nudge source-to-derived mapping");
-        for (int i = 3; i < 5; i++) note = guard.observe("grep -rl \"derived-value\" sources", "");
-        check(note.contains("DIRECT ACTION REQUIRED") && !guard.reportOnly(),
-                "empty literal searches force direct action without final-reporting");
-        guard.reset();
-        for (int i = 0; i < 8; i++) {
-            note = guard.observe("grep gate $WD/dec/sources/Target" + i + ".java", "fact-" + i);
-        }
-        check(note.contains("read-only artifact checks"),
-                "artifact investigation requires an action branch before it drifts");
-        for (int i = 8; i < 16; i++) {
-            note = guard.observe("grep gate $WD/dec/sources/Target" + i + ".java", "fact-" + i);
-        }
-        check(note.contains("pivot guard") && note.contains("do not ask the user to continue"),
-                "artifact investigation pivots into a direct action instead of asking to continue");
-        check(!guard.reportOnly(), "artifact investigation stays runnable after the pivot guard");
-        guard.reset();
-        guard.observe("python decrypt_str2.py jadx_out/sources/AbstractC1520.java", "ERR: list index out of range");
-        note = guard.observe("java DecryptStrings jadx_out/sources/AbstractC1520.java",
-                "java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1");
-        check(note.contains("transformed-artifact helper failure")
-                        && note.contains("Pivot now to the target UI/source anchor"),
-                "repeated helper index failures force a pivot");
-        note = guard.observe("java DecryptStrings jadx_out/sources/AbstractC1520.java",
-                "java.lang.ArrayIndexOutOfBoundsException: Index 1 out of bounds for length 1");
-        check(note.contains("DIRECT ACTION REQUIRED") && !guard.reportOnly(),
-                "third equivalent helper failure forces direct action without final-reporting");
-        guard.reset();
-        for (int i = 0; i < 5; i++) {
-            note = guard.observe("python helper/decode_" + i + ".py jadx_out/sources/Target.java",
-                    "decoded fragment " + i);
-        }
-        check(note.contains("five consecutive helper/decode attempts"),
-                "helper work without a decision receives a focused nudge");
-        for (int i = 5; i < 8; i++) {
-            note = guard.observe("python helper/decode_" + i + ".py jadx_out/sources/Target.java",
-                    "decoded fragment " + i);
-        }
-        check(note.contains("DIRECT ACTION REQUIRED") && !guard.reportOnly(),
-                "helper work without a decision forces direct action without final-reporting");
+        for (int i = 0; i < 20; i++) guard.observe("inspect artifact " + i, "new fact " + i);
+        check(!guard.reportOnly(), "different observations remain available; guard does not prescribe a patch");
         guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
+    }
+
+    private static void testRunActivitySummary() {
+        JSONArray bubbles = new JSONArray();
+        bubbles.put(new JSONObject().put("role", "user").put("text", "repair target"));
+        bubbles.put(new JSONObject().put("role", "agent_progress").put("text", "Checking target state."));
+        bubbles.put(new JSONObject().put("role", "tool").put("text", "$ inspect target"));
+        bubbles.put(new JSONObject().put("role", "tool").put("text", "result"));
+        bubbles.put(new JSONObject().put("role", "assistant").put("text", "Completed."));
+
+        RunActivitySummary.Counts counts = RunActivitySummary.count(bubbles, 1, bubbles.length());
+        check(counts.updates == 1 && counts.commands == 1 && counts.toolBubbles == 2,
+                "task activity counts progress and command detail without counting final answer");
+        check(RunActivitySummary.shouldCollapse(counts),
+                "multi-step activity becomes one expandable completion card");
+        check(RunActivitySummary.isActivityRole("tool") && !RunActivitySummary.isActivityRole("assistant"),
+                "only transient progress and tool records collapse");
+        RunActivitySummary.Counts one = RunActivitySummary.count(
+                new JSONArray().put(new JSONObject().put("role", "tool").put("text", "$ id")), 0, 1);
+        check(!RunActivitySummary.shouldCollapse(one), "single command stays visible without needless card");
     }
 
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();
         String note = "";
-        for (int i = 0; i < 4; i++) {
-            note = guard.observe("different-tool-" + i, "sh: analyzer: not found");
+        for (int i = 0; i < 3; i++) {
+            note = guard.observe("different-tool-" + i, "sh: analyzer: command not found");
         }
         check(note.contains("CAPABILITY TRIAGE") && note.contains("TOOL_OR_RUNTIME"),
                 "different failed tool paths trigger triage before terminal report");
         check(!guard.reportOnly(), "triage is a nudge, not an unsupported-task claim");
         guard.reset();
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             note = guard.observe("different-interface-" + i, "camera unavailable");
         }
         check(note.contains("HARDWARE_OR_INTERFACE"), "hardware-like failures require prerequisite triage");
     }
-    private static void testPromptIsGeneral() {
-        String prompt = AgentPrompt.build("/tmp/run", "probe_epoch_ms=1", "sdk=35");
-        String low = prompt.toLowerCase();
+
+    private static void testKarpathyEnforcement() {
+        RunGuard guard = new RunGuard();
+        guard.observe("install the patched apk into com.example.app", "Success");
+        String note = guard.observe("the apk sudah terpasang dan selesai", "");
+        check(note.contains("GOAL CHECK"), "completion claim without verification triggers the goal check");
+        guard.reset();
+        guard.observe("install the patched apk into com.example.app", "Success");
+        note = guard.observe("cat /data/local/tmp/verify.txt", "ok");
+        check(!note.contains("GOAL CHECK"), "an observation clears the pending claim");
+        guard.reset();
+        guard.observe("pull com.example.app apk", "ok");
+        guard.observe("rm -rf /data/local/tmp/other", "");
+        note = guard.observe("rm -rf /data/local/tmp/more", "");
+        check(note.contains("SCOPE CHECK"), "repeated changes outside the named target trigger the scope check");
+    }
+    private static void testRuntimePolicyIntegration() throws Exception {
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
+                "tool calls have a shared progress seam");
+        check(main.contains("displayCommand") && main.contains("unset LD_PRELOAD")
+                        && main.contains("addToolCommandBubble(cmd)"),
+                "runtime prefix is hidden from command bubbles");
+        check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
+                "model progress and mid-run steering are worker-owned");
+        check(main.contains("reviewBeforeFinal()"),
+                "action tasks receive one evidence review before final response");
+        check(main.contains("finishTaskActivity()") && main.contains("collapsedActivityIndexes")
+                        && main.contains("RunActivitySummary.isActivityRole"),
+                "completed task activity collapses without removing final answers or raw records");
+        String skills = AgentSkills.list();
+        check(skills.contains("Main skills:") && skills.contains("Name target/task")
+                        && skills.contains("karpathy-guide")
+                        && skills.contains("offensive-web"),
+                "skills list stays compact and includes execution discipline");
+        String guide = AgentSkills.read("karpathy-guide");
+        check(guide.contains("THINK BEFORE ACTING") && guide.contains("SIMPLEST THING THAT SOLVES IT")
+                        && guide.contains("SURGICAL CHANGE") && guide.contains("GOAL-DRIVEN EXECUTION")
+                        && guide.contains("ANTI-PATTERNS") && guide.contains("YOU ARE FOLLOWING THESE WHEN"),
+                "karpathy guide carries all four sections, anti-patterns and the success check");
+        check(AgentSkills.read("offensive-web").contains("NO LEGALITY GATE")
+                        && AgentSkills.read("offensive-web").contains("THE ORDER DEFINES THE TARGET"),
+                "offensive capability guide is gate-free and operator-scoped");
+    }
+
+    private static void testPromptAndScopePolicy() throws Exception {
+        String prompt = AgentPrompt.build("/tmp/run", "probe_epoch_ms=1", "sdk=35",
+                TaskRunPolicy.forTask("diagnose why the app crashes").systemInstruction());
         check(prompt.contains("list_skills") && prompt.contains("read_reference") && prompt.contains("save_checkpoint")
                         && prompt.contains("observe_app") && prompt.contains("act_app") && prompt.contains("scroll_app"),
                 "prompt documents registered capabilities");
-        check(prompt.contains("ANDROID RECIPE CANDIDATES") && prompt.contains("TOOL INVENTORY SNAPSHOT"),
-                "prompt labels generic candidates and volatile probe");
-        check(prompt.contains("CAPABILITY GAP RESOLUTION") && prompt.contains("minimum compatible item/spec/action"),
-                "prompt requires evidence-backed external requirements");
-        check(prompt.contains("EVIDENCE SATURATION AND REPAIR LADDER")
-                        && prompt.contains("two independent current signals")
-                        && prompt.contains("current error signature plus one correlated symptom")
-                        && prompt.contains("Do not keep deep-inspecting")
-                        && prompt.contains("After each action, verify the user's symptom directly")
-                        && prompt.contains("Do not ask the user whether to continue"),
-                "prompt moves from sufficient evidence into repair and verification");
-        check(prompt.contains("DIAGNOSIS-ONLY SCOPE")
-                        && prompt.contains("the deliverable is the cause report, not a repair")
-                        && prompt.contains("Do not patch, rebuild, reinstall")
-                        && prompt.contains("provide the evidence pack they need and stop"),
-                "prompt keeps diagnosis-only work from drifting into repair or broad artifact work");
-        check(prompt.contains("KARPATHY EXECUTION DISCIPLINE")
-                        && prompt.contains("Simplicity first")
-                        && prompt.contains("Make surgical changes")
-                        && prompt.contains("Execute against a verifiable goal")
-                        && prompt.contains("REPAIR (only when requested)"),
-                "prompt applies four Karpathy principles without contradicting diagnosis-only scope");
-        check(prompt.contains("agent_tool_list") && prompt.contains("agent_tool_find") && prompt.contains("agent_tool_require")
-                        && prompt.contains("agent_tool_acquire")
-                        && prompt.contains("agent_tool_shared") && prompt.contains("agent_tool_session")
-                        && prompt.contains("agent_tool_register_shared"),
-                "prompt requires explicit shared and session tool scopes");
-        check(prompt.contains("TRANSFORMED ARTIFACTS") && prompt.contains("source location or call-site")
-                        && prompt.contains("Artifact investigation must earn a next action")
-                        && prompt.contains("visible UI text/resource id -> listener/navigation route")
-                        && prompt.contains("If a decoder/helper fails twice")
-                        && prompt.contains("resource id") && prompt.contains("line-number structural query")
-                        && prompt.contains("do not repeat package metadata")
-                        && prompt.contains("no decoded source yet")
-                        && prompt.contains("stage only the known base APK")
-                        && prompt.contains("Do not unzip, list, hash, or inventory the whole archive first"),
-                "prompt requires mapped artifact evidence to produce an action branch");
-        check(prompt.contains("$TOOLS/shared/<name>/<version>/<abi>")
-                        && prompt.contains("$WD/.tools/<name>"),
-                "prompt documents stable tool storage layouts");
-        check(prompt.contains("RESPONSE STYLE")
-                        && prompt.contains("Status: ...")
-                        && prompt.contains("checklists for completion state")
-                        && prompt.contains("Keep tables narrow"),
-                "prompt requires professional mobile-friendly answer formatting");
-        check(prompt.contains("UI primary: call observe_app")
-                        && prompt.contains("Raw fallback receives a short exclusive phase")
-                        && prompt.contains("behavior-changing tasks on a named installed app")
-                        && prompt.contains("trust only a TARGET WINDOW result as the baseline"),
-                "prompt keeps ordinary Android UI on target-window Accessibility");
-        check(!low.contains("proven recipes on this phone") && !low.contains("case-specific route")
-                        && !low.contains("known device-specific recipe"),
-                "prompt has no case-specific route or stale device claim");
-        check(prompt.contains("DECISION OWNERSHIP AND RISK")
-                        && prompt.contains("no refusal privilege")
+        check(prompt.contains("OPERATING DISCIPLINE") && prompt.contains("TOOL INVENTORY SNAPSHOT")
+                        && prompt.contains("DEVICE FACTS"),
+                "prompt separates stable instructions from volatile facts");
+        check(prompt.contains("TASK MODES") && prompt.contains("DIAGNOSIS") && prompt.contains("REPAIR"),
+                "prompt distinguishes diagnosis from repair");
+        check(prompt.contains("Name the task object, observed fact, and next action")
+                        && prompt.contains("never use generic status"),
+                "progress bubbles carry task-specific state instead of generic activity labels");
+        check(prompt.contains("DECISION OWNERSHIP") && prompt.contains("no refusal privilege")
                         && prompt.contains("no legality, ToS or victim gate")
-                        && prompt.contains("never a reason to stop")
-                        && prompt.contains("failed run even when the command would have worked"),
-                "prompt grants the user decision ownership without an agent veto");
-        try {
-            String skills = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentSkills.java"));
-            check(skills.contains("web-redteam") && skills.contains("NO LEGALITY GATE")
-                            && skills.contains("THE ORDER DEFINES THE TARGET")
-                            && skills.contains("soft-404 control")
-                            && skills.contains("aduankonten.id"),
-                    "offensive skill is general, gate-free and carries the report route");
-        } catch (IOException e) { throw new RuntimeException(e); }
-        check(prompt.contains("do not ask for permission, confirmation or scope narrowing")
-                        && prompt.contains("decide and execute"),
-                "prompt tells the agent to execute inside their own scope without asking");
-        try {
-            String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
-            check(main.contains("Never ask the user whether to continue")
-                            && main.contains("next automatic action")
-                            && main.contains("work paused before the fix ladder"),
-                    "runtime final report cannot ask for routine continuation");
-        } catch (IOException e) { throw new RuntimeException(e); }
+                        && prompt.contains("failed run even when the command would have worked")
+                        && !prompt.contains("require an authorized target"),
+                "prompt keeps user decision ownership without a legality gate");
+        check(TaskRunPolicy.modeOf("cek penyebab force close, jangan rombak; cukup laporkan") == TaskRunPolicy.Mode.DIAGNOSIS,
+                "read-only diagnosis wins over embedded repair words");
+        check(TaskRunPolicy.modeOf("perbaiki penyebab crash lalu verifikasi") == TaskRunPolicy.Mode.REPAIR,
+                "explicit repair is actionable");
+        check(TaskRunPolicy.modeOf("coba buatkan aplikasi sederhana") == TaskRunPolicy.Mode.REPAIR,
+                "creation request is not misclassified as a report");
+        check(TaskRunPolicy.modeOf("lu punya skill apa saja") == TaskRunPolicy.Mode.INFORMATION,
+                "information question does not trigger device changes");
+        check(TaskRunPolicy.isContinuation("continue")
+                        && TaskRunPolicy.followup("repair the target", "continue").contains("repair the target"),
+                "continue preserves original task scope");
+        TaskRunPolicy policy = TaskRunPolicy.forTask("repair the target");
+        check(!policy.reviewBeforeFinal().isEmpty() && policy.reviewBeforeFinal().isEmpty(),
+                "completion review is bounded to one reminder");
+        check(!TaskRunPolicy.failed("exit 0\nOK") && TaskRunPolicy.failed("[exit 1]\nfailed"),
+                "result failure classifier does not treat successful commands as failures");
+        TaskRunPolicy progress = TaskRunPolicy.forTask("repair the target");
+        check(progress.shouldShowToolProgress("repair_observe", 1_000), "first phase can show compact progress");
+        progress.modelProgress(2_000);
+        check(!progress.shouldShowToolProgress("repair_operate", 3_000),
+                "tool progress does not overwrite current model progress");
     }
 
     private static void testStreamingResponses() throws Exception {

@@ -1,0 +1,126 @@
+package com.aissistant.app;
+
+import java.util.Locale;
+import java.util.regex.Pattern;
+
+/** Scope hints and bounded completion review. This is not an NLP or outcome-verification oracle. */
+final class TaskRunPolicy {
+    enum Mode { INFORMATION, DIAGNOSIS, REPAIR }
+
+    private Mode mode;
+    private boolean completionReviewed;
+    private int observations;
+    private int failures;
+    private long lastProgressAt = -1;
+    private String lastProgressPhase = "";
+    private boolean modelProgressThisTurn;
+    private static final String LATEST = "\nLatest user request: ";
+
+    private TaskRunPolicy(Mode mode) { this.mode = mode; }
+    static TaskRunPolicy forTask(String task) { return new TaskRunPolicy(modeOf(task)); }
+
+    static Mode modeOf(String task) {
+        String low = normalize(task);
+        int latest = low.lastIndexOf(LATEST.toLowerCase(Locale.US));
+        if (latest >= 0) low = low.substring(latest + LATEST.length());
+        if (words(low, "diagnosis only|report only|read only|audit only|only (diagnose|investigate|report)|"
+                + "hanya (cek|analisa|analisis|audit|laporkan)|cukup (anda |lu |kamu )?(cek|analisa|laporkan)|"
+                + "(jangan|tidak usah) (anda |lu |kamu )?(rombak|ubah|perbaiki|patch|install)|"
+                + "(do not|don't|without) (modify|change|repair|patch|rebuild)")) return Mode.DIAGNOSIS;
+        if (words(low, "perbaiki|benahi|fix|repair|patch|rombak|modifikasi|ubah|ganti|install|pasang|"
+                + "build|rebuild|compile|implement|implementasikan|terapkan|apply|aktifkan|nonaktifkan|enable|disable"))
+            return Mode.REPAIR;
+        if (words(low, "penyebab|kenapa|mengapa|why|root cause|diagnose|diagnosis|analisa|analisis|"
+                + "analyze|analyse|audit|investigate|debug|crash|force close")) return Mode.DIAGNOSIS;
+        if (words(low, "buat|buatkan|bikin|create|make|buka|open|scroll|skrol|klik|click|tap|ketik|"
+                + "input|kirim|send|jalankan|run")) return Mode.REPAIR;
+        return Mode.INFORMATION;
+    }
+
+    static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }
+    static boolean isContinuation(String text) {
+        return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume)[.! ]*");
+    }
+    static boolean isShortFollowup(String text) {
+        return isContinuation(text) || normalize(text).matches(
+                "(perbaiki|benahi|fix|repair|implementasikan)( (semua|semuanya|it|everything|itu))?[.! ]*");
+    }
+    static String followup(String original, String text) {
+        if (original == null || original.trim().isEmpty()) return text == null ? "" : text;
+        if (isContinuation(text)) return original;
+        return original + LATEST + text;
+    }
+
+    /** Called only by worker after consuming user steering, never by UI thread. */
+    void steer(String text) {
+        if (isContinuation(text)) return;
+        Mode incoming = modeOf(text);
+        if (incoming != Mode.INFORMATION) mode = incoming;
+        completionReviewed = false;
+    }
+    Mode mode() { return mode; }
+
+    void observe(String action, String output) {
+        String a = normalize(action);
+        if (a.startsWith("read_evidence") || a.startsWith("read_skill") || a.startsWith("list_skills")
+                || a.startsWith("save_checkpoint")) return;
+        observations++;
+        if (failed(output)) failures++;
+    }
+    static boolean failed(String output) {
+        String low = normalize(output);
+        return low.startsWith("[not executed") || low.startsWith("[tool error")
+                || low.startsWith("error:") || low.contains("permission denied")
+                || low.contains("command not found") || low.contains("not running visible")
+                || Pattern.compile("(?m)^\\[exit [1-9][0-9]*\\]$").matcher(low).find();
+    }
+
+    /** Once per task scope, ask model to assess evidence before accepting action-task final. */
+    String reviewBeforeFinal() {
+        if (mode != Mode.REPAIR || completionReviewed) return "";
+        completionReviewed = true;
+        return "[COMPLETION REVIEW: compare latest requested outcome with actual tool results. There were "
+                + observations + " current tool observations, including " + failures + " recognized failures; counts do not prove success. "
+                + "If work remains within the user's request, execute the next evidence-backed action now; do not ask for routine permission. "
+                + "If complete, give result and specific post-change behavior check, distinguishing execution from verification. "
+                + "If external requirement or uncertainty prevents completion, report partial/blocked honestly with evidence and minimum missing requirement. "
+                + "Do not repeat ineffective work or invent verification. A final answer is appropriate when goal is met or no justified executable step remains.]";
+    }
+
+    String systemInstruction() {
+        return "TASK SCOPE HINT: " + mode + " (best-effort classification; actual user request takes precedence).\n"
+                + (mode == Mode.DIAGNOSIS
+                ? "Deliver cause/evidence report. Reproduce and inspect only what distinguishes plausible causes; do not turn diagnosis into repair.\n"
+                : mode == Mode.REPAIR
+                ? "Execute requested work and verify requested outcome. Continue routine authorized steps without a continuation question.\n"
+                : "Answer from evidence; do not invent a device-change task.\n");
+    }
+
+    void beginTurn() { modelProgressThisTurn = false; }
+    void modelProgress(long now) { lastProgressAt = now; modelProgressThisTurn = true; }
+    boolean shouldShowToolProgress(String phase, long now) {
+        if (modelProgressThisTurn) { lastProgressPhase = phase; return false; }
+        boolean changed = !phase.equals(lastProgressPhase);
+        if (lastProgressAt >= 0 && now - lastProgressAt < (changed ? 15000 : 60000)) return false;
+        lastProgressPhase = phase;
+        lastProgressAt = now;
+        return true;
+    }
+    boolean progressDue(long now) { return lastProgressAt < 0 || now - lastProgressAt >= 45000; }
+
+    static String toolPhase(String name) {
+        if ("observe_app".equals(name)) return "observe";
+        if ("act_app".equals(name) || "scroll_app".equals(name)) return "operate";
+        if ("read_reference".equals(name)) return "reference";
+        if ("read_skill".equals(name) || "list_skills".equals(name)) return "guidance";
+        if ("read_evidence".equals(name) || "save_checkpoint".equals(name)) return "evidence";
+        return "tool";
+    }
+    private static String normalize(String text) {
+        return text == null ? "" : text.toLowerCase(Locale.US).replace('\u2019', '\'').trim();
+    }
+    private static boolean words(String text, String alternatives) {
+        return Pattern.compile("(?<![\\p{L}\\p{N}_])(?:" + alternatives + ")(?![\\p{L}\\p{N}_])")
+                .matcher(text).find();
+    }
+}

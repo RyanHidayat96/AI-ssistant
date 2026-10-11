@@ -204,11 +204,18 @@ public class MainActivity extends Activity {
     /** a whole-filesystem scan gets exactly one warning per run */
     private volatile boolean deepScanWarned = false;
     private volatile boolean stuckRun = false;   // guard tripped: think at max for the rest of the run
-    private static final String ROLE_AGENT_PROGRESS = "agent_progress";
+    private static final String ROLE_AGENT_PROGRESS = RunActivitySummary.ROLE_PROGRESS;
+    private static final String ROLE_RUN_ACTIVITY = RunActivitySummary.ROLE_SUMMARY;
     private String lastAutoProgressPhase = "";
+
+    /** Bubbles created after the latest user task and before its completion card. */
+    private int runActivityStart = -1;
+    private boolean runActivityClosed;
 
     /** tool runs the user expanded in the transcript: keys are "sessionId:firstBubbleIndex" */
     private final java.util.Set<String> expandedGroups = new java.util.HashSet<>();
+    /** Completion cards the user expanded back into their raw progress and tool records. */
+    private final java.util.Set<String> expandedRunActivity = new java.util.HashSet<>();
     /** Sticky collapse control for the expanded command group currently under the viewport. */
     private TextView groupChip;
 
@@ -294,6 +301,8 @@ public class MainActivity extends Activity {
     private String lastCmdSeen = "";
     /** the text of the run in flight - kept after the fast path hands over, so the guard can classify it */
     private String runTaskText;
+    /** Current task contract; shared by prompt, progress UI, guard and final verification. */
+    private volatile TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("");
     /** Target UI baselines collected in this run; static artifact work must follow one when relevant. */
     private final java.util.Set<String> observedTargetUi = new java.util.HashSet<String>();
     /** Resource ids seen in the target UI; source investigation starts from these rather than broad scans. */
@@ -1914,7 +1923,7 @@ public class MainActivity extends Activity {
                 JSONObject o = b.optJSONObject(i);
                 if (o == null) continue;
                 snap.add(new Object[]{o.optString("role", "note"), o.optString("text", ""),
-                        o.optLong("t", 0), Integer.valueOf(i) });
+                        o.optLong("t", 0), Integer.valueOf(i), o });
             }
         }
 
@@ -1946,14 +1955,24 @@ public class MainActivity extends Activity {
                     && "tool".equals((String) snap.get(renderFrom - 1)[0])) renderFrom--;
             while (renderTo < total && "tool".equals((String) snap.get(renderTo - 1)[0])
                     && "tool".equals((String) snap.get(renderTo)[0])) renderTo++;
+            java.util.Set<Integer> collapsedActivity = collapsedActivityIndexes(snap, renderFrom, renderTo);
             String prev = null;
             for (int i = renderFrom; i < renderTo; i++) {
                 Object[] m = snap.get(i);
                 String role = (String) m[0];
+                int bubbleIndex = ((Integer) m[3]).intValue();
+                if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
+                if (ROLE_RUN_ACTIVITY.equals(role)) {
+                    addRunActivityCard((JSONObject) m[4], bubbleIndex);
+                    tagLastTranscriptRow(bubbleIndex);
+                    prev = role;
+                    continue;
+                }
                 if ("tool".equals(role)) {
                     int j = i;
-                    while (j < renderTo && "tool".equals((String) snap.get(j)[0])) j++;
-                    final int start = ((Integer) snap.get(i)[3]).intValue();
+                    while (j < renderTo && "tool".equals((String) snap.get(j)[0])
+                            && !collapsedActivity.contains((Integer) snap.get(j)[3])) j++;
+                    final int start = bubbleIndex;
                     final int count = j - i;
                     final String key = cur.optString("id", "") + ":" + start;
                     boolean open = expandedGroups.contains(key) && count <= GROUP_RENDER_MAX;
@@ -1961,9 +1980,9 @@ public class MainActivity extends Activity {
                     tagTranscriptRow(hidx, start);
                     if (open) {
                         for (int k = i; k < j; k++) {
-                            int bubbleIndex = ((Integer) snap.get(k)[3]).intValue();
-                            addBubbleView("tool", (String) snap.get(k)[1], (Long) snap.get(k)[2], "tool", bubbleIndex);
-                            tagLastTranscriptRow(bubbleIndex);
+                            int innerIndex = ((Integer) snap.get(k)[3]).intValue();
+                            addBubbleView("tool", (String) snap.get(k)[1], (Long) snap.get(k)[2], "tool", innerIndex);
+                            tagLastTranscriptRow(innerIndex);
                         }
                     }
                     groupKeys.add(key);
@@ -1977,7 +1996,6 @@ public class MainActivity extends Activity {
                     prev = role;
                     continue;
                 }
-                int bubbleIndex = ((Integer) m[3]).intValue();
                 addBubbleView(role, (String) m[1], (Long) m[2], prev, bubbleIndex);
                 tagLastTranscriptRow(bubbleIndex);
                 prev = role;
@@ -2118,6 +2136,66 @@ public class MainActivity extends Activity {
             return true;
         }
         return false;
+    }
+
+    /** Hide only transient records covered by a visible, still-collapsed completion card. */
+    private java.util.Set<Integer> collapsedActivityIndexes(ArrayList<Object[]> snap, int from, int to) {
+        java.util.Set<Integer> hidden = new java.util.HashSet<>();
+        for (int i = from; i < to && i < snap.size(); i++) {
+            Object[] item = snap.get(i);
+            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
+            int summaryIndex = ((Integer) item[3]).intValue();
+            if (expandedRunActivity.contains(activitySummaryKey(summaryIndex))) continue;
+            JSONObject summary = (JSONObject) item[4];
+            int start = Math.max(0, summary.optInt("from", -1));
+            int end = Math.max(start, summary.optInt("to", start));
+            for (Object[] candidate : snap) {
+                int index = ((Integer) candidate[3]).intValue();
+                if (index < start || index >= end) continue;
+                if (RunActivitySummary.isActivityRole((String) candidate[0])) hidden.add(Integer.valueOf(index));
+            }
+        }
+        return hidden;
+    }
+
+    private String activitySummaryKey(int bubbleIndex) {
+        return cur.optString("id", "") + ":activity:" + bubbleIndex;
+    }
+
+    /** One calm completion card replaces noisy live progress; raw records remain one tap away. */
+    private void addRunActivityCard(final JSONObject summary, final int bubbleIndex) {
+        final String key = activitySummaryKey(bubbleIndex);
+        final boolean open = expandedRunActivity.contains(key);
+        final int updates = Math.max(0, summary.optInt("updates", 0));
+        final int commands = Math.max(0, summary.optInt("commands", 0));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(ripple(TOOL_BG, LINE, 14));
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        TextView title = tv(13, FG, Typeface.BOLD);
+        title.setText(uiText(R.string.chat_task_activity_title));
+        card.addView(title);
+
+        TextView detail = tv(12, MUTED, Typeface.NORMAL);
+        String action = uiText(open ? R.string.chat_action_hide_details : R.string.chat_action_show_details);
+        detail.setText(uiText(R.string.chat_task_activity_detail, updates, commands, action));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.setMargins(0, dp(3), 0, 0);
+        card.addView(detail, dlp);
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (open) expandedRunActivity.remove(key); else expandedRunActivity.add(key);
+                renderTranscript();
+            }
+        });
+        setButtonA11y(card, uiText(open ? R.string.a11y_hide_task_activity : R.string.a11y_show_task_activity,
+                updates, commands));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(12), 0, 0);
+        chatLog.addView(card, lp);
     }
 
     private void addBubbleView(String role, String text, long t, String prevRole, final int bubbleIndex) {
@@ -3633,6 +3711,9 @@ public class MainActivity extends Activity {
         allowInChat.clear();
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         expandedGroups.clear();
+        expandedRunActivity.clear();
+        runActivityStart = -1;
+        runActivityClosed = false;
         renderFrom = Integer.MAX_VALUE;
         renderTo = Integer.MAX_VALUE;
         chatAtBottom = true;
@@ -3650,6 +3731,10 @@ public class MainActivity extends Activity {
     }
 
     private void addBubble(String role, String text) {
+        addBubble(role, text, null);
+    }
+
+    private void addBubble(String role, String text, JSONObject metadata) {
         try {
             OverlayHub.line(mirrorLine(role, text));
             OverlayHub.setBusy(busy);
@@ -3660,6 +3745,13 @@ public class MainActivity extends Activity {
                 o.put("role", role);
                 o.put("text", text == null ? "" : text);
                 o.put("t", System.currentTimeMillis());
+                if (metadata != null) {
+                    java.util.Iterator<String> keys = metadata.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        o.put(key, metadata.opt(key));
+                    }
+                }
                 bubblesOf(cur).put(o);
                 if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), o);
             } catch (Throwable ignored) { }
@@ -3673,44 +3765,61 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** New task starts immediately after its user bubble, so the prompt and final answer stay visible. */
+    private void beginTaskActivity() {
+        runActivityStart = bubbleCount();
+        runActivityClosed = false;
+    }
+
+    /** Persist a compact card only after the run becomes terminal; no evidence is deleted or altered. */
+    private void finishTaskActivity() {
+        if (runActivityClosed) return;
+        runActivityClosed = true;
+        final int start = runActivityStart;
+        runActivityStart = -1;
+        if (start < 0) return;
+        RunActivitySummary.Counts counts;
+        int end;
+        synchronized (lock) {
+            JSONArray bubbles = bubblesOf(cur);
+            end = bubbles.length();
+            counts = RunActivitySummary.count(bubbles, start, end);
+        }
+        if (!RunActivitySummary.shouldCollapse(counts)) return;
+        try {
+            JSONObject metadata = new JSONObject();
+            metadata.put("from", start);
+            metadata.put("to", end);
+            metadata.put("updates", counts.updates);
+            metadata.put("commands", counts.commands);
+            addBubble(ROLE_RUN_ACTIVITY, "", metadata);
+        } catch (Throwable ignored) { }
+    }
+
     /** Codex-like progress: one compact agent bubble is updated during tool work, not duplicated. */
     private void updateAutoProgress(String phase, String text) {
         if (phase == null || phase.trim().isEmpty()) return;
+        if (!taskPolicy.shouldShowToolProgress(phase, System.currentTimeMillis())) return;
         if (phase.equals(lastAutoProgressPhase)) return;
         lastAutoProgressPhase = phase;
-        updateAgentProgress(text);
+        updateAgentProgress(text, false);
     }
 
-    private static String progressPhaseForTool(String name, JSONObject args) {
+    private String progressPhaseForTool(String name, JSONObject args) {
         if (name == null) return "";
-        if ("run_shell".equals(name)) return progressPhaseForCommand(args == null ? "" : args.optString("command", ""));
-        if ("observe_app".equals(name)) return "ui_observe|Operate the target app. Read the target screen, then choose the smallest action.";
-        if ("act_app".equals(name) || "scroll_app".equals(name)) return "ui_action|Operate the target app. After the action, verify the target screen.";
-        if ("read_skill".equals(name)) return "skill|Select the task guide. Continue execution instead of asking again.";
-        if ("read_reference".equals(name)) return "reference|Check supporting reference. Decide from evidence.";
-        return "";
+        String action = "run_shell".equals(name) && args != null
+                ? args.optString("command", "") : name;
+        return taskPolicy.mode().name().toLowerCase(Locale.US) + "_"
+                + TaskRunPolicy.toolPhase(name) + "|" + toolProgressText(name);
     }
 
-    private static String progressPhaseForCommand(String command) {
-        if (command == null) return "";
-        String low = command.toLowerCase(Locale.ENGLISH);
-        if (low.matches("(?s).*(\\bpm\\s+(path|list)|dumpsys\\s+package|cmd\\s+package).*"))
-            return "target_identity|Check the target and artifact location. Continue through the smallest route.";
-        if (low.matches("(?s).*\\b(cp|pull)\\b.*\\.apk.*") || low.contains("base.apk"))
-            return "stage_artifact|Stage the target artifact. Continue with focused decode or patch.";
-        if (low.matches("(?s).*\\b(jadx|apktool|baksmali|smali|aapt2|unzip)\\b.*") && (low.contains(".dex") || low.contains(".apk") || low.contains("-d") || low.contains(" xmltree")))
-            return "materialize_source|Materialize source or DEX. Continue to the specific gate.";
-        if (low.matches("(?s).*\\b(grep|rg|sed|awk|cat|strings|find|readelf|objdump|xxd|hexdump)\\b.*") && (low.contains("jadx-out") || low.contains("/sources") || low.contains(".smali") || low.contains(".java") || low.contains("classes.dex")))
-            return "inspect_candidate|Read the candidate gate. If evidence is enough, patch/build/verify.";
-        if (low.matches("(?s).*\\b(sed\\s+-i|perl\\s+-pi|python[0-9]*\\b.*patch|tee\\b|cat\\s+>|apktool\\s+b|smali\\s+assemble|zipalign|apksigner|jarsigner)\\b.*"))
-            return "apply_change|Apply the smallest change. Continue to build and verify.";
-        if (low.matches("(?s).*\\b(pm\\s+install|install\\s+-r|cmd\\s+package\\s+install)\\b.*"))
-            return "install_verify|Install the built artifact. Continue by opening the target and verifying.";
-        if (low.matches("(?s).*\\b(am\\s+start|monkey|logcat)\\b.*"))
-            return "runtime_verify|Verify target behavior from UI or logs.";
-        if (low.matches("(?s).*\\b(agent_tool_acquire|pkg\\s+install|apt\\s+install|pip[0-9]*\\s+install|npm\\s+install|curl|wget)\\b.*"))
-            return "tool_setup|Prepare the missing tool. Test it once, then return to the task.";
-        return "shell_work|Run a focused check. Each new fact must decide the next action.";
+    private String toolProgressText(String name) {
+        if ("observe_app".equals(name)) return "Observing target state before choosing the next action.";
+        if ("act_app".equals(name) || "scroll_app".equals(name)) return "Operating target app; next state will be checked.";
+        if ("read_reference".equals(name)) return "Checking a relevant reference before deciding the next step.";
+        if ("read_skill".equals(name) || "list_skills".equals(name)) return "Selecting only task-relevant guidance.";
+        if ("read_evidence".equals(name) || "save_checkpoint".equals(name)) return "Using recorded evidence to keep the task grounded.";
+        return "Running a focused tool step and checking its result.";
     }
 
     private void updateToolProgress(String name, JSONObject args) {
@@ -3738,8 +3847,14 @@ public class MainActivity extends Activity {
     }
 
     private void updateAgentProgress(final String text) {
+        updateAgentProgress(text, true);
+    }
+
+    /** Model updates take precedence over generated status text; generated text must not masquerade as model progress. */
+    private void updateAgentProgress(final String text, boolean fromModel) {
         final String shown = text == null ? "" : text.trim();
         if (shown.isEmpty()) return;
+        if (fromModel) taskPolicy.modelProgress(System.currentTimeMillis());
         try {
             OverlayHub.setStatus(firstLine(shown));
             OverlayHub.setBusy(busy);
@@ -3922,6 +4037,7 @@ public class MainActivity extends Activity {
         analysisWarned.clear();
         idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
         runGuard.reset();
+        resetTaskRunPolicy(runTaskText);
         OverlayHub.resetStop();      // keep the transcript: the panel mirrors the real chat
         runStartMs = System.currentTimeMillis();
         loopBroken = false; reportOnly = false; deepScanWarned = false;
@@ -3941,6 +4057,7 @@ public class MainActivity extends Activity {
 
     /** live assistant bubble while the model streams; the stored bubble replaces it on render */
     private void streamUpdate(final String contentText, final String reasoning) {
+        taskPolicy.modelProgress(System.currentTimeMillis());
         ui.post(new Runnable() {
             @Override public void run() {
                 if (chatLog == null) return;
@@ -4016,6 +4133,7 @@ public class MainActivity extends Activity {
             if (attachBar != null) attachBar.setVisibility(View.GONE);
         }
         addBubble("user", text);
+        beginTaskActivity();
         lastPrompt = text;
         fastPathText = text;      // the hybrid router gets first shot inside the worker
         runTaskText = text;       // kept for the whole run: the guard reads it to tell analysis from action
@@ -4056,6 +4174,7 @@ public class MainActivity extends Activity {
         analysisWarned.clear();
         idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
         runGuard.reset();
+        resetTaskRunPolicy(runTaskText);
         OverlayHub.resetStop();      // keep the transcript: the panel mirrors the real chat
         runStartMs = System.currentTimeMillis();
         loopBroken = false; reportOnly = false; deepScanWarned = false;
@@ -4167,6 +4286,7 @@ public class MainActivity extends Activity {
 
     /** one transcript line the way the app shows it: real bubbles only, so the panel matches */
     private static String mirrorLine(String role, String text) {
+        if (ROLE_RUN_ACTIVITY.equals(role)) return "";
         if (text == null) return "";
         String t = text.trim();
         if (t.isEmpty()) return "";
@@ -4274,41 +4394,19 @@ public class MainActivity extends Activity {
 
     /** true when the local path finished the job (runs on the worker thread) */
 
-    /** true when the user asked for an explanation/report, not local repair */
+    /** true when the task requests an evidence report instead of local repair */
     static boolean isDiagnosisReportTask(String txt) {
-        if (txt == null) return false;
-        String low = txt.toLowerCase(java.util.Locale.US);
-        String[] diagnostic = {"cek penyebab", "cari penyebab", "penyebab", "kenapa", "mengapa",
-                "why", "root cause", "cause", "force close", "crash", "debug", "diagnose",
-                "diagnosis", "analisa", "analisis", "analyze", "audit", "investigate"};
-        boolean diagnosticIntent = false;
-        for (String w : diagnostic) if (low.contains(w)) { diagnosticIntent = true; break; }
-        if (!diagnosticIntent) return false;
-        String[] reportOnly = {"infokan", "laporkan", "report", "beri tahu", "kasih tahu",
-                "hasil analisa", "hasil analisis", "untuk saya buat", "untuk gua buat",
-                "cukup cek", "cukup anda cek", "cukup lu cek", "hanya cek",
-                "jangan anda rombak", "jangan rombak", "tidak usah rombak", "tanpa rombak"};
-        for (String w : reportOnly) if (low.contains(w)) return true;
-        String[] directRepair = {"perbaiki", "fix", "repair", "patch", "rombak", "modif",
-                "modifikasi", "ubah", "ganti", "install", "pasang", "build", "rebuild",
-                "compile", "buat module", "buat modul", "buatkan module", "buatkan modul",
-                "implement", "terapkan", "apply"};
-        for (String w : directRepair) if (low.contains(w)) return false;
-        return true;
+        return TaskRunPolicy.isDiagnosisReport(txt);
+    }
+
+    private void resetTaskRunPolicy(String text) {
+        taskPolicy = TaskRunPolicy.forTask(text);
     }
 
 
     /** app diagnostics are only a preflight when the user asked for a change/fix, not only a report */
     private static boolean shouldContinueAfterLocalDiagnosis(String txt) {
-        if (txt == null) return false;
-        if (isDiagnosisReportTask(txt)) return false;
-        String low = txt.toLowerCase(java.util.Locale.US);
-        String[] action = {"buat", "bikin", "perbaiki", "fix", "repair", "ubah", "ganti",
-                "aktifkan", "enable", "disable", "nonaktifkan", "hapus", "pasang", "install",
-                "patch", "modif", "modifikasi", "restore", "pulihkan", "selesaikan", "solve",
-                "agar", "supaya", "berfungsi", "bisa dipakai", "bisa digunakan", "jalan"};
-        for (String w : action) if (low.contains(w)) return true;
-        return false;
+        return TaskRunPolicy.modeOf(txt) == TaskRunPolicy.Mode.REPAIR;
     }
 
     /** hand local preflight facts to the generic agent as observed evidence for the same user task */
@@ -4328,6 +4426,7 @@ public class MainActivity extends Activity {
     private void finishHybridRun() {
         hygieneQuiet();
         notifyRunFinished("");
+        finishTaskActivity();
         busy = false;
         armAppLockWhenRunStopsOffscreen();
         stop = false;
@@ -4434,6 +4533,7 @@ public class MainActivity extends Activity {
 
     /** Read-only discoveries count as progress; command text cannot prove state changed. */
     private String progressNudge(String action, String result) {
+        taskPolicy.observe(action, result);
         String note = runGuard.observe(action, result);
         // Restricted-namespace smell: an ls over /data that shows only a few folders means the target app
         // data is invisible from this shell view. Put the fix in the tool result, where the model reads it.
@@ -4529,6 +4629,7 @@ public class MainActivity extends Activity {
                     addBubble("note", uiText(R.string.runtime_loop_report));
                 }
                 int bubblesBeforeTurn = bubbleCount();
+                taskPolicy.beginTurn();
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
                 final boolean finalTurn = reportOnly || loopBroken;
@@ -4554,6 +4655,10 @@ public class MainActivity extends Activity {
                                 um.put("content", inj);
                                 messages.add(um);
                             } catch (Throwable ignored) { }
+                            taskPolicy.steer(inj);
+                            if (TaskRunPolicy.modeOf(inj) != TaskRunPolicy.Mode.INFORMATION) {
+                                runTaskText = TaskRunPolicy.followup(runTaskText, inj);
+                            }
                         }
                         injectedQueue.clear();
                     }
@@ -4564,6 +4669,7 @@ public class MainActivity extends Activity {
                 compactMessages(60000);
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
+                msgs.put(new JSONObject().put("role", "system").put("content", taskPolicy.systemInstruction()));
                 String checkpoint = taskMemory.checkpoint();
                 if (checkpoint != null && !checkpoint.trim().isEmpty()) {
                     msgs.put(new JSONObject().put("role", "user").put("content",
@@ -4576,8 +4682,8 @@ public class MainActivity extends Activity {
                 if (finalTurn) msgs.put(new JSONObject().put("role", "user").put("content",
                         "[RUNTIME: execution stopped. Give one final report from recorded evidence. Do not emit tools, RUN commands, or claim unverified success. "
                         + "Never ask the user whether to continue, never end with a continuation question, and never write 'kalau mau', 'mau lanjut', or equivalent. "
-                        + "If a safe local next action remains, state it as the next automatic action with no question mark. "
-                        + "If enough evidence identified a likely root cause but no repair was attempted, state that work paused before the fix ladder, not that the task is complete. "
+                        + "If a next action remains, state it as the next executable step without implying it already happened. "
+                        + "If evidence identifies a likely cause but requested work was not completed, state the current partial status, not that task is complete. "
                         + "Use BLOCKED only when an unmet requirement is proven. "
                         + "For BLOCKED, start exactly with BLOCKED then list: requested outcome; missing required capability; observed evidence; meaningful approaches attempted and why they failed; what you prepared or can still prepare; minimum compatible item/spec/action required from user; and exact resume/verification step. "
                         + "Budget exhaustion alone is never a blocker.]"));
@@ -4740,7 +4846,20 @@ public class MainActivity extends Activity {
                     continue;
                 }
 
-                if (cmds.isEmpty()) { brokeEarly = true; break; }
+                if (cmds.isEmpty()) {
+                    String review = taskPolicy.reviewBeforeFinal();
+                    if (!finalTurn && !review.isEmpty()) {
+                        try {
+                            JSONObject rm = new JSONObject();
+                            rm.put("role", "user");
+                            rm.put("content", review);
+                            synchronized (messages) { messages.add(rm); }
+                        } catch (Throwable ignored) { }
+                        continue;
+                    }
+                    brokeEarly = true;
+                    break;
+                }
                 for (String cmd : cmds) {
                     if (stop) break;
                     String result = runCommand(cmd);
@@ -4786,6 +4905,7 @@ public class MainActivity extends Activity {
                 if (!injectedQueue.isEmpty()) trailing = true;
             }
             boolean restart = trailing && !stop && !runErrored && !midRunRestartUsed;
+            if (!restart) finishTaskActivity();
             busy = false;
             stop = false;
             stepNow = 0;
@@ -5230,14 +5350,7 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isBehaviorChangeTask(String task) {
-        if (isDiagnosisReportTask(task)) return false;
-        String low = task == null ? "" : task.toLowerCase(Locale.US);
-        String[] words = {"fix", "repair", "patch", "modify", "mod", "crack", "unlock", "bypass",
-                "enable", "disable", "change", "make", "work", "function", "buat", "bikin",
-                "perbaiki", "ubah", "ganti", "rombak", "aktifkan", "nonaktifkan", "berfungsi",
-                "gunakan", "tanpa", "agar", "supaya"};
-        for (String word : words) if (low.contains(word)) return true;
-        return false;
+        return TaskRunPolicy.modeOf(task) == TaskRunPolicy.Mode.REPAIR;
     }
 
     /** Artifact inspection is valuable after a UI baseline, not a substitute for it. */
@@ -5750,7 +5863,7 @@ public class MainActivity extends Activity {
                     + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
         } catch (Throwable ignored) { }
         facts = (facts == null ? "" : facts) + "\n" + AgentA11y.statusLine();
-        String prompt = AgentPrompt.build(workDir(), store.toolProbe(), facts);
+        String prompt = AgentPrompt.build(workDir(), store.toolProbe(), facts, taskPolicy.systemInstruction());
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
                 + " staticHeadEnd=" + prompt.lastIndexOf("ANDROID RECIPE CANDIDATES")

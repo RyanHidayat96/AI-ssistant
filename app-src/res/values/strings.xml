@@ -393,4 +393,10 @@
     <string name="runtime_loop_report">Runtime stopped the loop: too many model turns without a result. The agent must report from the evidence it already has.</string>
     <string name="runtime_silent_loop_report">Runtime stopped the silent loop: internal context kept growing with no new session output. The agent must report from the existing evidence.</string>
     <string name="runtime_still_working">Working - step %1$d. No new output yet, still going.</string>
+    <string name="chat_task_activity_title">Task activity</string>
+    <string name="chat_task_activity_detail">%1$d updates · %2$d commands · %3$s</string>
+    <string name="chat_action_hide_details">Hide details</string>
+    <string name="chat_action_show_details">Show details</string>
+    <string name="a11y_show_task_activity">Task activity: %1$d updates, %2$d commands. Activate to show details</string>
+    <string name="a11y_hide_task_activity">Task activity: %1$d updates, %2$d commands. Activate to hide details</string>
 </resources>

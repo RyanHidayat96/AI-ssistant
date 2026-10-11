@@ -27,6 +27,8 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentMemory.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ReferenceReader.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RunGuard.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\RunActivitySummary.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\TaskRunPolicy.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AiClient.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RootShell.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),
