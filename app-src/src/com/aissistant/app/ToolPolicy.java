@@ -80,6 +80,28 @@ final class ToolPolicy {
         boolean parallel = c.matches("(?s).*--threads(?:-count)?\\s+[2-9]\\b.*");
         return longBudget || (largeHeap && parallel);
     }
+
+    /**
+     * A checkpoint is a plan only when it can constrain the next expensive operation.  A bare
+     * note such as "investigating" used to satisfy the heavy-job gate while contributing no
+     * decision, so the agent could still start a long transformation without a useful stop point.
+     */
+    static boolean focusedJobPlanSatisfied(String checkpoint) {
+        if (checkpoint == null) return false;
+        String c = checkpoint.trim().toLowerCase(Locale.ENGLISH);
+        if (c.length() < 100) return false;
+        return containsAny(c, "observed", "evidence", "fact", "current state")
+                && containsAny(c, "hypothesis", "hypothesize", "suspect")
+                && containsAny(c, "decision", "decide", "distinguish")
+                && containsAny(c, "completion", "signal", "verify", "verification", "expected result")
+                && containsAny(c, "smaller", "bounded", "narrow", "why not", "cannot answer");
+    }
+
+    private static boolean containsAny(String text, String... phrases) {
+        if (text == null) return false;
+        for (String phrase : phrases) if (text.contains(phrase)) return true;
+        return false;
+    }
 }
 
 

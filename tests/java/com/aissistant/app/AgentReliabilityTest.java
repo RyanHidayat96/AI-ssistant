@@ -116,6 +116,13 @@ public final class AgentReliabilityTest {
         check(!ToolPolicy.expensiveArtifactMaterialization(
                         "java -cp jadx.jar jadx.cli.JadxCLI -d out base.apk"),
                 "ordinary source materialization remains available when a large-job budget is absent");
+        check(!ToolPolicy.focusedJobPlanSatisfied("Observed target. Hypothesis: inspect it."),
+                "short unstructured notes do not unlock a long transformation");
+        check(ToolPolicy.focusedJobPlanSatisfied("Observed evidence: target starts at its main screen. "
+                        + "Hypothesis: one route controls the requested behavior. Decision: distinguish that route from "
+                        + "unrelated code. Completion signal: a line-numbered match verifies the route. A smaller bounded "
+                        + "check cannot answer because the current UI exposes no source identifier."),
+                "focused plan records evidence, hypothesis, decision, completion and bounded rationale");
     }
     private static void testMemory() throws Exception {
         Path root = Files.createTempDirectory("aissistant-memory-");
@@ -349,8 +356,12 @@ public final class AgentReliabilityTest {
                         && main.contains("Runtime/bootstrap assignments are execution plumbing"),
                 "runtime assignment prelude is hidden while command action remains visible");
         check(main.contains("TARGET UI BASELINE REQUIRED") && main.contains("FOCUSED JOB PLAN REQUIRED")
+                        && main.contains("EVIDENCE-TO-ACTION REQUIRED")
+                        && main.contains("isPreBaselineRuntimeDetour")
+                        && main.contains("isTargetArtifactRoute")
+                        && main.contains("ToolPolicy.focusedJobPlanSatisfied")
                         && !main.contains("if (false && !baselinePackage.isEmpty()"),
-                "targeted behavior changes must establish UI evidence and a focused plan before expensive work");
+                "targeted behavior changes establish UI evidence, avoid tool scouting detours, and use a real focused plan");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
         check(main.contains("reviewBeforeFinal()"),

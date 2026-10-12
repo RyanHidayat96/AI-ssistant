@@ -329,6 +329,11 @@ public class MainActivity extends Activity {
     private final java.util.Set<String> targetUiAnchors = new java.util.LinkedHashSet<String>();
     private boolean targetSourceAnchorLocated;
     private int targetSourceAnchorAttempts;
+    /** Consecutive target-artifact observations.  A repair must periodically turn evidence into a test. */
+    private static final int TARGET_EVIDENCE_NUDGE_AFTER = 6;
+    private static final int TARGET_EVIDENCE_ACTION_REQUIRED_AFTER = 12;
+    private int targetEvidenceSteps;
+    private boolean targetEvidenceNudged;
     /** when the current run started, so the finish notice can say how long it took */
     private long runStartMs;
     /** the overlay needs a way back into the activity's own send path */
@@ -4058,6 +4063,8 @@ public class MainActivity extends Activity {
         targetUiAnchors.clear();
         targetSourceAnchorLocated = false;
         targetSourceAnchorAttempts = 0;
+        targetEvidenceSteps = 0;
+        targetEvidenceNudged = false;
         analysisHits.clear();
         analysisWarned.clear();
         idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
@@ -4195,6 +4202,8 @@ public class MainActivity extends Activity {
         targetUiAnchors.clear();
         targetSourceAnchorLocated = false;
         targetSourceAnchorAttempts = 0;
+        targetEvidenceSteps = 0;
+        targetEvidenceNudged = false;
         analysisHits.clear();
         analysisWarned.clear();
         idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
@@ -4560,6 +4569,8 @@ public class MainActivity extends Activity {
     private String progressNudge(String action, String result) {
         taskPolicy.observe(action, result);
         String note = runGuard.observe(action, result);
+        String evidenceNote = observeTargetEvidenceRoute(action, result);
+        if (!evidenceNote.isEmpty()) note = appendRuntimeNote(note, evidenceNote);
         // Restricted-namespace smell: an ls over /data that shows only a few folders means the target app
         // data is invisible from this shell view. Put the fix in the tool result, where the model reads it.
         if (result != null && action != null && action.contains("ls") && action.contains("/data")
@@ -4573,6 +4584,12 @@ public class MainActivity extends Activity {
             addBubble("note", uiText(R.string.runtime_limit_reached));
         }
         return note;
+    }
+
+    private static String appendRuntimeNote(String current, String added) {
+        if (added == null || added.isEmpty()) return current == null ? "" : current;
+        if (current == null || current.isEmpty()) return added;
+        return current + "\n" + added;
     }
 
     private int bubbleCount() {
@@ -5122,9 +5139,18 @@ public class MainActivity extends Activity {
         }
         String baselinePackage = requiredTargetUiBaseline();
         if (!baselinePackage.isEmpty() && !observedTargetUi.contains(baselinePackage)
-                && isStaticArtifactInspection(cmd)) {
+                && isPreBaselineRuntimeDetour(cmd)) {
+            String blocked = "[TARGET UI BASELINE REQUIRED: this task names " + baselinePackage
+                    + " and asks to change its behavior. Tool/runtime scouting was NOT executed before the target baseline. "
+                    + "Call observe_app with that exact package first. Use the observed state to decide whether a local tool is even needed.]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
+        }
+        if (!baselinePackage.isEmpty() && !observedTargetUi.contains(baselinePackage)
+                && isTargetArtifactRoute(cmd, baselinePackage)) {
             String blocked = "[TARGET UI BASELINE REQUIRED: this task asks to change behavior in "
-                    + baselinePackage + ". Before static artifact inspection, call observe_app with that exact package. "
+                    + baselinePackage + ". Before artifact staging or static inspection, call observe_app with that exact package. "
                     + "If its window is not visible, launch it, then observe again. Use that gate/UI state to choose and "
                     + "verify the smallest next action.]";
             if (echoCommand) addToolCommandBubble(cmd);
@@ -5143,13 +5169,20 @@ public class MainActivity extends Activity {
             return blocked;
         }
         if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
-                && !targetSourceAnchorLocated && isTargetSourceRead(cmd) && !usesTargetUiAnchor(cmd)) {
+                && !targetUiAnchors.isEmpty() && !targetSourceAnchorLocated
+                && isTargetSourceRead(cmd) && !usesTargetUiAnchor(cmd)) {
             String blocked = "[TARGET SOURCE ANCHOR REQUIRED: target UI already exposed "
                     + sourceAnchorSummary() + ". Search one of those exact IDs with a line-number query in the decompiled source first. "
                     + "A path-only match is not enough: it must locate a listener, route, or state predicate before other source reads.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
+        }
+        String evidenceRoute = targetEvidenceRouteRedirect(cmd, baselinePackage);
+        if (!evidenceRoute.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", evidenceRoute);
+            return evidenceRoute;
         }
         if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage) && isWholeSourceDump(cmd)) {
             String blocked = "[BOUNDED SOURCE READ REQUIRED: a whole decompiled source file was not read. "
@@ -5160,7 +5193,7 @@ public class MainActivity extends Activity {
         }
         if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
                 && ToolPolicy.expensiveArtifactMaterialization(cmd)
-                && (taskMemory == null || taskMemory.checkpoint().trim().isEmpty())) {
+                && (taskMemory == null || !ToolPolicy.focusedJobPlanSatisfied(taskMemory.checkpoint()))) {
             String blocked = "[FOCUSED JOB PLAN REQUIRED: this is a broad, resource-heavy transformation. It was NOT executed. "
                     + "First save_checkpoint with the observed target state, one current hypothesis, the exact decision this job must resolve, "
                     + "a bounded completion signal, and why a smaller observation cannot answer it. Then run the narrowest job that resolves that decision.]";
@@ -5444,6 +5477,75 @@ public class MainActivity extends Activity {
                 || low.matches("(?s).*\\b(classes\\.dex|resources\\.arsc)\\b.*")
                 || low.matches("(?s).*\\bunzip\\b.*\\bapk\\b.*")
                 || low.matches("(?s).*\\bstrings\\b.*\\b(dex|apk|so)\\b.*");
+    }
+
+    /** A target observation is cheaper and more decisive than probing every local runtime first. */
+    private static boolean isPreBaselineRuntimeDetour(String command) {
+        if (command == null) return false;
+        String low = command.toLowerCase(Locale.US);
+        return low.matches("(?s).*\\bagent_tool_(?:list|find|require)\\b.*")
+                || low.matches("(?s).*\\b(?:which|command\\s+-v)\\s+(?:java|python3?|node|frida|jadx|apktool|smali|baksmali)\\b.*")
+                || low.matches("(?s).*\\b(?:java|python3?|node|frida)\\s+(?:--version|-version|-v)\\b.*")
+                || low.matches("(?s).*\\b(?:ls|find)\\b.*(?:/tools|com\\.termux/files/usr).*\\b");
+    }
+
+    /** Staging a named target artifact is source investigation, even before a decoder is invoked. */
+    private static boolean isTargetArtifactRoute(String command, String packageName) {
+        if (isStaticArtifactInspection(command)) return true;
+        if (command == null || packageName == null || packageName.isEmpty()) return false;
+        String low = command.toLowerCase(Locale.US);
+        if (!low.contains(packageName.toLowerCase(Locale.US))) return false;
+        return low.matches("(?s).*\\b(?:pm|cmd)\\s+(?:path|package)\\b.*")
+                || low.matches("(?s).*\\bdumpsys\\s+package\\b.*")
+                || low.matches("(?s).*\\b(?:cp|mv|pull|cat|stat|ls|find)\\b.*(?:/data/app/|\\.apk\\b).*");
+    }
+
+    /** Stops analysis from growing forever after a current target baseline already exists. */
+    private String targetEvidenceRouteRedirect(String command, String baselinePackage) {
+        if (baselinePackage == null || baselinePackage.isEmpty()
+                || !observedTargetUi.contains(baselinePackage) || !isTargetEvidenceStep(command)) return "";
+        if (targetEvidenceSteps < TARGET_EVIDENCE_ACTION_REQUIRED_AFTER) return "";
+        return "[EVIDENCE-TO-ACTION REQUIRED: " + targetEvidenceSteps
+                + " consecutive target-artifact observations already ran after the current target baseline. "
+                + "This inspection was NOT executed. Use current evidence for one smallest reversible action or a bounded "
+                + "verification that distinguishes the remaining hypotheses; do not expand the artifact search again first.]";
+    }
+
+    /** Record only executed, target-focused investigation. A test or outcome action starts a new evidence cycle. */
+    private String observeTargetEvidenceRoute(String action, String result) {
+        String baselinePackage = requiredTargetUiBaseline();
+        if (baselinePackage.isEmpty() || !observedTargetUi.contains(baselinePackage)
+                || result == null || result.toLowerCase(Locale.US).contains("not executed")) return "";
+        if (isTargetExperiment(action)) {
+            targetEvidenceSteps = 0;
+            targetEvidenceNudged = false;
+            return "";
+        }
+        if (!isTargetEvidenceStep(action)) return "";
+        targetEvidenceSteps++;
+        if (!targetEvidenceNudged && targetEvidenceSteps >= TARGET_EVIDENCE_NUDGE_AFTER) {
+            targetEvidenceNudged = true;
+            return "[EVIDENCE-TO-ACTION CHECK: " + targetEvidenceSteps
+                    + " consecutive target-artifact observations completed. State one current hypothesis, the smallest "
+                    + "reversible action or decisive check, and its expected result before adding more broad inspection.]";
+        }
+        return "";
+    }
+
+    private static boolean isTargetEvidenceStep(String command) {
+        if (command == null) return false;
+        String low = command.toLowerCase(Locale.US);
+        if (isStaticArtifactInspection(low) || isTargetSourceRead(low)) return true;
+        return low.matches("(?s).*\\b(?:grep|rg|sed|awk|cat|head|tail|strings|readelf|objdump|dexdump)\\b.*"
+                + "(?:\\.apk\\b|\\.dex\\b|\\.smali\\b|\\.java\\b|\\.kt\\b|\\.so\\b|/sources|/smali|classes[0-9]*\\.dex).*" );
+    }
+
+    /** An external action or a bounded verification consumes evidence instead of merely collecting it. */
+    private static boolean isTargetExperiment(String action) {
+        if (action == null) return false;
+        String low = action.toLowerCase(Locale.US);
+        return low.contains("act_app") || low.contains("scroll_app") || low.contains("observe_app")
+                || low.matches("(?s).*\\b(?:am\\s+start|monkey|pm\\s+install|install|uninstall|gradle|assemble|build|compile|test|verify)\\b.*");
     }
     /** Android app lifecycle probes can repeat during test loops; cache them, but avoid early hard stop. */
     private static boolean isTargetLifecycleReset(String cmd) {
@@ -5814,6 +5916,8 @@ public class MainActivity extends Activity {
         targetUiAnchors.clear();
         targetSourceAnchorLocated = false;
         targetSourceAnchorAttempts = 0;
+        targetEvidenceSteps = 0;
+        targetEvidenceNudged = false;
         analysisHits.clear();
         analysisWarned.clear();
         idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
