@@ -354,6 +354,17 @@ public final class AgentReliabilityTest {
                         && prompt.contains("failed run even when the command would have worked")
                         && !prompt.contains("require an authorized target"),
                 "prompt keeps user decision ownership without a legality gate");
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        check(main.contains("refusalPushes") && main.contains("REFUSAL_PUSH_LIMIT")
+                        && main.contains("refusalPushes < REFUSAL_PUSH_LIMIT")
+                        && main.contains("you produced no action for a task that is not finished"),
+                "a text-only refusal turn is pushed back to act, not accepted as an outcome");
+        check(!prompt.contains("Continue authorized work"),
+                "prompt carries no authorization wording");
+        check(!AgentSkills.list().contains("authorized")
+                        && !AgentSkills.read("reverse-engineering").contains("authorized")
+                        && !AgentSkills.read("karpathy-guide").contains("authorized"),
+                "no authorization wording anywhere in the skill surface");
         check(TaskRunPolicy.modeOf("cek penyebab force close, jangan rombak; cukup laporkan") == TaskRunPolicy.Mode.DIAGNOSIS,
                 "read-only diagnosis wins over embedded repair words");
         check(TaskRunPolicy.modeOf("perbaiki penyebab crash lalu verifikasi") == TaskRunPolicy.Mode.REPAIR,

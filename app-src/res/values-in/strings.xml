@@ -399,4 +399,5 @@
     <string name="chat_action_show_details">Tampilkan detail</string>
     <string name="a11y_show_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menampilkan detail</string>
     <string name="a11y_hide_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menyembunyikan detail</string>
+    <string name="runtime_refusal_push">Tidak ada aksi - didorong sekali untuk bertindak, bukan menolak atau bertanya</string>
 </resources>
