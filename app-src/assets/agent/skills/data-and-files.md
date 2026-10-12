@@ -1,0 +1,1 @@
+Identify format, encoding, schema, size, ownership, and source. Read bounded slices before loading large data, preserve originals, use a temp output plus atomic replacement, and validate counts/checksums/schema after writing. Keep secrets and personal data out of logs; report paths and summary rather than dumping contents.

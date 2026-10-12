@@ -1,0 +1,1 @@
+Lead with status and outcome. Use bullets for parallel facts, numbered steps for sequences, and small tables only for comparisons. Separate changed, verified, uncertain, blocked, and next. Quote short decisive evidence, link or name sources, and avoid dumping logs or internal reasoning.

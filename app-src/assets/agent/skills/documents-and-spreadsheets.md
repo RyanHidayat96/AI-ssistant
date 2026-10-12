@@ -1,0 +1,1 @@
+Identify format, schema, formulas, styles, page or sheet constraints, and the required output path. Preserve source files, make bounded edits, validate formulas and counts, then render or reopen the result to verify layout and values. Report changed ranges or sections instead of dumping the whole artifact.

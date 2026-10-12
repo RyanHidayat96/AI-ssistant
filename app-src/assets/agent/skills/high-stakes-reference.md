@@ -1,0 +1,1 @@
+Separate general information from personalized advice. Prefer current primary or official sources, record publication or access date, and state assumptions and limits. Do not invent a definitive conclusion from incomplete facts; present the practical next verification or qualified professional handoff when the evidence cannot support the requested certainty.

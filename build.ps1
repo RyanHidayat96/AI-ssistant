@@ -158,6 +158,21 @@ try {
   $old = $za.GetEntry("classes.dex"); if ($old) { $old.Delete() }
   $e = $za.CreateEntry("classes.dex", [System.IO.Compression.CompressionLevel]::Optimal)
   $s = $e.Open(); $s.Write($dexBytes, 0, $dexBytes.Length); $s.Dispose()
+
+  # APK runtime instructions live in app-src\assets. Keep this custom build equivalent to Gradle's
+  # assets source set so deploy.cmd cannot produce an APK missing its prompt/skill package.
+  $assetRoot = Join-Path $Src "assets"
+  if (Test-Path $assetRoot) {
+    Get-ChildItem -LiteralPath $assetRoot -File -Recurse | ForEach-Object {
+      $relative = $_.FullName.Substring($assetRoot.Length).TrimStart('\', '/').Replace('\', '/')
+      $entryName = "assets/$relative"
+      $oldAsset = $za.GetEntry($entryName); if ($oldAsset) { $oldAsset.Delete() }
+      $assetEntry = $za.CreateEntry($entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+      $assetInput = [IO.File]::OpenRead($_.FullName)
+      $assetOutput = $assetEntry.Open()
+      try { $assetInput.CopyTo($assetOutput) } finally { $assetOutput.Dispose(); $assetInput.Dispose() }
+    }
+  }
 } finally { $za.Dispose() }
 
 Say "[5/6] zipalign"

@@ -11,13 +11,25 @@ duplicated under `app/`.
 | `com.aissistant.app` | Android entry points, UI composition, feature orchestration | all application boundaries through their public APIs |
 | `com.aissistant.app.data` | local storage contracts, provider/model records, session journal, data migration | Android storage only in concrete stores; repositories depend on interfaces |
 | `com.aissistant.app.security` | local password derivation and verification | Java cryptography only |
-| `AgentPrompt`, `AgentMemory` | model context and durable evidence | plain Java and data contracts |
+| `AgentDocuments`, `AgentPrompt`, `AgentSkills`, `AgentMemory` | Markdown instruction package, prompt composition, skill routing, durable evidence | plain Java, app assets, and data contracts |
 | `com.aissistant.app.runtime` | command parsing/presentation, agent-run policy, guardrails, transcript activity tracking/summaries | plain Java and data contracts |
 | `AiClient` | provider transport and streaming lifecycle | model request/response types only |
 | com.aissistant.app.execution | shell workspace bootstrap and portable tool resolution | pure Java; execution remains in RootShell |
 | `RootShell`, `AgentA11y`, `AgentTools` | device execution and automation | Android/platform APIs; never views from `MainActivity` |
 | `AgentBorder`, `OverlayView`, `OverlayHub` | application-level operation feedback | application context and explicit runtime state |
 
+## Agent instruction package
+
+Runtime instructions are immutable Markdown assets under `app-src/assets/agent/`, not contributor files at
+repository root. `SOUL.md` contains stable identity, `AGENTS.md` contains the operating contract, and
+each skill lives in `skills/<id>.md`; `skills/catalog.tsv` is the single router index. `AgentDocuments`
+loads and normalizes assets, `AgentPrompt` combines the two stable documents with volatile run context,
+and `AgentSkills` parses the catalog then loads a detailed guide on demand. Startup validates every
+listed guide, JVM reliability tests load the same files from disk, Gradle packages them through its assets
+source-set, and `build.ps1` packages them for the standalone deploy path.
+
+The repository-root `AGENTS.md` is only a contributor guide. It is never sent to a model and must not
+contain runtime prompt text.
 ## Rules for new code
 
 1. `MainActivity` composes screens and forwards user events. It must not own preference keys,

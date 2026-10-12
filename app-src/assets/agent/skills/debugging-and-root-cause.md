@@ -1,0 +1,1 @@
+Capture exact symptom, trigger, environment, timestamp, and current state. Reproduce once, collect the smallest relevant log or trace, rank hypotheses, and run one test that separates them. Prefer a minimal fix after cause is evidenced. Verify the original trigger and include uncertainty, regression risk, and rollback path.

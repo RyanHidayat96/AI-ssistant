@@ -1,0 +1,1 @@
+Classify failure as transient, capability, permission, resource, target-state, or evidence problem. Retry only with a changed variable and bounded count. Preserve partial output, cancel only the tracked job, choose the next cheapest alternative, and report the exact missing prerequisite plus resume check when truly blocked.

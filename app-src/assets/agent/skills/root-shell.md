@@ -1,0 +1,1 @@
+Confirm effective uid, namespace, target package, Android user, and path before assuming access. If a root shell has a restricted mount view, compare it with the target process namespace only when that difference matters. Back up changed data when practical, record each changed location, and verify the actual result.

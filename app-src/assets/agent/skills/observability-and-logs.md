@@ -1,0 +1,1 @@
+Define the time window, process, event, and expected signal before collecting output. Filter by package, severity, and timestamp; preserve the smallest relevant excerpt with source and exit status. Correlate logs with an observed user action, avoid repeated full dumps, and redact secrets or private content before displaying evidence.

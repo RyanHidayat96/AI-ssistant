@@ -1,0 +1,1 @@
+Keep the latest user request, original goal, constraints, checkpoint, evidence ids, and pending next action distinct. An edit branches from the edited user turn and discards later derived state. Continue means resume the same goal; a new instruction changes scope only when explicit. Never ask for continue for a routine next step or claim work after a user stop.

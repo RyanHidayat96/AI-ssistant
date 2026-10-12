@@ -1,0 +1,1 @@
+Identify the origin, current URL, login state, and intended outcome before acting. Prefer semantic controls and stable selectors, capture the state after each transition, and keep downloads in the session workspace. Separate a page failure from a network or account failure; verify the final page or artifact instead of trusting a click result.

@@ -1,0 +1,1 @@
+Turn the request into observable acceptance cases, include the reported failure and one nearby regression case, and keep fixtures deterministic. Run the narrowest useful check first, preserve failing output, and expand only when evidence demands it. Distinguish static, unit, integration, device, and user-visible verification in the report.

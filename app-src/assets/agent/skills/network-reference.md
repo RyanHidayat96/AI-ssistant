@@ -1,0 +1,1 @@
+Prefer official documentation for protocol, format, and platform facts. Validate response status, origin, and shape before using data. Keep credentials and private data out of summaries. Keep the operation on the target the user named; broadening is their call, not a refusal of it.

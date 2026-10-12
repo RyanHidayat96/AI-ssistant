@@ -1,4 +1,4 @@
-﻿# AI-ssistant
+# AI-ssistant
 
 AI-ssistant is a chat-first Android assistant. It connects to an OpenAI-compatible provider, keeps
 chat state locally, and can execute user-requested device automation through root and Accessibility
@@ -40,7 +40,9 @@ app-src/
   res/                                localized resources, icons, themes, service config
   src/com/aissistant/app/
     MainActivity.java                 Activity composition, navigation, and UI event wiring
-    AgentPrompt.java                  model system prompt construction
+    AgentDocuments.java               packaged Markdown instruction loader and validator
+    AgentPrompt.java                  model prompt composer for stable assets plus run context
+    AgentSkills.java                  task-skill catalog parser and focused guide router
     AiClient.java                     OpenAI-compatible streaming client and retry handling
     RootShell.java                    persistent root-shell process, timeout, output cap
     AgentA11y.java                    Accessibility bridge for target-app observation/actions
@@ -80,6 +82,13 @@ persist evidence -> verify -> recover if needed -> reply
 ```
 
 `$ <command>` in input executes a root command directly, without a model request.
+
+## Agent instruction package
+
+Runtime prompt and skill content is bundled from `app-src/assets/agent/`: `SOUL.md` for identity,
+`AGENTS.md` for operating rules, and `skills/` for indexed focused guides. `AgentDocuments` validates
+these assets at startup; both Gradle and `build.ps1` package them. Root [`AGENTS.md`](AGENTS.md) is a
+contributor guide only and is never used as model context.
 
 ## Data and privacy
 

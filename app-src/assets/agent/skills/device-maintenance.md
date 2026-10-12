@@ -1,0 +1,1 @@
+Confirm the affected user/profile and current value first. Make one scoped change at a time, retain enough state to undo it, and validate the intended behavior after each material change. Do not restart core system processes as an experiment.

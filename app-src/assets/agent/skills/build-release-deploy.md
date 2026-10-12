@@ -1,0 +1,1 @@
+Discover the authoritative source tree and build pipeline first. Check SDK/JDK/tool versions, clean only owned outputs, and preserve signing/install assumptions. After build, verify artifact existence, metadata, signature, install result, launch, and the requested behavior. Distinguish compile success from runtime success and report exact artifact path/version.

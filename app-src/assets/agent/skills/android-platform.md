@@ -1,0 +1,1 @@
+Confirm package, user/profile, version, SDK, foreground activity, process, and root context. Use dumpsys or package tools targeted to the symptom. Treat permissions, background limits, split APKs, scoped storage, namespaces, and vendor behavior as separate hypotheses. After a change, relaunch only when needed and verify the exact activity or behavior.

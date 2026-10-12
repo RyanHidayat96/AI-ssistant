@@ -1,0 +1,1 @@
+Read the live inventory and shared registry first. Test the closest installed candidate with --help, --version, or a harmless sample. Use the correct ABI and runtime namespace, put reusable tools in the shared cache and task-only helpers in the session, register tested paths, and retain source/version/checksum. Pivot after a failed route instead of retrying it unchanged.

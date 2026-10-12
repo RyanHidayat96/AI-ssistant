@@ -36,6 +36,8 @@ public final class AgentReliabilityTest {
     private AgentReliabilityTest() { }
 
     public static void main(String[] args) throws Exception {
+        installAgentDocuments();
+        testAgentDocuments();
         testAppLockHashing();
         testModelRepository();
         testSessionRepository();
@@ -61,6 +63,21 @@ public final class AgentReliabilityTest {
         System.out.println("AgentReliabilityTest: PASS");
     }
 
+    private static void installAgentDocuments() throws Exception {
+        Path assets = Path.of("app-src", "assets");
+        AgentDocuments.install(path -> Files.readString(assets.resolve(path), StandardCharsets.UTF_8));
+        AgentDocuments.verify();
+        AgentSkills.validateDocuments();
+    }
+
+    private static void testAgentDocuments() {
+        check(AgentDocuments.require("agent/SOUL.md").contains("IDENTITY")
+                        && AgentDocuments.require("agent/AGENTS.md").contains("OPERATING DISCIPLINE"),
+                "stable agent prompt is packaged as Markdown documents");
+        check(AgentDocuments.require("agent/README.md").contains("authoritative stable instruction source")
+                        && AgentSkills.skillCount() >= 35,
+                "instruction package documents ownership and contains broad skill coverage");
+    }
     private static void testAppLockHashing() throws Exception {
         check(AppLock.MIN_PASSWORD_LENGTH == 4, "app lock accepts four-character passwords");
         char[] password = "1234".toCharArray();

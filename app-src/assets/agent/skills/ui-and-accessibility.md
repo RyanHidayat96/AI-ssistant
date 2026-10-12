@@ -1,0 +1,1 @@
+Observe the exact target package before acting. Prefer Accessibility node ids, text, content descriptions, resource ids, and state over coordinates. Refresh after transitions because nodes become stale. Keep the assistant overlay out of target evidence and input. If the tree is empty, record observation limits and choose one bounded screenshot, shell, or app-specific fallback.

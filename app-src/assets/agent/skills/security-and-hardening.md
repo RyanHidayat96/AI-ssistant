@@ -1,0 +1,1 @@
+Define asset, threat, scope, and success condition. Prefer passive inspection and a safe reproduction over broad probing. Minimize sensitive output, preserve logs, separate finding from exploitability, and verify fixes with a regression check. State impact, confidence, remediation, and rollback clearly.

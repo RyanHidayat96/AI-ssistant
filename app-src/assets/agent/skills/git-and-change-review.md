@@ -1,0 +1,1 @@
+Check repository root, branch, status, diff, and ignored files before editing. Keep user changes distinct from agent changes, review the final diff, and use a named checkpoint or patch for rollback. Do not commit, reset, rebase, or discard unrelated work unless the user explicitly asks; verify tests and generated artifacts separately.

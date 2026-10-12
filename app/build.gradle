@@ -37,6 +37,7 @@ android {
             manifest.srcFile '../app-src/manifest/AndroidManifest.xml'
             java.srcDirs = ['../app-src/src']
             res.srcDirs = ['../app-src/res']
+            assets.srcDirs = ['../app-src/assets']
         }
     }
 

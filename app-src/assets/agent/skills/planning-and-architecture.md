@@ -1,0 +1,1 @@
+Write a short plan with phases, inputs, outputs, dependencies, risk, and verification for each phase. Keep independent reads parallel only when they cannot conflict; serialize mutations. Set a stop condition before expensive work and preserve a resumable checkpoint. Resolve routine choices from evidence instead of asking the user at every step.

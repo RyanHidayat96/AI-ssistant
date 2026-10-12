@@ -1,0 +1,1 @@
+Classify sensitive values before logging or sending them. Redact API keys, tokens, passwords, contacts, and private UI text from progress bubbles and evidence summaries. Use private storage and least exposure; never persist a secret as a durable learning. Confirm the destination and retention when data leaves the device.

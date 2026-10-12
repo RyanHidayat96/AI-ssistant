@@ -1,0 +1,1 @@
+Record a baseline when possible, choose the smallest change that follows from evidence, preserve a rollback path, then test the original symptom directly. A successful command, build, install, or launch is not itself verification. If the outcome is still uncertain, state partial status and the exact next check instead of claiming success.

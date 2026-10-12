@@ -1,0 +1,1 @@
+Call observe_app with the exact package, act only on returned target node ids, then observe again after a state-changing action. Treat old node ids as stale after transitions. Use coordinate input only when no accessible target exists and keep that fallback short. Never treat the overlay as target UI or evidence.

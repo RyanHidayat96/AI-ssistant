@@ -1,0 +1,1 @@
+Locate the real source root, entry point, build command, and existing tests before editing. Trace behavior through its owning layer, reuse local conventions, and keep the diff surgical. Compile or run focused tests, inspect the diff, and verify the user-visible behavior. Do not refactor adjacent code unless it is required for the requested result.

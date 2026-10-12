@@ -1,0 +1,1 @@
+Measure current storage or setting before cleanup. Classify data as session, shared tool, user content, cache, or app state. Offer or perform one scoped cleanup, retain a manifest or backup for recoverable data, and remeasure afterward. Never remove unknown user data merely because it is large.

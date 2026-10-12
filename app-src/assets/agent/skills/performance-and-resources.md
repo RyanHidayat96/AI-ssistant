@@ -1,0 +1,1 @@
+Define the slow or expensive operation and baseline it. Measure one resource at a time with timestamps and a repeatable workload. Separate warm-up, network, I/O, and computation effects. Change one variable, rerun the same measurement, and stop when the requested threshold or tradeoff is demonstrated.

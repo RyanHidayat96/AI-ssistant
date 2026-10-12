@@ -1,0 +1,1 @@
+Check file type, resolution, duration, orientation, and model capability before processing. Use the smallest crop or sample that answers the question, preserve timestamps, and distinguish visual observation from inference. For speech, confirm language and transcript confidence; for video, sample the relevant interval instead of extracting everything.

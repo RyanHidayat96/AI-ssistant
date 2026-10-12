@@ -1,0 +1,1 @@
+Identify the requested outcome, target, constraints, available inputs, and what counts as done. Classify as information, diagnosis, operation, creation, or repair. Choose the cheapest discriminating check first. Separate facts, assumptions, decisions, and blockers. Keep one active hypothesis and one next action; revise when evidence changes.

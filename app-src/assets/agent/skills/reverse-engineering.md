@@ -1,0 +1,1 @@
+Map the artifact and runtime behavior before changing anything. Use a focused symbol, resource, stack frame, protocol, or observable gate as an anchor; a strings match is a lead, not proof. Keep copies separate from originals. When a decoder or decompiler branch fails repeatedly, pivot to a different evidence source rather than expanding bulk output.

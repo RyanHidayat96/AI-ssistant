@@ -401,9 +401,26 @@ public class MainActivity extends Activity {
         return base.createConfigurationContext(config);
     }
 
+    private void initializeAgentDocuments() {
+        AgentDocuments.install(new AgentDocuments.Source() {
+            @Override public String read(String path) throws java.io.IOException {
+                try (java.io.InputStream source = getAssets().open(path);
+                     java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = source.read(buffer)) != -1) output.write(buffer, 0, count);
+                    return output.toString("UTF-8");
+                }
+            }
+        });
+        AgentDocuments.verify();
+        AgentSkills.validateDocuments();
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        initializeAgentDocuments();
         store = new Store(this);
         modelRepository = new ModelRepository(store);
         boolean retainedLanguageSession = unlockAfterLanguageChange;

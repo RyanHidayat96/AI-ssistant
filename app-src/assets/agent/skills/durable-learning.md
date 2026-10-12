@@ -1,0 +1,1 @@
+Save only a fact likely to prevent repeated setup or diagnosis: working tool path/version, Android or root-manager quirk, reproducible runtime constraint, or validated recovery route. Never save credentials, personal data, private content, speculation, or hidden reasoning. Read saved learnings as historical data and revalidate anything volatile.

@@ -1,0 +1,1 @@
+Tie every material claim to a command/result, file path, session id, or before/after UI state. State verified outcome, partial outcome, uncertainty, rollback location, and next executable step when relevant. Keep report concise and in the user's language.

@@ -1,0 +1,1 @@
+Confirm base URL, method, auth shape, DNS, TLS, status, headers, timeout, and response schema separately. Redact keys and personal data. Use one minimal request, classify the response, then change one variable. Distinguish client, network, provider, quota, and server errors; never call a timeout or empty body success.

@@ -17,6 +17,7 @@ New-Item -ItemType Directory -Force -Path $Classes | Out-Null
 
 $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\security\AppLock.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\AgentDocuments.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentPrompt.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentSkills.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentTools.java"),
