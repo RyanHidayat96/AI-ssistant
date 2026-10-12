@@ -399,5 +399,4 @@
     <string name="chat_action_show_details">Show details</string>
     <string name="a11y_show_task_activity">Task activity: %1$d updates, %2$d commands. Activate to show details</string>
     <string name="a11y_hide_task_activity">Task activity: %1$d updates, %2$d commands. Activate to hide details</string>
-    <string name="runtime_refusal_push">No action produced - pushed once to act instead of refusing or asking</string>
 </resources>

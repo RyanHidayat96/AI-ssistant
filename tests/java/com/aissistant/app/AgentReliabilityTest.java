@@ -355,10 +355,10 @@ public final class AgentReliabilityTest {
                         && !prompt.contains("require an authorized target"),
                 "prompt keeps user decision ownership without a legality gate");
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
-        check(main.contains("refusalPushes") && main.contains("REFUSAL_PUSH_LIMIT")
-                        && main.contains("refusalPushes < REFUSAL_PUSH_LIMIT")
-                        && main.contains("you produced no action for a task that is not finished"),
-                "a text-only refusal turn is pushed back to act, not accepted as an outcome");
+        check(main.contains("String review = taskPolicy.reviewBeforeFinal()")
+                        && !main.contains("refusalPushes")
+                        && !main.contains("you produced no action for a task that is not finished"),
+                "text-only answers end after any applicable completion review instead of inventing device work");
         check(!prompt.contains("Continue authorized work"),
                 "prompt carries no authorization wording");
         check(!AgentSkills.list().contains("authorized")
@@ -373,6 +373,9 @@ public final class AgentReliabilityTest {
                 "creation request is not misclassified as a report");
         check(TaskRunPolicy.modeOf("lu punya skill apa saja") == TaskRunPolicy.Mode.INFORMATION,
                 "information question does not trigger device changes");
+        check(TaskRunPolicy.forTask("lu punya skill apa saja").reviewBeforeFinal().isEmpty()
+                        && TaskRunPolicy.forTask("cek penyebab force close").reviewBeforeFinal().isEmpty(),
+                "information and diagnosis answers do not receive a repair-only completion loop");
         check(TaskRunPolicy.isContinuation("continue")
                         && TaskRunPolicy.followup("repair the target", "continue").contains("repair the target"),
                 "continue preserves original task scope");
