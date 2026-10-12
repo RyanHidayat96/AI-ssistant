@@ -252,6 +252,15 @@ public final class AgentReliabilityTest {
         for (int i = 0; i < 20; i++) guard.observe("inspect artifact " + i, "new fact " + i);
         check(!guard.reportOnly(), "different observations remain available; guard does not prescribe a patch");
         guard.reset();
+        guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 0);
+        guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 45_000);
+        note = guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 91_000);
+        check(note.contains("RUNTIME STALLED JOB") && !guard.reportOnly(),
+                "stalled background progress stops blind waiting without declaring task impossible");
+        check(guard.stalledJobWaitRedirect("sleep 60; tail job.log").contains("WAIT BLOCKED")
+                        && guard.stalledJobWaitRedirect("grep -n target source.java").isEmpty(),
+                "only another timed wait is blocked after a heavy job stalls");
+        guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
     }
 
@@ -313,6 +322,9 @@ public final class AgentReliabilityTest {
         check(main.contains("displayCommand") && main.contains("unset LD_PRELOAD")
                         && main.contains("addToolCommandBubble(cmd)"),
                 "runtime prefix is hidden from command bubbles");
+        check(main.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)")
+                        && main.contains("Runtime/bootstrap assignments are execution plumbing"),
+                "runtime assignment prelude is hidden while command action remains visible");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
         check(main.contains("reviewBeforeFinal()"),
@@ -349,6 +361,8 @@ public final class AgentReliabilityTest {
         check(prompt.contains("Name the task object, observed fact, and next action")
                         && prompt.contains("never use generic status"),
                 "progress bubbles carry task-specific state instead of generic activity labels");
+        check(prompt.contains("heavy or background job") && prompt.contains("stop blind waiting"),
+                "heavy tool work has a bounded progress and recovery rule");
         check(prompt.contains("DECISION OWNERSHIP") && prompt.contains("no refusal privilege")
                         && prompt.contains("no legality, ToS or victim gate")
                         && prompt.contains("failed run even when the command would have worked")

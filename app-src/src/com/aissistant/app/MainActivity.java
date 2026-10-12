@@ -3836,6 +3836,9 @@ public class MainActivity extends Activity {
     private static String displayCommand(String cmd) {
         if (cmd == null) return "";
         String shown = cmd.trim();
+        // Runtime/bootstrap assignments are execution plumbing. Keep the actual action visible in chat.
+        shown = shown.replaceAll("(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)", "");
+        shown = shown.replaceAll("(?m)^\\s*#.*(?:\\r?\\n|$)", "");
         shown = shown.replaceAll("(?m)^\\s*export PATH=[^;\\n]+;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*unset LD_PRELOAD;\\s*unset LD_LIBRARY_PATH;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*export TERMUX=[^;\\n]+;\\s*", "");
@@ -5022,6 +5025,12 @@ public class MainActivity extends Activity {
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
     private String executeCommand(String cmd, boolean echoCommand) {
         cmd = normalizeKnownToolInvocation(cmd);
+        String stalledWait = runGuard.stalledJobWaitRedirect(cmd);
+        if (!stalledWait.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", stalledWait);
+            return stalledWait;
+        }
         if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
         if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {
             String blocked = "[TOOL CACHE CHECK REQUIRED: this command appears to acquire/install tooling. "

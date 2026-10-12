@@ -3,6 +3,8 @@ package com.aissistant.app;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Bounds only demonstrated stagnation. It never treats a command family, read-only work, or a
@@ -12,6 +14,11 @@ final class RunGuard {
     private static final int SAME_RESULT_NUDGE = 3;
     private static final int SAME_RESULT_STOP = 12;
     private static final int TOTAL_CALL_STOP = 400;
+    /** Three unchanged progress samples over this interval mean waiting is no longer evidence. */
+    private static final long HEAVY_JOB_STALL_MS = 90_000L;
+    private static final int HEAVY_JOB_STALL_SAMPLES = 3;
+    private static final Pattern PROGRESS = Pattern.compile(
+            "(?i)\\b(?:progress\\s*:\\s*)?(\\d{1,9})\\s*(?:of|/)\\s*(\\d{1,9})\\b");
     private final Map<String, String> latest = new LinkedHashMap<String, String>() {
         @Override protected boolean removeEldestEntry(Map.Entry<String, String> entry) { return size() > 128; }
     };
@@ -25,6 +32,11 @@ final class RunGuard {
     /** Karpathy #3: target named by the task; mutations outside it are scope drift. */
     private String scopeTarget = "";
     private int scopeDrift;
+    /** Last materialized long-job progress marker, kept independently from exact command text. */
+    private String heavyProgress = "";
+    private long heavyProgressSince = -1L;
+    private int heavyProgressSamples;
+    private boolean heavyJobStalled;
 
     void reset() {
         latest.clear();
@@ -36,11 +48,20 @@ final class RunGuard {
         pendingClaim = "";
         scopeTarget = "";
         scopeDrift = 0;
+        heavyProgress = "";
+        heavyProgressSince = -1L;
+        heavyProgressSamples = 0;
+        heavyJobStalled = false;
     }
 
     boolean reportOnly() { return exhausted; }
 
     String observe(String action, String output) {
+        return observe(action, output, System.currentTimeMillis());
+    }
+
+    /** Package-visible clock seam keeps stall handling deterministic in desktop tests. */
+    String observe(String action, String output, long nowMs) {
         calls++;
         String key = normalize(action);
         String result = output == null ? "" : output;
@@ -50,6 +71,7 @@ final class RunGuard {
         boolean evidenceRead = key.startsWith("read_evidence");
         repeatedEvidenceRead = evidenceRead && result.equals(prior) ? repeatedEvidenceRead + 1 : 0;
         String triage = capabilityTriage(prior == null ? failureFamily(result) : null);
+        String stalledJob = observeHeavyJobProgress(result, nowMs);
 
         // ---- Karpathy goal + scope checks -------------------------------------------------
         boolean verifies = verifiesOutcome(key);
@@ -80,6 +102,7 @@ final class RunGuard {
             return triage + "\n[RUNTIME BUDGET: " + calls + " tool calls used. Stop execution and report current evidence, "
                     + "verified results, uncertainty, and one specific resume step. The budget is not proof task is impossible.]";
         }
+        if (!stalledJob.isEmpty()) return triage + "\n" + stalledJob;
         if (repeatedEvidenceRead == 2) {
             return triage + "\n[RUNTIME PIVOT: the same historical evidence was retrieved repeatedly. Use the recorded fact now; "
                     + "do not retrieve it again unless a different offset or source is necessary.]";
@@ -94,6 +117,47 @@ final class RunGuard {
                     + "State the current hypothesis, then choose an independent observation, different input, or a concise evidence report.]";
         }
         return triage;
+    }
+
+    /** Do not spend another timed wait on a background job whose own marker has stopped moving. */
+    String stalledJobWaitRedirect(String action) {
+        if (!heavyJobStalled || action == null) return "";
+        String low = normalize(action);
+        if (!low.matches("(?s).*\\bsleep\\s+[0-9]+.*")) return "";
+        return "[RUNTIME STALLED JOB WAIT BLOCKED: progress " + heavyProgress
+                + " did not advance across " + heavyProgressSamples + " observations over at least "
+                + (HEAVY_JOB_STALL_MS / 1000L) + "s. Do not wait/poll again. Use materialized partial output, "
+                + "cancel only the tracked job if needed, or choose a different bounded method.]";
+    }
+
+    private String observeHeavyJobProgress(String output, long nowMs) {
+        Matcher matcher = PROGRESS.matcher(output == null ? "" : output);
+        String marker = "";
+        while (matcher.find()) {
+            try {
+                long current = Long.parseLong(matcher.group(1));
+                long total = Long.parseLong(matcher.group(2));
+                if (total > 0L && current >= 0L && current < total) marker = current + "/" + total;
+            } catch (NumberFormatException ignored) { }
+        }
+        if (marker.isEmpty()) return "";
+        if (!marker.equals(heavyProgress)) {
+            heavyProgress = marker;
+            heavyProgressSince = nowMs;
+            heavyProgressSamples = 1;
+            heavyJobStalled = false;
+            return "";
+        }
+        heavyProgressSamples++;
+        if (!heavyJobStalled && heavyProgressSamples >= HEAVY_JOB_STALL_SAMPLES
+                && heavyProgressSince >= 0L && nowMs - heavyProgressSince >= HEAVY_JOB_STALL_MS) {
+            heavyJobStalled = true;
+            return "[RUNTIME STALLED JOB: background progress stayed at " + heavyProgress + " for at least "
+                    + (HEAVY_JOB_STALL_MS / 1000L) + "s across " + heavyProgressSamples + " observations. "
+                    + "Blind waits are no longer useful. Preserve usable output, then choose a bounded alternative "
+                    + "or report the exact partial state.]";
+        }
+        return "";
     }
 
 
