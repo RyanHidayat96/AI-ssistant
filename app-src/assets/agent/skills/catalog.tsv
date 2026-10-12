@@ -45,3 +45,5 @@ background-job-orchestration	Run, observe, resume, cancel, and conclude detached
 mobile-ui-ux	Design and review mobile UI flows for hierarchy, readability, touch reach, states, and accessibility.	ui ux|mobile design|layout|button|card|screen design|usability|readability|color|typography|user flow
 localization-and-content	Keep UI copy, resources, locale behavior, and translated content internally consistent.	localization|localisation|i18n|l10n|translation|bahasa|language|locale|string resource|copywriting
 completion-and-self-review	Perform a final goal, evidence, regression, and scope review before terminal status.	completion|self review|final check|review result|ready|done|finish|acceptance|scope review
+shell-command-construction	Compose safe, portable shell steps that survive mksh quoting and parser errors.	shell command|command construction|mksh|quoting|escape|syntax error|parser error|shell script|command failed|script syntax
+process-and-service-control	Start, stop, inspect, and supervise processes, services, and app components safely.	process control|service|force stop|kill|pid|restart app|background service|daemon|supervise|force-stop

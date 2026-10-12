@@ -10,9 +10,9 @@ import java.util.Locale;
 final class AgentSkills {
     private static final String CATALOG_PATH = "agent/skills/catalog.tsv";
     private static final String SKILL_PREFIX = "agent/skills/";
-    private static final int MAX_CONTEXT_CHARS = 6000;
+    private static final int MAX_CONTEXT_CHARS = 8500;
     private static final int MAX_AUTO_GUIDES = 2;
-    private static final int MAX_AUTO_GUIDE_CHARS = 2200;
+    private static final int MAX_AUTO_GUIDE_CHARS = 3400;
     private static volatile List<Skill> cachedSkills;
 
     private AgentSkills() { }

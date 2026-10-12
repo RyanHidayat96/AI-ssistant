@@ -613,11 +613,18 @@ public final class AgentReliabilityTest {
                         && skills.contains("karpathy-guide")
                         && skills.contains("offensive-web"),
                 "skills list stays compact and includes execution discipline");
-        check(AgentSkills.skillCount() >= 35
+        check(AgentSkills.skillCount() >= 45
                         && AgentSkills.read("artifact-analysis").contains("# Artifact analysis")
                         && AgentSkills.read("storage-and-maintenance").contains("Measure current storage")
                         && AgentSkills.read("browser-and-web").contains("current URL"),
                 "catalog covers broad task domains without duplicate skill ids");
+        check(AgentSkills.read("shell-command-construction").contains("mksh")
+                        && AgentSkills.read("process-and-service-control").contains("force-stop")
+                        && AgentSkills.contextForTask("shell syntax error: unexpected token while quoting")
+                        .contains("shell-command-construction")
+                        && AgentSkills.contextForTask("force stop the app process and restart its service")
+                        .contains("process-and-service-control"),
+                "shell construction and process/service control are routable operating guides");
         String routed = AgentSkills.contextForTask("debug an Android crash, run tests, build and deploy the fix");
         check(routed.contains("debugging-and-root-cause") && routed.contains("android-platform")
                         && routed.contains("project-code") && routed.contains("build-release-deploy")
