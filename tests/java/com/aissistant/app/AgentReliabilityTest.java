@@ -319,6 +319,7 @@ public final class AgentReliabilityTest {
         check("toolchain".equals(TaskRunPolicy.shellPhase("agent_tool_find analyzer"))
                         && "inspect".equals(TaskRunPolicy.shellPhase("grep -rn token source"))
                         && "transform".equals(TaskRunPolicy.shellPhase("gradle assembleRelease"))
+                        && "transform".equals(TaskRunPolicy.shellPhase("grep -rn target source && gradle assembleRelease"))
                         && "verify".equals(TaskRunPolicy.shellPhase("sha256sum artifact.apk")),
                 "shell activity is grouped into broad, useful progress phases");
         guard.reset();
@@ -387,8 +388,9 @@ public final class AgentReliabilityTest {
                         && main.contains("toolResolverOverrides()")
                         && main.contains("shell functions too; accepting that result made wrappers resolve to themselves"),
                 "command previews preserve boundaries and tool resolvers reject self-referential shell functions");
-        check(main.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)")
-                        && main.contains("Runtime/bootstrap assignments are execution plumbing"),
+        check(main.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)")
+                        && main.contains("Runtime/bootstrap assignments are execution plumbing")
+                        && main.contains("shown.length() > 280"),
                 "runtime assignment prelude is hidden while command action remains visible");
         check(main.contains("TARGET UI BASELINE REQUIRED") && main.contains("FOCUSED JOB PLAN REQUIRED")
                         && main.contains("EVIDENCE-TO-ACTION REQUIRED")
@@ -533,13 +535,24 @@ public final class AgentReliabilityTest {
         TaskRunPolicy progress = TaskRunPolicy.forTask("repair the target");
         check(progress.shouldShowToolProgress("repair_observe", 1_000), "first phase can show compact progress");
         progress.modelProgress(2_000);
-        check(!progress.shouldShowToolProgress("repair_operate", 3_000),
-                "tool progress does not overwrite current model progress");
+        check(progress.shouldShowToolProgress("repair_operate", 3_000),
+                "meaningful tool phase changes stay visible even after a model update");
         TaskRunPolicy modelProgress = TaskRunPolicy.forTask("repair the target");
         check(modelProgress.shouldShowModelProgress("Observed target state; checking next branch.", 1_000)
                         && !modelProgress.shouldShowModelProgress("Trying another command.", 3_000)
                         && modelProgress.shouldShowModelProgress("Verified result changed the next branch.", 10_000),
                 "model progress stays compact while material phase changes remain visible");
+        TaskRunPolicy evidenceBudget = TaskRunPolicy.forTask("repair the target");
+        String pivot = "";
+        for (int i = 0; i < 6; i++) pivot = evidenceBudget.observe("grep -rn candidate source", "candidate " + i);
+        check(pivot.contains("EVIDENCE-TO-ACTION REQUIRED"),
+                "repair observation streak asks for an evidence-to-action pivot");
+        for (int i = 0; i < 6; i++) evidenceBudget.observe("grep -rn candidate source", "other " + i);
+        check(!evidenceBudget.observationRedirect("grep -rn another source").isEmpty(),
+                "persistent unacted inspection is blocked without blocking an action");
+        evidenceBudget.observe("gradle assembleRelease", "BUILD SUCCESS");
+        check(evidenceBudget.observationRedirect("grep -rn another source").isEmpty(),
+                "a bounded action releases the observation gate");
     }
 
     private static void testStreamingResponses() throws Exception {
@@ -551,6 +564,11 @@ public final class AgentReliabilityTest {
         transientReply.responseStarted = false;
         transientReply.error = "HTTP 401: invalid key";
         check(!AiClient.shouldRetryTransient(transientReply), "credential errors are not retried");
+        transientReply.error = "HTTP 429: rate limited";
+        check(!AiClient.shouldRetryTransient(transientReply),
+                "rate limits switch provider or surface status instead of immediately retrying the same provider");
+        check(AiClient.retryDelayMs(0) == 1_000L && AiClient.retryDelayMs(1) == 3_000L,
+                "transport retry backoff is bounded and visible to the runtime");
         AtomicInteger request = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/chat/completions", exchange -> respond(exchange, request.incrementAndGet()));

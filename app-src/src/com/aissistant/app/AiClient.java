@@ -85,6 +85,9 @@ final class AiClient {
     /** last provider event for the current request - drives the "waiting for model" label */
     private static volatile long lastModelEvent = 0L;
 
+    /** request start lets the UI show waiting only after a real silent interval, even before byte one */
+    private static volatile long requestStartedAt = 0L;
+
     /** the current request received nothing and its wait window is gone */
     private static volatile boolean modelWaitExpired = false;
 
@@ -114,12 +117,18 @@ final class AiClient {
         if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
     }
 
-    static void resetCancel() { cancelled = false; modelWaitExpired = false; lastModelEvent = 0L; }
+    static void resetCancel() {
+        cancelled = false;
+        modelWaitExpired = false;
+        lastModelEvent = 0L;
+        requestStartedAt = 0L;
+    }
 
     /** arm a fresh per-request window: the label reads "waiting" until the first provider event */
     static void beginModelWait(int seconds) {
         waitSeconds = seconds <= 0 ? 20 : seconds;
         lastModelEvent = 0L;
+        requestStartedAt = 0L;
         modelWaitExpired = false;
         requestInFlight = false;   // armed again when the request actually starts
         cancelled = false;
@@ -130,10 +139,13 @@ final class AiClient {
 
     static boolean inFlight() { return requestInFlight; }
 
+    /** A transport request may be open before the provider has returned any byte. */
+    static boolean modelResponded() { return lastModelEvent != 0L; }
+
     /** silent time inside the current request; no request in flight -> not waiting for anything */
     static long modelQuietForMs() {
         if (!requestInFlight) return Long.MAX_VALUE;
-        long t = lastModelEvent;
+        long t = lastModelEvent != 0L ? lastModelEvent : requestStartedAt;
         return t == 0L ? Long.MAX_VALUE : System.currentTimeMillis() - t;
     }
 
@@ -325,6 +337,7 @@ final class AiClient {
                 return stopped;
             }
             lastModelEvent = 0L;                       // a retry gets its own full window
+            requestStartedAt = System.currentTimeMillis();
             requestInFlight = true;
             armModelWaitWatchdog();
             try {
@@ -335,7 +348,7 @@ final class AiClient {
             }
             last.retries = attempt;
             if (!shouldRetryTransient(last) || attempt == maxRetries) return last;
-            long waitMs = 350L * (attempt + 1);
+            long waitMs = retryDelayMs(attempt);
             android.util.Log.i("AIssistant", "temporary provider transport failure; retry "
                     + (attempt + 1) + "/" + maxRetries + ": " + last.error);
             if (statusCb != null) statusCb.onRetry(attempt + 1, maxRetries, last.error, waitMs);
@@ -351,13 +364,20 @@ final class AiClient {
         if (error.contains("sockettimeoutexception") || error.contains("timed out")
                 || error.contains("timeout") || error.contains("connection refused")
                 || error.contains("network is unreachable") || error.contains("unable to resolve host")) return false;
-        if (error.startsWith("http 429") || error.startsWith("http 500")
-                || error.startsWith("http 502") || error.startsWith("http 503")
+        // A rate limit is an explicit provider response, not a transient transport fault. Retrying
+        // it immediately burns the same quota; the caller can select a different enabled model.
+        if (error.startsWith("http 429") || error.contains("rate limit") || error.contains("rate_limit")) return false;
+        if (error.startsWith("http 500") || error.startsWith("http 502") || error.startsWith("http 503")
                 || error.startsWith("http 504")) return true;
         return error.contains("unexpected end of stream")
                 || error.contains("connection reset")
                 || error.contains("broken pipe")
                 || error.contains("eofexception");
+    }
+
+    /** Small bounded backoff for pre-response transport failures; never used for rate limits. */
+    static long retryDelayMs(int completedRetries) {
+        return completedRetries <= 0 ? 1_000L : 3_000L;
     }
 
     private static boolean waitForRetry(long millis) {

@@ -28,6 +28,7 @@ final class AgentPrompt {
                 .append("1. Establish objective, target, current evidence, smallest discriminating check, and success condition.\n")
                 .append("2. Use the smallest action that can change the next decision. Broad scans, directory dumps, repeated history reads, and tool-environment scouting before a named target baseline are not progress.\n")
                 .append("3. Treat each failed route as evidence. Pivot after an unchanged result; do not retry a command unchanged.\n")
+                .append("An observation phase must name the unresolved decision. Once collected facts can choose a branch, state that decision and move to preparation, action, or an outcome check; do not extend inspection for its own sake.\n")
                 .append("4. Keep changes surgical. Every changed setting, file, package, or artifact must support the stated request. Preserve unrelated behavior and recovery information.\n")
                 .append("5. A command success, build success, install success, or launch success is not proof that requested behavior works. Verify the user-visible or target outcome independently.\n")
                 .append("6. Do not stop for a routine next step. Continue the requested work until outcome is verified, evidence is sufficient for a diagnosis report, or an external requirement is evidenced.\n\n")

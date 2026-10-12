@@ -11,6 +11,11 @@ final class TaskRunPolicy {
     private boolean completionReviewed;
     private int observations;
     private int failures;
+    /** Repair work may inspect first, but it must not stay in evidence gathering forever. */
+    private int repairObservationStreak;
+    private boolean repairObservationGate;
+    private int actionSteps;
+    private int verificationSteps;
     private long lastProgressAt = -1;
     private String lastProgressPhase = "";
     private boolean modelProgressThisTurn;
@@ -76,16 +81,67 @@ final class TaskRunPolicy {
         Mode incoming = modeOf(text);
         if (incoming != Mode.INFORMATION) mode = incoming;
         completionReviewed = false;
+        observations = 0;
+        failures = 0;
+        repairObservationStreak = 0;
+        repairObservationGate = false;
+        actionSteps = 0;
+        verificationSteps = 0;
     }
     Mode mode() { return mode; }
 
-    void observe(String action, String output) {
+    /**
+     * Returns a compact runtime nudge when a repair keeps collecting evidence without using it.
+     * It never declares the task impossible and it does not prescribe a product-specific method.
+     */
+    String observe(String action, String output) {
         String a = normalize(action);
         if (a.startsWith("read_evidence") || a.startsWith("read_skill") || a.startsWith("list_skills")
                 || a.startsWith("save_checkpoint") || a.startsWith("save_learning")
-                || a.startsWith("read_learnings")) return;
+                || a.startsWith("read_learnings")) return "";
+        String result = normalize(output);
+        if (result.startsWith("[not executed") || result.startsWith("[runtime observation gate")) return "";
         observations++;
         if (failed(output)) failures++;
+        if (mode != Mode.REPAIR || failed(output)) return "";
+
+        String phase = phaseForAction(action);
+        if (isActionPhase(phase)) {
+            actionSteps++;
+            repairObservationStreak = 0;
+            repairObservationGate = false;
+            if ("verify".equals(phase)) verificationSteps++;
+            return "";
+        }
+        if (!isObservationPhase(phase)) return "";
+
+        // A fresh observation after a state-changing action is the normal independent check.
+        if (actionSteps > 0) {
+            verificationSteps++;
+            repairObservationStreak = 0;
+            repairObservationGate = false;
+            return "";
+        }
+        repairObservationStreak++;
+        if (repairObservationStreak == 6) {
+            return "[RUNTIME EVIDENCE-TO-ACTION REQUIRED: six observation steps produced decision material but no "
+                    + "action or outcome check. State the decision-ready facts, then execute the smallest reversible "
+                    + "action or decisive check. Further inspection must name the unresolved hypothesis.]";
+        }
+        if (repairObservationStreak >= 12) {
+            repairObservationGate = true;
+            return "[RUNTIME OBSERVATION GATE: twelve observation steps completed without an action or outcome check. "
+                    + "Further inspection is blocked until the current facts drive a preparation, action, or verification step.]";
+        }
+        return "";
+    }
+
+    /** Blocks only another unacted observation after the repair observation budget is exhausted. */
+    String observationRedirect(String action) {
+        if (mode != Mode.REPAIR || !repairObservationGate || !isObservationPhase(phaseForAction(action))) return "";
+        return "[RUNTIME OBSERVATION GATE: this inspection was not executed because twelve earlier observations "
+                + "have not led to an action or outcome check. Use current evidence to prepare, act, or verify; "
+                + "do not add another inspection variant.]";
     }
     static boolean failed(String output) {
         String low = normalize(output);
@@ -101,7 +157,11 @@ final class TaskRunPolicy {
         completionReviewed = true;
         return "[COMPLETION REVIEW: compare latest requested outcome with actual tool results. There were "
                 + observations + " current tool observations, including " + failures + " recognized failures; counts do not prove success. "
-                + "If work remains within the user's request, execute the next evidence-backed action now; do not ask for routine permission. "
+                + (actionSteps == 0
+                ? "No preparation, action, or outcome check was recorded. If evidence supports a route, execute the smallest evidence-backed action or decisive check now; do not ask for routine permission. "
+                : verificationSteps == 0
+                ? "Work was attempted but no independent outcome check was recorded. Verify the requested behavior/state now before claiming completion. "
+                : "If work remains within the user's request, execute the next evidence-backed action now; do not ask for routine permission. ")
                 + "If complete, give result and specific post-change behavior check, distinguishing execution from verification. "
                 + "If external requirement or uncertainty prevents completion, report partial/blocked honestly with evidence and minimum missing requirement. "
                 + "Do not repeat ineffective work or invent verification. A final answer is appropriate when goal is met or no justified executable step remains.]";
@@ -131,9 +191,10 @@ final class TaskRunPolicy {
         return true;
     }
     boolean shouldShowToolProgress(String phase, long now) {
-        if (modelProgressThisTurn) { lastProgressPhase = phase; return false; }
         boolean changed = !phase.equals(lastProgressPhase);
-        if (lastProgressAt >= 0 && now - lastProgressAt < (changed ? 5_000 : 45_000)) return false;
+        // Phase changes are useful even if tools run quickly. Same-phase command churn is not.
+        if (!changed && lastProgressAt >= 0 && now - lastProgressAt < 45_000) return false;
+        if (modelProgressThisTurn && !changed) return false;
         lastProgressPhase = phase;
         lastProgressAt = now;
         return true;
@@ -153,19 +214,37 @@ final class TaskRunPolicy {
     /** Broad work phases keep progress useful without coupling it to one command or product. */
     static String shellPhase(String command) {
         String low = normalize(command);
+        if (low.matches("(?s).*\\b(?:cp|mv|sed\\s+-i|patch|apply|install|uninstall|mkdir|rm|chmod|chown|settings\\s+put|setprop)\\b.*"))
+            return "change";
+        if (low.matches("(?s).*\\b(?:gradle|javac|kotlinc|make|cmake|ninja|apktool|jadx|baksmali|smali|zipalign|apksigner)\\b.*"))
+            return "transform";
+        if (low.matches("(?s).*\\b(?:test|diff|cmp|sha(?:1|256)?sum|md5sum|file|wc)\\b.*"))
+            return "verify";
+        if (low.matches("(?s).*\\b(?:am\\s+start|input|monkey)\\b.*")) return "operate";
         if (low.matches("(?s).*\\b(?:agent_tool_(?:find|list|require|acquire|register)|command -v|which|type)\\b.*"))
             return "toolchain";
         if (low.matches("(?s).*\\b(?:dumpsys|logcat|getprop|uiautomator|screencap|ps|pidof|pm\\s+(?:path|dump|list))\\b.*"))
             return "observe";
         if (low.matches("(?s).*\\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump|sed|awk|cat|head|tail)\\b.*"))
             return "inspect";
-        if (low.matches("(?s).*\\b(?:gradle|javac|kotlinc|make|cmake|ninja|apktool|jadx|baksmali|smali|zipalign|apksigner)\\b.*"))
-            return "transform";
-        if (low.matches("(?s).*\\b(?:cp|mv|sed\\s+-i|patch|apply|install|uninstall|mkdir|rm|chmod|chown|settings\\s+put|setprop)\\b.*"))
-            return "change";
-        if (low.matches("(?s).*\\b(?:test|diff|cmp|sha(?:1|256)?sum|md5sum|file|wc|am\\s+start|input|monkey)\\b.*"))
-            return "verify";
         return "shell";
+    }
+
+    private static String phaseForAction(String action) {
+        String low = normalize(action);
+        if (low.startsWith("observe_app")) return "observe";
+        if (low.startsWith("act_app") || low.startsWith("scroll_app")) return "operate";
+        if (low.startsWith("read_reference")) return "inspect";
+        return shellPhase(low);
+    }
+
+    private static boolean isObservationPhase(String phase) {
+        return "observe".equals(phase) || "inspect".equals(phase);
+    }
+
+    private static boolean isActionPhase(String phase) {
+        return "operate".equals(phase) || "transform".equals(phase)
+                || "change".equals(phase) || "verify".equals(phase);
     }
     private static String normalize(String text) {
         return text == null ? "" : text.toLowerCase(Locale.US).replace('\u2019', '\'').trim();

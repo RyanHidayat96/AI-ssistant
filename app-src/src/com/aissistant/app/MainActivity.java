@@ -3175,6 +3175,9 @@ public class MainActivity extends Activity {
 
     private boolean shouldFallbackModel(AiClient.Reply reply) {
         if (reply == null || reply.ok || reply.responseStarted || stop) return false;
+        // A silent provider is a failed candidate when fallback is enabled. The request watchdog
+        // cancels its socket as "stopped", but that is not a user Stop and must not strand a run.
+        if (AiClient.modelWaitExpired()) return true;
         String e = reply.error == null ? "" : reply.error.toLowerCase(Locale.ENGLISH);
         if (e.contains("stopped")) return false;
         return e.contains("timed out") || e.contains("timeout")
@@ -3246,7 +3249,7 @@ public class MainActivity extends Activity {
 
     /** the provider is connected once any byte or event has arrived in the current quiet stretch */
     private static boolean modelConnected() {
-        return AiClient.modelQuietForMs() != Long.MAX_VALUE && !AiClient.modelWaitExpired();
+        return AiClient.modelResponded() && !AiClient.modelWaitExpired();
     }
 
     /** the busy bubble label. "Waiting for model" exists ONLY while a model request is pending and
@@ -3852,6 +3855,7 @@ public class MainActivity extends Activity {
         if ("toolchain".equals(phase)) return "Resolving one required capability before using it.";
         if ("observe".equals(phase)) return "Observing current state before choosing the next branch.";
         if ("inspect".equals(phase)) return "Inspecting bounded evidence for the next decision.";
+        if ("operate".equals(phase)) return "Operating the target, then checking its new state.";
         if ("transform".equals(phase)) return "Preparing a bounded artifact or build step.";
         if ("change".equals(phase)) return "Applying one requested change, then checking its result.";
         if ("verify".equals(phase)) return "Verifying outcome against the requested behavior.";
@@ -3873,7 +3877,7 @@ public class MainActivity extends Activity {
         if (cmd == null) return "";
         String shown = cmd.replace("\r\n", "\n").replace('\r', '\n').trim();
         // Runtime/bootstrap assignments are execution plumbing. Keep the actual action visible in chat.
-        shown = shown.replaceAll("(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)", "");
+        shown = shown.replaceAll("(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)", "");
         shown = shown.replaceAll("(?m)^\\s*#.*(?:\\r?\\n|$)", "");
         shown = shown.replaceAll("(?m)^\\s*export PATH=[^;\\n]+;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*unset LD_PRELOAD;\\s*unset LD_LIBRARY_PATH;\\s*", "");
@@ -3885,6 +3889,8 @@ public class MainActivity extends Activity {
         // not look like one malformed invocation in the chat bubble.
         shown = shown.replaceAll("[\\t\\x0B\\f ]+", " ");
         shown = shown.replaceAll(" *\\n *", "  ·  ").trim();
+        if (shown.length() > 280) shown = shown.substring(0, 220).trim() + " ... "
+                + shown.substring(shown.length() - 52).trim();
         return shown.isEmpty() ? firstLine(cmd) : shown;
     }
 
@@ -4585,8 +4591,9 @@ public class MainActivity extends Activity {
 
     /** Read-only discoveries count as progress; command text cannot prove state changed. */
     private String progressNudge(String action, String result) {
-        taskPolicy.observe(action, result);
+        String phaseNote = taskPolicy.observe(action, result);
         String note = runGuard.observe(action, result);
+        if (!phaseNote.isEmpty()) note = appendRuntimeNote(note, phaseNote);
         String evidenceNote = observeTargetEvidenceRoute(action, result);
         if (!evidenceNote.isEmpty()) note = appendRuntimeNote(note, evidenceNote);
         // Restricted-namespace smell: an ls over /data that shows only a few folders means the target app
@@ -4639,6 +4646,8 @@ public class MainActivity extends Activity {
     }
     private String dispatchTool(String name, JSONObject args) throws Exception {
         if (stop || reportOnly) return "[not executed: run stopped]";
+        String observationGate = taskPolicy.observationRedirect(name);
+        if (!observationGate.isEmpty()) return observationGate;
         updateToolProgress(name, args);
         if ("run_shell".equals(name)) return runCommand(args.getString("command").trim());
         if ("observe_app".equals(name)) {
@@ -4707,7 +4716,6 @@ public class MainActivity extends Activity {
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
                 final boolean finalTurn = reportOnly || loopBroken;
-                AiClient.beginModelWait(store.modelFallbackEnabled() ? 5 : 20);
                 stepNow = step;
                 final int thinkNow = thinkBase == 3 ? ((escalate || stuckRun) ? 2 : autoThinking(lastPrompt)) : thinkBase;
                 ui.post(new Runnable() {
@@ -4790,6 +4798,9 @@ public class MainActivity extends Activity {
                     setRunStatus(uiText(R.string.busy_working_step, stepNow));
                     final boolean usePrefill = prefillNext;
                     prefillNext = false;
+                    // Each provider candidate gets its own quiet window. A timed-out first
+                    // candidate must not carry its cancelled state into the fallback request.
+                    AiClient.beginModelWait(fallbackModels ? 5 : 20);
                     reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
                             requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
                             store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb,
@@ -5009,7 +5020,6 @@ public class MainActivity extends Activity {
             notifyRunFinished(runErrored ? "error" : (loopBroken ? "dihentikan guard" : ""));
             if (AiClient.modelWaitExpired()) {
                 addBubble("note", uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds()));
-                addBubble("note", "[retry] " + uiText(R.string.busy_working));
                 AiClient.resetCancel();
             } else if (stop) addBubble("note", uiText(R.string.chat_stopped));
             updateSubtitle();   // the model line comes back; no wait label survives a run
@@ -5136,6 +5146,12 @@ public class MainActivity extends Activity {
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
     private String executeCommand(String cmd, boolean echoCommand) {
         cmd = normalizeKnownToolInvocation(cmd);
+        String observationGate = taskPolicy.observationRedirect(cmd);
+        if (!observationGate.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", observationGate);
+            return observationGate;
+        }
         String emptyEvidence = runGuard.emptyEvidenceRedirect(cmd);
         if (!emptyEvidence.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);
