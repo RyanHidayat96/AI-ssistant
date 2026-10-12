@@ -4623,9 +4623,10 @@ public class MainActivity extends Activity {
         updateToolProgress(name, args);
         if ("run_shell".equals(name)) return runCommand(args.getString("command").trim());
         if ("observe_app".equals(name)) {
-            String pkg = args.optString("package", "").trim().toLowerCase(Locale.US);
-            String result = AgentA11y.observe(pkg);
-            if (pkg.equals(mentionedTargetPackage()) && result != null && result.startsWith("TARGET WINDOW ")) {
+            String requestedPkg = args.optString("package", "").trim();
+            String pkg = packageKey(requestedPkg);
+            String result = AgentA11y.observe(requestedPkg);
+            if (pkg.equals(packageKey(mentionedTargetPackage())) && result != null && result.startsWith("TARGET WINDOW ")) {
                 observedTargetUi.add(pkg);
                 collectTargetUiAnchors(result);
             }
@@ -5113,6 +5114,12 @@ public class MainActivity extends Activity {
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
     private String executeCommand(String cmd, boolean echoCommand) {
         cmd = normalizeKnownToolInvocation(cmd);
+        String backgroundPoll = runGuard.backgroundJobPollRedirect(cmd);
+        if (!backgroundPoll.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", backgroundPoll);
+            return backgroundPoll;
+        }
         String stalledWait = runGuard.stalledJobWaitRedirect(cmd);
         if (!stalledWait.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);
@@ -5150,7 +5157,7 @@ public class MainActivity extends Activity {
             }
         }
         String baselinePackage = requiredTargetUiBaseline();
-        if (!baselinePackage.isEmpty() && !observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && !targetUiObserved(baselinePackage)
                 && isPreBaselineRuntimeDetour(cmd)) {
             String blocked = "[TARGET UI BASELINE REQUIRED: this task names " + baselinePackage
                     + " and asks to change its behavior. Tool/runtime scouting was NOT executed before the target baseline. "
@@ -5159,7 +5166,7 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
-        if (!baselinePackage.isEmpty() && !observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && !targetUiObserved(baselinePackage)
                 && isTargetArtifactRoute(cmd, baselinePackage)) {
             String blocked = "[TARGET UI BASELINE REQUIRED: this task asks to change behavior in "
                     + baselinePackage + ". Before artifact staging or static inspection, call observe_app with that exact package. "
@@ -5169,7 +5176,7 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
-        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
                 && isPostBaselineArtifactDetour(cmd) && !isToolRuntimeFix(cmd)) {
             String blocked = "[UI GATE ROUTE REQUIRED: target UI already identifies the gate. "
                     + "This command was treated as metadata/archive inventory, not as the direct source route. "
@@ -5180,7 +5187,7 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
-        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
                 && !targetUiAnchors.isEmpty() && !targetSourceAnchorLocated
                 && isTargetSourceRead(cmd) && !usesTargetUiAnchor(cmd)) {
             String blocked = "[TARGET SOURCE ANCHOR REQUIRED: target UI already exposed "
@@ -5196,14 +5203,14 @@ public class MainActivity extends Activity {
             addBubble("tool", evidenceRoute);
             return evidenceRoute;
         }
-        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage) && isWholeSourceDump(cmd)) {
+        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage) && isWholeSourceDump(cmd)) {
             String blocked = "[BOUNDED SOURCE READ REQUIRED: a whole decompiled source file was not read. "
                     + "Use a UI-id line-number query first, then read only the nearby lines needed to choose one action.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
         }
-        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
                 && ToolPolicy.expensiveArtifactMaterialization(cmd)
                 && (taskMemory == null || !ToolPolicy.focusedJobPlanSatisfied(taskMemory.checkpoint()))) {
             String blocked = "[FOCUSED JOB PLAN REQUIRED: this is a broad, resource-heavy transformation. It was NOT executed. "
@@ -5347,6 +5354,11 @@ public class MainActivity extends Activity {
     /** Make known JADX invocations use the tested CLI entry point even when the model spells a bare or absolute Java path. */
     private static String normalizeKnownToolInvocation(String command) {
         if (command == null || command.isEmpty()) return command == null ? "" : command;
+        java.util.regex.Matcher sharedRunner = java.util.regex.Pattern.compile(
+                "(?i)(?<![A-Za-z0-9_.-])(?:[^\\s;|&]*/)?jadx-run(?=\\s|$)").matcher(command);
+        if (sharedRunner.find()) {
+            command = sharedRunner.replaceAll(java.util.regex.Matcher.quoteReplacement("java -jar \"$(jadx_jar)\""));
+        }
         java.util.regex.Matcher bareJadx = java.util.regex.Pattern.compile("(?i)(^|[;&|]\\s*)jadx(?=\\s)").matcher(command);
         if (bareJadx.find()) {
             String replacement = bareJadx.group(1) + "java -jar \"$(jadx_jar)\"";
@@ -5404,10 +5416,11 @@ public class MainActivity extends Activity {
         String target = mentionedTargetPackage();
         if (target.isEmpty() || observation == null) return;
         String low = observation.toLowerCase(Locale.US);
-        if (!low.contains("resource-id=\"" + target + ":id/")
-                && !low.contains("resource-id='" + target + ":id/")
-                && !low.contains("id=" + target + "/")) return;
-        observedTargetUi.add(target);
+        String targetKey = packageKey(target);
+        if (!low.contains("resource-id=\"" + targetKey + ":id/")
+                && !low.contains("resource-id='" + targetKey + ":id/")
+                && !low.contains("id=" + targetKey + "/")) return;
+        observedTargetUi.add(targetKey);
         collectTargetUiAnchors(observation);
     }
 
@@ -5469,12 +5482,24 @@ public class MainActivity extends Activity {
         return pkg;
     }
 
+    private boolean targetUiObserved(String packageName) {
+        return observedTargetUi.contains(packageKey(packageName));
+    }
+
+    private static String packageKey(String packageName) {
+        return packageName == null ? "" : packageName.trim().toLowerCase(Locale.US);
+    }
+
     private String mentionedTargetPackage() {
         String text = runTaskText == null ? "" : runTaskText;
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                "(?i)(?:^|[^A-Za-z0-9_.])@?((?:com|org|net|io|app)\\.[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+)")
+        java.util.regex.Matcher explicit = java.util.regex.Pattern.compile(
+                "(?<![A-Za-z0-9_.])@([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+)(?![A-Za-z0-9_.])")
                 .matcher(text);
-        return matcher.find() ? matcher.group(1).toLowerCase(Locale.US) : "";
+        if (explicit.find()) return explicit.group(1);
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "(?i)(?:^|[^A-Za-z0-9_.])((?:com|org|net|io|app)\\.[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+)")
+                .matcher(text);
+        return matcher.find() ? matcher.group(1) : "";
     }
 
     private static boolean isBehaviorChangeTask(String task) {
@@ -5515,7 +5540,7 @@ public class MainActivity extends Activity {
     /** Stops analysis from growing forever after a current target baseline already exists. */
     private String targetEvidenceRouteRedirect(String command, String baselinePackage) {
         if (baselinePackage == null || baselinePackage.isEmpty()
-                || !observedTargetUi.contains(baselinePackage) || !isTargetEvidenceStep(command)) return "";
+                || !targetUiObserved(baselinePackage) || !isTargetEvidenceStep(command)) return "";
         if (targetEvidenceSteps < TARGET_EVIDENCE_ACTION_REQUIRED_AFTER) return "";
         return "[EVIDENCE-TO-ACTION REQUIRED: " + targetEvidenceSteps
                 + " consecutive target-artifact observations already ran after the current target baseline. "
@@ -5526,7 +5551,7 @@ public class MainActivity extends Activity {
     /** Record only executed, target-focused investigation. A test or outcome action starts a new evidence cycle. */
     private String observeTargetEvidenceRoute(String action, String result) {
         String baselinePackage = requiredTargetUiBaseline();
-        if (baselinePackage.isEmpty() || !observedTargetUi.contains(baselinePackage)
+        if (baselinePackage.isEmpty() || !targetUiObserved(baselinePackage)
                 || result == null || result.toLowerCase(Locale.US).contains("not executed")) return "";
         if (isTargetExperiment(action)) {
             targetEvidenceSteps = 0;

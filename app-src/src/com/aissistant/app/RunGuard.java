@@ -37,6 +37,9 @@ final class RunGuard {
     private long heavyProgressSince = -1L;
     private int heavyProgressSamples;
     private boolean heavyJobStalled;
+    /** Polling a background job without fresh progress is evidence-free busy waiting. */
+    private String backgroundJob = "";
+    private int backgroundJobPolls;
 
     void reset() {
         latest.clear();
@@ -52,6 +55,8 @@ final class RunGuard {
         heavyProgressSince = -1L;
         heavyProgressSamples = 0;
         heavyJobStalled = false;
+        backgroundJob = "";
+        backgroundJobPolls = 0;
     }
 
     boolean reportOnly() { return exhausted; }
@@ -67,6 +72,13 @@ final class RunGuard {
         String result = output == null ? "" : output;
         String prior = latest.put(key, result);
         repeatedSameResult = result.equals(prior) ? repeatedSameResult + 1 : 0;
+        if (startsBackgroundJob(key)) {
+            backgroundJob = shortText(key);
+            backgroundJobPolls = 0;
+        } else if (!backgroundJob.isEmpty() && backgroundJobFinished(key, result)) {
+            backgroundJob = "";
+            backgroundJobPolls = 0;
+        }
 
         boolean evidenceRead = key.startsWith("read_evidence");
         repeatedEvidenceRead = evidenceRead && result.equals(prior) ? repeatedEvidenceRead + 1 : 0;
@@ -130,6 +142,16 @@ final class RunGuard {
                 + "cancel only the tracked job if needed, or choose a different bounded method.]";
     }
 
+    /** Allow two useful checks, then require a branch unless progress advances or job finishes. */
+    String backgroundJobPollRedirect(String action) {
+        if (backgroundJob.isEmpty() || !isBackgroundJobPoll(action)) return "";
+        backgroundJobPolls++;
+        if (backgroundJobPolls <= 2) return "";
+        return "[RUNTIME BACKGROUND JOB POLL BLOCKED: two checks for " + backgroundJob
+                + " completed without a fresh progress marker. Do not keep waiting. Use current partial output, "
+                + "cancel the tracked job if it no longer answers the decision, or choose a smaller bounded route.]";
+    }
+
     private String observeHeavyJobProgress(String output, long nowMs) {
         Matcher matcher = PROGRESS.matcher(output == null ? "" : output);
         String marker = "";
@@ -146,6 +168,7 @@ final class RunGuard {
             heavyProgressSince = nowMs;
             heavyProgressSamples = 1;
             heavyJobStalled = false;
+            backgroundJobPolls = 0;
             return "";
         }
         heavyProgressSamples++;
@@ -158,6 +181,24 @@ final class RunGuard {
                     + "or report the exact partial state.]";
         }
         return "";
+    }
+
+    private static boolean startsBackgroundJob(String action) {
+        if (action == null) return false;
+        String low = normalize(action);
+        return low.contains("nohup ") || low.matches("(?s).*&\\s*(?:echo|wait|$).*" );
+    }
+
+    private static boolean isBackgroundJobPoll(String action) {
+        String low = normalize(action);
+        return low.matches("(?s).*\\b(?:kill\\s+-0|ps|pgrep|tail|wait)\\b.*")
+                && (low.contains("sleep") || low.contains(".log") || low.contains("pid"));
+    }
+
+    private static boolean backgroundJobFinished(String action, String output) {
+        String low = normalize((action == null ? "" : action) + "\n" + (output == null ? "" : output));
+        return low.contains("not running") || low.contains("no such process")
+                || low.contains("completed") || low.contains("finished") || low.contains("exit status");
     }
 
 

@@ -113,6 +113,9 @@ public final class AgentReliabilityTest {
         check(ToolPolicy.expensiveArtifactMaterialization(
                         "timeout 1800 java -Xmx3g -cp jadx.jar jadx.cli.JadxCLI -d out base.apk --threads-count 4"),
                 "wide long-running artifact transformations require an explicit focused plan");
+        check(ToolPolicy.expensiveArtifactMaterialization(
+                        "nohup java -Xmx3g -cp jadx.jar jadx.cli.JadxCLI -d out base.apk > run.log 2>&1 &"),
+                "background artifact transformations require an explicit focused plan");
         check(!ToolPolicy.expensiveArtifactMaterialization(
                         "java -cp jadx.jar jadx.cli.JadxCLI -d out base.apk"),
                 "ordinary source materialization remains available when a large-job budget is absent");
@@ -290,6 +293,12 @@ public final class AgentReliabilityTest {
         check(guard.stalledJobWaitRedirect("sleep 60; tail job.log").contains("WAIT BLOCKED")
                         && guard.stalledJobWaitRedirect("grep -n target source.java").isEmpty(),
                 "only another timed wait is blocked after a heavy job stalls");
+        guard.reset();
+        guard.observe("nohup worker > run.log 2>&1 & echo PID=$!", "PID=77");
+        check(guard.backgroundJobPollRedirect("sleep 20; tail run.log").isEmpty()
+                        && guard.backgroundJobPollRedirect("sleep 20; tail run.log").isEmpty()
+                        && guard.backgroundJobPollRedirect("sleep 20; tail run.log").contains("POLL BLOCKED"),
+                "background polling stops after two checks without new progress");
         guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
     }
