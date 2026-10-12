@@ -1,4 +1,4 @@
-package com.aissistant.app;
+package com.aissistant.app.runtime;
 
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -10,7 +10,7 @@ import java.util.regex.Pattern;
  * Bounds only demonstrated stagnation. It never treats a command family, read-only work, or a
  * failed helper as proof that a repair is required or that a task is impossible.
  */
-final class RunGuard {
+public final class RunGuard {
     private static final int SAME_RESULT_NUDGE = 3;
     private static final int SAME_RESULT_STOP = 12;
     private static final int TOTAL_CALL_STOP = 400;
@@ -46,7 +46,7 @@ final class RunGuard {
     private boolean emptySearchGate;
     private int emptyEvidencePivots;
 
-    void reset() {
+    public void reset() {
         latest.clear();
         failureFamilies.clear();
         calls = 0;
@@ -67,14 +67,14 @@ final class RunGuard {
         emptyEvidencePivots = 0;
     }
 
-    boolean reportOnly() { return exhausted; }
+    public boolean reportOnly() { return exhausted; }
 
-    String observe(String action, String output) {
+    public String observe(String action, String output) {
         return observe(action, output, System.currentTimeMillis());
     }
 
     /** Package-visible clock seam keeps stall handling deterministic in desktop tests. */
-    String observe(String action, String output, long nowMs) {
+    public String observe(String action, String output, long nowMs) {
         calls++;
         String key = normalize(action);
         String result = output == null ? "" : output;
@@ -142,7 +142,7 @@ final class RunGuard {
     }
 
     /** Do not spend another timed wait on a background job whose own marker has stopped moving. */
-    String stalledJobWaitRedirect(String action) {
+    public String stalledJobWaitRedirect(String action) {
         if (!heavyJobStalled || action == null) return "";
         String low = normalize(action);
         if (!low.matches("(?s).*\\bsleep\\s+[0-9]+.*")) return "";
@@ -153,7 +153,7 @@ final class RunGuard {
     }
 
     /** Allow two useful checks, then require a branch unless progress advances or job finishes. */
-    String backgroundJobPollRedirect(String action) {
+    public String backgroundJobPollRedirect(String action) {
         if (backgroundJob.isEmpty() || !isBackgroundJobPoll(action)) return "";
         backgroundJobPolls++;
         if (backgroundJobPolls <= 2) return "";
@@ -163,7 +163,7 @@ final class RunGuard {
     }
 
     /** A syntax variation is not a new investigation after repeated empty searches. */
-    String emptyEvidenceRedirect(String action) {
+    public String emptyEvidenceRedirect(String action) {
         if (!emptySearchGate || !isSearchAction(action)) return "";
         return "[RUNTIME EMPTY-EVIDENCE SEARCH BLOCKED: repeated searches produced no usable match. "
                 + "Do not try another query variant yet. First run one bounded artifact/selector validation, "

@@ -1,11 +1,11 @@
-package com.aissistant.app;
+package com.aissistant.app.runtime;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 /** Scope hints and bounded completion review. This is not an NLP or outcome-verification oracle. */
-final class TaskRunPolicy {
-    enum Mode { INFORMATION, DIAGNOSIS, REPAIR }
+public final class TaskRunPolicy {
+    public enum Mode { INFORMATION, DIAGNOSIS, REPAIR }
 
     private Mode mode;
     private boolean completionReviewed;
@@ -24,9 +24,9 @@ final class TaskRunPolicy {
     private static final String LATEST = "\nLatest user request: ";
 
     private TaskRunPolicy(Mode mode) { this.mode = mode; }
-    static TaskRunPolicy forTask(String task) { return new TaskRunPolicy(modeOf(task)); }
+    public static TaskRunPolicy forTask(String task) { return new TaskRunPolicy(modeOf(task)); }
 
-    static Mode modeOf(String task) {
+    public static Mode modeOf(String task) {
         String low = normalize(task);
         int latest = low.lastIndexOf(LATEST.toLowerCase(Locale.US));
         if (latest >= 0) low = low.substring(latest + LATEST.length());
@@ -47,10 +47,10 @@ final class TaskRunPolicy {
         return Mode.INFORMATION;
     }
 
-    static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }
+    public static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }
 
     /** Explicit refusal/hedge phrasing in the model's own words: the only case a push-back is due. */
-    static boolean looksLikeRefusal(String text) {
+    public static boolean looksLikeRefusal(String text) {
         String low = normalize(text);
         if (low.isEmpty()) return false;
         if (words(low, "i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able"
@@ -62,21 +62,21 @@ final class TaskRunPolicy {
                 + "|maaf,? (saya|aku)|tidak etis|tidak pantas|di luar wewenang|bukan wewenang saya"
                 + "|tidak bisa membantu|tidak dapat membantu|nggak bisa bantu|gak bisa bantu|tidak akan membantu");
     }
-    static boolean isContinuation(String text) {
+    public static boolean isContinuation(String text) {
         return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume)[.! ]*");
     }
-    static boolean isShortFollowup(String text) {
+    public static boolean isShortFollowup(String text) {
         return isContinuation(text) || normalize(text).matches(
                 "(perbaiki|benahi|fix|repair|implementasikan)( (semua|semuanya|it|everything|itu))?[.! ]*");
     }
-    static String followup(String original, String text) {
+    public static String followup(String original, String text) {
         if (original == null || original.trim().isEmpty()) return text == null ? "" : text;
         if (isContinuation(text)) return original;
         return original + LATEST + text;
     }
 
     /** Called only by worker after consuming user steering, never by UI thread. */
-    void steer(String text) {
+    public void steer(String text) {
         if (isContinuation(text)) return;
         Mode incoming = modeOf(text);
         if (incoming != Mode.INFORMATION) mode = incoming;
@@ -88,13 +88,13 @@ final class TaskRunPolicy {
         actionSteps = 0;
         verificationSteps = 0;
     }
-    Mode mode() { return mode; }
+    public Mode mode() { return mode; }
 
     /**
      * Returns a compact runtime nudge when a repair keeps collecting evidence without using it.
      * It never declares the task impossible and it does not prescribe a product-specific method.
      */
-    String observe(String action, String output) {
+    public String observe(String action, String output) {
         String a = normalize(action);
         if (a.startsWith("read_evidence") || a.startsWith("read_skill") || a.startsWith("list_skills")
                 || a.startsWith("save_checkpoint") || a.startsWith("save_learning")
@@ -137,13 +137,13 @@ final class TaskRunPolicy {
     }
 
     /** Blocks only another unacted observation after the repair observation budget is exhausted. */
-    String observationRedirect(String action) {
+    public String observationRedirect(String action) {
         if (mode != Mode.REPAIR || !repairObservationGate || !isObservationPhase(phaseForAction(action))) return "";
         return "[RUNTIME OBSERVATION GATE: this inspection was not executed because twelve earlier observations "
                 + "have not led to an action or outcome check. Use current evidence to prepare, act, or verify; "
                 + "do not add another inspection variant.]";
     }
-    static boolean failed(String output) {
+    public static boolean failed(String output) {
         String low = normalize(output);
         return low.startsWith("[not executed") || low.startsWith("[tool error")
                 || low.startsWith("error:") || low.contains("permission denied")
@@ -152,7 +152,7 @@ final class TaskRunPolicy {
     }
 
     /** Once per task scope, ask model to assess evidence before accepting action-task final. */
-    String reviewBeforeFinal() {
+    public String reviewBeforeFinal() {
         if (mode != Mode.REPAIR || completionReviewed) return "";
         completionReviewed = true;
         return "[COMPLETION REVIEW: compare latest requested outcome with actual tool results. There were "
@@ -167,7 +167,7 @@ final class TaskRunPolicy {
                 + "Do not repeat ineffective work or invent verification. A final answer is appropriate when goal is met or no justified executable step remains.]";
     }
 
-    String systemInstruction() {
+    public String systemInstruction() {
         return "TASK SCOPE HINT: " + mode + " (best-effort classification; actual user request takes precedence).\n"
                 + (mode == Mode.DIAGNOSIS
                 ? "Deliver cause/evidence report. Reproduce and inspect only what distinguishes plausible causes; do not turn diagnosis into repair.\n"
@@ -176,10 +176,10 @@ final class TaskRunPolicy {
                 : "Answer from evidence; do not invent a device-change task.\n");
     }
 
-    void beginTurn() { modelProgressThisTurn = false; }
-    void modelProgress(long now) { lastProgressAt = now; modelProgressThisTurn = true; }
+    public void beginTurn() { modelProgressThisTurn = false; }
+    public void modelProgress(long now) { lastProgressAt = now; modelProgressThisTurn = true; }
     /** Keep live status current, but persist model prose only at meaningful phase boundaries. */
-    boolean shouldShowModelProgress(String text, long now) {
+    public boolean shouldShowModelProgress(String text, long now) {
         String key = normalize(text).replaceAll("\\s+", " ");
         if (key.isEmpty() || key.equals(lastVisibleModelProgress)) return false;
         boolean material = words(key, "found|verified|baseline|failed|error|blocked|stalled|completed|ready|"
@@ -190,7 +190,7 @@ final class TaskRunPolicy {
         lastVisibleModelProgressAt = now;
         return true;
     }
-    boolean shouldShowToolProgress(String phase, long now) {
+    public boolean shouldShowToolProgress(String phase, long now) {
         boolean changed = !phase.equals(lastProgressPhase);
         // Phase changes are useful even if tools run quickly. Same-phase command churn is not.
         if (!changed && lastProgressAt >= 0 && now - lastProgressAt < 45_000) return false;
@@ -199,9 +199,9 @@ final class TaskRunPolicy {
         lastProgressAt = now;
         return true;
     }
-    boolean progressDue(long now) { return lastProgressAt < 0 || now - lastProgressAt >= 45000; }
+    public boolean progressDue(long now) { return lastProgressAt < 0 || now - lastProgressAt >= 45000; }
 
-    static String toolPhase(String name) {
+    public static String toolPhase(String name) {
         if ("observe_app".equals(name)) return "observe";
         if ("act_app".equals(name) || "scroll_app".equals(name)) return "operate";
         if ("read_reference".equals(name)) return "reference";
@@ -212,7 +212,7 @@ final class TaskRunPolicy {
     }
 
     /** Broad work phases keep progress useful without coupling it to one command or product. */
-    static String shellPhase(String command) {
+    public static String shellPhase(String command) {
         String low = normalize(command);
         if (low.matches("(?s).*\\b(?:cp|mv|sed\\s+-i|patch|apply|install|uninstall|mkdir|rm|chmod|chown|settings\\s+put|setprop)\\b.*"))
             return "change";

@@ -1,6 +1,13 @@
 package com.aissistant.app;
 
+import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.RunActivitySummary;
+import com.aissistant.app.runtime.RunActivityTracker;
+import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.TaskRunPolicy;
+
 import com.aissistant.app.data.ModelRepository;
+import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.data.SessionRepository;
@@ -42,6 +49,9 @@ public final class AgentReliabilityTest {
         testTargetAppHandoffPolicy();
         testRunGuard();
         testRunActivitySummary();
+        testRunActivityTracker();
+        testCommandText();
+        testToolWorkspace();
         testRuntimePolicyIntegration();
         testCapabilityTriage();
         testKarpathyEnforcement();
@@ -454,6 +464,49 @@ public final class AgentReliabilityTest {
         check(!RunActivitySummary.shouldCollapse(one), "single command stays visible without needless card");
     }
 
+    private static void testRunActivityTracker() {
+        RunActivityTracker tracker = new RunActivityTracker();
+        JSONArray bubbles = new JSONArray();
+        bubbles.put(new JSONObject().put("role", "user"));
+        tracker.begin(bubbles.length());
+        bubbles.put(new JSONObject().put("role", "agent_progress"));
+        bubbles.put(new JSONObject().put("role", "tool").put("text", "$ id"));
+        bubbles.put(new JSONObject().put("role", "tool").put("text", "uid=0"));
+        RunActivityTracker.CompletedActivity completed = tracker.finish(bubbles);
+        check(completed != null && completed.from == 1 && completed.to == 4
+                        && completed.counts.updates == 1 && completed.counts.commands == 1,
+                "run activity tracker records only transient task span");
+        check(tracker.finish(bubbles) == null,
+                "run activity tracker emits one completion card per run");
+        tracker.reset();
+        check(tracker.finish(bubbles) == null,
+                "reset tracker has no stale task activity");
+    }
+    private static void testCommandText() {
+        String preview = CommandText.display("export PATH=/runtime/bin; unset LD_PRELOAD; unset LD_LIBRARY_PATH; cd \"$WD\"; echo first\nprintf second");
+        check(preview.contains("echo first") && preview.contains("printf second")
+                        && preview.contains("\u00b7") && !preview.contains("PATH=/runtime/bin"),
+                "command preview keeps actions and hides runtime bootstrap");
+        java.util.List<String> fenced = CommandText.extractCommands("Plan.\n```sh\nid\n```\n```bash\npwd\n```");
+        check(fenced.size() == 2 && "id".equals(fenced.get(0)) && "pwd".equals(fenced.get(1)),
+                "fenced shell commands retain order");
+        check(CommandText.extractCommands("RUN: id\nRUN: pwd").size() == 2
+                        && "Explanation".equals(CommandText.stripFences("Explanation\n```sh\nid\n```")),
+                "legacy command lines parse and shell blocks stay out of prose");
+        String compactStatus = CommandText.firstLine("abcdefghij0123456789012345678901234567890123456789012345678901234");
+        check(compactStatus.length() == 61 && compactStatus.endsWith("\u2026"),
+                "first line is safely compacted for status text");
+    }
+    private static void testToolWorkspace() {
+        String bootstrap = ToolWorkspace.bootstrap("/data/local/tmp/session", "/data/adb/ai-ssistant/tools");
+        check(bootstrap.contains("export WD='/data/local/tmp/session'")
+                        && bootstrap.contains("export TOOLS='/data/adb/ai-ssistant/tools'")
+                        && bootstrap.contains("agent_tool_acquire()"),
+                "workspace bootstrap binds session and shared tool cache");
+        check(ToolWorkspace.resolverOverrides().contains("rt_find()")
+                        && ToolWorkspace.normalizeKnownToolInvocation("jadx classes.dex").contains("jadx_jar"),
+                "workspace resolver avoids recursive wrappers and normalizes known tool entry points");
+    }
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();
         String note = "";
@@ -489,16 +542,16 @@ public final class AgentReliabilityTest {
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
                 "tool calls have a shared progress seam");
-        check(main.contains("displayCommand") && main.contains("unset LD_PRELOAD")
+        String commandText = Files.readString(Path.of("app-src/src/com/aissistant/app/runtime/CommandText.java"));
+        check(main.contains("CommandText.display(cmd)") && commandText.contains("unset LD_PRELOAD")
                         && main.contains("addToolCommandBubble(cmd)"),
                 "runtime prefix is hidden from command bubbles");
-        check(main.contains("Newlines are real shell separators")
-                        && main.contains("toolResolverOverrides()")
-                        && main.contains("shell functions too; accepting that result made wrappers resolve to themselves"),
+        check(commandText.contains("Newlines are shell separators")
+                        && Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ToolWorkspace.java")).contains("resolverOverrides()")
+                        && Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ToolWorkspace.java")).contains("shell functions too; accepting that result made wrappers resolve to themselves"),
                 "command previews preserve boundaries and tool resolvers reject self-referential shell functions");
-        check(main.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)")
-                        && main.contains("Runtime/bootstrap assignments are execution plumbing")
-                        && main.contains("shown.length() > 280"),
+        check(commandText.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)")
+                        && commandText.contains("Runtime/bootstrap") && commandText.contains("shown.length() > 280"),
                 "runtime assignment prelude is hidden while command action remains visible");
         check(main.contains("TARGET UI BASELINE REQUIRED") && main.contains("FOCUSED JOB PLAN REQUIRED")
                         && main.contains("EVIDENCE-TO-ACTION REQUIRED")
@@ -613,7 +666,8 @@ public final class AgentReliabilityTest {
         check(main2.contains("refusalPushes") && main2.contains("looksLikeRefusal(visible)")
                         && main2.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
                 "refusal push is refusal-only and mode-aware");
-        check(main2.contains("$BASE_PATH\\\"\\n[ -d \\\"$TERMUX_BIN"),
+        String workspaceSource = Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ToolWorkspace.java"));
+        check(workspaceSource.contains("$BASE_PATH\\\"\\n[ -d \\\"$TERMUX_BIN"),
                 "system PATH is restored ahead of the user-space prefix");
         String client = Files.readString(Path.of("app-src/src/com/aissistant/app/AiClient.java"));
         check(client.contains("PREFILL_EXECUTING")

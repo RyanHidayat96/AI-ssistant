@@ -1,4 +1,4 @@
-package com.aissistant.app;
+package com.aissistant.app.runtime;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -7,19 +7,19 @@ import org.json.JSONObject;
  * Counts the transient part of one agent run. The transcript keeps every raw entry; the UI may
  * collapse these entries behind a single task-activity card after the run ends.
  */
-final class RunActivitySummary {
+public final class RunActivitySummary {
 
-    static final String ROLE_PROGRESS = "agent_progress";
-    static final String ROLE_TOOL = "tool";
-    static final String ROLE_SUMMARY = "run_activity";
+    public static final String ROLE_PROGRESS = "agent_progress";
+    public static final String ROLE_TOOL = "tool";
+    public static final String ROLE_SUMMARY = "run_activity";
 
     private RunActivitySummary() { }
 
-    static boolean isActivityRole(String role) {
+    public static boolean isActivityRole(String role) {
         return ROLE_PROGRESS.equals(role) || ROLE_TOOL.equals(role);
     }
 
-    static Counts count(JSONArray bubbles, int fromInclusive, int toExclusive) {
+    public static Counts count(JSONArray bubbles, int fromInclusive, int toExclusive) {
         Counts out = new Counts();
         if (bubbles == null) return out;
         int from = Math.max(0, fromInclusive);
@@ -38,16 +38,16 @@ final class RunActivitySummary {
     }
 
     /** Avoid adding a control for a one-line task where hiding detail provides no benefit. */
-    static boolean shouldCollapse(Counts counts) {
+    public static boolean shouldCollapse(Counts counts) {
         return counts != null && counts.activityBubbles() >= 3;
     }
 
-    static final class Counts {
-        int updates;
-        int commands;
-        int toolBubbles;
+    public static final class Counts {
+        public int updates;
+        public int commands;
+        public int toolBubbles;
 
-        int activityBubbles() {
+        public int activityBubbles() {
             return updates + toolBubbles;
         }
     }

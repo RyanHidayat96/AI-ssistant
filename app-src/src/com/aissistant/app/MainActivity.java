@@ -47,10 +47,16 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.aissistant.app.data.ModelRepository;
+import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.data.SessionLog;
 import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.Store;
 import com.aissistant.app.security.AppLock;
+import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.RunActivitySummary;
+import com.aissistant.app.runtime.RunActivityTracker;
+import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.TaskRunPolicy;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -217,9 +223,7 @@ public class MainActivity extends Activity {
     private String lastAutoProgressPhase = "";
 
     /** Bubbles created after the latest user task and before its completion card. */
-    private int runActivityStart = -1;
-    private boolean runActivityClosed;
-
+    private final RunActivityTracker runActivity = new RunActivityTracker();
     /** tool runs the user expanded in the transcript: keys are "sessionId:firstBubbleIndex" */
     private final java.util.Set<String> expandedGroups = new java.util.HashSet<>();
     /** Completion cards the user expanded back into their raw progress and tool records. */
@@ -3526,8 +3530,7 @@ public class MainActivity extends Activity {
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         expandedGroups.clear();
         expandedRunActivity.clear();
-        runActivityStart = -1;
-        runActivityClosed = false;
+        runActivity.reset();
         renderFrom = Integer.MAX_VALUE;
         renderTo = Integer.MAX_VALUE;
         chatAtBottom = true;
@@ -3581,35 +3584,25 @@ public class MainActivity extends Activity {
 
     /** New task starts immediately after its user bubble, so the prompt and final answer stay visible. */
     private void beginTaskActivity() {
-        runActivityStart = bubbleCount();
-        runActivityClosed = false;
+        runActivity.begin(bubbleCount());
     }
 
     /** Persist a compact card only after the run becomes terminal; no evidence is deleted or altered. */
     private void finishTaskActivity() {
-        if (runActivityClosed) return;
-        runActivityClosed = true;
-        final int start = runActivityStart;
-        runActivityStart = -1;
-        if (start < 0) return;
-        RunActivitySummary.Counts counts;
-        int end;
+        RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
-            JSONArray bubbles = bubblesOf(cur);
-            end = bubbles.length();
-            counts = RunActivitySummary.count(bubbles, start, end);
+            completed = runActivity.finish(bubblesOf(cur));
         }
-        if (!RunActivitySummary.shouldCollapse(counts)) return;
+        if (completed == null) return;
         try {
             JSONObject metadata = new JSONObject();
-            metadata.put("from", start);
-            metadata.put("to", end);
-            metadata.put("updates", counts.updates);
-            metadata.put("commands", counts.commands);
+            metadata.put("from", completed.from);
+            metadata.put("to", completed.to);
+            metadata.put("updates", completed.counts.updates);
+            metadata.put("commands", completed.counts.commands);
             addBubble(ROLE_RUN_ACTIVITY, "", metadata);
         } catch (Throwable ignored) { }
     }
-
     /** Codex-like progress: one compact agent bubble is updated during tool work, not duplicated. */
     private void updateAutoProgress(String phase, String text) {
         if (phase == null || phase.trim().isEmpty()) return;
@@ -3654,28 +3647,7 @@ public class MainActivity extends Activity {
     }
 
     private void addToolCommandBubble(String cmd) {
-        addBubble("tool", "$ " + displayCommand(cmd));
-    }
-
-    private static String displayCommand(String cmd) {
-        if (cmd == null) return "";
-        String shown = cmd.replace("\r\n", "\n").replace('\r', '\n').trim();
-        // Runtime/bootstrap assignments are execution plumbing. Keep the actual action visible in chat.
-        shown = shown.replaceAll("(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)", "");
-        shown = shown.replaceAll("(?m)^\\s*#.*(?:\\r?\\n|$)", "");
-        shown = shown.replaceAll("(?m)^\\s*export PATH=[^;\\n]+;\\s*", "");
-        shown = shown.replaceAll("(?m)^\\s*unset LD_PRELOAD;\\s*unset LD_LIBRARY_PATH;\\s*", "");
-        shown = shown.replaceAll("(?m)^\\s*export TERMUX=[^;\\n]+;\\s*", "");
-        shown = shown.replaceAll("(?m)^\\s*export LD_LIBRARY_PATH=\\$TERMUX/lib;\\s*", "");
-        shown = shown.replaceAll("(?m)^\\s*export JAVA_HOME=[^;\\n]+;\\s*", "");
-        shown = shown.replaceAll("(?m)^\\s*cd \\\"?\\$WD\\\"?;\\s*", "");
-        // Newlines are real shell separators. Preserve them in the preview so separate commands do
-        // not look like one malformed invocation in the chat bubble.
-        shown = shown.replaceAll("[\\t\\x0B\\f ]+", " ");
-        shown = shown.replaceAll(" *\\n *", "  ·  ").trim();
-        if (shown.length() > 280) shown = shown.substring(0, 220).trim() + " ... "
-                + shown.substring(shown.length() - 52).trim();
-        return shown.isEmpty() ? firstLine(cmd) : shown;
+        addBubble("tool", "$ " + CommandText.display(cmd));
     }
 
     private void updateAgentProgress(final String text) {
@@ -3693,7 +3665,7 @@ public class MainActivity extends Activity {
             display = taskPolicy.shouldShowModelProgress(shown, now);
         }
         try {
-            OverlayHub.setStatus(firstLine(shown));
+            OverlayHub.setStatus(CommandText.firstLine(shown));
             OverlayHub.setBusy(busy);
         } catch (Throwable ignored) { }
         if (!display) return;
@@ -4167,7 +4139,7 @@ public class MainActivity extends Activity {
                 return;                       // they are looking at the chat already
             }
             long secs = runStartMs > 0 ? (System.currentTimeMillis() - runStartMs) / 1000 : 0;
-            String head = firstLine(lastAssistantSaid == null ? "" : lastAssistantSaid);
+            String head = CommandText.firstLine(lastAssistantSaid == null ? "" : lastAssistantSaid);
             if (head.length() > 180) head = head.substring(0, 180) + "\u2026";
             StringBuilder b = new StringBuilder();
             if (!head.isEmpty()) b.append(head);
@@ -4643,8 +4615,8 @@ public class MainActivity extends Activity {
                     reply.text = reply.text.substring(AiClient.PREFILL_EXECUTING.length());
                 }
                 boolean hasToolCalls = !finalTurn && reply.toolCalls != null && reply.toolCalls.length() > 0;
-                List<String> cmds = extractCommands(reply.text);
-                String visible = stripFences(reply.text).trim();
+                List<String> cmds = CommandText.extractCommands(reply.text);
+                String visible = CommandText.stripFences(reply.text).trim();
                 if (finalTurn && visible.isEmpty()) visible = "Eksekusi dihentikan. Hasil akhir belum terverifikasi; "
                         + "bukti langkah sebelumnya tersimpan di percakapan.";
                 if (!visible.isEmpty()) {
@@ -4915,7 +4887,7 @@ public class MainActivity extends Activity {
     private String runCommand(String cmd) {
         if (!store.autoRun()) {
             pending.add(cmd);
-            addBubble("note", uiText(R.string.runtime_queued, firstLine(cmd)));
+            addBubble("note", uiText(R.string.runtime_queued, CommandText.firstLine(cmd)));
             showPendingBar();
             return "[not executed: auto-run is disabled]";
         }
@@ -4929,7 +4901,7 @@ public class MainActivity extends Activity {
 
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
     private String executeCommand(String cmd, boolean echoCommand) {
-        cmd = normalizeKnownToolInvocation(cmd);
+        cmd = ToolWorkspace.normalizeKnownToolInvocation(cmd);
         String observationGate = taskPolicy.observationRedirect(cmd);
         if (!observationGate.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);
@@ -5057,7 +5029,7 @@ public class MainActivity extends Activity {
             int verdict = askPermission(cat, cmd);
             if (verdict == PERM_DENY) {
                 audit(cat, "DENY", cmd);
-                addBubble("note", uiText(R.string.runtime_rejected, cat, firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_rejected, cat, CommandText.firstLine(cmd)));
                 return "[denied by the user - this command was NOT executed. Do not retry it; report and continue.]";
             }
             audit(cat, verdict == PERM_ALWAYS ? "ALLOW-ALWAYS" : (verdict == PERM_CHAT ? "ALLOW-CHAT" : "ALLOW-ONCE"), cmd);
@@ -5073,10 +5045,10 @@ public class MainActivity extends Activity {
             repeatGuardTotal++;
             stuckRun = true;
             android.util.Log.e("AIssistant", "guard repeat " + (hits + 1) + " total="
-                    + repeatGuardTotal + " for: " + firstLine(cmd));
+                    + repeatGuardTotal + " for: " + CommandText.firstLine(cmd));
             if (hits == 0) {
                 audit("guard", "REPEAT", cmd);
-                addBubble("note", uiText(R.string.runtime_repeat_cached, REPEAT_CACHE_AFTER, firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_repeat_cached, REPEAT_CACHE_AFTER, CommandText.firstLine(cmd)));
             }
             String prev = runOutputs.get(cmd);
             String cached = prev == null ? "(no output)" : clip(prev);
@@ -5087,7 +5059,7 @@ public class MainActivity extends Activity {
             if (repeatGuardTotal >= REPEAT_RUNAWAY_LIMIT) {
                 loopBroken = true;
                 reportOnly = true;
-                addBubble("note", uiText(R.string.runtime_runaway, repeatGuardTotal, firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_runaway, repeatGuardTotal, CommandText.firstLine(cmd)));
                 return "[RUNAWAY LOOP STOPPED: too many duplicate commands in this run. "
                         + "Use cached output below, write a concise status, and do not call this exact tool path again.\n"
                         + "CACHED OUTPUT:\n" + cached + "]";
@@ -5095,7 +5067,7 @@ public class MainActivity extends Activity {
             if (hits + 1 >= sameCommandStopAfter) {
                 loopBroken = true;
                 reportOnly = true;
-                addBubble("note", uiText(R.string.runtime_runaway, hits + 1, firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_runaway, hits + 1, CommandText.firstLine(cmd)));
                 return "[RUNAWAY LOOP STOPPED: this exact command ignored " + (hits + 1)
                         + " cached redirects. No further tools are allowed this run. "
                         + "State verified facts, remaining uncertainty, and one materially different next action for a later run.\n"
@@ -5113,14 +5085,14 @@ public class MainActivity extends Activity {
         if (!semanticGuard.isEmpty()) {
             loopBroken = true;
             reportOnly = true;
-            addBubble("note", "Guard: probe loop produced no new evidence - " + firstLine(cmd));
+            addBubble("note", "Guard: probe loop produced no new evidence - " + CommandText.firstLine(cmd));
             return semanticGuard;
         }
         final String wd = workDir();
         if (echoCommand) addToolCommandBubble(cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
         // in the shared cache and bind target/task-specific helpers to this session workspace.
-        String exec = toolWorkspaceBootstrap(wd) + toolResolverOverrides() + cmd;
+        String exec = ToolWorkspace.bootstrap(wd, toolsDir()) + ToolWorkspace.resolverOverrides() + cmd;
         boolean rawInput = needsRawInputPassThrough(cmd);
         boolean rawVisual = needsRawVisualIsolation(cmd);
         boolean targetScreenCommand = AgentBorder.drivesTargetAppCommand(cmd);
@@ -5177,68 +5149,6 @@ public class MainActivity extends Activity {
         if (!runOutputs.containsKey(cmd)) runOutputs.put(cmd, out);
         addBubble("tool", out);
         return out;
-    }
-
-    /** Make known JADX invocations use the tested CLI entry point even when the model spells a bare or absolute Java path. */
-    private static String normalizeKnownToolInvocation(String command) {
-        if (command == null || command.isEmpty()) return command == null ? "" : command;
-        java.util.regex.Matcher sharedRunner = java.util.regex.Pattern.compile(
-                "(?i)(?<![A-Za-z0-9_.-])(?:[^\\s;|&]*/)?jadx-run(?=\\s|$)").matcher(command);
-        if (sharedRunner.find()) {
-            command = sharedRunner.replaceAll(java.util.regex.Matcher.quoteReplacement("java -jar \"$(jadx_jar)\""));
-        }
-        java.util.regex.Matcher bareJadx = java.util.regex.Pattern.compile("(?i)(^|[;&|]\\s*)jadx(?=\\s)").matcher(command);
-        if (bareJadx.find()) {
-            String replacement = bareJadx.group(1) + "java -jar \"$(jadx_jar)\"";
-            command = command.substring(0, bareJadx.start()) + replacement + command.substring(bareJadx.end());
-        }
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                "(?i)([A-Za-z0-9_./$-]*java)\\s+(?:-jar\\s+([^\\s;]*jadx[^\\s;]*-all\\.jar)|-cp\\s+([^\\s;]*jadx[^\\s;]*-all\\.jar)\\s+jadx\\.cli\\.JadxCLI)")
-                .matcher(command);
-        if (!matcher.find()) return command;
-        String jar = matcher.group(2) == null ? matcher.group(3) : matcher.group(2);
-        String replacement = "mkdir -p \"$WD/tmp\"; export LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"; "
-                + matcher.group(1) + " -Djava.io.tmpdir=\"$WD/tmp\" -cp " + jar + " jadx.cli.JadxCLI";
-        return command.substring(0, matcher.start()) + replacement + command.substring(matcher.end());
-    }
-
-    /** Shell prologue that gives every agent command one strict location per tool scope. */
-    private String toolWorkspaceBootstrap(String wd) {
-        String tools = toolsDir();
-        String qWd = shQuote(wd);
-        String qTools = shQuote(tools);
-        return "cd " + qWd + " 2>/dev/null; export WD=" + qWd + "; export TOOLS=" + qTools + "\nrt_prefix() {\n  for R in /data/data /data/user/0 /data_mirror/data_ce/null/0 /data_mirror/data_ce/default/0 /data_mirror/data_ce/0 /mnt/user/0; do\n    for D in \"$R\"/*/files/usr; do\n      { [ -x \"$D/bin/sh\" ] || [ -x \"$D/bin/bash\" ]; } || continue\n      case \"$D\" in *aissistant*) continue ;; esac\n      printf '%s\\n' \"$D\"\n      return 0\n    done\n  done\n  return 1\n}\nRT=$(rt_prefix)\nexport RT\nrt_java() {\n  if [ -x \"$TOOLS/jdk/bin/java\" ]; then printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; fi\n  for J in \"$RT\"/lib/jvm/*/bin/java \"$RT\"/bin/java; do\n    if [ -x \"$J\" ]; then printf '%s\\n' \"$J\"; return 0; fi\n  done\n  return 1\n}\nrt_find() {\n  N=\"$1\"\n  P=$(command -v \"$N\" 2>/dev/null)\n  if [ -n \"$P\" ]; then printf '%s\\n' \"$P\"; return 0; fi\n  if [ \"$N\" = java ]; then\n    P=$(rt_java)\n    if [ -n \"$P\" ]; then printf '%s\\n' \"$P\"; return 0; fi\n  fi\n  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n    if [ -x \"$F\" ]; then printf '%s\\n' \"$F\"; return 0; fi\n  done\n  return 1\n}\nrt_list() {\n  echo \"runtime_prefix=${RT:-none}\"\n  for B in \"$RT\"/bin/* \"$RT\"/lib/jvm/*/bin/*; do\n    [ -x \"$B\" ] && [ ! -d \"$B\" ] && printf '%s\\n' \"${B##*/}\"\n  done 2>/dev/null | sort -u | head -40\n  echo \"TOOLING THAT ALREADY COVERS COMMON NEEDS (a JVM alone covers archive create/extract, signing and keystores):\"\n  J=$(rt_java)\n  [ -n \"$J\" ] && echo \"  jvm=$J\"\n}\njadx_jar() { ls \"$TOOLS\"/lib/jadx-*-all.jar \"$TOOLS\"/shared/jadx/*/*/lib/jadx-*-all.jar 2>/dev/null | head -1; }\nexport TOOL_SESSION=\"$WD/.tools\"\nmkdir -p \"$TOOL_SESSION\" \"$TOOLS/shared\"\nTERMUX_BIN=\"$RT/bin\"\nBASE_PATH=\"$PATH\"\nPATH=\"$TOOLS/bin:$TOOLS/jdk/bin\"\nfor D in \"$TOOLS/shared/\"*/*/* \"$TOOLS/shared/\"*/*/*/bin \"$TOOLS/shared/\"*/*; do\n  [ -d \"$D\" ] && PATH=\"$PATH:$D\"\ndone\nPATH=\"$PATH:$BASE_PATH\"\n[ -d \"$TERMUX_BIN\" ] && PATH=\"$PATH:$TERMUX_BIN\"\nfor D in \"$RT\"/lib/jvm/*/bin; do\n  [ -d \"$D\" ] && PATH=\"$PATH:$D\"\ndone\nexport PATH TERMUX_BIN\nagent_tool_find() {\n  N=\"$1\"\n  [ \"$N\" = python ] && N=python3\n  if [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ]; then printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; fi\n  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$TERMUX_BIN/$N\" /system/bin/\"$N\" /system/xbin/\"$N\" /vendor/bin/\"$N\"; do\n    if [ -x \"$F\" ]; then printf '%s\\n' \"$F\"; return 0; fi\n  done\n  rt_find \"$N\"\n}\nagent_tool_require() {\n  P=$(agent_tool_find \"$1\") || { echo \"$1: not found. Run agent_tool_list before acquisition.\" >&2; return 127; }\n  printf '%s\\n' \"$P\"\n}\njava() {\n  J=\"$(rt_java)\"\n  if [ ! -x \"$J\" ]; then command java \"$@\"; return; fi\n  mkdir -p \"$WD/tmp\"\n  case \"$1:$2\" in\n    -jar:*jadx*-all.jar)\n      shift 2\n      LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -cp \"$(jadx_jar)\" jadx.cli.JadxCLI \"$@\"\n      ;;\n    *)\n      LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" \"$@\"\n      ;;\n  esac\n}\npython3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\npython() { python3 \"$@\"; }\nnode() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\napktool() { P=$(agent_tool_find apktool) || { echo 'apktool: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nsmali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nbaksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\napksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nzipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nagent_tool_list() {\n  echo 'REGISTERED TOOLS:'\n  cat \"$TOOLS/tool-index.tsv\" 2>/dev/null\n  echo 'LOCAL CANDIDATES (verify selected candidate once):'\n  cat \"$TOOLS/tool-candidates.tsv\" 2>/dev/null\n  echo 'PLATFORM RUNTIME (discovered live; prefer these over downloading or writing anything):'\n  rt_list\n}\nagent_tool_part() { case \"$1\" in ''|*[!A-Za-z0-9._+-]*) echo 'tool scope: invalid name/version/ABI' >&2; return 2 ;; esac; }\nagent_tool_shared() {\n  [ \"$#\" -eq 3 ] || { echo 'usage: agent_tool_shared name version abi' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?\n  D=\"$TOOLS/shared/$1/$2/$3\"\n  mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"\n}\nagent_tool_session() {\n  [ \"$#\" -eq 1 ] || { echo 'usage: agent_tool_session name' >&2; return 2; }\n  agent_tool_part \"$1\" || return $?\n  D=\"$TOOL_SESSION/$1\"\n  mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"\n}\nagent_tool_acquire() {\n  [ \"$#\" -ge 4 ] && [ \"$#\" -le 5 ] || { echo 'usage: agent_tool_acquire name version abi url [filename]' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?\n  case \"$4\" in http://*|https://*) ;; *) echo 'tool acquire: url must be http(s)' >&2; return 2 ;; esac\n  D=$(agent_tool_shared \"$1\" \"$2\" \"$3\") || return $?\n  mkdir -p \"$D/_downloads\" || return $?\n  F=${5:-${4##*/}}\n  F=${F%%\\?*}\n  [ -n \"$F\" ] || F=\"$1-$2.download\"\n  agent_tool_part \"$F\" || return $?\n  OUT=\"$D/_downloads/$F\"\n  if [ -s \"$OUT\" ]; then echo \"cached_download=$OUT\"; echo \"dir=$D\"; return 0; fi\n  TMP=\"$OUT.tmp.$$\"\n  rm -f \"$TMP\"\n  if command -v curl >/dev/null 2>&1; then\n    curl -L --fail --retry 2 -o \"$TMP\" \"$4\"\n  elif command -v wget >/dev/null 2>&1; then\n    wget -O \"$TMP\" \"$4\"\n  else\n    echo 'tool acquire: curl/wget missing; install a downloader through the smallest compatible path first' >&2\n    return 127\n  fi\n  RC=$?\n  [ \"$RC\" -eq 0 ] || { rm -f \"$TMP\"; return \"$RC\"; }\n  mv \"$TMP\" \"$OUT\" && chmod 600 \"$OUT\"\n  echo \"downloaded=$OUT\"\n  echo \"dir=$D\"\n  echo 'next: unpack/install only inside dir, run harmless --help/--version or sample test, then agent_tool_register_shared name version abi executable context'\n}\nagent_tool_register_shared() {\n  [ \"$#\" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" && agent_tool_part \"$5\" || return $?\n  [ -x \"$4\" ] || { echo 'tool register: executable test failed' >&2; return 1; }\n  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/tool-index.tsv\"\n  printf '%s | %s | %s | %s | %s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/agent-tools.md\"\n}\n";
-    }
-
-    /**
-     * Definitions appended after the bootstrap replace only resolver helpers. `command -v` reports
-     * shell functions too; accepting that result made wrappers resolve to themselves and recurse.
-     * These helpers accept executable paths only, then try ordinary aliases before cache/download work.
-     */
-    private static String toolResolverOverrides() {
-        return "\nrt_find() {\n"
-                + "  N=\"$1\"\n"
-                + "  P=$(command -v \"$N\" 2>/dev/null)\n"
-                + "  case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
-                + "  if [ \"$N\" = java ]; then P=$(rt_java); [ -n \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; }; fi\n"
-                + "  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n"
-                + "    [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n"
-                + "  done\n"
-                + "  return 1\n"
-                + "}\n"
-                + "agent_tool_find() {\n"
-                + "  N=\"$1\"; [ \"$N\" = python ] && N=python3\n"
-                + "  case \"$N\" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES=\"$N\" ;; esac\n"
-                + "  [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ] && { printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; }\n"
-                + "  for A in $CANDIDATES; do\n"
-                + "    for F in \"$TOOLS/bin/$A\" \"$TOOLS/shared/\"*/*/*/\"$A\" \"$TERMUX_BIN/$A\" /system/bin/\"$A\" /system/xbin/\"$A\" /vendor/bin/\"$A\"; do\n"
-                + "      [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n"
-                + "    done\n"
-                + "    P=$(command -v \"$A\" 2>/dev/null)\n"
-                + "    case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
-                + "  done\n"
-                + "  rt_find \"$N\"\n"
-                + "}\n";
     }
 
     /** Stops shell-health probes from replacing task work when they vary text but add no evidence. */
@@ -5723,7 +5633,7 @@ public class MainActivity extends Activity {
     private void audit(String cat, String verdict, String cmd) {
         try {
             String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())
-                    + " | " + cat + " | " + verdict + " | " + firstLine(cmd) + "\n";
+                    + " | " + cat + " | " + verdict + " | " + CommandText.firstLine(cmd) + "\n";
             java.io.FileOutputStream fos = new java.io.FileOutputStream(
                     new java.io.File(getFilesDir(), "audit.log"), true);
             fos.write(line.getBytes("UTF-8"));
@@ -5780,7 +5690,7 @@ public class MainActivity extends Activity {
                     box.addView(r, new LinearLayout.LayoutParams(-1, -2));
                 }
                 TextView msg = tv(12, MUTED, Typeface.NORMAL);
-                String line = firstLine(cmd);
+                String line = CommandText.firstLine(cmd);
                 if (line.length() > 220) line = line.substring(0, 220) + "\u2026";
                 msg.setText(uiText(R.string.shell_command, line));
                 msg.setTypeface(Typeface.MONOSPACE);
@@ -5945,38 +5855,6 @@ public class MainActivity extends Activity {
     }
 
     // ==================== parsing / prompt ====================
-
-    private static List<String> extractCommands(String text) {
-        List<String> out = new ArrayList<>();
-        if (text == null) return out;
-        java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("```(?:sh|shell|bash)?\\s*\\n([\\s\\S]*?)```").matcher(text);
-        while (m.find()) {
-            String c = m.group(1).trim();
-            if (!c.isEmpty()) out.add(c);
-        }
-        if (out.isEmpty()) {
-            for (String line : text.split("\n")) {
-                String t = line.trim();
-                if (t.startsWith("RUN:")) {
-                    String c = t.substring(4).trim();
-                    if (!c.isEmpty()) out.add(c);
-                }
-            }
-        }
-        return out;
-    }
-
-    private static String stripFences(String text) {
-        if (text == null) return "";
-        return text.replaceAll("```(?:sh|shell|bash)?\\s*\\n[\\s\\S]*?```", "").trim();
-    }
-
-    private static String firstLine(String s) {
-        if (s == null) return "";
-        String line = s.split("\n")[0].trim();
-        return line.length() > 60 ? line.substring(0, 60) + "\u2026" : line;
-    }
 
     private static JSONArray tools() {
         try { return AgentTools.definitions(); }
