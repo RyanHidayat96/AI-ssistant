@@ -96,7 +96,7 @@ final class Hygiene {
                 .compile("FRIDA PROSES:\\n\\s*([^\\n]+)").matcher(s);
         if (fr.find() && !fr.group(1).contains("tidak ada")) bad.append("proses hooking jalan · ");
         java.util.regex.Matcher se = java.util.regex.Pattern.compile("SELINUX:\\n\\s*(\\S+)").matcher(s);
-        if (se.find() && se.group(1).toLowerCase().contains("permissive")) bad.append("SELinux permissive · ");
+        if (se.find() && se.group(1).toLowerCase(java.util.Locale.ROOT).contains("permissive")) bad.append("SELinux permissive · ");
         java.util.regex.Matcher dl = java.util.regex.Pattern
                 .compile("DEVELOPER OPTIONS / ADB:\\n\\s*(\\d+)\\n\\s*(\\d+)").matcher(s);
         if (dl.find()) {

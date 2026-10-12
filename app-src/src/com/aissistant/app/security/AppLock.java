@@ -1,4 +1,4 @@
-package com.aissistant.app;
+package com.aissistant.app.security;
 
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -9,8 +9,8 @@ import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 
 /** Password hashing only. The stored record never contains the user's password. */
-final class AppLock {
-    static final int MIN_PASSWORD_LENGTH = 4;
+public final class AppLock {
+    public static final int MIN_PASSWORD_LENGTH = 4;
     private static final int SALT_BYTES = 16;
     private static final int HASH_BITS = 256;
     private static final int ITERATIONS = 180000;
@@ -19,11 +19,11 @@ final class AppLock {
 
     private AppLock() { }
 
-    static final class PasswordHash {
-        final String salt;
-        final String hash;
-        final String kdf;
-        final int iterations;
+    public static final class PasswordHash {
+        public final String salt;
+        public final String hash;
+        public final String kdf;
+        public final int iterations;
 
         PasswordHash(String salt, String hash, String kdf, int iterations) {
             this.salt = salt;
@@ -33,7 +33,7 @@ final class AppLock {
         }
     }
 
-    static PasswordHash create(char[] password) throws GeneralSecurityException {
+    public static PasswordHash create(char[] password) throws GeneralSecurityException {
         if (password == null || password.length < MIN_PASSWORD_LENGTH) {
             throw new IllegalArgumentException("Password must be at least " + MIN_PASSWORD_LENGTH + " characters");
         }
@@ -59,7 +59,7 @@ final class AppLock {
         }
     }
 
-    static boolean verify(char[] password, String saltText, String expectedText, String kdf, int iterations) {
+    public static boolean verify(char[] password, String saltText, String expectedText, String kdf, int iterations) {
         if (password == null || password.length == 0 || iterations < 10000 || !knownKdf(kdf)) return false;
         byte[] salt = null;
         byte[] expected = null;
@@ -78,7 +78,7 @@ final class AppLock {
         }
     }
 
-    static void wipe(char[] password) {
+    public static void wipe(char[] password) {
         if (password != null) Arrays.fill(password, '\0');
     }
 

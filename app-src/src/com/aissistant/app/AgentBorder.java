@@ -390,7 +390,7 @@ public final class AgentBorder {
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
             if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
-            if (android.os.Build.VERSION.SDK_INT >= 28)
+            if (android.os.Build.VERSION.SDK_INT >= 30)
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             wm.addView(e, lp);
             view = e;
@@ -436,7 +436,7 @@ public final class AgentBorder {
                     PixelFormat.TRANSLUCENT);
             lp.gravity = Gravity.TOP | Gravity.START;
             if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);   // no status/nav bar inset
-            if (android.os.Build.VERSION.SDK_INT >= 28)
+            if (android.os.Build.VERSION.SDK_INT >= 30)
                 lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
             wm.addView(e, lp);
             android.util.Log.i("AIssistant", "border window added");
@@ -524,7 +524,9 @@ public final class AgentBorder {
         void setHold(boolean hold) {
             if (this.hold == hold) return;
             this.hold = hold;
-            if (runtime != null) runtime.setFloatUniform("u_hold", hold ? 1f : 0f);
+            if (runtime != null && Build.VERSION.SDK_INT >= 33) {
+                runtime.setFloatUniform("u_hold", hold ? 1f : 0f);
+            }
             invalidate();
         }
 

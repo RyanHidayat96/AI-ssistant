@@ -1,4 +1,4 @@
-package com.aissistant.app;
+package com.aissistant.app.data;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -26,10 +26,10 @@ import java.util.concurrent.Executors;
  * kept a whole conversation in memory and only wrote the session blob when a run finished, so a
  * kill in the middle of a long run threw the entire run away.
  *
- * MainActivity merges these logs back into the session list on every launch (recoverSessions()),
- * which also repairs a session list that lost an entry.
+ * SessionRepository merges these logs back into the session list on every launch, which also
+ * repairs a session list that lost an entry.
  */
-final class SessionLog {
+public final class SessionLog {
 
     private static final ExecutorService IO = Executors.newSingleThreadExecutor();
     /** never let one oversized field (attachment payload) bloat the log */
@@ -39,14 +39,14 @@ final class SessionLog {
     private final File bak;
     private final Map<String, Integer> rows = new HashMap<String, Integer>();
 
-    SessionLog(File filesDir) {
+    public SessionLog(File filesDir) {
         File d = new File(filesDir, "sessions");
         try { if (!d.exists()) d.mkdirs(); } catch (Throwable ignored) { }
         this.dir = d;
         this.bak = new File(filesDir, "sessions.bak.json");
     }
 
-    static String safe(String id) {
+    public static String safe(String id) {
         if (id == null || id.isEmpty()) return "default";
         return id.replaceAll("[^A-Za-z0-9_.-]", "_");
     }
@@ -54,7 +54,7 @@ final class SessionLog {
     private File fileOf(String id) { return new File(dir, safe(id) + ".jsonl"); }
 
     /** append one bubble; flushed right away so a process kill cannot lose it */
-    void append(String sid, JSONObject row) {
+    public void append(String sid, JSONObject row) {
         if (row == null) return;
         final String id = sid == null ? "" : sid;
         final String line = shrink(row);
@@ -96,7 +96,7 @@ final class SessionLog {
     }
 
     /** bubbles read back from this session's log, in append order */
-    JSONArray read(String sid) {
+    public JSONArray read(String sid) {
         JSONArray out = new JSONArray();
         BufferedReader r = null;
         try {
@@ -117,7 +117,7 @@ final class SessionLog {
     }
 
     /** session ids that have a non-empty log */
-    List<String> ids() {
+    public List<String> ids() {
         List<String> out = new ArrayList<String>();
         try {
             File[] fs = dir.listFiles();
@@ -132,7 +132,7 @@ final class SessionLog {
     }
 
     /** make the log mirror the session exactly (after a session was saved / cleared / deleted) */
-    void sync(String sid, JSONArray bubbles, String title) {
+    public void sync(String sid, JSONArray bubbles, String title) {
         if (sid == null || sid.isEmpty()) return;
         final String id = sid;
         final int mem = bubbles == null ? 0 : bubbles.length();
@@ -153,7 +153,7 @@ final class SessionLog {
         });
     }
 
-    void delete(final String sid) {
+    public void delete(final String sid) {
         if (sid == null || sid.isEmpty()) return;
         synchronized (rows) { rows.remove(sid); }
         IO.execute(new Runnable() {
@@ -164,7 +164,7 @@ final class SessionLog {
     }
 
     /** rolling copy of the last good session blob, used when the prefs blob will not parse */
-    void backup(String raw) {
+    public void backup(String raw) {
         if (raw == null || raw.isEmpty()) return;
         final String s = raw;
         IO.execute(new Runnable() {
@@ -172,7 +172,7 @@ final class SessionLog {
         });
     }
 
-    String readBackup() {
+    public String readBackup() {
         BufferedReader r = null;
         try {
             if (!bak.exists() || bak.length() <= 2) return "";

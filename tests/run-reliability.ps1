@@ -16,7 +16,7 @@ if (-not (Test-Path $Json)) {
 New-Item -ItemType Directory -Force -Path $Classes | Out-Null
 
 $sources = @(
-  (Join-Path $Root "app-src\src\com\aissistant\app\AppLock.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\security\AppLock.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentPrompt.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentSkills.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentTools.java"),
@@ -29,6 +29,11 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\RunGuard.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RunActivitySummary.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\TaskRunPolicy.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelStore.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelRepository.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionStore.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionLog.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionRepository.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AiClient.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RootShell.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),

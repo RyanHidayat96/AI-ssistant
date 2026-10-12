@@ -1,5 +1,10 @@
 package com.aissistant.app;
 
+import com.aissistant.app.data.ModelRepository;
+import com.aissistant.app.data.ModelStore;
+import com.aissistant.app.security.AppLock;
+import com.aissistant.app.data.SessionRepository;
+import com.aissistant.app.data.SessionStore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -25,6 +30,8 @@ public final class AgentReliabilityTest {
 
     public static void main(String[] args) throws Exception {
         testAppLockHashing();
+        testModelRepository();
+        testSessionRepository();
         testToolValidation();
         testToolAcquisitionGuardClassifiers();
         testArtifactRoutePolicy();
@@ -55,6 +62,107 @@ public final class AgentReliabilityTest {
         check(!AppLock.verify("wrong password".toCharArray(), record.salt, record.hash,
                         record.kdf, record.iterations),
                 "wrong password does not unlock app");
+    }
+
+    private static void testModelRepository() throws Exception {
+        FakeModelStore store = new FakeModelStore();
+        ModelRepository repo = new ModelRepository(store);
+        check(!repo.hasActiveModel(), "empty model repository has no active model");
+
+        JSONObject provider = new JSONObject()
+                .put("id", "provider-a")
+                .put("name", "Provider A")
+                .put("baseUrl", "https://provider.example/v1")
+                .put("apiKey", "key-a");
+        JSONObject disabled = new JSONObject()
+                .put("id", "model-disabled")
+                .put("providerId", "provider-a")
+                .put("name", "disabled")
+                .put("enabled", false);
+        JSONObject active = new JSONObject()
+                .put("id", "model-active")
+                .put("providerId", "provider-a")
+                .put("name", "active-id")
+                .put("label", "Active label")
+                .put("enabled", true)
+                .put("vision", false);
+        repo.saveProviders(new JSONArray().put(provider));
+        repo.saveModels(new JSONArray().put(disabled).put(active));
+        store.setActiveModelId("missing");
+        repo.ensureActiveSelection();
+        check("model-active".equals(store.activeModelId()), "invalid active id falls back to first enabled model");
+        check(repo.hasActiveModel(), "selected model requires enabled model and provider");
+        check("Active label".equals(repo.activeLabel()), "model label wins over model id");
+        check(!repo.activeModelSupportsVision(), "model vision capability retained");
+        check("https://provider.example/v1".equals(repo.activeBaseUrl()), "provider endpoint resolves through repository");
+        check(repo.nextEnabledModelAfter("model-active", null).optString("id").equals("model-active"),
+                "fallback selection wraps enabled models in declared order");
+
+        FakeModelStore legacy = new FakeModelStore();
+        legacy.baseUrl = "https://legacy.example/v1";
+        legacy.apiKey = "legacy-key";
+        legacy.model = "legacy-model";
+        ModelRepository migrated = new ModelRepository(legacy);
+        migrated.migrateLegacyEndpoint();
+        check(migrated.providers().length() == 1 && migrated.models().length() == 1,
+                "legacy endpoint migrates into provider and model records");
+        check(legacy.baseUrl.isEmpty() && !legacy.activeModelId().isEmpty(),
+                "migration clears old endpoint only after active model is stored");
+    }
+
+    private static void testSessionRepository() throws Exception {
+        FakeModelStore store = new FakeModelStore();
+        store.history = new JSONArray()
+                .put(new JSONObject().put("role", "user").put("text", "legacy task"))
+                .put(new JSONObject().put("role", "assistant").put("text", "legacy answer"))
+                .toString();
+        SessionRepository repo = new SessionRepository(store, null);
+        SessionRepository.State restored = repo.load("New chat", "Recovered chat", "Previous chat");
+        check(restored.sessions.length() == 1 && "Previous chat".equals(restored.current.optString("title")),
+                "legacy transcript migrates into one named session");
+        check(restored.current.optJSONArray("bubbles").length() == 2 && store.history.isEmpty(),
+                "legacy transcript bubbles persist and source key clears");
+
+        JSONObject second = SessionRepository.newSession("New chat");
+        second.put("bubbles", new JSONArray().put(new JSONObject().put("role", "user").put("text", "new task")));
+        restored.sessions.put(second);
+        SessionRepository.State saved = repo.persist(restored.sessions, second, "new task");
+        check(saved.current == second && saved.sessions.optJSONObject(0) == second,
+                "persist moves current session to the front without cloning records");
+        check(second.optString("id").equals(store.active), "persist records active session id");
+
+        SessionRepository.State deleted = repo.delete(saved.sessions, saved.current,
+                second.optString("id"), "New chat");
+        check(deleted.sessions.length() == 1 && deleted.current != null,
+                "deleting current session selects the remaining session");
+    }
+
+    private static final class FakeModelStore implements ModelStore, SessionStore {
+        String providers = "";
+        String models = "";
+        String active = "";
+        String baseUrl = "";
+        String apiKey = "";
+        String model = "";
+        String sessionJson = "";
+        String history = "";
+
+        @Override public String providersJson() { return providers; }
+        @Override public void saveProviders(String json) { providers = json == null ? "" : json; }
+        @Override public String modelsJson() { return models; }
+        @Override public void saveModels(String json) { models = json == null ? "" : json; }
+        @Override public String activeModelId() { return active; }
+        @Override public void setActiveModelId(String id) { active = id == null ? "" : id; }
+        @Override public String legacyBaseUrl() { return baseUrl; }
+        @Override public String legacyApiKey() { return apiKey; }
+        @Override public String legacyModel() { return model; }
+        @Override public void clearLegacyEndpoint() { baseUrl = ""; apiKey = ""; model = ""; }
+        @Override public String sessionsJson() { return sessionJson; }
+        @Override public void saveSessions(String json) { sessionJson = json == null ? "" : json; }
+        @Override public String activeId() { return active; }
+        @Override public void setActiveId(String id) { active = id == null ? "" : id; }
+        @Override public String legacyHistory() { return history; }
+        @Override public void clearLegacyHistory() { history = ""; }
     }
 
     private static void testToolValidation() throws Exception {

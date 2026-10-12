@@ -23,6 +23,7 @@ captures/
 # Logs and temporary files
 *.log
 *.tmp
+tmp-*
 *.swp
 *.bak
 *~

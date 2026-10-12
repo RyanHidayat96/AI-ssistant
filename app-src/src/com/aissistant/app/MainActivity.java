@@ -46,6 +46,12 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.aissistant.app.data.ModelRepository;
+import com.aissistant.app.data.SessionLog;
+import com.aissistant.app.data.SessionRepository;
+import com.aissistant.app.data.Store;
+import com.aissistant.app.security.AppLock;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -99,6 +105,8 @@ public class MainActivity extends Activity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Object lock = new Object();
     private Store store;
+    private ModelRepository modelRepository;
+    private SessionRepository sessionRepository;
 
     private LinearLayout root;
     private LinearLayout chatScreen, chatLog, pendingBar;
@@ -267,7 +275,6 @@ public class MainActivity extends Activity {
      *  (HyperOS memory kill, crash, or a full zygote/system_server restart) cannot swallow a run */
     private SessionLog jrnl;
     private int bubbleTick = 0;
-    private long lastBak = 0L;
     private JSONObject cur;
     /** Draft edit stays non-destructive until the revised message is sent. */
     private int editingBubbleIndex = -1;
@@ -394,10 +401,12 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         store = new Store(this);
+        modelRepository = new ModelRepository(store);
         boolean retainedLanguageSession = unlockAfterLanguageChange;
         unlockAfterLanguageChange = false;
         appUnlocked = retainedLanguageSession || !store.appLockEnabled();
         jrnl = new SessionLog(getFilesDir());
+        sessionRepository = new SessionRepository(store, jrnl);
         instance = this;
         startupHygiene();          // a killed run / reboot must not leave the phone flagged
         ui.postDelayed(new Runnable() { @Override public void run() { seedOverlay(); } }, 900);
@@ -1617,7 +1626,8 @@ public class MainActivity extends Activity {
                         }
                         char[] secret = nextValue.toCharArray();
                         try {
-                            store.enableAppLock(AppLock.create(secret));
+                            AppLock.PasswordHash record = AppLock.create(secret);
+                            store.enableAppLock(record.hash, record.salt, record.kdf, record.iterations);
                             appUnlocked = true;
                             lockOnForeground = false;
                             dialog.dismiss();
@@ -3029,49 +3039,20 @@ public class MainActivity extends Activity {
 
     // ==================== providers & models (data) ====================
 
-    private JSONArray providers() {
-        try {
-            String r = store.providersJson();
-            return (r == null || r.isEmpty()) ? new JSONArray() : new JSONArray(r);
-        } catch (Throwable t) { return new JSONArray(); }
-    }
-
-    private JSONArray models() {
-        try {
-            String r = store.modelsJson();
-            return (r == null || r.isEmpty()) ? new JSONArray() : new JSONArray(r);
-        } catch (Throwable t) { return new JSONArray(); }
-    }
-
-    private void saveProviders(JSONArray a) { store.saveProviders(a.toString()); }
-    private void saveModels(JSONArray a) { store.saveModels(a.toString()); }
-
-    private JSONObject findById(JSONArray arr, String id) {
-        if (id == null) return null;
-        for (int i = 0; i < arr.length(); i++) {
-            JSONObject o = arr.optJSONObject(i);
-            if (o != null && id.equals(o.optString("id"))) return o;
-        }
-        return null;
-    }
-
-    private JSONObject activeModelObj() { return findById(models(), store.activeModelId()); }
-
-    private JSONObject providerOf(JSONObject model) {
-        return model == null ? null : findById(providers(), model.optString("providerId"));
-    }
-
-    private boolean hasActiveModel() {
-        JSONObject m = activeModelObj();
-        return m != null && m.optBoolean("enabled", true) && providerOf(m) != null;
-    }
+    private JSONArray providers() { return modelRepository.providers(); }
+    private JSONArray models() { return modelRepository.models(); }
+    private void saveProviders(JSONArray providers) { modelRepository.saveProviders(providers); }
+    private void saveModels(JSONArray models) { modelRepository.saveModels(models); }
+    private JSONObject findById(JSONArray rows, String id) { return modelRepository.findById(rows, id); }
+    private JSONObject activeModelObj() { return modelRepository.activeModel(); }
+    private JSONObject providerOf(JSONObject model) { return modelRepository.providerFor(model); }
+    private boolean hasActiveModel() { return modelRepository.hasActiveModel(); }
 
     // ---- vision (image attachments) ----
 
     /** does the active model accept image content? default on; text-only models just error out */
     private boolean activeModelVision() {
-        JSONObject m = activeModelObj();
-        return m == null || m.optBoolean("vision", true);
+        return modelRepository.activeModelSupportsVision();
     }
 
     private boolean isImageFile(String path) {
@@ -3129,48 +3110,14 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String shortLabel(JSONObject m) {
-        if (m == null) return "model";
-        String lb = m.optString("label", "");
-        return lb.isEmpty() ? m.optString("name", "model") : lb;
-    }
-
-    private String activeLabel() { return shortLabel(activeModelObj()); }
-    private String activeModelName() { JSONObject m = activeModelObj(); return m == null ? "" : m.optString("name", ""); }
-    private String activeBaseUrl() { JSONObject p = providerOf(activeModelObj()); return p == null ? "" : p.optString("baseUrl", ""); }
-    private String activeApiKey() { JSONObject p = providerOf(activeModelObj()); return p == null ? "" : p.optString("apiKey", ""); }
-
-    private JSONObject firstEnabledModel(String excludeId) {
-        JSONArray ms = models();
-        for (int i = 0; i < ms.length(); i++) {
-            JSONObject o = ms.optJSONObject(i);
-            if (o == null) continue;
-            if (excludeId != null && excludeId.equals(o.optString("id"))) continue;
-            if (o.optBoolean("enabled", true) && providerOf(o) != null) return o;
-        }
-        return null;
-    }
-
+    private String shortLabel(JSONObject model) { return modelRepository.label(model); }
+    private String activeLabel() { return modelRepository.activeLabel(); }
+    private String activeModelName() { return modelRepository.activeModelName(); }
+    private String activeBaseUrl() { return modelRepository.activeBaseUrl(); }
+    private String activeApiKey() { return modelRepository.activeApiKey(); }
+    private JSONObject firstEnabledModel(String excludedId) { return modelRepository.firstEnabledModel(excludedId); }
     private JSONObject nextEnabledModelAfter(String afterId, java.util.Set<String> triedIds) {
-        JSONArray ms = models();
-        if (ms.length() == 0) return null;
-        int start = 0;
-        for (int i = 0; i < ms.length(); i++) {
-            JSONObject o = ms.optJSONObject(i);
-            if (o != null && afterId != null && afterId.equals(o.optString("id"))) {
-                start = (i + 1) % ms.length();
-                break;
-            }
-        }
-        for (int step = 0; step < ms.length(); step++) {
-            JSONObject o = ms.optJSONObject((start + step) % ms.length());
-            if (o == null) continue;
-            String id = o.optString("id");
-            if (id.isEmpty()) continue;
-            if (triedIds != null && triedIds.contains(id)) continue;
-            if (o.optBoolean("enabled", true) && providerOf(o) != null) return o;
-        }
-        return null;
+        return modelRepository.nextEnabledModelAfter(afterId, triedIds);
     }
 
     private boolean shouldFallbackModel(AiClient.Reply reply) {
@@ -3197,39 +3144,13 @@ public class MainActivity extends Activity {
     }
 
     private void ensureActiveStillValid() {
-        JSONObject a = activeModelObj();
-        if (a != null && a.optBoolean("enabled", true) && providerOf(a) != null) { updateSubtitle(); return; }
-        JSONObject next = firstEnabledModel(null);
-        store.setActiveModelId(next == null ? "" : next.optString("id"));
+        modelRepository.ensureActiveSelection();
         updateSubtitle();
     }
 
     /** one-time migration from the old single-endpoint config */
     private void migrateEndpoints() {
-        try {
-            if (providers().length() > 0 || store.legacyBaseUrl().isEmpty()) return;
-            String pid = "p" + System.currentTimeMillis();
-            String mid = "m" + (System.currentTimeMillis() + 1);
-            JSONArray ps = new JSONArray();
-            JSONObject p = new JSONObject();
-            p.put("id", pid);
-            p.put("name", "Default");
-            p.put("baseUrl", store.legacyBaseUrl());
-            p.put("apiKey", store.legacyApiKey());
-            ps.put(p);
-            JSONArray ms = new JSONArray();
-            JSONObject m = new JSONObject();
-            m.put("id", mid);
-            m.put("providerId", pid);
-            m.put("name", store.legacyModel());
-            m.put("label", store.legacyModel());
-            m.put("enabled", true);
-            ms.put(m);
-            saveProviders(ps);
-            saveModels(ms);
-            store.setActiveModelId(mid);
-            store.clearLegacyEndpoint();
-        } catch (Throwable ignored) { }
+        modelRepository.migrateLegacyEndpoint();
     }
 
     // ==================== status ====================
@@ -3365,135 +3286,23 @@ public class MainActivity extends Activity {
     // ==================== sessions ====================
 
     private void loadSessions() {
-        try {
-            String raw = store.sessionsJson();
-            if (raw != null && !raw.isEmpty()) sessions = new JSONArray(raw);
-        } catch (Throwable ignored) {
-            try {   // saved blob unreadable: restore the rolling backup instead of starting empty
-                String b = jrnl == null ? "" : jrnl.readBackup();
-                if (b != null && !b.isEmpty()) sessions = new JSONArray(b);
-            } catch (Throwable ignored2) { }
-        }
-
-        if (sessions.length() == 0) {
-            String legacy = store.legacyHistory();
-            if (legacy != null && !legacy.isEmpty()) {
-                try {
-                    JSONArray old = new JSONArray(legacy);
-                    JSONObject s = newSessionObj();
-                    JSONArray bb = bubblesOf(s);
-                    for (int i = 0; i < old.length(); i++) {
-                        JSONObject o = old.optJSONObject(i);
-                        if (o == null) continue;
-                        JSONObject b = new JSONObject();
-                        b.put("role", o.optString("role", "note"));
-                        b.put("text", o.optString("text", ""));
-                        b.put("t", 0);
-                        bb.put(b);
-                    }
-                    s.put("title", "Previous chat");
-                    sessions.put(s);
-                    store.clearLegacyHistory();
-                } catch (Throwable ignored) { }
-            }
-        }
-
-        cur = null;
-        String active = store.activeId();
-        if (active != null && !active.isEmpty()) {
-            for (int i = 0; i < sessions.length(); i++) {
-                JSONObject o = sessions.optJSONObject(i);
-                if (o != null && active.equals(o.optString("id"))) { cur = o; break; }
-            }
-        }
-        if (cur == null) {
-            if (sessions.length() > 0) cur = sessions.optJSONObject(0);
-            else { cur = newSessionObj(); sessions.put(cur); }
-            store.setActiveId(cur.optString("id"));
-        }
-        recoverSessions();
-        synchronized (lock) { store.saveSessions(sessions.toString()); }
-        if (jrnl != null) jrnl.backup(sessions.toString());
+        SessionRepository.State restored = sessionRepository.load(NEW_CHAT_TITLE,
+                uiText(R.string.history_recovered_chat), "Previous chat");
+        sessions = restored.sessions;
+        cur = restored.current;
         rebuildModelMessages();
     }
 
-    /**
-     * Merge the durable per-session logs back into the session list. Work a run produced before the
-     * process was killed is replayed here, and a session that vanished from the saved list is
-     * rebuilt from its own log.
-     */
-    private void recoverSessions() {
-        if (jrnl == null) return;
-        try {
-            java.util.List<String> ids = jrnl.ids();
-            for (int i = 0; i < ids.size(); i++) {
-                String sid = ids.get(i);
-                JSONArray log = jrnl.read(sid);
-                if (log.length() == 0) continue;
-                JSONObject s = null;
-                for (int k = 0; k < sessions.length(); k++) {
-                    JSONObject o = sessions.optJSONObject(k);
-                    if (o != null && sid.equals(o.optString("id", ""))) { s = o; break; }
-                }
-                JSONArray bb;
-                if (s == null) {
-                    s = new JSONObject();
-                    s.put("id", sid);
-                    s.put("title", logTitle(log));
-                    s.put("updated", System.currentTimeMillis());
-                    bb = new JSONArray();
-                    s.put("bubbles", bb);
-                    sessions.put(s);
-                } else {
-                    bb = bubblesOf(s);
-                }
-                int have = bb.length();
-                if (log.length() > have) {
-                    for (int k = have; k < log.length(); k++) {
-                        JSONObject o = log.optJSONObject(k);
-                        if (o != null) bb.put(o);
-                    }
-                    if (NEW_CHAT_TITLE.equals(titleOf(s))) s.put("title", autoTitle(s));
-                    s.put("updated", System.currentTimeMillis());
-                }
-            }
-        } catch (Throwable ignored) { }
-    }
-
-    private String logTitle(JSONArray log) {
-        for (int i = 0; i < log.length(); i++) {
-            JSONObject o = log.optJSONObject(i);
-            if (o == null || !"user".equals(o.optString("role", ""))) continue;
-            String t = o.optString("text", "").replace("\n", " ").trim();
-            if (t.isEmpty()) continue;
-            return t.length() > 40 ? t.substring(0, 40) + "\u2026" : t;
-        }
-        return uiText(R.string.history_recovered_chat);
-    }
-
     private JSONObject newSessionObj() {
-        JSONObject o = new JSONObject();
-        try {
-            o.put("id", String.valueOf(System.currentTimeMillis()));
-            o.put("title", NEW_CHAT_TITLE);
-            o.put("updated", System.currentTimeMillis());
-            o.put("bubbles", new JSONArray());
-        } catch (Throwable ignored) { }
-        return o;
+        return SessionRepository.newSession(NEW_CHAT_TITLE);
     }
 
     private JSONArray bubblesOf(JSONObject s) {
-        JSONArray b = s.optJSONArray("bubbles");
-        if (b == null) {
-            b = new JSONArray();
-            try { s.put("bubbles", b); } catch (Throwable ignored) { }
-        }
-        return b;
+        return SessionRepository.bubblesOf(s);
     }
 
     private String titleOf(JSONObject s) {
-        String t = s.optString("title", "");
-        return t.isEmpty() ? NEW_CHAT_TITLE : t;
+        return SessionRepository.titleOf(s, NEW_CHAT_TITLE);
     }
 
     private String previewOf(JSONObject s) {
@@ -3524,8 +3333,8 @@ public class MainActivity extends Activity {
         synchronized (lock) {
             cur = newSessionObj();
             sessions.put(cur);
-            store.setActiveId(cur.optString("id"));
-            store.saveSessions(sessions.toString());
+            sessionRepository.activate(cur);
+            sessionRepository.save(sessions);
         }
         messages.clear();
         clearMessageEdit();
@@ -3542,7 +3351,7 @@ public class MainActivity extends Activity {
             JSONObject o = sessions.optJSONObject(i);
             if (o != null && id.equals(o.optString("id"))) {
                 cur = o;
-                synchronized (lock) { store.setActiveId(id); }
+                synchronized (lock) { sessionRepository.activate(cur); }
                 messages.clear();
                 clearMessageEdit();
                 allowInChat.clear();
@@ -3565,25 +3374,16 @@ public class MainActivity extends Activity {
     }
 
     private void deleteSession(String id) {
-        JSONArray out = new JSONArray();
         boolean wasActive = cur != null && id.equals(cur.optString("id"));
-        for (int i = 0; i < sessions.length(); i++) {
-            JSONObject o = sessions.optJSONObject(i);
-            if (o == null || id.equals(o.optString("id"))) continue;
-            out.put(o);
-        }
-        if (jrnl != null) jrnl.delete(id);      // otherwise recovery would resurrect it
         synchronized (lock) {
-            sessions = out;
+            SessionRepository.State updated = sessionRepository.delete(sessions, cur, id, NEW_CHAT_TITLE);
+            sessions = updated.sessions;
+            cur = updated.current;
             if (wasActive) {
-                if (sessions.length() > 0) cur = sessions.optJSONObject(0);
-                else { cur = newSessionObj(); sessions.put(cur); }
-                store.setActiveId(cur.optString("id"));
                 messages.clear();
                 clearMessageEdit();
                 rebuildModelMessages();
             }
-            store.saveSessions(sessions.toString());
         }
         showHistory();
     }
@@ -3603,7 +3403,7 @@ public class MainActivity extends Activity {
                         String v = e.getText().toString().trim();
                         if (!v.isEmpty()) {
                             try { s.put("title", v); } catch (Throwable ignored) { }
-                            synchronized (lock) { store.saveSessions(sessions.toString()); }
+                            synchronized (lock) { sessionRepository.save(sessions); }
                             renderTranscript();
                         }
                         showHistory();
@@ -3636,25 +3436,9 @@ public class MainActivity extends Activity {
 
     private void persist() {
         synchronized (lock) {
-            try {
-                cur.put("title", autoTitle(cur));
-                cur.put("updated", System.currentTimeMillis());
-                String id = cur.optString("id");
-                JSONArray out = new JSONArray();
-                out.put(cur);
-                for (int i = 0; i < sessions.length(); i++) {
-                    JSONObject o = sessions.optJSONObject(i);
-                    if (o != null && !id.equals(o.optString("id"))) out.put(o);
-                }
-                sessions = out;
-                store.saveSessions(sessions.toString());
-                store.setActiveId(id);
-                if (jrnl != null) {
-                    jrnl.sync(id, bubblesOf(cur), titleOf(cur));
-                    long now = System.currentTimeMillis();
-                    if (now - lastBak > 60000L) { lastBak = now; jrnl.backup(sessions.toString()); }
-                }
-            } catch (Throwable ignored) { }
+            SessionRepository.State saved = sessionRepository.persist(sessions, cur, autoTitle(cur));
+            sessions = saved.sessions;
+            cur = saved.current;
         }
     }
 
@@ -6493,7 +6277,8 @@ public class MainActivity extends Activity {
     private boolean retryVoiceWithoutBilingual(long session, int code) {
         if (!voiceBilingualRequested || voiceFallbackUsed || !isActiveVoiceSession(session)) return false;
         boolean languageFailure = code == android.speech.SpeechRecognizer.ERROR_CLIENT
-                || code == android.speech.SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED
+                || (android.os.Build.VERSION.SDK_INT >= 31
+                && code == android.speech.SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED)
                 || (android.os.Build.VERSION.SDK_INT >= 33
                 && code == android.speech.SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE);
         if (!languageFailure) return false;
@@ -6795,7 +6580,7 @@ public class MainActivity extends Activity {
     }
 
     private EditText field(LinearLayout panel, String label, String value, String hint, boolean secret) {
-        TextView l = sectionLabel(label.toUpperCase());
+        TextView l = sectionLabel(label.toUpperCase(Locale.ROOT));
         LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
         llp.setMargins(0, dp(12), 0, dp(6));
         panel.addView(l, llp);
