@@ -1,9 +1,15 @@
 package com.aissistant.app;
 
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Shared, Android-free command policy for persistent tool reuse and artifact routing. */
 final class ToolPolicy {
+    private static final Pattern MISSING_EXECUTABLE = Pattern.compile(
+            "(?im)(?:^|\\s)(?:sh:\\s*)?([A-Za-z][A-Za-z0-9._+-]{0,80}):\\s*"
+                    + "(?:not found|inaccessible or not found|command not found)");
+
     private ToolPolicy() { }
 
     static boolean usesToolInventory(String cmd) {
@@ -22,6 +28,27 @@ final class ToolPolicy {
         if (!installer && !downloader) return false;
         if (installer) return true;
         return c.matches("(?s).*\\b(jdk|java|python|node|apktool|jadx|smali|baksmali|frida|apksigner|zipalign|android-sdk|gradle|nmap|tcpdump)\\b.*");
+    }
+
+    /** Extract only a simple executable name from a shell diagnostic; paths and prose are never commands. */
+    static String unavailableExecutable(String output) {
+        if (output == null || output.isEmpty()) return "";
+        Matcher matcher = MISSING_EXECUTABLE.matcher(output);
+        if (!matcher.find()) return "";
+        String name = matcher.group(1).toLowerCase(Locale.ENGLISH);
+        if ("file".equals(name) || "directory".equals(name) || "command".equals(name)) return "";
+        return name;
+    }
+
+    /** Syntax/argument errors mean the submitted shell unit must be simplified before more work. */
+    static boolean commandProtocolFailure(String command, String output) {
+        if (command == null || output == null) return false;
+        String low = output.toLowerCase(Locale.ENGLISH);
+        if (!(low.contains("unknown option") || low.contains("incorrect arguments")
+                || low.contains("please specify input file") || low.contains("bad option"))) return false;
+        String script = command.trim();
+        return script.indexOf('\n') >= 0 || script.indexOf('\r') >= 0
+                || script.contains(";") || script.contains("&&") || script.contains("||");
     }
     /** After a target UI gate is visible, block metadata/inventory detours but allow source materialization. */
     static boolean postBaselineArtifactDetour(String cmd) {

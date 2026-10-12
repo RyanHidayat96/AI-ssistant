@@ -133,7 +133,7 @@ final class TaskRunPolicy {
     boolean shouldShowToolProgress(String phase, long now) {
         if (modelProgressThisTurn) { lastProgressPhase = phase; return false; }
         boolean changed = !phase.equals(lastProgressPhase);
-        if (lastProgressAt >= 0 && now - lastProgressAt < (changed ? 15000 : 60000)) return false;
+        if (lastProgressAt >= 0 && now - lastProgressAt < (changed ? 5_000 : 45_000)) return false;
         lastProgressPhase = phase;
         lastProgressAt = now;
         return true;
@@ -148,6 +148,24 @@ final class TaskRunPolicy {
         if ("read_evidence".equals(name) || "save_checkpoint".equals(name)) return "evidence";
         if ("save_learning".equals(name) || "read_learnings".equals(name)) return "memory";
         return "tool";
+    }
+
+    /** Broad work phases keep progress useful without coupling it to one command or product. */
+    static String shellPhase(String command) {
+        String low = normalize(command);
+        if (low.matches("(?s).*\\b(?:agent_tool_(?:find|list|require|acquire|register)|command -v|which|type)\\b.*"))
+            return "toolchain";
+        if (low.matches("(?s).*\\b(?:dumpsys|logcat|getprop|uiautomator|screencap|ps|pidof|pm\\s+(?:path|dump|list))\\b.*"))
+            return "observe";
+        if (low.matches("(?s).*\\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump|sed|awk|cat|head|tail)\\b.*"))
+            return "inspect";
+        if (low.matches("(?s).*\\b(?:gradle|javac|kotlinc|make|cmake|ninja|apktool|jadx|baksmali|smali|zipalign|apksigner)\\b.*"))
+            return "transform";
+        if (low.matches("(?s).*\\b(?:cp|mv|sed\\s+-i|patch|apply|install|uninstall|mkdir|rm|chmod|chown|settings\\s+put|setprop)\\b.*"))
+            return "change";
+        if (low.matches("(?s).*\\b(?:test|diff|cmp|sha(?:1|256)?sum|md5sum|file|wc|am\\s+start|input|monkey)\\b.*"))
+            return "verify";
+        return "shell";
     }
     private static String normalize(String text) {
         return text == null ? "" : text.toLowerCase(Locale.US).replace('\u2019', '\'').trim();

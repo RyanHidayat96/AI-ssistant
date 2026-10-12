@@ -97,6 +97,14 @@ public final class AgentReliabilityTest {
                 "managed tool acquisition is already routed through the cache gate");
         check(ToolPolicy.usesToolInventory("agent_tool_list; agent_tool_find python3"),
                 "tool inventory commands are recognized");
+        check("python3".equals(ToolPolicy.unavailableExecutable("sh: python3: not found")),
+                "missing executable is extracted for cache-first recovery");
+        check(ToolPolicy.unavailableExecutable("cat: file not found").isEmpty(),
+                "ordinary path diagnostics are not treated as tool names");
+        check(ToolPolicy.commandProtocolFailure("cd work\njava -jar tool.jar\ntimeout 20 tool", "Unknown option: timeout"),
+                "multi-step parser failures require command simplification");
+        check(!ToolPolicy.commandProtocolFailure("tool --version", "Unknown option: old"),
+                "single-command option errors remain ordinary tool evidence");
     }
 
     private static void testArtifactRoutePolicy() {
@@ -308,6 +316,11 @@ public final class AgentReliabilityTest {
         guard.observe("wc -l work/source/index.txt", "42");
         check(guard.emptyEvidenceRedirect("grep -rn key work/source").isEmpty(),
                 "a bounded artifact validation permits one evidence-backed new search branch");
+        check("toolchain".equals(TaskRunPolicy.shellPhase("agent_tool_find analyzer"))
+                        && "inspect".equals(TaskRunPolicy.shellPhase("grep -rn token source"))
+                        && "transform".equals(TaskRunPolicy.shellPhase("gradle assembleRelease"))
+                        && "verify".equals(TaskRunPolicy.shellPhase("sha256sum artifact.apk")),
+                "shell activity is grouped into broad, useful progress phases");
         guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
     }
@@ -370,6 +383,10 @@ public final class AgentReliabilityTest {
         check(main.contains("displayCommand") && main.contains("unset LD_PRELOAD")
                         && main.contains("addToolCommandBubble(cmd)"),
                 "runtime prefix is hidden from command bubbles");
+        check(main.contains("Newlines are real shell separators")
+                        && main.contains("toolResolverOverrides()")
+                        && main.contains("shell functions too; accepting that result made wrappers resolve to themselves"),
+                "command previews preserve boundaries and tool resolvers reject self-referential shell functions");
         check(main.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)")
                         && main.contains("Runtime/bootstrap assignments are execution plumbing"),
                 "runtime assignment prelude is hidden while command action remains visible");
@@ -382,6 +399,11 @@ public final class AgentReliabilityTest {
                 "targeted behavior changes establish UI evidence, avoid tool scouting detours, and use a real focused plan");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
+        check(main.contains("compactMessages(Math.max(10_000, 36_000")
+                        && main.contains("dropOldToolExchange()")
+                        && main.contains("dropOldLegacyToolOutput()")
+                        && main.contains("messagePayloadChars()"),
+                "long runs bound serialized context while retaining durable raw evidence");
         check(main.contains("reviewBeforeFinal()"),
                 "action tasks receive one evidence review before final response");
         check(main.contains("finishTaskActivity()") && main.contains("collapsedActivityIndexes")
@@ -438,6 +460,9 @@ public final class AgentReliabilityTest {
                 "progress bubbles carry task-specific state instead of generic activity labels");
         check(prompt.contains("heavy or background job") && prompt.contains("stop blind waiting"),
                 "heavy tool work has a bounded progress and recovery rule");
+        check(prompt.contains("Each `run_shell` call must be one complete executable script")
+                        && prompt.contains("agent_tool_acquire") && prompt.contains("Never guess a cache path"),
+                "prompt requires valid shell units and reusable autonomous tool acquisition");
         check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")
                         && prompt.contains("Status: DONE_WITH_CONCERNS"),
                 "prompt provides bounded reusable learning and explicit terminal status");

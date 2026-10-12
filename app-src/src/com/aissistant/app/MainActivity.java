@@ -3835,11 +3835,13 @@ public class MainActivity extends Activity {
         if (name == null) return "";
         String action = "run_shell".equals(name) && args != null
                 ? args.optString("command", "") : name;
+        String phase = "run_shell".equals(name)
+                ? TaskRunPolicy.shellPhase(action) : TaskRunPolicy.toolPhase(name);
         return taskPolicy.mode().name().toLowerCase(Locale.US) + "_"
-                + TaskRunPolicy.toolPhase(name) + "|" + toolProgressText(name);
+                + phase + "|" + toolProgressText(name, phase);
     }
 
-    private String toolProgressText(String name) {
+    private String toolProgressText(String name, String phase) {
         if ("observe_app".equals(name)) return "Observing target state before choosing the next action.";
         if ("act_app".equals(name) || "scroll_app".equals(name)) return "Operating target app; next state will be checked.";
         if ("read_reference".equals(name)) return "Checking a relevant reference before deciding the next step.";
@@ -3847,6 +3849,12 @@ public class MainActivity extends Activity {
         if ("read_evidence".equals(name) || "save_checkpoint".equals(name)
                 || "save_learning".equals(name) || "read_learnings".equals(name))
             return "Using verified recorded facts to keep the task grounded.";
+        if ("toolchain".equals(phase)) return "Resolving one required capability before using it.";
+        if ("observe".equals(phase)) return "Observing current state before choosing the next branch.";
+        if ("inspect".equals(phase)) return "Inspecting bounded evidence for the next decision.";
+        if ("transform".equals(phase)) return "Preparing a bounded artifact or build step.";
+        if ("change".equals(phase)) return "Applying one requested change, then checking its result.";
+        if ("verify".equals(phase)) return "Verifying outcome against the requested behavior.";
         return "Running a focused tool step and checking its result.";
     }
 
@@ -3863,7 +3871,7 @@ public class MainActivity extends Activity {
 
     private static String displayCommand(String cmd) {
         if (cmd == null) return "";
-        String shown = cmd.trim();
+        String shown = cmd.replace("\r\n", "\n").replace('\r', '\n').trim();
         // Runtime/bootstrap assignments are execution plumbing. Keep the actual action visible in chat.
         shown = shown.replaceAll("(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)", "");
         shown = shown.replaceAll("(?m)^\\s*#.*(?:\\r?\\n|$)", "");
@@ -3873,7 +3881,10 @@ public class MainActivity extends Activity {
         shown = shown.replaceAll("(?m)^\\s*export LD_LIBRARY_PATH=\\$TERMUX/lib;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*export JAVA_HOME=[^;\\n]+;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*cd \\\"?\\$WD\\\"?;\\s*", "");
-        shown = shown.replaceAll("\\s+", " ").trim();
+        // Newlines are real shell separators. Preserve them in the preview so separate commands do
+        // not look like one malformed invocation in the chat bubble.
+        shown = shown.replaceAll("[\\t\\x0B\\f ]+", " ");
+        shown = shown.replaceAll(" *\\n *", "  ·  ").trim();
         return shown.isEmpty() ? firstLine(cmd) : shown;
     }
 
@@ -4729,7 +4740,10 @@ public class MainActivity extends Activity {
                 // Safety valve only: rewriting old turns breaks the provider's prefix cache
                 // (cache hits are ~4x cheaper than misses), so routine trimming is done by the
                 // per-output cap + dedupe in modelOut(), and this only fires on very long runs.
-                compactMessages(28000);
+                // Reserve room for the stable system contract and request JSON overhead. Old complete
+                // tool exchanges are compacted before the provider sees them, while raw records stay
+                // in the session journal/evidence store for later retrieval.
+                compactMessages(Math.max(10_000, 36_000 - sys.optString("content", "").length()));
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
                 msgs.put(new JSONObject().put("role", "system").put("content", taskPolicy.systemInstruction()));
@@ -5306,7 +5320,7 @@ public class MainActivity extends Activity {
         if (echoCommand) addToolCommandBubble(cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
         // in the shared cache and bind target/task-specific helpers to this session workspace.
-        String exec = toolWorkspaceBootstrap(wd) + cmd;
+        String exec = toolWorkspaceBootstrap(wd) + toolResolverOverrides() + cmd;
         boolean rawInput = needsRawInputPassThrough(cmd);
         boolean rawVisual = needsRawVisualIsolation(cmd);
         boolean targetScreenCommand = AgentBorder.drivesTargetAppCommand(cmd);
@@ -5394,6 +5408,37 @@ public class MainActivity extends Activity {
         String qWd = shQuote(wd);
         String qTools = shQuote(tools);
         return "cd " + qWd + " 2>/dev/null; export WD=" + qWd + "; export TOOLS=" + qTools + "\nrt_prefix() {\n  for R in /data/data /data/user/0 /data_mirror/data_ce/null/0 /data_mirror/data_ce/default/0 /data_mirror/data_ce/0 /mnt/user/0; do\n    for D in \"$R\"/*/files/usr; do\n      { [ -x \"$D/bin/sh\" ] || [ -x \"$D/bin/bash\" ]; } || continue\n      case \"$D\" in *aissistant*) continue ;; esac\n      printf '%s\\n' \"$D\"\n      return 0\n    done\n  done\n  return 1\n}\nRT=$(rt_prefix)\nexport RT\nrt_java() {\n  if [ -x \"$TOOLS/jdk/bin/java\" ]; then printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; fi\n  for J in \"$RT\"/lib/jvm/*/bin/java \"$RT\"/bin/java; do\n    if [ -x \"$J\" ]; then printf '%s\\n' \"$J\"; return 0; fi\n  done\n  return 1\n}\nrt_find() {\n  N=\"$1\"\n  P=$(command -v \"$N\" 2>/dev/null)\n  if [ -n \"$P\" ]; then printf '%s\\n' \"$P\"; return 0; fi\n  if [ \"$N\" = java ]; then\n    P=$(rt_java)\n    if [ -n \"$P\" ]; then printf '%s\\n' \"$P\"; return 0; fi\n  fi\n  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n    if [ -x \"$F\" ]; then printf '%s\\n' \"$F\"; return 0; fi\n  done\n  return 1\n}\nrt_list() {\n  echo \"runtime_prefix=${RT:-none}\"\n  for B in \"$RT\"/bin/* \"$RT\"/lib/jvm/*/bin/*; do\n    [ -x \"$B\" ] && [ ! -d \"$B\" ] && printf '%s\\n' \"${B##*/}\"\n  done 2>/dev/null | sort -u | head -40\n  echo \"TOOLING THAT ALREADY COVERS COMMON NEEDS (a JVM alone covers archive create/extract, signing and keystores):\"\n  J=$(rt_java)\n  [ -n \"$J\" ] && echo \"  jvm=$J\"\n}\njadx_jar() { ls \"$TOOLS\"/lib/jadx-*-all.jar \"$TOOLS\"/shared/jadx/*/*/lib/jadx-*-all.jar 2>/dev/null | head -1; }\nexport TOOL_SESSION=\"$WD/.tools\"\nmkdir -p \"$TOOL_SESSION\" \"$TOOLS/shared\"\nTERMUX_BIN=\"$RT/bin\"\nBASE_PATH=\"$PATH\"\nPATH=\"$TOOLS/bin:$TOOLS/jdk/bin\"\nfor D in \"$TOOLS/shared/\"*/*/* \"$TOOLS/shared/\"*/*/*/bin \"$TOOLS/shared/\"*/*; do\n  [ -d \"$D\" ] && PATH=\"$PATH:$D\"\ndone\nPATH=\"$PATH:$BASE_PATH\"\n[ -d \"$TERMUX_BIN\" ] && PATH=\"$PATH:$TERMUX_BIN\"\nfor D in \"$RT\"/lib/jvm/*/bin; do\n  [ -d \"$D\" ] && PATH=\"$PATH:$D\"\ndone\nexport PATH TERMUX_BIN\nagent_tool_find() {\n  N=\"$1\"\n  [ \"$N\" = python ] && N=python3\n  if [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ]; then printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; fi\n  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$TERMUX_BIN/$N\" /system/bin/\"$N\" /system/xbin/\"$N\" /vendor/bin/\"$N\"; do\n    if [ -x \"$F\" ]; then printf '%s\\n' \"$F\"; return 0; fi\n  done\n  rt_find \"$N\"\n}\nagent_tool_require() {\n  P=$(agent_tool_find \"$1\") || { echo \"$1: not found. Run agent_tool_list before acquisition.\" >&2; return 127; }\n  printf '%s\\n' \"$P\"\n}\njava() {\n  J=\"$(rt_java)\"\n  if [ ! -x \"$J\" ]; then command java \"$@\"; return; fi\n  mkdir -p \"$WD/tmp\"\n  case \"$1:$2\" in\n    -jar:*jadx*-all.jar)\n      shift 2\n      LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -cp \"$(jadx_jar)\" jadx.cli.JadxCLI \"$@\"\n      ;;\n    *)\n      LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" \"$@\"\n      ;;\n  esac\n}\npython3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\npython() { python3 \"$@\"; }\nnode() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\napktool() { P=$(agent_tool_find apktool) || { echo 'apktool: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nsmali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nbaksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\napksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nzipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; \"$P\" \"$@\"; }\nagent_tool_list() {\n  echo 'REGISTERED TOOLS:'\n  cat \"$TOOLS/tool-index.tsv\" 2>/dev/null\n  echo 'LOCAL CANDIDATES (verify selected candidate once):'\n  cat \"$TOOLS/tool-candidates.tsv\" 2>/dev/null\n  echo 'PLATFORM RUNTIME (discovered live; prefer these over downloading or writing anything):'\n  rt_list\n}\nagent_tool_part() { case \"$1\" in ''|*[!A-Za-z0-9._+-]*) echo 'tool scope: invalid name/version/ABI' >&2; return 2 ;; esac; }\nagent_tool_shared() {\n  [ \"$#\" -eq 3 ] || { echo 'usage: agent_tool_shared name version abi' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?\n  D=\"$TOOLS/shared/$1/$2/$3\"\n  mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"\n}\nagent_tool_session() {\n  [ \"$#\" -eq 1 ] || { echo 'usage: agent_tool_session name' >&2; return 2; }\n  agent_tool_part \"$1\" || return $?\n  D=\"$TOOL_SESSION/$1\"\n  mkdir -p \"$D\" && chmod 700 \"$D\" && printf '%s\\n' \"$D\"\n}\nagent_tool_acquire() {\n  [ \"$#\" -ge 4 ] && [ \"$#\" -le 5 ] || { echo 'usage: agent_tool_acquire name version abi url [filename]' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" || return $?\n  case \"$4\" in http://*|https://*) ;; *) echo 'tool acquire: url must be http(s)' >&2; return 2 ;; esac\n  D=$(agent_tool_shared \"$1\" \"$2\" \"$3\") || return $?\n  mkdir -p \"$D/_downloads\" || return $?\n  F=${5:-${4##*/}}\n  F=${F%%\\?*}\n  [ -n \"$F\" ] || F=\"$1-$2.download\"\n  agent_tool_part \"$F\" || return $?\n  OUT=\"$D/_downloads/$F\"\n  if [ -s \"$OUT\" ]; then echo \"cached_download=$OUT\"; echo \"dir=$D\"; return 0; fi\n  TMP=\"$OUT.tmp.$$\"\n  rm -f \"$TMP\"\n  if command -v curl >/dev/null 2>&1; then\n    curl -L --fail --retry 2 -o \"$TMP\" \"$4\"\n  elif command -v wget >/dev/null 2>&1; then\n    wget -O \"$TMP\" \"$4\"\n  else\n    echo 'tool acquire: curl/wget missing; install a downloader through the smallest compatible path first' >&2\n    return 127\n  fi\n  RC=$?\n  [ \"$RC\" -eq 0 ] || { rm -f \"$TMP\"; return \"$RC\"; }\n  mv \"$TMP\" \"$OUT\" && chmod 600 \"$OUT\"\n  echo \"downloaded=$OUT\"\n  echo \"dir=$D\"\n  echo 'next: unpack/install only inside dir, run harmless --help/--version or sample test, then agent_tool_register_shared name version abi executable context'\n}\nagent_tool_register_shared() {\n  [ \"$#\" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }\n  agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" && agent_tool_part \"$5\" || return $?\n  [ -x \"$4\" ] || { echo 'tool register: executable test failed' >&2; return 1; }\n  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/tool-index.tsv\"\n  printf '%s | %s | %s | %s | %s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/agent-tools.md\"\n}\n";
+    }
+
+    /**
+     * Definitions appended after the bootstrap replace only resolver helpers. `command -v` reports
+     * shell functions too; accepting that result made wrappers resolve to themselves and recurse.
+     * These helpers accept executable paths only, then try ordinary aliases before cache/download work.
+     */
+    private static String toolResolverOverrides() {
+        return "\nrt_find() {\n"
+                + "  N=\"$1\"\n"
+                + "  P=$(command -v \"$N\" 2>/dev/null)\n"
+                + "  case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
+                + "  if [ \"$N\" = java ]; then P=$(rt_java); [ -n \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; }; fi\n"
+                + "  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n"
+                + "    [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n"
+                + "  done\n"
+                + "  return 1\n"
+                + "}\n"
+                + "agent_tool_find() {\n"
+                + "  N=\"$1\"; [ \"$N\" = python ] && N=python3\n"
+                + "  case \"$N\" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES=\"$N\" ;; esac\n"
+                + "  [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ] && { printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; }\n"
+                + "  for A in $CANDIDATES; do\n"
+                + "    for F in \"$TOOLS/bin/$A\" \"$TOOLS/shared/\"*/*/*/\"$A\" \"$TERMUX_BIN/$A\" /system/bin/\"$A\" /system/xbin/\"$A\" /vendor/bin/\"$A\"; do\n"
+                + "      [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n"
+                + "    done\n"
+                + "    P=$(command -v \"$A\" 2>/dev/null)\n"
+                + "    case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
+                + "  done\n"
+                + "  rt_find \"$N\"\n"
+                + "}\n";
     }
 
     /** Stops shell-health probes from replacing task work when they vary text but add no evidence. */
@@ -5666,6 +5711,13 @@ public class MainActivity extends Activity {
         StringBuilder h = new StringBuilder();
         String base = lastToken(cmd);
         String wd = workDir();
+        String missingTool = ToolPolicy.unavailableExecutable(out);
+
+        if (ToolPolicy.commandProtocolFailure(cmd, out)) {
+            h.append("- shell parser/argument failure: this script combined steps that did not form one valid invocation. "
+                    + "Do not vary flags blindly. Run one complete bounded command, verify its input/path or --help output, "
+                    + "then combine only necessary verified steps.\n");
+        }
 
         if (lo.contains("i/o error") || lo.contains("couldn't open") || lo.contains("cannot open")) {
             h.append("- that path could not be read. Verify it first: `ls -l ").append(base).append("` ");
@@ -5685,6 +5737,12 @@ public class MainActivity extends Activity {
             if (cmd != null && cmd.toLowerCase(Locale.US).matches("(?s).*\\bjadx\\b.*")) {
                 h.append("- JADX: never assume a version path. Resolve the jar at run time with `jadx_jar` (checks $TOOLS/lib and $TOOLS/shared/jadx/*/*/lib), then `java -jar \"$(jadx_jar)\" <args>`; the java wrapper redirects it to the tested CLI entry point with compatible libraries and temp directory.\n");
             }
+        }
+        if (!missingTool.isEmpty()) {
+            h.append("- `").append(missingTool).append("` did not resolve. Run `agent_tool_find ")
+                    .append(missingTool).append("` once. If absent, inspect `agent_tool_list`; acquire a compatible "
+                            + "version into $TOOLS/shared, verify a harmless command, and register its executable for later sessions. "
+                            + "Do not guess an absolute tool path or re-download a cached version.\n");
         }
         if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
                 || lo.contains("no camera") || lo.contains("hardware not supported") || lo.contains("operation not supported")) {
@@ -5733,29 +5791,92 @@ public class MainActivity extends Activity {
                     + "\n[Evidence archive unavailable: " + error.getClass().getSimpleName() + "]";
         }
     }
-    /** Token diet: keep the live request bounded - old tool output shrinks to a stub, the newest
-     *  tool result and every user/assistant message stay intact. */
+    /** Keep model context bounded without altering the durable transcript or saved evidence. */
     private void compactMessages(int budget) {
         synchronized (messages) {
-            int total = 0;
+            int total = messagePayloadChars();
+            if (total <= budget) return;
+            int firstUser = -1, lastUser = -1;
             for (int i = 0; i < messages.size(); i++) {
                 JSONObject m = messages.get(i);
-                if (m != null) total += m.optString("content", "").length();
+                if (m != null && "user".equals(m.optString("role", ""))
+                        && !m.optString("content", "").startsWith("TOOL OUTPUT:")) {
+                    if (firstUser < 0) firstUser = i;
+                    lastUser = i;
+                }
             }
-            if (total <= budget) return;
+            // First retain a compact evidence trail from every old tool result.
             for (int i = 0; i < messages.size() - 2 && total > budget; i++) {
                 JSONObject m = messages.get(i);
                 if (m == null) continue;
-                if (m.optJSONArray("tool_calls") != null) continue;      // must keep its tool call intact
                 String c = m.optString("content", "");
                 boolean isTool = "tool".equals(m.optString("role", "")) || c.startsWith("TOOL OUTPUT:");
-                if (!isTool || c.length() <= 300) continue;
-                String stub = AgentMemory.excerpt(c, 420);
+                if (!isTool || c.length() <= 180) continue;
+                String stub = AgentMemory.excerpt(c, 180);
                 if (stub.length() >= c.length()) continue;
                 try { m.put("content", stub); } catch (Throwable ignored) { }
-                total -= c.length() - stub.length();
+                total = messagePayloadChars();
+            }
+            // Then compress old prose, but preserve the first and latest user instruction intact.
+            for (int i = 0; i < messages.size() - 2 && total > budget; i++) {
+                JSONObject m = messages.get(i);
+                if (m == null || m.optJSONArray("tool_calls") != null) continue;
+                String c = m.optString("content", "");
+                boolean protectedUser = i == firstUser || i == lastUser;
+                int limit = protectedUser ? 0 : ("assistant".equals(m.optString("role", "")) ? 320 : 480);
+                if (limit == 0 || c.length() <= limit) continue;
+                String stub = AgentMemory.excerpt(c, limit);
+                if (stub.length() >= c.length()) continue;
+                try { m.put("content", stub); } catch (Throwable ignored) { }
+                total = messagePayloadChars();
+            }
+            // A complete old tool exchange can be removed as one unit: tool-call protocol stays
+            // valid, the journal remains complete, and the latest exchange retains working state.
+            while (total > budget && (dropOldToolExchange() || dropOldLegacyToolOutput())) {
+                total = messagePayloadChars();
             }
         }
+    }
+
+    private int messagePayloadChars() {
+        int total = 0;
+        for (int i = 0; i < messages.size(); i++) {
+            JSONObject m = messages.get(i);
+            if (m != null) total += m.toString().length();
+        }
+        return total;
+    }
+
+    /** Remove one resolved historical assistant/tool-call bundle, never a newest in-flight bundle. */
+    private boolean dropOldToolExchange() {
+        for (int i = 0; i < messages.size(); i++) {
+            JSONObject assistant = messages.get(i);
+            if (assistant == null || assistant.optJSONArray("tool_calls") == null) continue;
+            int end = i + 1;
+            while (end < messages.size()) {
+                JSONObject next = messages.get(end);
+                if (next == null || !"tool".equals(next.optString("role", ""))) break;
+                end++;
+            }
+            // No later message means this is current context and may still be needed by the next turn.
+            if (end >= messages.size()) return false;
+            messages.subList(i, end).clear();
+            return true;
+        }
+        return false;
+    }
+
+    /** Legacy parsed RUN output was stored as a user message; it is runtime history, never user intent. */
+    private boolean dropOldLegacyToolOutput() {
+        for (int i = 0; i < messages.size() - 2; i++) {
+            JSONObject message = messages.get(i);
+            if (message != null && "user".equals(message.optString("role", ""))
+                    && message.optString("content", "").startsWith("TOOL OUTPUT:")) {
+                messages.remove(i);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String foldLong(String s) {
