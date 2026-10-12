@@ -5121,7 +5121,7 @@ public class MainActivity extends Activity {
             }
         }
         String baselinePackage = requiredTargetUiBaseline();
-        if (false && !baselinePackage.isEmpty() && !observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && !observedTargetUi.contains(baselinePackage)
                 && isStaticArtifactInspection(cmd)) {
             String blocked = "[TARGET UI BASELINE REQUIRED: this task asks to change behavior in "
                     + baselinePackage + ". Before static artifact inspection, call observe_app with that exact package. "
@@ -5131,7 +5131,7 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
-        if (false && !baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
                 && isPostBaselineArtifactDetour(cmd) && !isToolRuntimeFix(cmd)) {
             String blocked = "[UI GATE ROUTE REQUIRED: target UI already identifies the gate. "
                     + "This command was treated as metadata/archive inventory, not as the direct source route. "
@@ -5142,7 +5142,7 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
-        if (false && !baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
+        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
                 && !targetSourceAnchorLocated && isTargetSourceRead(cmd) && !usesTargetUiAnchor(cmd)) {
             String blocked = "[TARGET SOURCE ANCHOR REQUIRED: target UI already exposed "
                     + sourceAnchorSummary() + ". Search one of those exact IDs with a line-number query in the decompiled source first. "
@@ -5151,9 +5151,19 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
-        if (false && !baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage) && isWholeSourceDump(cmd)) {
+        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage) && isWholeSourceDump(cmd)) {
             String blocked = "[BOUNDED SOURCE READ REQUIRED: a whole decompiled source file was not read. "
                     + "Use a UI-id line-number query first, then read only the nearby lines needed to choose one action.]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
+        }
+        if (!baselinePackage.isEmpty() && observedTargetUi.contains(baselinePackage)
+                && ToolPolicy.expensiveArtifactMaterialization(cmd)
+                && (taskMemory == null || taskMemory.checkpoint().trim().isEmpty())) {
+            String blocked = "[FOCUSED JOB PLAN REQUIRED: this is a broad, resource-heavy transformation. It was NOT executed. "
+                    + "First save_checkpoint with the observed target state, one current hypothesis, the exact decision this job must resolve, "
+                    + "a bounded completion signal, and why a smaller observation cannot answer it. Then run the narrowest job that resolves that decision.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;

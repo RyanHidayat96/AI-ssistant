@@ -63,6 +63,23 @@ final class ToolPolicy {
                 || c.matches("(?s).*classes[0-9]+\\.dex.*"))) return false;
         return !c.matches("(?s).*\\b(unzip\\s+-l|zipinfo|aapt|aapt2|strings|readelf|file|sha(?:1|256)?sum|md5sum|ls|find)\\b.*");
     }
+
+    /**
+     * A broad transformation with a long budget can consume device resources for many minutes.
+     * It needs an explicit, evidence-backed decision question before it starts; ordinary builds
+     * and small reads remain unaffected.
+     */
+    static boolean expensiveArtifactMaterialization(String cmd) {
+        if (cmd == null) return false;
+        String c = cmd.toLowerCase(Locale.ENGLISH);
+        boolean transform = directSourceTransformation(c)
+                || c.matches("(?s).*\\b(?:decompile|disassembl|decode)\\b.*");
+        if (!transform) return false;
+        boolean longBudget = c.matches("(?s).*\\btimeout\\s+(?:[6-9]\\d\\d|[1-9]\\d{3,})\\b.*");
+        boolean largeHeap = c.matches("(?s).*\\b-xmx(?:[2-9]g|[2-9]\\d{3,}m)\\b.*");
+        boolean parallel = c.matches("(?s).*--threads(?:-count)?\\s+[2-9]\\b.*");
+        return longBudget || (largeHeap && parallel);
+    }
 }
 
 

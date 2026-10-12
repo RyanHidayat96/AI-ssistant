@@ -110,6 +110,12 @@ public final class AgentReliabilityTest {
                 "whole archive extraction plus listing remains a post-baseline detour");
         check(ToolPolicy.postBaselineArtifactDetour("aapt dump badging base.apk"),
                 "metadata inspection remains blocked once the UI gate is known");
+        check(ToolPolicy.expensiveArtifactMaterialization(
+                        "timeout 1800 java -Xmx3g -cp jadx.jar jadx.cli.JadxCLI -d out base.apk --threads-count 4"),
+                "wide long-running artifact transformations require an explicit focused plan");
+        check(!ToolPolicy.expensiveArtifactMaterialization(
+                        "java -cp jadx.jar jadx.cli.JadxCLI -d out base.apk"),
+                "ordinary source materialization remains available when a large-job budget is absent");
     }
     private static void testMemory() throws Exception {
         Path root = Files.createTempDirectory("aissistant-memory-");
@@ -340,6 +346,9 @@ public final class AgentReliabilityTest {
         check(main.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|WD|P|RT|TOOLS)")
                         && main.contains("Runtime/bootstrap assignments are execution plumbing"),
                 "runtime assignment prelude is hidden while command action remains visible");
+        check(main.contains("TARGET UI BASELINE REQUIRED") && main.contains("FOCUSED JOB PLAN REQUIRED")
+                        && !main.contains("if (false && !baselinePackage.isEmpty()"),
+                "targeted behavior changes must establish UI evidence and a focused plan before expensive work");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
         check(main.contains("reviewBeforeFinal()"),
