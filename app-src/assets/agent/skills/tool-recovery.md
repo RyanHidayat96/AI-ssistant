@@ -4,9 +4,11 @@ Use when a required capability is unavailable, misconfigured, incompatible, or f
 
 1. Read the live inventory and the shared registry before searching or downloading anything; test the closest installed candidate with a harmless `--version`/`--help`/sample.
 2. Classify the failure before retrying: missing binary, missing runtime (JVM/Python), ABI mismatch, permission/SELinux, namespace visibility, network, or bad input. Each class has a different fix.
-3. Acquisition happens inside the shared cache only: `agent_tool_find <name>` -> `agent_tool_list` -> `agent_tool_acquire` -> unpack inside `$TOOLS/shared/...` -> verify a harmless command -> `agent_tool_register_shared`. Never guess a cache path; never re-download what is already registered.
-4. After any failure, pivot on changed evidence: different candidate, different runtime, different namespace. Never re-run the same acquisition or invocation unchanged.
-5. Keep the verified launch context with the registration (java wrapper vs direct exec, required env, working dir).
+3. Acquisition happens inside the shared cache only: `agent_tool_find <name>` -> `agent_tool_list` -> `agent_tool_acquire <name> <version> <abi> <url>` -> unpack inside `$TOOLS/shared/...` -> verify a harmless command -> `agent_tool_register_shared <name> <version> <abi> <executable> <context>`. Never guess a cache path; never re-download what is already registered.
+4. These helpers are shell functions in the command environment. If a name resolves to "not found" even though registration succeeded, check that the call runs in the normal shell context (they are not exported to a fresh `sh -c`), and fall back to `command -v` plus the registered path from `tool-index.tsv`.
+5. After any failure, pivot on changed evidence: different candidate, different runtime, different namespace. Never re-run the same acquisition or invocation unchanged.
+6. Keep the verified launch context with the registration (java wrapper vs direct exec, required env, working directory), because "which command actually worked" is the part a later run cannot reconstruct.
+7. A download that succeeds is not a working tool: the registration step exists to force one real execution first.
 
 ## Report
-- Candidate tested, failure class, chosen alternative, verified path.
+- Candidate tested, failure class, chosen alternative, verified path, registration line, remaining gap.

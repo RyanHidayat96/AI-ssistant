@@ -7,7 +7,18 @@ Use for visible target state, assistive UI automation, or when deciding whether 
 3. Keep the assistant overlay excluded from evidence and input. Verify raw visual/input isolation before a global coordinate fallback.
 4. If the tree is empty, record only that limit; use one bounded screenshot, shell, or target-specific fallback to separate hypotheses.
 5. Verify every interaction from the new target state, not from the dispatch return value.
-6. An accessibility service that is enabled but crashed yields an empty tree: check the service state before concluding the app exposes nothing.
+6. An accessibility service that is enabled but crashed yields an empty tree: check the service state (`dumpsys accessibility` - look at Bound vs Crashed, not only the enabled setting string) before concluding the app exposes nothing.
+
+## Reading a tree for evidence
+- A node's identity is its text OR content description OR resource id: record which one you used, because one of them changes with locale and another with theme.
+- Packed lists recycle nodes: after a scroll, the same id can describe a different item. Re-read the text, never a cached node.
+- Focus and IME state matter for text entry: confirm the editable node is focused before typing, and re-check after the keyboard opens.
+- `dumpsys window | grep mCurrentFocus` is the cheap proof of which window is actually in front; a dump taken during a transition can describe the previous window, so delete the file and re-dump instead of trusting the first result.
+- Non-application windows (overlays, toasts, permission dialogs) appear in the dump with the owning package in the window line - filter for them explicitly when they are the target.
+
+## When semantics fail
+- Canvas/WebView/game surfaces expose almost nothing: fall back to coordinate input derived from the rendered image, or to a shell/network route that is more reliable than pixels.
+- Native dialogs from the system (permission, SIM, battery) belong to another package: treat them as windows, not as the app's nodes.
 
 ## Report
-- Target, observation, action, resulting state, remaining uncertainty.
+- Target, observation, action, resulting state, node identity used, remaining uncertainty.

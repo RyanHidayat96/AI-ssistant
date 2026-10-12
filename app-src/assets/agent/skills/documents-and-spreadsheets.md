@@ -7,7 +7,9 @@ Use for a document, PDF, presentation, spreadsheet, table, formula, render, impo
 3. Validate formulas, counts, values, and parseability. Render or reopen the output when visual layout matters.
 4. Text extraction: prefer a real converter (pdftotext, pymupdf) over regex over binary; scanned PDFs need OCR, and state which path was used.
 5. Spreadsheets: keep formulas live rather than pasting computed values unless the task says otherwise; verify the recalculated output by reopening the file.
-6. Report changed ranges, pages, sections, and files rather than dumping whole artifacts. Distinguish data correctness from visual correctness — both need verification when people view the output.
+6. Report changed ranges, pages, sections, and files rather than dumping whole artefacts. Distinguish data correctness from visual correctness - both need verification when people view the output.
+7. Generating a document for someone else? Match the recipient's constraints: page size, fonts available, field names, required sections, and the file type their tool actually opens.
+8. On-device generation limits: there is usually no LibreOffice; hosts do the heavy rendering. State which side produced the artefact and how it was verified.
 
 ## Report
-- Output path, what changed, validation performed, remaining uncertainty.
+- Output path, what changed, validation performed, render/visual check, remaining uncertainty.
