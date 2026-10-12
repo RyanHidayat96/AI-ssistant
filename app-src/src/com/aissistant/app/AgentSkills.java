@@ -11,6 +11,8 @@ final class AgentSkills {
     private static final String CATALOG_PATH = "agent/skills/catalog.tsv";
     private static final String SKILL_PREFIX = "agent/skills/";
     private static final int MAX_CONTEXT_CHARS = 6000;
+    private static final int MAX_AUTO_GUIDES = 2;
+    private static final int MAX_AUTO_GUIDE_CHARS = 2200;
     private static volatile List<Skill> cachedSkills;
 
     private AgentSkills() { }
@@ -47,9 +49,12 @@ final class AgentSkills {
                 return Integer.compare(b.score, a.score);
             }
         });
-        StringBuilder out = new StringBuilder("SELECTED TASK SKILLS (compact routing; read_skill for at most two detailed guides; facts still require fresh evidence)\n");
+        StringBuilder out = new StringBuilder("SELECTED TASK SKILLS (routing plus up to two relevant operating guides; facts still require fresh evidence)\n");
         int added = 0;
         for (ScoredSkill item : ranked) {
+            // These are always represented by the stable operating contract. Do not let them
+            // consume the small task-specific routing budget.
+            if (isFoundationGuide(item.skill.id)) continue;
             if (added >= 8 || (added > 0 && item.score <= 0)) break;
             Skill skill = item.skill;
             String block = "- " + skill.id + ": " + skill.description + "\n";
@@ -57,7 +62,36 @@ final class AgentSkills {
             out.append(block);
             added++;
         }
+        appendAutomaticGuides(out, ranked);
         return out.toString().trim();
+    }
+
+    /** The model receives concrete procedure for strongest task matches; it need not remember to ask first. */
+    private static void appendAutomaticGuides(StringBuilder out, List<ScoredSkill> ranked) {
+        int added = 0;
+        for (ScoredSkill item : ranked) {
+            if (added >= MAX_AUTO_GUIDES || item.score <= 0 || isFoundationGuide(item.skill.id)) continue;
+            String guide = AgentDocuments.require(SKILL_PREFIX + item.skill.id + ".md");
+            if (guide.length() > MAX_AUTO_GUIDE_CHARS) {
+                guide = guide.substring(0, MAX_AUTO_GUIDE_CHARS).trim()
+                        + "\n[Guide truncated; call read_skill for complete detail.]";
+            }
+            String block = "\n\nOPERATING GUIDE: " + item.skill.id + "\n" + guide;
+            if (out.length() + block.length() > MAX_CONTEXT_CHARS) break;
+            out.append(block);
+            added++;
+        }
+        if (added > 0) return;
+        // Questions with no route still need one usable procedure, rather than an arbitrary catalog entry.
+        String guide = AgentDocuments.require(SKILL_PREFIX + "information-answering.md");
+        String block = "\n\nOPERATING GUIDE: information-answering\n" + guide;
+        if (out.length() + block.length() <= MAX_CONTEXT_CHARS) out.append(block);
+    }
+
+    /** Stable foundations are already represented by the operating contract; reserve guide slots for specifics. */
+    private static boolean isFoundationGuide(String id) {
+        return "task-triage".equals(id) || "karpathy-guide".equals(id)
+                || "evidence-report".equals(id) || "response-and-formatting".equals(id);
     }
 
     static int skillCount() { return skills().size(); }
@@ -85,7 +119,8 @@ final class AgentSkills {
             String id = fields.length > 0 ? fields[0].trim() : "";
             String description = fields.length > 1 ? fields[1].trim() : "";
             String keywords = fields.length > 2 ? fields[2].trim() : "";
-            if (fields.length != 3 || !id.matches("[a-z][a-z0-9-]*") || description.isEmpty()) {
+            if (fields.length != 3 || !id.matches("[a-z][a-z0-9-]*") || description.isEmpty()
+                    || keywords.isEmpty()) {
                 throw new IllegalStateException("Invalid agent skill catalog row: " + raw);
             }
             if (!ids.add(id)) throw new IllegalStateException("Duplicate agent skill id: " + id);

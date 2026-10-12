@@ -77,6 +77,9 @@ public final class AgentReliabilityTest {
         check(AgentDocuments.require("agent/README.md").contains("authoritative stable instruction source")
                         && AgentSkills.skillCount() >= 35,
                 "instruction package documents ownership and contains broad skill coverage");
+        String catalog = AgentDocuments.require("agent/skills/catalog.tsv");
+        check(!catalog.matches("(?s).*(?m)^[^#\\r\\n][^\\t]*\\t[^\\t\\r\\n]+\\t\\s*$.*"),
+                "every routed skill has non-empty keywords instead of silently losing task selection");
     }
     private static void testAppLockHashing() throws Exception {
         check(AppLock.MIN_PASSWORD_LENGTH == 4, "app lock accepts four-character passwords");
@@ -611,21 +614,32 @@ public final class AgentReliabilityTest {
                         && skills.contains("offensive-web"),
                 "skills list stays compact and includes execution discipline");
         check(AgentSkills.skillCount() >= 35
-                        && AgentSkills.read("artifact-analysis").contains("Preserve the original artifact")
+                        && AgentSkills.read("artifact-analysis").contains("# Artifact analysis")
                         && AgentSkills.read("storage-and-maintenance").contains("Measure current storage")
                         && AgentSkills.read("browser-and-web").contains("current URL"),
                 "catalog covers broad task domains without duplicate skill ids");
         String routed = AgentSkills.contextForTask("debug an Android crash, run tests, build and deploy the fix");
         check(routed.contains("debugging-and-root-cause") && routed.contains("android-platform")
                         && routed.contains("project-code") && routed.contains("build-release-deploy")
+                        && routed.contains("OPERATING GUIDE: debugging-and-root-cause")
+                        && routed.contains("# Debugging and root cause")
                         && routed.length() <= 9000,
-                "task router selects focused guides within the context budget");
+                "task router selects and preloads focused guides within the context budget");
         check(AgentSkills.contextForTask("write regression tests and verify the acceptance criteria")
                         .contains("testing-and-quality"),
                 "test-focused requests select the testing guide");
+        check(AgentSkills.contextForTask("provider model timeout, fallback and stream retry")
+                        .contains("agent-runtime-resilience")
+                        && AgentSkills.read("background-job-orchestration").contains("non-blocking status check")
+                        && AgentSkills.read("mobile-ui-ux").contains("accessibility needs")
+                        && AgentSkills.read("localization-and-content").contains("system-follow mode"),
+                "runtime, background work, mobile UX, and localization have detailed routing guides");
         String information = AgentSkills.contextForTask("lu punya skill apa saja");
-        check(information.contains("information-answering") && information.contains("response-and-formatting"),
-                "information questions receive answer and formatting guidance");
+        check(information.contains("information-answering")
+                        && information.contains("OPERATING GUIDE: information-answering")
+                        && information.contains("# Information answering")
+                        && AgentDocuments.require("agent/AGENTS.md").contains("PROGRESS AND RESPONSE STYLE"),
+                "information questions receive answer guidance while response rules stay in the stable contract");
         check(main.contains("AgentSkills.contextForTask(runTaskText)")
                         && main.contains("Executing a focused shell step")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),

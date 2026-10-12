@@ -1,1 +1,10 @@
-Confirm the affected user/profile and current value first. Make one scoped change at a time, retain enough state to undo it, and validate the intended behavior after each material change. Do not restart core system processes as an experiment.
+# Device maintenance
+
+Use for settings, packages, storage, services, or device state needing managed change.
+
+1. Identify affected Android user, package/path/setting, current value, ownership, user-visible impact, and recovery route.
+2. Measure state before cleanup or change. Prefer targeted reversible work over broad deletion or reset.
+3. Separate cache, session artifacts, durable tools, app data, and system state. Preserve anything needed for rollback or later diagnosis.
+4. Apply one category at a time and re-measure storage, setting value, package state, or behavior afterward.
+
+Report changed scope, reclaimed/changed state, preserved data, verification, and any irreversible boundary.
