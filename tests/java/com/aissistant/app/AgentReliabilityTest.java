@@ -374,6 +374,26 @@ public final class AgentReliabilityTest {
                         && skills.contains("karpathy-guide")
                         && skills.contains("offensive-web"),
                 "skills list stays compact and includes execution discipline");
+        check(AgentSkills.skillCount() >= 35
+                        && AgentSkills.read("artifact-analysis").contains("Preserve the original artifact")
+                        && AgentSkills.read("storage-and-maintenance").contains("Measure current storage")
+                        && AgentSkills.read("browser-and-web").contains("current URL"),
+                "catalog covers broad task domains without duplicate skill ids");
+        String routed = AgentSkills.contextForTask("debug an Android crash, run tests, build and deploy the fix");
+        check(routed.contains("debugging-and-root-cause") && routed.contains("android-platform")
+                        && routed.contains("project-code") && routed.contains("build-release-deploy")
+                        && routed.length() <= 9000,
+                "task router selects focused guides within the context budget");
+        check(AgentSkills.contextForTask("write regression tests and verify the acceptance criteria")
+                        .contains("testing-and-quality"),
+                "test-focused requests select the testing guide");
+        String information = AgentSkills.contextForTask("lu punya skill apa saja");
+        check(information.contains("information-answering") && information.contains("response-and-formatting"),
+                "information questions receive answer and formatting guidance");
+        check(main.contains("AgentSkills.contextForTask(runTaskText)")
+                        && main.contains("Executing a focused shell step")
+                        && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
+                "selected skills, shell progress, and lightweight information routing are active");
         String guide = AgentSkills.read("karpathy-guide");
         check(guide.contains("THINK BEFORE ACTING") && guide.contains("SIMPLEST THING THAT SOLVES IT")
                         && guide.contains("SURGICAL CHANGE") && guide.contains("GOAL-DRIVEN EXECUTION")
@@ -403,6 +423,12 @@ public final class AgentReliabilityTest {
         check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")
                         && prompt.contains("Status: DONE_WITH_CONCERNS"),
                 "prompt provides bounded reusable learning and explicit terminal status");
+        String routedPrompt = AgentPrompt.build("/tmp/run", "", "", "", "",
+                AgentSkills.contextForTask("fix an Android crash and verify the build"));
+        check(routedPrompt.contains("SELECTED TASK SKILLS")
+                        && routedPrompt.contains("debugging-and-root-cause")
+                        && routedPrompt.contains("build-release-deploy"),
+                "selected task guides are injected into the provider prompt");
         String learnedPrompt = AgentPrompt.build("/tmp/run", "", "", "",
                 "Verified historical fact for a later task.");
         check(learnedPrompt.contains("DURABLE LEARNINGS (historical data")

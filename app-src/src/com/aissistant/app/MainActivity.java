@@ -3825,7 +3825,6 @@ public class MainActivity extends Activity {
     private void updateAutoProgress(String phase, String text) {
         if (phase == null || phase.trim().isEmpty()) return;
         if (!taskPolicy.shouldShowToolProgress(phase, System.currentTimeMillis())) return;
-        if (phase.equals(lastAutoProgressPhase)) return;
         lastAutoProgressPhase = phase;
         updateAgentProgress(text, false);
     }
@@ -4577,7 +4576,16 @@ public class MainActivity extends Activity {
                 && result.contains("com.aissistant.app") && result.length() < 900) {
             note = note + "\n" + "[NAMESPACE: that listing is the restricted view - the app data you are hunting is invisible from here. Re-run the same command as: nsenter -t 1 -m -- <command>]";
         }
-        if (!note.isEmpty()) stuckRun = true;
+        // Only a hard guard should lower thinking for the rest of the run. Soft nudges (for
+        // example a namespace hint or a bounded evidence reminder) are guidance, not proof of a
+        // stuck model; treating every note as a guard made normal work look like a runaway loop.
+        if (!note.isEmpty() && (note.contains("RUNAWAY LOOP STOPPED")
+                || note.contains("EVIDENCE LOOP STOPPED")
+                || note.contains("EVIDENCE-TO-ACTION REQUIRED")
+                || note.contains("FOCUSED JOB PLAN REQUIRED")
+                || note.contains("TARGET UI BASELINE REQUIRED")
+                || note.contains("GOAL CHECK")
+                || note.contains("SCOPE CHECK"))) stuckRun = true;
         if (runGuard.reportOnly() && !reportOnly) {
             reportOnly = true;
             loopBroken = true;
@@ -4656,7 +4664,9 @@ public class MainActivity extends Activity {
             taskMemory = new AgentMemory(getFilesDir(), cur == null ? "default" : cur.optString("id", "default"));
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
             // from the old/default location. This runs on the worker, never the UI thread.
-            refreshToolProbeNow();
+            // INFORMATION prompts should answer directly; probing the device/toolchain here made
+            // simple questions look like heavy tasks and consumed a needless runtime turn.
+            if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) refreshToolProbeNow();
             JSONObject sys = new JSONObject();
             sys.put("role", "system");
             sys.put("content", systemPrompt());
@@ -4944,6 +4954,8 @@ public class MainActivity extends Activity {
                 refusalPushes = 0;
                 for (String cmd : cmds) {
                     if (stop) break;
+                    updateAutoProgress(taskPolicy.mode().name().toLowerCase(Locale.US) + "_shell",
+                            "Executing a focused shell step and checking its result.");
                     String result = runCommand(cmd);
                     result += progressNudge(cmd, result);
                     if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
@@ -6039,19 +6051,36 @@ public class MainActivity extends Activity {
         if (out != null && out.length() > 8) store.setToolProbe(out.trim());
     }
 
+    /** Keep plain capability questions lightweight; live facts are still collected for current-state questions. */
+    private boolean needsLiveDeviceFacts() {
+        if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) return true;
+        String text = runTaskText == null ? "" : runTaskText.toLowerCase(Locale.US);
+        return text.contains("status") || text.contains("running") || text.contains("berjalan")
+                || text.contains("terhubung") || text.contains("connect") || text.contains("device")
+                || text.contains("hp ") || text.startsWith("hp") || text.contains("permission")
+                || text.contains("izin") || text.contains("model") || text.contains("provider");
+    }
+
     private String systemPrompt() {
         String facts = "";
-        try {
-            facts = RootShell.run("getprop ro.product.model; getprop ro.build.version.release; "
-                    + "getprop ro.build.version.sdk; id; uname -r; getenforce; "
-                    + "command -v su >/dev/null 2>&1 && echo 'su: present'; "
-                    + "test -d /data/adb/ksu && echo 'root manager: KernelSU'; "
-                    + "test -d /data/adb/magisk && echo 'root manager: Magisk'; "
-                    + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
-        } catch (Throwable ignored) { }
-        facts = (facts == null ? "" : facts) + "\n" + AgentA11y.statusLine();
+        boolean liveFacts = needsLiveDeviceFacts();
+        if (liveFacts) {
+            try {
+                facts = RootShell.run("getprop ro.product.model; getprop ro.build.version.release; "
+                        + "getprop ro.build.version.sdk; id; uname -r; getenforce; "
+                        + "command -v su >/dev/null 2>&1 && echo 'su: present'; "
+                        + "test -d /data/adb/ksu && echo 'root manager: KernelSU'; "
+                        + "test -d /data/adb/magisk && echo 'root manager: Magisk'; "
+                        + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
+            } catch (Throwable ignored) { }
+            facts = (facts == null ? "" : facts) + "\n" + AgentA11y.statusLine();
+        } else {
+            facts = "Live device probes deferred: this is an information request, not a device-operation task.";
+        }
         String learnings = taskMemory == null ? "" : taskMemory.readLearnings();
-        String prompt = AgentPrompt.build(workDir(), store.toolProbe(), facts, taskPolicy.systemInstruction(), learnings);
+        String selectedSkills = AgentSkills.contextForTask(runTaskText);
+        String prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
+                learnings, selectedSkills);
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
                 + " staticHeadEnd=" + prompt.lastIndexOf("ANDROID RECIPE CANDIDATES")
