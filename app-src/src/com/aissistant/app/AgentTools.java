@@ -15,7 +15,7 @@ final class AgentTools {
         addObserveApp(result);
         addActApp(result);
         addScrollApp(result);
-        add(result, "list_skills", "List available task guides. No device changes.", null, null);
+        addListSkills(result);
         add(result, "read_skill", "Load one task guide by its exact name from list_skills.",
                 "name", "Skill name.");
         add(result, "read_reference", "Fetch a public HTTPS documentation URL as bounded text with HTTP status "
@@ -52,6 +52,18 @@ final class AgentTools {
                 .put("required", required).put("additionalProperties", false);
         tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
                 .put("name", name).put("description", description).put("parameters", params)));
+    }
+
+    private static void addListSkills(JSONArray tools) throws Exception {
+        JSONObject props = new JSONObject();
+        props.put("page", new JSONObject().put("type", "integer").put("minimum", 1)
+                .put("description", "Optional page number, defaults to 1. Results contain 12 guides per page."));
+        JSONObject params = new JSONObject().put("type", "object").put("properties", props)
+                .put("required", new JSONArray()).put("additionalProperties", false);
+        tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
+                .put("name", "list_skills")
+                .put("description", "List available task guides as a compact page. No device changes. Use returned next page only when needed.")
+                .put("parameters", params)));
     }
 
     private static void addObserveApp(JSONArray tools) throws Exception {

@@ -4451,7 +4451,7 @@ public class MainActivity extends Activity {
         if ("scroll_app".equals(name))
             return AgentA11y.scrollFor(args.optString("package", ""), args.getString("node"),
                     args.getString("direction"), args.getInt("duration_ms"), args.optInt("interval_ms", 450));
-        if ("list_skills".equals(name)) return AgentSkills.list();
+        if ("list_skills".equals(name)) return AgentSkills.list(args.optInt("page", 1));
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
         if ("save_checkpoint".equals(name)) {
@@ -5952,7 +5952,7 @@ public class MainActivity extends Activity {
                 learnings, selectedSkills);
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
-                + " staticHeadEnd=" + prompt.lastIndexOf("ANDROID RECIPE CANDIDATES")
+                + " stableHeadEnd=" + prompt.lastIndexOf("COMPLETION STATUS")
                 + " dynamicAt=" + prompt.lastIndexOf("TOOL INVENTORY SNAPSHOT")
                 + "/" + prompt.lastIndexOf("DEVICE FACTS")
                 + " workspaceAt=" + prompt.lastIndexOf("SESSION WORKSPACE"));

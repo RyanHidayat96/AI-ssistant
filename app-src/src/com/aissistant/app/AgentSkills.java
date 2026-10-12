@@ -10,6 +10,7 @@ import java.util.Locale;
 final class AgentSkills {
     private static final String CATALOG_PATH = "agent/skills/catalog.tsv";
     private static final String SKILL_PREFIX = "agent/skills/";
+    private static final int SKILLS_PER_PAGE = 12;
     private static final int MAX_CONTEXT_CHARS = 8500;
     private static final int MAX_AUTO_GUIDES = 2;
     private static final int MAX_AUTO_GUIDE_CHARS = 3400;
@@ -21,10 +22,27 @@ final class AgentSkills {
         for (Skill skill : skills()) AgentDocuments.require(SKILL_PREFIX + skill.id + ".md");
     }
 
-    static String list() {
-        StringBuilder out = new StringBuilder("Main skills:\n");
-        for (Skill skill : skills()) out.append("- ").append(skill.id).append(": ").append(skill.description).append('\n');
-        return out.append("\nName target/task; agent selects relevant guide and executes.").toString();
+    static String list() { return list(1); }
+
+    /** Returns a mobile-sized page; callers can request another page without expanding one tool result. */
+    static String list(int page) {
+        List<Skill> catalog = skills();
+        int pageCount = Math.max(1, (catalog.size() + SKILLS_PER_PAGE - 1) / SKILLS_PER_PAGE);
+        if (page < 1 || page > pageCount) {
+            throw new IllegalArgumentException("Skill page out of range; choose 1 through " + pageCount);
+        }
+        int start = (page - 1) * SKILLS_PER_PAGE;
+        int end = Math.min(start + SKILLS_PER_PAGE, catalog.size());
+        StringBuilder out = new StringBuilder("Skills ").append(start + 1).append('-').append(end)
+                .append(" of ").append(catalog.size()).append(" (page ").append(page).append('/').append(pageCount)
+                .append("):\n");
+        for (int i = start; i < end; i++) {
+            Skill skill = catalog.get(i);
+            out.append("- ").append(skill.id).append(": ").append(skill.description).append('\n');
+        }
+        if (page < pageCount) out.append("\nNext page: call list_skills with {\"page\": ").append(page + 1).append("}.");
+        else out.append("\nEnd of skill list. Name target/task; agent selects relevant guide and executes.");
+        return out.toString();
     }
 
     static String read(String name) {

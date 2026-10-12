@@ -609,10 +609,14 @@ public final class AgentReliabilityTest {
                         && main.contains("RunActivitySummary.isActivityRole"),
                 "completed task activity collapses without removing final answers or raw records");
         String skills = AgentSkills.list();
-        check(skills.contains("Main skills:") && skills.contains("Name target/task")
+        String secondSkillPage = AgentSkills.list(2);
+        check(skills.contains("Skills 1-12 of") && skills.contains("page 1/")
+                        && skills.contains("Next page: call list_skills with {\"page\": 2}")
+                        && secondSkillPage.contains("page 2/")
+                        && !skills.equals(secondSkillPage)
                         && skills.contains("karpathy-guide")
-                        && skills.contains("offensive-web"),
-                "skills list stays compact and includes execution discipline");
+                        && skills.length() < 2000,
+                "skills list is paginated for mobile output while keeping all guides reachable");
         check(AgentSkills.skillCount() >= 45
                         && AgentSkills.read("artifact-analysis").contains("# Artifact analysis")
                         && AgentSkills.read("storage-and-maintenance").contains("Measure current storage")
