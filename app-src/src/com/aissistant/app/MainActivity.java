@@ -332,6 +332,8 @@ public class MainActivity extends Activity {
     /** Consecutive target-artifact observations.  A repair must periodically turn evidence into a test. */
     private static final int TARGET_EVIDENCE_NUDGE_AFTER = 6;
     private static final int TARGET_EVIDENCE_ACTION_REQUIRED_AFTER = 12;
+    /** A target experiment earns credit, but cannot erase an unlimited static-inspection trail. */
+    private static final int TARGET_EVIDENCE_EXPERIMENT_CREDIT = 2;
     private int targetEvidenceSteps;
     private boolean targetEvidenceNudged;
     /** when the current run started, so the finish notice can say how long it took */
@@ -3883,11 +3885,17 @@ public class MainActivity extends Activity {
     private void updateAgentProgress(final String text, boolean fromModel) {
         final String shown = text == null ? "" : text.trim();
         if (shown.isEmpty()) return;
-        if (fromModel) taskPolicy.modelProgress(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        boolean display = true;
+        if (fromModel) {
+            taskPolicy.modelProgress(now);
+            display = taskPolicy.shouldShowModelProgress(shown, now);
+        }
         try {
             OverlayHub.setStatus(firstLine(shown));
             OverlayHub.setBusy(busy);
         } catch (Throwable ignored) { }
+        if (!display) return;
         boolean created = false;
         synchronized (lock) {
             try {
@@ -4721,7 +4729,7 @@ public class MainActivity extends Activity {
                 // Safety valve only: rewriting old turns breaks the provider's prefix cache
                 // (cache hits are ~4x cheaper than misses), so routine trimming is done by the
                 // per-output cap + dedupe in modelOut(), and this only fires on very long runs.
-                compactMessages(60000);
+                compactMessages(28000);
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
                 msgs.put(new JSONObject().put("role", "system").put("content", taskPolicy.systemInstruction()));
@@ -5114,6 +5122,12 @@ public class MainActivity extends Activity {
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
     private String executeCommand(String cmd, boolean echoCommand) {
         cmd = normalizeKnownToolInvocation(cmd);
+        String emptyEvidence = runGuard.emptyEvidenceRedirect(cmd);
+        if (!emptyEvidence.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", emptyEvidence);
+            return emptyEvidence;
+        }
         String backgroundPoll = runGuard.backgroundJobPollRedirect(cmd);
         if (!backgroundPoll.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);
@@ -5554,8 +5568,8 @@ public class MainActivity extends Activity {
         if (baselinePackage.isEmpty() || !targetUiObserved(baselinePackage)
                 || result == null || result.toLowerCase(Locale.US).contains("not executed")) return "";
         if (isTargetExperiment(action)) {
-            targetEvidenceSteps = 0;
-            targetEvidenceNudged = false;
+            targetEvidenceSteps = Math.max(0, targetEvidenceSteps - TARGET_EVIDENCE_EXPERIMENT_CREDIT);
+            targetEvidenceNudged = targetEvidenceSteps >= TARGET_EVIDENCE_NUDGE_AFTER;
             return "";
         }
         if (!isTargetEvidenceStep(action)) return "";
@@ -5707,15 +5721,15 @@ public class MainActivity extends Activity {
     private String modelOut(String action, String output) {
         String out = output == null || output.isEmpty() ? "(no output)" : output;
         if (AgentMemory.isEvidenceReadAction(action)) {
-            return AgentMemory.excerpt(out, 6000)
+            return AgentMemory.excerpt(out, 2400)
                     + "\n[HISTORICAL EVIDENCE RETRIEVED: this retrieval was not saved again. Use its source facts; do not read evidence of this retrieval.]";
         }
         try {
             String id = taskMemory.evidence(action, out);
-            return AgentMemory.excerpt(out, 6000)
+            return AgentMemory.excerpt(out, 2400)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
         } catch (Exception error) {
-            return AgentMemory.excerpt(out, 6000)
+            return AgentMemory.excerpt(out, 2400)
                     + "\n[Evidence archive unavailable: " + error.getClass().getSimpleName() + "]";
         }
     }
@@ -5736,7 +5750,7 @@ public class MainActivity extends Activity {
                 String c = m.optString("content", "");
                 boolean isTool = "tool".equals(m.optString("role", "")) || c.startsWith("TOOL OUTPUT:");
                 if (!isTool || c.length() <= 300) continue;
-                String stub = AgentMemory.excerpt(c, 1200);
+                String stub = AgentMemory.excerpt(c, 420);
                 if (stub.length() >= c.length()) continue;
                 try { m.put("content", stub); } catch (Throwable ignored) { }
                 total -= c.length() - stub.length();

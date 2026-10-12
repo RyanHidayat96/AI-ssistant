@@ -14,6 +14,7 @@ final class RunGuard {
     private static final int SAME_RESULT_NUDGE = 3;
     private static final int SAME_RESULT_STOP = 12;
     private static final int TOTAL_CALL_STOP = 400;
+    private static final int EMPTY_EVIDENCE_PIVOT_LIMIT = 3;
     /** Three unchanged progress samples over this interval mean waiting is no longer evidence. */
     private static final long HEAVY_JOB_STALL_MS = 90_000L;
     private static final int HEAVY_JOB_STALL_SAMPLES = 3;
@@ -40,6 +41,10 @@ final class RunGuard {
     /** Polling a background job without fresh progress is evidence-free busy waiting. */
     private String backgroundJob = "";
     private int backgroundJobPolls;
+    /** Empty pattern searches need one artifact/selector check before more query variants. */
+    private int emptySearches;
+    private boolean emptySearchGate;
+    private int emptyEvidencePivots;
 
     void reset() {
         latest.clear();
@@ -57,6 +62,9 @@ final class RunGuard {
         heavyJobStalled = false;
         backgroundJob = "";
         backgroundJobPolls = 0;
+        emptySearches = 0;
+        emptySearchGate = false;
+        emptyEvidencePivots = 0;
     }
 
     boolean reportOnly() { return exhausted; }
@@ -84,6 +92,7 @@ final class RunGuard {
         repeatedEvidenceRead = evidenceRead && result.equals(prior) ? repeatedEvidenceRead + 1 : 0;
         String triage = capabilityTriage(prior == null ? failureFamily(result) : null);
         String stalledJob = observeHeavyJobProgress(result, nowMs);
+        String emptyEvidence = observeEmptySearch(key, result);
 
         // ---- Karpathy goal + scope checks -------------------------------------------------
         boolean verifies = verifiesOutcome(key);
@@ -115,6 +124,7 @@ final class RunGuard {
                     + "verified results, uncertainty, and one specific resume step. The budget is not proof task is impossible.]";
         }
         if (!stalledJob.isEmpty()) return triage + "\n" + stalledJob;
+        if (!emptyEvidence.isEmpty()) return triage + "\n" + emptyEvidence;
         if (repeatedEvidenceRead == 2) {
             return triage + "\n[RUNTIME PIVOT: the same historical evidence was retrieved repeatedly. Use the recorded fact now; "
                     + "do not retrieve it again unless a different offset or source is necessary.]";
@@ -150,6 +160,14 @@ final class RunGuard {
         return "[RUNTIME BACKGROUND JOB POLL BLOCKED: two checks for " + backgroundJob
                 + " completed without a fresh progress marker. Do not keep waiting. Use current partial output, "
                 + "cancel the tracked job if it no longer answers the decision, or choose a smaller bounded route.]";
+    }
+
+    /** A syntax variation is not a new investigation after repeated empty searches. */
+    String emptyEvidenceRedirect(String action) {
+        if (!emptySearchGate || !isSearchAction(action)) return "";
+        return "[RUNTIME EMPTY-EVIDENCE SEARCH BLOCKED: repeated searches produced no usable match. "
+                + "Do not try another query variant yet. First run one bounded artifact/selector validation, "
+                + "then use that result to choose a different source, input, or outcome check.]";
     }
 
     private String observeHeavyJobProgress(String output, long nowMs) {
@@ -199,6 +217,60 @@ final class RunGuard {
         String low = normalize((action == null ? "" : action) + "\n" + (output == null ? "" : output));
         return low.contains("not running") || low.contains("no such process")
                 || low.contains("completed") || low.contains("finished") || low.contains("exit status");
+    }
+
+    private String observeEmptySearch(String action, String output) {
+        if (isEvidenceValidation(action)) {
+            emptySearches = 0;
+            emptySearchGate = false;
+            return "";
+        }
+        if (!isSearchAction(action)) return "";
+        if (!hasNoEvidence(output)) {
+            emptySearches = 0;
+            emptySearchGate = false;
+            return "";
+        }
+        emptySearches++;
+        if (emptySearches < 2) return "";
+        if (!emptySearchGate) emptyEvidencePivots++;
+        emptySearchGate = true;
+        if (emptyEvidencePivots >= EMPTY_EVIDENCE_PIVOT_LIMIT) {
+            exhausted = true;
+            return "[RUNTIME EMPTY-EVIDENCE LIMIT: " + emptyEvidencePivots
+                    + " validated search branches produced no usable match. Stop pattern searching and report the "
+                    + "current evidence, attempted branches, uncertainty, and one materially different resume route.]";
+        }
+        return "[RUNTIME EMPTY-EVIDENCE PIVOT: " + emptySearches
+                + " search results contained no usable match. Validate artifact completeness or selector scope once, "
+                + "then choose a different source, input, or outcome check. More pattern variants are not new evidence.]";
+    }
+
+    private static boolean isSearchAction(String action) {
+        String low = normalize(action);
+        return low.matches("(?s).*\\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump)\\b.*");
+    }
+
+    private static boolean isEvidenceValidation(String action) {
+        String low = normalize(action);
+        if (isSearchAction(low)) return false;
+        return low.matches("(?s).*\\b(?:test|stat|file|wc|sha(?:1|256)?sum|md5sum|head|tail)\\b.*");
+    }
+
+    private static boolean hasNoEvidence(String output) {
+        String low = normalize(output);
+        if (low.isEmpty() || low.contains("no matches") || low.contains("no results")
+                || low.contains("not found") || low.contains("[exit 1]")) return true;
+        int facts = 0;
+        for (String line : low.split("\\r?\\n")) {
+            String value = line.trim();
+            if (value.isEmpty() || value.matches("[=\\- ]+")
+                    || value.matches("(?:[=\\-]{3,}.*|.*[=\\-]{3,})")
+                    || value.matches("[a-z][a-z0-9 _-]{0,80}:")) continue;
+            facts++;
+            if (!"0".equals(value)) return false;
+        }
+        return facts <= 1;
     }
 
 

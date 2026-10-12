@@ -300,6 +300,15 @@ public final class AgentReliabilityTest {
                         && guard.backgroundJobPollRedirect("sleep 20; tail run.log").contains("POLL BLOCKED"),
                 "background polling stops after two checks without new progress");
         guard.reset();
+        guard.observe("grep -rn token work/source", "=== token matches ===\n");
+        note = guard.observe("rg secret work/source", "=== secret matches ===\n0");
+        check(note.contains("EMPTY-EVIDENCE PIVOT")
+                        && guard.emptyEvidenceRedirect("grep -rn key work/source").contains("SEARCH BLOCKED"),
+                "repeated empty pattern searches require a bounded validation before more variants");
+        guard.observe("wc -l work/source/index.txt", "42");
+        check(guard.emptyEvidenceRedirect("grep -rn key work/source").isEmpty(),
+                "a bounded artifact validation permits one evidence-backed new search branch");
+        guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
     }
 
@@ -501,6 +510,11 @@ public final class AgentReliabilityTest {
         progress.modelProgress(2_000);
         check(!progress.shouldShowToolProgress("repair_operate", 3_000),
                 "tool progress does not overwrite current model progress");
+        TaskRunPolicy modelProgress = TaskRunPolicy.forTask("repair the target");
+        check(modelProgress.shouldShowModelProgress("Observed target state; checking next branch.", 1_000)
+                        && !modelProgress.shouldShowModelProgress("Trying another command.", 3_000)
+                        && modelProgress.shouldShowModelProgress("Verified result changed the next branch.", 10_000),
+                "model progress stays compact while material phase changes remain visible");
     }
 
     private static void testStreamingResponses() throws Exception {

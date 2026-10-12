@@ -14,6 +14,8 @@ final class TaskRunPolicy {
     private long lastProgressAt = -1;
     private String lastProgressPhase = "";
     private boolean modelProgressThisTurn;
+    private long lastVisibleModelProgressAt = -1;
+    private String lastVisibleModelProgress = "";
     private static final String LATEST = "\nLatest user request: ";
 
     private TaskRunPolicy(Mode mode) { this.mode = mode; }
@@ -116,6 +118,18 @@ final class TaskRunPolicy {
 
     void beginTurn() { modelProgressThisTurn = false; }
     void modelProgress(long now) { lastProgressAt = now; modelProgressThisTurn = true; }
+    /** Keep live status current, but persist model prose only at meaningful phase boundaries. */
+    boolean shouldShowModelProgress(String text, long now) {
+        String key = normalize(text).replaceAll("\\s+", " ");
+        if (key.isEmpty() || key.equals(lastVisibleModelProgress)) return false;
+        boolean material = words(key, "found|verified|baseline|failed|error|blocked|stalled|completed|ready|"
+                + "observed|evidence|result|hasil|ditemukan|terverifikasi|gagal|diblokir|selesai");
+        long minimumGap = material ? 8_000L : 20_000L;
+        if (lastVisibleModelProgressAt >= 0L && now - lastVisibleModelProgressAt < minimumGap) return false;
+        lastVisibleModelProgress = key;
+        lastVisibleModelProgressAt = now;
+        return true;
+    }
     boolean shouldShowToolProgress(String phase, long now) {
         if (modelProgressThisTurn) { lastProgressPhase = phase; return false; }
         boolean changed = !phase.equals(lastProgressPhase);
