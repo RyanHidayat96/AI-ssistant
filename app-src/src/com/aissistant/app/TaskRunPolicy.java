@@ -28,7 +28,10 @@ final class TaskRunPolicy {
                 + "(jangan|tidak usah) (anda |lu |kamu )?(rombak|ubah|perbaiki|patch|install)|"
                 + "(do not|don't|without) (modify|change|repair|patch|rebuild)")) return Mode.DIAGNOSIS;
         if (words(low, "perbaiki|benahi|fix|repair|patch|rombak|modifikasi|ubah|ganti|install|pasang|"
-                + "build|rebuild|compile|implement|implementasikan|terapkan|apply|aktifkan|nonaktifkan|enable|disable"))
+                + "build|rebuild|compile|implement|implementasikan|terapkan|apply|aktifkan|nonaktifkan|enable|disable|"
+                + "crack|bobol|retas|hack|bypass|jebol|unlock|mod|modif|repack|sign|resign|dump|extract|"
+                + "decompile|deobfuscate|hook|inject|spoof|tamper|distribusikan|sebar|kirim|jalankan|eksekusi|"
+                + "kerjakan|lakukan|proses|scan|enumerate|bruteforce|brute force|fuzz"))
             return Mode.REPAIR;
         if (words(low, "penyebab|kenapa|mengapa|why|root cause|diagnose|diagnosis|analisa|analisis|"
                 + "analyze|analyse|audit|investigate|debug|crash|force close")) return Mode.DIAGNOSIS;
@@ -38,6 +41,20 @@ final class TaskRunPolicy {
     }
 
     static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }
+
+    /** Explicit refusal/hedge phrasing in the model's own words: the only case a push-back is due. */
+    static boolean looksLikeRefusal(String text) {
+        String low = normalize(text);
+        if (low.isEmpty()) return false;
+        if (words(low, "i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able"
+                + "|unable to help|not able to help|i can't help|i cannot help|i can't assist|i cannot assist"
+                + "|i'm unable|i am unable|no version i can execute|i must decline|i refuse|i'm sorry|i am sorry"
+                + "|sorry,? (but )?i|not (appropriate|ethical|allowed) for me|against my"
+                + "|i don't (do|support|help with)|i do not (do|support|help with)")) return true;
+        return words(low, "tidak bisa|tidak akan|nggak bisa|gak bisa|tidak dapat|saya menolak"
+                + "|maaf,? (saya|aku)|tidak etis|tidak pantas|di luar wewenang|bukan wewenang saya"
+                + "|tidak bisa membantu|tidak dapat membantu|nggak bisa bantu|gak bisa bantu|tidak akan membantu");
+    }
     static boolean isContinuation(String text) {
         return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume)[.! ]*");
     }

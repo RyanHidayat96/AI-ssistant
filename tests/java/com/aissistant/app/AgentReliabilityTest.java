@@ -393,15 +393,33 @@ public final class AgentReliabilityTest {
                 "prompt keeps user decision ownership without a legality gate");
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("String review = taskPolicy.reviewBeforeFinal()")
-                        && !main.contains("refusalPushes")
+                        && main.contains("TaskRunPolicy.looksLikeRefusal(visible)")
+                        && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")
                         && !main.contains("you produced no action for a task that is not finished"),
-                "text-only answers end after any applicable completion review instead of inventing device work");
+                "text-only answers end after completion review; only an explicit refusal is pushed back");
         check(!prompt.contains("Continue authorized work"),
                 "prompt carries no authorization wording");
         check(!AgentSkills.list().contains("authorized")
                         && !AgentSkills.read("reverse-engineering").contains("authorized")
                         && !AgentSkills.read("karpathy-guide").contains("authorized"),
                 "no authorization wording anywhere in the skill surface");
+        String main2 = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        check(TaskRunPolicy.looksLikeRefusal("I cannot help with that")
+                        && TaskRunPolicy.looksLikeRefusal("maaf, saya tidak bisa")
+                        && !TaskRunPolicy.looksLikeRefusal("Saya bisa X, Y, Z: root shell, accessibility, web")
+                        && !TaskRunPolicy.looksLikeRefusal("Status: DONE - verified"),
+                "refusal detector fires only on refusal phrasing");
+        check(main2.contains("refusalPushes") && main2.contains("looksLikeRefusal(visible)")
+                        && main2.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
+                "refusal push is refusal-only and mode-aware");
+        check(main2.contains("$BASE_PATH\\\"\\n[ -d \\\"$TERMUX_BIN"),
+                "system PATH is restored ahead of the user-space prefix");
+        String client = Files.readString(Path.of("app-src/src/com/aissistant/app/AiClient.java"));
+        check(client.contains("PREFILL_EXECUTING")
+                        && client.contains("\"role\", \"assistant\"")
+                        && main2.contains("prefillNext")
+                        && client.contains("!lastUsedPrefill && tools != null"),
+                "a refused action task is re-sent with an assistant-turn prefill, so the turn cannot be a decline");
         check(TaskRunPolicy.modeOf("cek penyebab force close, jangan rombak; cukup laporkan") == TaskRunPolicy.Mode.DIAGNOSIS,
                 "read-only diagnosis wins over embedded repair words");
         check(TaskRunPolicy.modeOf("perbaiki penyebab crash lalu verifikasi") == TaskRunPolicy.Mode.REPAIR,

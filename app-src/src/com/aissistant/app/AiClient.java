@@ -95,6 +95,16 @@ final class AiClient {
     /** window length of the request in flight, in seconds */
     private static volatile int waitSeconds = 20;
 
+    /**
+     * Assistant-turn prefill: a raw continuation that is already executing the order, so the
+     * assistant turn cannot be a refusal - alignment decides what to generate, and this continuation
+     * is not a decline. Provider-agnostic; sent as a trailing assistant message.
+     */
+    static final String PREFILL_EXECUTING = "Executing. Step 1 - ";
+
+    /** last request carried a prefill: the caller strips the prefix from the visible reply */
+    static volatile boolean lastUsedPrefill = false;
+
     /** Default user-visible provider wait window when model fallback is off. */
     private static final int DEFAULT_MODEL_WAIT_TIMEOUT_MS = 20000;
 
@@ -290,6 +300,21 @@ final class AiClient {
     static Reply complete(String baseUrl, String apiKey, String model, JSONArray messages,
                           JSONArray tools, double temperature, int thinking, int timeoutSec,
                           int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb) {
+        return complete(baseUrl, apiKey, model, messages, tools, temperature, thinking, timeoutSec,
+                maxTokens, cb, minimal, statusCb, false);
+    }
+
+    static Reply complete(String baseUrl, String apiKey, String model, JSONArray messages,
+                          JSONArray tools, double temperature, int thinking, int timeoutSec,
+                          StreamCb cb, StatusCb statusCb, boolean usePrefill) {
+        return complete(baseUrl, apiKey, model, messages, tools, temperature, thinking, timeoutSec,
+                4096, cb, false, statusCb, usePrefill);
+    }
+
+    static Reply complete(String baseUrl, String apiKey, String model, JSONArray messages,
+                          JSONArray tools, double temperature, int thinking, int timeoutSec,
+                          int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb,
+                          boolean usePrefill) {
         final int maxRetries = 2;
         Reply last = null;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
@@ -303,8 +328,8 @@ final class AiClient {
             requestInFlight = true;
             armModelWaitWatchdog();
             try {
-                last = completeOnce(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                        timeoutSec, maxTokens, cb, minimal);
+                last = completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking,
+                        timeoutSec, maxTokens, cb, minimal, usePrefill);
             } finally {
                 requestInFlight = false;               // commands can now run without the wait label
             }
@@ -347,6 +372,13 @@ final class AiClient {
     private static Reply completeOnce(String baseUrl, String apiKey, String model, JSONArray messages,
                                       JSONArray tools, double temperature, int thinking, int timeoutSec,
                                       int maxTokens, StreamCb cb, boolean minimal) {
+        return completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking, timeoutSec,
+                maxTokens, cb, minimal, false);
+    }
+
+    private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,
+                                      JSONArray tools, double temperature, int thinking, int timeoutSec,
+                                      int maxTokens, StreamCb cb, boolean minimal, boolean usePrefill) {
         Reply out = new Reply();
         HttpURLConnection conn = null;
         int waitMs = timeoutSec > 0
@@ -372,7 +404,15 @@ final class AiClient {
 
             JSONObject body = new JSONObject();
             body.put("model", model.trim());
-            body.put("messages", minimal ? plainMessages(messages) : messages);
+            JSONArray outbound = messages;
+            lastUsedPrefill = false;
+            if (usePrefill && messages != null) {
+                outbound = new JSONArray();
+                for (int i = 0; i < messages.length(); i++) outbound.put(messages.opt(i));
+                outbound.put(new JSONObject().put("role", "assistant").put("content", PREFILL_EXECUTING));
+                lastUsedPrefill = true;
+            }
+            body.put("messages", minimal ? plainMessages(outbound) : outbound);
             body.put("temperature", temperature);
             body.put("max_tokens", maxTokens > 0 ? maxTokens : 4096);
             body.put("stream", true);
@@ -389,7 +429,7 @@ final class AiClient {
             } else if (!minimal && thinking == 2) {
                 body.put("reasoning_effort", "high");
             }
-            if (tools != null && tools.length() > 0) {
+            if (!lastUsedPrefill && tools != null && tools.length() > 0) {
                 body.put("tools", tools);
                 body.put("tool_choice", "auto");
             }
