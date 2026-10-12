@@ -154,7 +154,15 @@ public final class RunGuard {
 
     /** Allow two useful checks, then require a branch unless progress advances or job finishes. */
     public String backgroundJobPollRedirect(String action) {
-        if (backgroundJob.isEmpty() || !isBackgroundJobPoll(action)) return "";
+        if (backgroundJob.isEmpty() || action == null) return "";
+        if (isBlockingBackgroundWait(action)) {
+            return "[RUNTIME BACKGROUND WAIT BLOCKED: " + backgroundJob
+                    + " is tracked as a detached job. Timed sleeping, blocking wait, or follow-mode output "
+                    + "would freeze this run without new evidence. Make one immediate non-blocking status check; "
+                    + "if it is still running, continue an independent bounded step and check again only when a "
+                    + "material progress marker is available.]";
+        }
+        if (!isBackgroundJobPoll(action)) return "";
         backgroundJobPolls++;
         if (backgroundJobPolls <= 2) return "";
         return "[RUNTIME BACKGROUND JOB POLL BLOCKED: two checks for " + backgroundJob
@@ -210,7 +218,16 @@ public final class RunGuard {
     private static boolean isBackgroundJobPoll(String action) {
         String low = normalize(action);
         return low.matches("(?s).*\\b(?:kill\\s+-0|ps|pgrep|tail|wait)\\b.*")
-                && (low.contains("sleep") || low.contains(".log") || low.contains("pid"));
+                && (low.contains(".log") || low.contains("pid") || low.contains("status"));
+    }
+
+    /** Detached work must be checked without occupying the agent turn. */
+    private static boolean isBlockingBackgroundWait(String action) {
+        String low = normalize(action);
+        return low.matches("(?s).*\\bsleep\\s+[0-9]+(?:\\.[0-9]+)?\\b.*")
+                || low.matches("(?s).*\\bwait(?:\\s+[^;|&\\r\\n]+)?\\s*(?:;|$).*" )
+                || low.matches("(?s).*\\btail\\s+-[^\\r\\n]*f\\b.*")
+                || low.matches("(?s).*\\bwhile\\b.*\\b(?:sleep|wait)\\b.*");
     }
 
     private static boolean backgroundJobFinished(String action, String output) {

@@ -16,6 +16,8 @@ public final class TaskRunPolicy {
     private boolean repairObservationGate;
     private int actionSteps;
     private int verificationSteps;
+    /** Costly or detached work needs a decision-bound plan saved during this task. */
+    private boolean focusedPlan;
     private long lastProgressAt = -1;
     private String lastProgressPhase = "";
     private boolean modelProgressThisTurn;
@@ -87,8 +89,48 @@ public final class TaskRunPolicy {
         repairObservationGate = false;
         actionSteps = 0;
         verificationSteps = 0;
+        focusedPlan = false;
     }
     public Mode mode() { return mode; }
+
+    /** Ordinary checkpoint notes remain useful; only a complete decision plan unlocks costly work. */
+    public void recordCheckpoint(String summary) { focusedPlan = focusedPlan || focusedPlanDetails(summary); }
+
+    public boolean hasFocusedPlan() { return focusedPlan; }
+
+    /**
+     * Detached, long-budget, high-memory, or parallel work can hide a stalled run for minutes.
+     * The check uses execution shape, so it applies across tools and task types.
+     */
+    public String expensiveWorkRedirect(String action) {
+        if (mode == Mode.INFORMATION || focusedPlan || !requiresFocusedPlan(action)) return "";
+        return "[RUNTIME FOCUSED JOB PLAN REQUIRED: this operation is detached or resource-heavy and was not executed. "
+                + "Save a checkpoint for this task with observed state, one hypothesis, exact decision, bounded "
+                + "completion signal, and why a smaller check cannot answer it. Then run the narrowest operation "
+                + "that resolves that decision.]";
+    }
+
+    public static boolean requiresFocusedPlan(String action) {
+        String low = normalize(action);
+        if (low.isEmpty()) return false;
+        boolean detached = low.matches("(?s).*\\b(?:nohup|setsid|disown)\\b.*")
+                || low.matches("(?s).*&\\s*(?:echo|wait|$).*");
+        boolean longBudget = low.matches("(?s).*\\btimeout\\s+(?:[6-9]\\d\\d|[1-9]\\d{3,})\\b.*");
+        boolean highMemory = low.matches("(?s).*\\b-xmx(?:[2-9]g|[2-9]\\d{3,}m)\\b.*");
+        boolean parallel = low.matches("(?s).*\\b(?:--threads(?:-count)?|-j)\\s+[2-9]\\b.*");
+        return detached || longBudget || highMemory || parallel;
+    }
+
+    /** A plan must constrain a decision, not merely contain optimistic task prose. */
+    public static boolean focusedPlanDetails(String summary) {
+        String text = normalize(summary);
+        if (text.length() < 100) return false;
+        return containsAny(text, "observed", "evidence", "fact", "current state")
+                && containsAny(text, "hypothesis", "hypothesize", "suspect")
+                && containsAny(text, "decision", "decide", "distinguish")
+                && containsAny(text, "completion", "signal", "verify", "verification", "expected result")
+                && containsAny(text, "smaller", "bounded", "narrow", "why not", "cannot answer");
+    }
 
     /**
      * Returns a compact runtime nudge when a repair keeps collecting evidence without using it.
@@ -123,14 +165,14 @@ public final class TaskRunPolicy {
             return "";
         }
         repairObservationStreak++;
-        if (repairObservationStreak == 6) {
-            return "[RUNTIME EVIDENCE-TO-ACTION REQUIRED: six observation steps produced decision material but no "
+        if (repairObservationStreak == 4) {
+            return "[RUNTIME EVIDENCE-TO-ACTION REQUIRED: four observation steps produced decision material but no "
                     + "action or outcome check. State the decision-ready facts, then execute the smallest reversible "
                     + "action or decisive check. Further inspection must name the unresolved hypothesis.]";
         }
-        if (repairObservationStreak >= 12) {
+        if (repairObservationStreak >= 8) {
             repairObservationGate = true;
-            return "[RUNTIME OBSERVATION GATE: twelve observation steps completed without an action or outcome check. "
+            return "[RUNTIME OBSERVATION GATE: eight observation steps completed without an action or outcome check. "
                     + "Further inspection is blocked until the current facts drive a preparation, action, or verification step.]";
         }
         return "";
@@ -139,7 +181,7 @@ public final class TaskRunPolicy {
     /** Blocks only another unacted observation after the repair observation budget is exhausted. */
     public String observationRedirect(String action) {
         if (mode != Mode.REPAIR || !repairObservationGate || !isObservationPhase(phaseForAction(action))) return "";
-        return "[RUNTIME OBSERVATION GATE: this inspection was not executed because twelve earlier observations "
+        return "[RUNTIME OBSERVATION GATE: this inspection was not executed because eight earlier observations "
                 + "have not led to an action or outcome check. Use current evidence to prepare, act, or verify; "
                 + "do not add another inspection variant.]";
     }
@@ -252,5 +294,11 @@ public final class TaskRunPolicy {
     private static boolean words(String text, String alternatives) {
         return Pattern.compile("(?<![\\p{L}\\p{N}_])(?:" + alternatives + ")(?![\\p{L}\\p{N}_])")
                 .matcher(text).find();
+    }
+
+    private static boolean containsAny(String text, String... phrases) {
+        if (text == null) return false;
+        for (String phrase : phrases) if (text.contains(phrase)) return true;
+        return false;
     }
 }

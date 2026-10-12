@@ -438,10 +438,12 @@ public final class AgentReliabilityTest {
                 "only another timed wait is blocked after a heavy job stalls");
         guard.reset();
         guard.observe("nohup worker > run.log 2>&1 & echo PID=$!", "PID=77");
-        check(guard.backgroundJobPollRedirect("sleep 20; tail run.log").isEmpty()
-                        && guard.backgroundJobPollRedirect("sleep 20; tail run.log").isEmpty()
-                        && guard.backgroundJobPollRedirect("sleep 20; tail run.log").contains("POLL BLOCKED"),
-                "background polling stops after two checks without new progress");
+        check(guard.backgroundJobPollRedirect("sleep 20; tail run.log").contains("WAIT BLOCKED"),
+                "a background poll never occupies the run with a timed wait");
+        check(guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").isEmpty()
+                        && guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").isEmpty()
+                        && guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").contains("POLL BLOCKED"),
+                "background polling permits only two immediate status checks without fresh progress");
         guard.reset();
         guard.observe("grep -rn token work/source", "=== token matches ===\n");
         note = guard.observe("rg secret work/source", "=== secret matches ===\n0");
@@ -457,6 +459,19 @@ public final class AgentReliabilityTest {
                         && "transform".equals(TaskRunPolicy.shellPhase("grep -rn target source && gradle assembleRelease"))
                         && "verify".equals(TaskRunPolicy.shellPhase("sha256sum artifact.apk")),
                 "shell activity is grouped into broad, useful progress phases");
+        TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("fix the reported behavior");
+        String costly = "nohup worker --threads 4 > run.log 2>&1 & echo PID=$!";
+        check(TaskRunPolicy.requiresFocusedPlan(costly)
+                        && taskPolicy.expensiveWorkRedirect(costly).contains("FOCUSED JOB PLAN"),
+                "detached or parallel work requires a task-local decision plan");
+        String plan = "Observed evidence: current state is reproducible. Hypothesis: one bounded route controls the behavior. "
+                + "Decision: distinguish that route from unrelated state. Completion signal: one verifiable result. "
+                + "A smaller bounded check cannot answer because current evidence lacks the needed discriminator.";
+        taskPolicy.recordCheckpoint(plan);
+        check(taskPolicy.hasFocusedPlan() && taskPolicy.expensiveWorkRedirect(costly).isEmpty(),
+                "complete checkpoint unlocks the planned costly operation only for this task");
+        taskPolicy.steer("fix a different reported behavior");
+        check(!taskPolicy.hasFocusedPlan(), "new task steering does not inherit a costly-work plan");
         guard.reset();
         check(!guard.reportOnly(), "new run resets guard state");
     }
@@ -574,9 +589,10 @@ public final class AgentReliabilityTest {
                         && main.contains("EVIDENCE-TO-ACTION REQUIRED")
                         && main.contains("isPreBaselineRuntimeDetour")
                         && main.contains("isTargetArtifactRoute")
-                        && main.contains("ToolPolicy.focusedJobPlanSatisfied")
+                        && main.contains("taskPolicy.expensiveWorkRedirect(cmd)")
+                        && main.contains("taskPolicy.recordCheckpoint(summary)")
                         && !main.contains("if (false && !baselinePackage.isEmpty()"),
-                "targeted behavior changes establish UI evidence, avoid tool scouting detours, and use a real focused plan");
+                "behavior changes establish UI evidence, avoid tool scouting detours, and use a task-local focused plan");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
         check(main.contains("compactMessages(Math.max(10_000, 36_000")
@@ -723,10 +739,10 @@ public final class AgentReliabilityTest {
                 "model progress stays compact while material phase changes remain visible");
         TaskRunPolicy evidenceBudget = TaskRunPolicy.forTask("repair the target");
         String pivot = "";
-        for (int i = 0; i < 6; i++) pivot = evidenceBudget.observe("grep -rn candidate source", "candidate " + i);
+        for (int i = 0; i < 4; i++) pivot = evidenceBudget.observe("grep -rn candidate source", "candidate " + i);
         check(pivot.contains("EVIDENCE-TO-ACTION REQUIRED"),
                 "repair observation streak asks for an evidence-to-action pivot");
-        for (int i = 0; i < 6; i++) evidenceBudget.observe("grep -rn candidate source", "other " + i);
+        for (int i = 0; i < 4; i++) evidenceBudget.observe("grep -rn candidate source", "other " + i);
         check(!evidenceBudget.observationRedirect("grep -rn another source").isEmpty(),
                 "persistent unacted inspection is blocked without blocking an action");
         evidenceBudget.observe("gradle assembleRelease", "BUILD SUCCESS");

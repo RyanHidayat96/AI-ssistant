@@ -3639,21 +3639,35 @@ public class MainActivity extends Activity {
     }
 
     private String toolProgressText(String name, String phase) {
-        if ("observe_app".equals(name)) return "Observing target state before choosing the next action.";
-        if ("act_app".equals(name) || "scroll_app".equals(name)) return "Operating target app; next state will be checked.";
-        if ("read_reference".equals(name)) return "Checking a relevant reference before deciding the next step.";
-        if ("read_skill".equals(name) || "list_skills".equals(name)) return "Selecting only task-relevant guidance.";
+        String task = progressTaskSubject();
+        if ("observe_app".equals(name)) return task + " — baseline: observing current target state; result selects next branch.";
+        if ("act_app".equals(name) || "scroll_app".equals(name)) return task + " — operating target; next state will be checked.";
+        if ("read_reference".equals(name)) return task + " — checking relevant reference before next decision.";
+        if ("read_skill".equals(name) || "list_skills".equals(name)) return task + " — selecting only task-relevant guidance.";
         if ("read_evidence".equals(name) || "save_checkpoint".equals(name)
                 || "save_learning".equals(name) || "read_learnings".equals(name))
-            return "Using verified recorded facts to keep the task grounded.";
-        if ("toolchain".equals(phase)) return "Resolving one required capability before using it.";
-        if ("observe".equals(phase)) return "Observing current state before choosing the next branch.";
-        if ("inspect".equals(phase)) return "Inspecting bounded evidence for the next decision.";
-        if ("operate".equals(phase)) return "Operating the target, then checking its new state.";
-        if ("transform".equals(phase)) return "Preparing a bounded artifact or build step.";
-        if ("change".equals(phase)) return "Applying one requested change, then checking its result.";
-        if ("verify".equals(phase)) return "Verifying outcome against the requested behavior.";
-        return "Running a focused tool step and checking its result.";
+            return task + " — recording verified facts for next decision.";
+        if ("toolchain".equals(phase)) return task + " — resolving required capability before use.";
+        if ("observe".equals(phase)) return task + " — baseline: observing current state; result selects next branch.";
+        if ("inspect".equals(phase)) return task + " — inspecting bounded evidence for next decision.";
+        if ("operate".equals(phase)) return task + " — operating target, then checking new state.";
+        if ("transform".equals(phase)) return task + " — preparing bounded work with a completion signal.";
+        if ("change".equals(phase)) return task + " — applying requested change, then checking result.";
+        if ("verify".equals(phase)) return task + " — verifying requested outcome against current evidence.";
+        return task + " — running focused step; result selects next branch.";
+    }
+
+    /** Generated progress must identify the task object without dumping its full chat context. */
+    private String progressTaskSubject() {
+        String task = runTaskText == null ? "" : runTaskText;
+        String lower = task.toLowerCase(Locale.US);
+        String marker = "\nlatest user request:";
+        int latest = lower.lastIndexOf(marker);
+        if (latest >= 0) task = task.substring(latest + marker.length());
+        task = task.replaceAll("\\s+", " ").trim();
+        task = task.replaceFirst("(?i)^(?:task|request|permintaan)\\s*:\\s*", "");
+        if (task.length() > 88) task = task.substring(0, 87).trim() + "…";
+        return task.isEmpty() ? "Task" : task;
     }
 
     private void updateToolProgress(String name, JSONObject args) {
@@ -4440,7 +4454,11 @@ public class MainActivity extends Activity {
         if ("list_skills".equals(name)) return AgentSkills.list();
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
-        if ("save_checkpoint".equals(name)) return taskMemory.saveCheckpoint(args.getString("summary"));
+        if ("save_checkpoint".equals(name)) {
+            String summary = args.getString("summary");
+            taskPolicy.recordCheckpoint(summary);
+            return taskMemory.saveCheckpoint(summary);
+        }
         if ("save_learning".equals(name)) return taskMemory.saveLearning(args.getString("summary"));
         if ("read_learnings".equals(name)) return taskMemory.readLearnings();
         if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
@@ -4943,6 +4961,12 @@ public class MainActivity extends Activity {
             addBubble("tool", stalledWait);
             return stalledWait;
         }
+        String focusedPlan = taskPolicy.expensiveWorkRedirect(cmd);
+        if (!focusedPlan.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", focusedPlan);
+            return focusedPlan;
+        }
         if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
         if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {
             String blocked = "[TOOL CACHE CHECK REQUIRED: this command appears to acquire/install tooling. "
@@ -5023,16 +5047,6 @@ public class MainActivity extends Activity {
         if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage) && isWholeSourceDump(cmd)) {
             String blocked = "[BOUNDED SOURCE READ REQUIRED: a whole decompiled source file was not read. "
                     + "Use a UI-id line-number query first, then read only the nearby lines needed to choose one action.]";
-            if (echoCommand) addToolCommandBubble(cmd);
-            addBubble("tool", blocked);
-            return blocked;
-        }
-        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
-                && ToolPolicy.expensiveArtifactMaterialization(cmd)
-                && (taskMemory == null || !ToolPolicy.focusedJobPlanSatisfied(taskMemory.checkpoint()))) {
-            String blocked = "[FOCUSED JOB PLAN REQUIRED: this is a broad, resource-heavy transformation. It was NOT executed. "
-                    + "First save_checkpoint with the observed target state, one current hypothesis, the exact decision this job must resolve, "
-                    + "a bounded completion signal, and why a smaller observation cannot answer it. Then run the narrowest job that resolves that decision.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
