@@ -5244,7 +5244,9 @@ public class MainActivity extends Activity {
         boolean rawInput = needsRawInputPassThrough(cmd);
         boolean rawVisual = needsRawVisualIsolation(cmd);
         boolean targetScreenCommand = AgentBorder.drivesTargetAppCommand(cmd);
-        if (!targetScreenCommand) AgentBorder.handoffToSessionIfIdle();
+        boolean retainTargetForFollowup = !targetScreenCommand
+                && AgentBorder.supportsImmediateTargetFollowup(cmd);
+        if (!targetScreenCommand && !retainTargetForFollowup) AgentBorder.handoffToSessionIfIdle();
         if (rawInput || rawVisual) OverlayView.releaseFocus();
         String raw;
         // Accessibility actions already target another app's node tree and AgentWindowFilter

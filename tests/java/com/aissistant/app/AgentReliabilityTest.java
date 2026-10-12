@@ -250,8 +250,10 @@ public final class AgentReliabilityTest {
         check(border.contains("drop();\r\n        MainActivity host = MainActivity.instance")
                         || border.contains("drop();\n        MainActivity host = MainActivity.instance"),
                 "long-thinking return drops border before restoring session page");
-        check(main.contains("if (!targetScreenCommand) AgentBorder.handoffToSessionIfIdle();"),
-                "non-target work still returns to the session immediately");
+        check(main.contains("retainTargetForFollowup")
+                        && main.contains("AgentBorder.supportsImmediateTargetFollowup(cmd)")
+                        && main.contains("if (!targetScreenCommand && !retainTargetForFollowup)"),
+                "short supporting checks retain target context while independent work returns to session");
         check(main.contains("RAW INPUT REFUSED") && main.contains("rawInputWouldHitSelf")
                         && main.contains("mInputMethodTarget") && !main.contains("grep -m1 -E 'mCurrentFocus|mFocusedApp"),
                 "raw global input checks full focus/IME target state before execution");

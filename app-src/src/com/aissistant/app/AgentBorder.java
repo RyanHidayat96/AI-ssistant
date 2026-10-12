@@ -204,6 +204,21 @@ public final class AgentBorder {
         return drivesTargetApp(c);
     }
 
+    /**
+     * Keep a just-operated target in front through one cheap, read-only supporting check. This
+     * avoids needless app/session bouncing while the next UI action is being chosen. Expensive or
+     * independent work still hands off immediately and the model-thinking timer remains the cap.
+     */
+    static boolean supportsImmediateTargetFollowup(String cmd) {
+        String c = cmd == null ? "" : cmd.toLowerCase(java.util.Locale.ENGLISH);
+        if (c.isEmpty() || ToolPolicy.expensiveArtifactMaterialization(c)) return false;
+        if (c.matches("(?s).*\\b(timeout|sleep|find|jadx|apktool|baksmali|smali|java|python|node|gradle|"
+                + "make|ninja|unzip|zip|tar|dd|cp|mv|rm|install|uninstall|am\\s+start|monkey)\\b.*")) return false;
+        if (c.matches("(?s).*\\b(?:grep|rg)\\b.*(?:\\s-r\\b|--recursive).*")
+                || c.matches("(?s).*[^0-9]>{1,2}\\s*(?!/dev/null\\b).*")) return false;
+        return c.matches("(?s).*\\b(cat|grep|rg|head|tail|sed|awk|wc|stat|test|logcat|ps|pidof|getprop)\\b.*");
+    }
+
     /** Starting a target immediately is necessary; the first input/gesture waits after launch. */
     private static boolean launchesTargetApp(String c) {
         return c.matches("(?s).*\\bmonkey\\b.*")
