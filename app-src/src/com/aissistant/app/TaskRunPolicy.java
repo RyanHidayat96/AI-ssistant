@@ -63,7 +63,8 @@ final class TaskRunPolicy {
     void observe(String action, String output) {
         String a = normalize(action);
         if (a.startsWith("read_evidence") || a.startsWith("read_skill") || a.startsWith("list_skills")
-                || a.startsWith("save_checkpoint")) return;
+                || a.startsWith("save_checkpoint") || a.startsWith("save_learning")
+                || a.startsWith("read_learnings")) return;
         observations++;
         if (failed(output)) failures++;
     }
@@ -114,6 +115,7 @@ final class TaskRunPolicy {
         if ("read_reference".equals(name)) return "reference";
         if ("read_skill".equals(name) || "list_skills".equals(name)) return "guidance";
         if ("read_evidence".equals(name) || "save_checkpoint".equals(name)) return "evidence";
+        if ("save_learning".equals(name) || "read_learnings".equals(name)) return "memory";
         return "tool";
     }
     private static String normalize(String text) {

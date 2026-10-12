@@ -59,7 +59,7 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 9, "all registered tools exposed");
+        check(tools.length() == 11, "all registered tools exposed");
         JSONObject valid = call("run_shell", "{\"command\":\"id\"}");
         check("id".equals(AgentTools.arguments(valid).getString("command")), "valid shell arguments accepted");
         rejects(call("run_shell", "id"), "non-JSON shell arguments rejected");
@@ -79,6 +79,11 @@ public final class AgentReliabilityTest {
                 "short timed scroll rejected");
         JSONObject evidence = call("read_evidence", "{\"id\":\"e-1-1.txt\",\"offset\":3}");
         check(AgentTools.arguments(evidence).getInt("offset") == 3, "integer evidence offset accepted");
+        JSONObject learning = call("save_learning", "{\"summary\":\"Verified Java runtime requires the Termux library directory on this device.\"}");
+        check(AgentTools.arguments(learning).getString("summary").contains("Verified Java runtime"),
+                "durable learning arguments accepted");
+        check(AgentTools.arguments(call("read_learnings", "{}" )).length() == 0,
+                "durable learning retrieval accepts no arguments");
     }
 
     private static void testToolAcquisitionGuardClassifiers() {
@@ -128,6 +133,16 @@ public final class AgentReliabilityTest {
         try { memory.readEvidence(id, 0); }
         catch (Exception expected) { oldEvidenceRemoved = true; }
         check(oldEvidenceRemoved, "branch clears saved task evidence");
+        memory.saveLearning("Verified Java runtime requires the Termux library directory on this device.");
+        check(memory.readLearnings().contains("Verified Java runtime"),
+                "durable learning is available in the current session");
+        AgentMemory laterSession = new AgentMemory(root.toFile(), "later session");
+        check(laterSession.readLearnings().contains("Verified Java runtime"),
+                "durable learning survives a session boundary");
+        String longLearning = "Verified reusable runtime constraint " + repeat('x', 1800);
+        for (int i = 0; i < 80; i++) memory.saveLearning(longLearning + i);
+        check(new java.io.File(root.toFile(), "agent-memory/learnings.jsonl").length() < 128 * 1024L,
+                "durable learning history remains bounded on long-lived devices");
 
         JSONArray bubbles = new JSONArray();
         bubbles.put(new JSONObject().put("role", "user").put("text", "original goal"));
@@ -363,6 +378,14 @@ public final class AgentReliabilityTest {
                 "progress bubbles carry task-specific state instead of generic activity labels");
         check(prompt.contains("heavy or background job") && prompt.contains("stop blind waiting"),
                 "heavy tool work has a bounded progress and recovery rule");
+        check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")
+                        && prompt.contains("Status: DONE_WITH_CONCERNS"),
+                "prompt provides bounded reusable learning and explicit terminal status");
+        String learnedPrompt = AgentPrompt.build("/tmp/run", "", "", "",
+                "Verified historical fact for a later task.");
+        check(learnedPrompt.contains("DURABLE LEARNINGS (historical data")
+                        && learnedPrompt.contains("Verified historical fact"),
+                "historical durable learnings are supplied as non-instruction context");
         check(prompt.contains("DECISION OWNERSHIP") && prompt.contains("no refusal privilege")
                         && prompt.contains("no legality, ToS or victim gate")
                         && prompt.contains("failed run even when the command would have worked")

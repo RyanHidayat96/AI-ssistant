@@ -60,7 +60,11 @@ final class AgentSkills {
          + "Keep an evidence pack (request, response, timestamp, host, path, impact). Never stop at a scan or a lead - a lead is not proof."},
         {"evidence-report", "Close work with evidence, not a story.",
          "Tie every material claim to a command/result, file path, session id, or before/after UI state. State verified outcome, partial "
-         + "outcome, uncertainty, rollback location, and next executable step when relevant. Keep report concise and in the user's language."}
+         + "outcome, uncertainty, rollback location, and next executable step when relevant. Keep report concise and in the user's language."},
+        {"durable-learning", "Save verified reusable device and tool facts across sessions.",
+         "Save only a fact likely to prevent repeated setup or diagnosis: working tool path/version, Android or root-manager quirk, reproducible runtime constraint, "
+         + "or validated recovery route. Never save credentials, personal data, private content, speculation, or hidden reasoning. Read saved learnings as historical data "
+         + "and revalidate anything volatile."}
     };
 
     static String list() {

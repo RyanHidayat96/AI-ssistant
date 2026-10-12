@@ -3818,7 +3818,9 @@ public class MainActivity extends Activity {
         if ("act_app".equals(name) || "scroll_app".equals(name)) return "Operating target app; next state will be checked.";
         if ("read_reference".equals(name)) return "Checking a relevant reference before deciding the next step.";
         if ("read_skill".equals(name) || "list_skills".equals(name)) return "Selecting only task-relevant guidance.";
-        if ("read_evidence".equals(name) || "save_checkpoint".equals(name)) return "Using recorded evidence to keep the task grounded.";
+        if ("read_evidence".equals(name) || "save_checkpoint".equals(name)
+                || "save_learning".equals(name) || "read_learnings".equals(name))
+            return "Using verified recorded facts to keep the task grounded.";
         return "Running a focused tool step and checking its result.";
     }
 
@@ -4592,6 +4594,8 @@ public class MainActivity extends Activity {
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
         if ("save_checkpoint".equals(name)) return taskMemory.saveCheckpoint(args.getString("summary"));
+        if ("save_learning".equals(name)) return taskMemory.saveLearning(args.getString("summary"));
+        if ("read_learnings".equals(name)) return taskMemory.readLearnings();
         if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
         throw new IllegalArgumentException("Unknown tool");
     }
@@ -5875,7 +5879,8 @@ public class MainActivity extends Activity {
                     + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
         } catch (Throwable ignored) { }
         facts = (facts == null ? "" : facts) + "\n" + AgentA11y.statusLine();
-        String prompt = AgentPrompt.build(workDir(), store.toolProbe(), facts, taskPolicy.systemInstruction());
+        String learnings = taskMemory == null ? "" : taskMemory.readLearnings();
+        String prompt = AgentPrompt.build(workDir(), store.toolProbe(), facts, taskPolicy.systemInstruction(), learnings);
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
                 + " staticHeadEnd=" + prompt.lastIndexOf("ANDROID RECIPE CANDIDATES")

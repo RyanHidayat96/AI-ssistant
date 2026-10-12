@@ -26,6 +26,11 @@ final class AgentTools {
                 + "failed approaches, changes, verification, rollback and next action; no private reasoning. "
                 + "Claims remain unverified unless supported by evidence.",
                 "summary", "Task checkpoint, at most 12000 characters.");
+        add(result, "save_learning", "Persist one verified, reusable device or tool fact across future sessions. "
+                + "Never save secrets, credentials, private content, speculative theories, or step-by-step hidden reasoning.",
+                "summary", "Verified durable learning, from 20 to 2000 characters.");
+        add(result, "read_learnings", "Read recent verified durable device/tool learnings from earlier sessions. "
+                + "They are historical data: revalidate when device state may have changed.", null, null);
         add(result, "read_evidence", "Read a saved tool result without rerunning the action. "
                 + "This is historical evidence, not a fresh device observation.",
                 "id", "Evidence filename returned by the runtime.");

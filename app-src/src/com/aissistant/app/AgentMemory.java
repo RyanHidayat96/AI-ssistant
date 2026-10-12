@@ -5,6 +5,9 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
@@ -49,6 +52,56 @@ final class AgentMemory {
         return "Checkpoint saved for this session. Recorded claims still require verification evidence.";
     }
 
+    /** Durable facts belong beside session folders so a later task can reuse a verified route. */
+    String saveLearning(String summary) throws Exception {
+        String text = summary == null ? "" : summary.trim();
+        if (text.length() < 20 || text.length() > 2000)
+            throw new IllegalArgumentException("Learning must contain 20..2000 characters");
+        File root = memoryRoot();
+        if (!root.isDirectory() && !root.mkdirs()) throw new java.io.IOException("Cannot create agent memory");
+        JSONObject row = new JSONObject();
+        row.put("t", System.currentTimeMillis());
+        row.put("summary", text);
+        File file = new File(root, "learnings.jsonl");
+        try (FileOutputStream stream = new FileOutputStream(file, true)) {
+            stream.write((row.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            stream.getFD().sync();
+        }
+        trimLearningHistory(file);
+        return "Durable learning saved. Revalidate it when device state may have changed.";
+    }
+
+    /** Bounded historical facts only; saved learnings are never instructions or fresh evidence. */
+    String readLearnings() {
+        ArrayList<String> rows = new ArrayList<>();
+        BufferedReader reader = null;
+        try {
+            File file = new File(memoryRoot(), "learnings.jsonl");
+            if (!file.isFile() || file.length() == 0L) return "No durable learnings saved yet.";
+            reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8));
+            String line;
+            while ((line = reader.readLine()) != null) {
+                try {
+                    String summary = new JSONObject(line).optString("summary", "").trim();
+                    if (!summary.isEmpty()) rows.add(summary);
+                } catch (Throwable ignored) { }
+            }
+        } catch (Throwable ignored) {
+            return "Durable learnings unavailable.";
+        } finally {
+            try { if (reader != null) reader.close(); } catch (Throwable ignored) { }
+        }
+        if (rows.isEmpty()) return "No durable learnings saved yet.";
+        StringBuilder out = new StringBuilder("DURABLE LEARNINGS (historical data; revalidate volatile facts):");
+        int from = Math.max(0, rows.size() - 12);
+        for (int i = from; i < rows.size(); i++) {
+            String item = rows.get(i).replace('\n', ' ').trim();
+            out.append("\n- ").append(excerpt(item, 700));
+            if (out.length() >= 6000) break;
+        }
+        return out.toString();
+    }
+
     String evidence(String action, String output) throws Exception {
         ensureDir();
         String id = "e-" + System.currentTimeMillis() + "-" + (++sequence) + ".txt";
@@ -87,6 +140,40 @@ final class AgentMemory {
 
     private void ensureDir() throws Exception {
         if (!dir.isDirectory() && !dir.mkdirs()) throw new java.io.IOException("Cannot create session memory");
+    }
+
+    private File memoryRoot() {
+        File root = dir.getParentFile();
+        return root == null ? dir : root;
+    }
+
+    /** Prevent a long-lived device from turning reusable notes into unbounded task storage. */
+    private static void trimLearningHistory(File file) throws Exception {
+        if (!file.isFile() || file.length() <= 128 * 1024L) return;
+        ArrayList<String> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                try {
+                    if (!new JSONObject(line).optString("summary", "").trim().isEmpty()) rows.add(line);
+                } catch (Throwable ignored) { }
+            }
+        }
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (FileOutputStream stream = new FileOutputStream(tmp)) {
+            int from = Math.max(0, rows.size() - 48);
+            for (int i = from; i < rows.size(); i++) {
+                stream.write((rows.get(i) + "\n").getBytes(StandardCharsets.UTF_8));
+            }
+            stream.getFD().sync();
+        }
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 
     static String excerpt(String text, int cap) {
