@@ -1504,14 +1504,24 @@ public class MainActivity extends Activity {
         StringBuilder cleaned = new StringBuilder();
         if (checked[0]) {
             String current = currentWorkspaceName();
-            String script = "ROOT=/data/local/tmp/ai-ssistant; CUR=" + shQuote(current) + ";"
-                    + " [ -d \"$ROOT\" ] && for D in \"$ROOT\"/*; do [ -d \"$D\" ] || continue;"
-                    + " [ \"${D##*/}\" = \"$CUR\" ] && continue; rm -rf \"$D\"; done; true";
-            RootShell.run(script, 60);
+            if (Boolean.TRUE.equals(RootShell.state())) {
+                String script = "ROOT=/data/local/tmp/ai-ssistant; CUR=" + shQuote(current) + ";"
+                        + " [ -d \"$ROOT\" ] && for D in \"$ROOT\"/*; do [ -d \"$D\" ] || continue;"
+                        + " [ \"${D##*/}\" = \"$CUR\" ] && continue; rm -rf \"$D\"; done; true";
+                RootShell.run(script, 60);
+            } else {
+                java.io.File root = new java.io.File(getFilesDir(), "agent-work");
+                java.io.File keep = new java.io.File(root, current);
+                java.io.File[] children = root.listFiles();
+                if (children != null) for (java.io.File child : children) {
+                    if (!child.equals(keep)) deleteTree(child);
+                }
+            }
             appendCleaned(cleaned, labels[0]);
         }
         if (checked[1]) {
-            RootShell.run("rm -rf " + shQuote(workDir()), 60);
+            if (Boolean.TRUE.equals(RootShell.state())) RootShell.run("rm -rf " + shQuote(workDir()), 60);
+            else deleteTree(new java.io.File(workDir()));
             appendCleaned(cleaned, labels[1]);
         }
         if (checked[2]) {
@@ -1530,8 +1540,12 @@ public class MainActivity extends Activity {
             appendCleaned(cleaned, labels[3]);
         }
         if (checked[4]) {
-            RootShell.run("rm -rf /data/adb/ai-ssistant/tools "
-                    + "/data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; true", 90);
+            if (Boolean.TRUE.equals(RootShell.state())) {
+                RootShell.run("rm -rf /data/adb/ai-ssistant/tools "
+                        + "/data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; true", 90);
+            } else {
+                deleteTree(new java.io.File(getFilesDir(), "tools"));
+            }
             toolsCache = "";
             store.setToolProbe("");
             ToolMemory.clear(getFilesDir());
@@ -5212,14 +5226,19 @@ public class MainActivity extends Activity {
     private String workDir() {
         String id = cur == null ? "" : cur.optString("id", "");
         if (id.isEmpty()) id = "default";
-        return "/data/local/tmp/ai-ssistant/" + id.replaceAll("[^A-Za-z0-9_.-]", "_");
+        String safe = id.replaceAll("[^A-Za-z0-9_.-]", "_");
+        if (Boolean.TRUE.equals(RootShell.state())) return "/data/local/tmp/ai-ssistant/" + safe;
+        return new java.io.File(new java.io.File(getFilesDir(), "agent-work"), safe).getAbsolutePath();
     }
 
     /** shared, persistent cache for downloaded tools (smali, jadx, python, ...) - reused by every session.
      *  Lives under /data/adb (root area, survives reboots and cleaner apps), NOT under /data/local/tmp. */
-    static String toolsDir() {
+    private String toolsDir() {
         String t = toolsCache;
-        return (t == null || t.isEmpty()) ? "/data/adb/ai-ssistant/tools" : t;
+        if (t != null && !t.isEmpty()
+                && (Boolean.TRUE.equals(RootShell.state()) || !t.startsWith("/data/adb/"))) return t;
+        if (Boolean.TRUE.equals(RootShell.state())) return "/data/adb/ai-ssistant/tools";
+        return new java.io.File(getFilesDir(), "tools").getAbsolutePath();
     }
     private static volatile String toolsCache = "";
 
@@ -5240,8 +5259,8 @@ public class MainActivity extends Activity {
                   + " has_tools() { D=\"$1\"; [ -x \"$D/jdk/bin/java\" ] && return 0;"
                   + "   [ -s \"$D/tool-index.tsv\" ] && grep -qv '^#' \"$D/tool-index.tsv\" 2>/dev/null && return 0;"
                   + "   for F in \"$D/bin/\"* \"$D/shared/\"*/*/*; do [ -f \"$F\" ] && return 0; done; return 1; };"
-                  + " T='';"
-                  + " for D in /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
+                  + " T=" + shQuote(toolsDir()) + ";"
+                  + " for D in \"$T\" /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && has_tools \"$D\" && { T=\"$D\"; break; }; done;"
                   + " if [ -z \"$T\" ]; then for D in /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && { T=\"$D\"; break; }; done; fi;"
@@ -6317,7 +6336,14 @@ public class MainActivity extends Activity {
                         + "test -d /data/adb/magisk && echo 'root manager: Magisk'; "
                         + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
             } catch (Throwable ignored) { }
-            facts = (facts == null ? "" : facts) + "\n" + AgentA11y.statusLine();
+            String mode = Boolean.TRUE.equals(RootShell.state())
+                    ? "root-shell: granted; protected device operations available"
+                    : Boolean.FALSE.equals(RootShell.state())
+                    ? "sandbox-shell: root unavailable; use app-private files, intents, Accessibility, and PackageInstaller"
+                    : "execution mode: unknown; verify root capability before selecting a protected route";
+            facts = (facts == null ? "" : facts) + "\n" + mode
+                    + "\nworkspace=" + workDir() + "\ntool-cache=" + toolsDir()
+                    + "\n" + AgentA11y.statusLine();
         } else {
             facts = "Live device probes deferred: this is an information request, not a device-operation task.";
         }

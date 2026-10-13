@@ -1,6 +1,6 @@
 # Root shell
 
-Use when the outcome depends on Android system state, another process, protected storage, or elevated execution context.
+Use when the outcome depends on Android system state, another process, protected storage, or elevated execution context. The app also runs on non-root devices: if `DEVICE FACTS` says `sandbox-shell: root unavailable`, use the app-private workspace and public Android APIs instead of trying to force a root route.
 
 ## Establish the context before interpreting results
 - Identity and policy: `id` (uid + SELinux context), `getenforce`, `getprop ro.build.version.release`, `getprop ro.build.version.sdk`, `getprop ro.product.cpu.abi`.

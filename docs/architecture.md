@@ -15,7 +15,7 @@ duplicated under `app/`.
 | `com.aissistant.app.runtime` | command parsing/presentation, agent-run coordination, policy, guardrails, and transcript activity tracking | plain Java and data contracts |
 | `AiClient` | provider transport and streaming lifecycle | model request/response types only |
 | com.aissistant.app.execution | shell workspace bootstrap and portable tool resolution | pure Java; execution remains in RootShell |
-| `RootShell`, `AgentA11y`, `AgentTools` | device execution and automation | Android/platform APIs; never views from `MainActivity` |
+| `RootShell`, `AgentA11y`, `AgentTools` | device execution and automation; RootShell selects a granted `su` backend or bounded app-UID shell fallback | Android/platform APIs; never views from `MainActivity` |
 | `AgentBorder`, `OverlayView`, `OverlayHub` | application-level operation feedback | application context and explicit runtime state |
 
 ## Agent instruction package

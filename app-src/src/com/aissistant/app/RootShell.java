@@ -220,11 +220,75 @@ final class RootShell {
 
     /** `retryRoot` is reserved for status probes and an explicit user root request. */
     private static String run(String script, int timeoutSec, boolean retryRoot) {
-        if (!retryRoot && Boolean.FALSE.equals(granted)) return NO_ROOT_HINT;
+        if (!retryRoot && Boolean.FALSE.equals(granted)) return runUnprivileged(script, timeoutSec);
         // long/batch commands keep their own process so the shared shell stays free for UI polling
         String fast = timeoutSec >= 60 ? null : runInShell(script, timeoutSec);
         if (fast != null) return fast;
-        return runSpawn(script, timeoutSec);
+        String result = runSpawn(script, timeoutSec);
+        if (!retryRoot && isRootUnavailable(result)) {
+            granted = Boolean.FALSE;
+            return runUnprivileged(script, timeoutSec);
+        }
+        return result;
+    }
+
+    private static boolean isRootUnavailable(String output) {
+        if (output == null) return true;
+        String low = output.toLowerCase(java.util.Locale.US);
+        return low.contains("root shell unavailable") || low.contains("su: not found")
+                || low.contains("permission denied") && low.contains("su");
+    }
+
+    /** Execute the same bounded script as the app UID when su is unavailable. Protected paths
+     * fail normally, while chat, app-private workspaces, system-readable probes and UI helpers
+     * remain usable on a non-root device. */
+    private static String runUnprivileged(String script, int timeoutSec) {
+        Process p = null;
+        try {
+            p = new ProcessBuilder("/system/bin/sh", "-c", script)
+                    .redirectErrorStream(true).start();
+            live = p;
+            try { p.getOutputStream().close(); } catch (Throwable ignored) { }
+            final Process proc = p;
+            final StringBuilder sb = new StringBuilder();
+            Thread reader = new Thread(new Runnable() {
+                @Override public void run() {
+                    try (InputStream is = proc.getInputStream()) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = is.read(buf)) >= 0 && sb.length() < MAX_OUT) {
+                            sb.append(new String(buf, 0, Math.min(n, MAX_OUT - sb.length()), "UTF-8"));
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            });
+            reader.setDaemon(true);
+            reader.start();
+            boolean finished = false;
+            long deadline = System.currentTimeMillis() + Math.max(1, timeoutSec) * 1000L;
+            while (true) {
+                if (p.waitFor(200, TimeUnit.MILLISECONDS)) { finished = true; break; }
+                if (cancelled) {
+                    p.destroyForcibly();
+                    reader.join(1500);
+                    return trim(sb.toString()) + "\n[stopped by user; non-root shell]";
+                }
+                if (System.currentTimeMillis() > deadline) break;
+            }
+            if (!finished) {
+                p.destroyForcibly();
+                reader.join(1500);
+                return trim(sb.toString()) + "\n[timeout after " + timeoutSec + "s; non-root shell]";
+            }
+            reader.join(2000);
+            String out = trim(sb.toString());
+            return out + (p.exitValue() == 0 ? "" : "\n[exit " + p.exitValue() + "; non-root shell]");
+        } catch (Throwable t) {
+            return "sandbox shell unavailable: " + t;
+        } finally {
+            if (live == p) live = null;
+            if (p != null) p.destroy();
+        }
     }
 
     /** fallback: one `su -c` process per call (used when the persistent shell is unavailable) */

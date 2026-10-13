@@ -806,6 +806,13 @@ public final class AgentReliabilityTest {
                         && main.contains("taskPolicy.recordCheckpoint(summary)")
                         && !main.contains("if (false && !baselinePackage.isEmpty()"),
                 "behavior changes establish UI evidence, avoid tool scouting detours, and use a task-local focused plan");
+        String rootShell = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "RootShell.java"));
+        check(rootShell.contains("runUnprivileged") && rootShell.contains("/system/bin/sh")
+                        && rootShell.contains("isRootUnavailable"),
+                "shell execution has a bounded non-root fallback instead of failing every task at su");
+        check(main.contains("getFilesDir(), \"agent-work\"") && main.contains("getFilesDir(), \"tools\"")
+                        && main.contains("sandbox-shell: root unavailable"),
+                "non-root runs use app-private workspace/cache and expose the capability mode to the model");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
         check(main.contains("compactMessages(Math.max(10_000, 36_000")
@@ -915,6 +922,9 @@ public final class AgentReliabilityTest {
         check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")
                         && prompt.contains("Status: DONE_WITH_CONCERNS"),
                 "prompt provides bounded reusable learning and explicit terminal status");
+        check(prompt.contains("EXECUTION MODES") && prompt.contains("sandbox-shell")
+                        && prompt.contains("root-shell: granted"),
+                "prompt explains root and non-root routes without assuming root");
         String routedPrompt = AgentPrompt.build("/tmp/run", "", "", "", "",
                 AgentSkills.contextForTask("fix an Android crash and verify the build"));
         check(routedPrompt.contains("SELECTED TASK SKILLS")
