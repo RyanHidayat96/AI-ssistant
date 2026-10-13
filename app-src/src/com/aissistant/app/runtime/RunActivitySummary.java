@@ -69,6 +69,42 @@ public final class RunActivitySummary {
         return recent;
     }
 
+    /** Finds final assistant response after the last transient record in one completed run. */
+    public static int finalResponseIndex(JSONArray bubbles, int fromInclusive, int toExclusive) {
+        if (bubbles == null) return -1;
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
+        int lastActivity = from - 1;
+        for (int i = from; i < to; i++) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble != null && isActivityRole(bubble.optString("role", ""))) lastActivity = i;
+        }
+        for (int i = lastActivity + 1; i < to; i++) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble != null && "assistant".equals(bubble.optString("role", ""))) return i;
+        }
+        return -1;
+    }
+
+    /** Finds final assistant response after the last transient record in one completed run. */
+    public static int finalResponseIndex(ArrayList<Object[]> snapshot, int fromInclusive, int toExclusive) {
+        if (snapshot == null) return -1;
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, snapshot.size()));
+        int lastActivity = from - 1;
+        for (int i = from; i < to; i++) {
+            Object[] item = snapshot.get(i);
+            if (item != null && item.length > 0 && isActivityRole((String) item[0])) lastActivity = i;
+        }
+        for (int i = lastActivity + 1; i < to; i++) {
+            Object[] item = snapshot.get(i);
+            if (item != null && item.length > 0 && "assistant".equals((String) item[0])) {
+                return item.length > 3 && item[3] instanceof Integer ? ((Integer) item[3]).intValue() : i;
+            }
+        }
+        return -1;
+    }
+
     /** Returns only paths that a tool result explicitly reported as changed. */
     public static List<String> changedFiles(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
         LinkedHashSet<String> files = new LinkedHashSet<>();

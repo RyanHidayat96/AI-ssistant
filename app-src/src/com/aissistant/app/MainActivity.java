@@ -256,8 +256,7 @@ public class MainActivity extends Activity {
     /** long chats render in a bounded sliding window: one page normally, two while reading history */
     private static final int WINDOW_PAGE = 80;
     private static final int WINDOW_LIMIT = WINDOW_PAGE * 2;
-    /** Milestones remain readable when a long tool run moves raw records outside the tail page. */
-    private static final int PINNED_PROGRESS_LIMIT = 24;
+    /** Milestones stay readable while a long tool run moves raw records outside the tail page. */
     private static final int OLDER_PRELOAD_DISTANCE = 64;
     /** an expanded tool group bigger than this would itself freeze the UI */
     private static final int GROUP_RENDER_MAX = 150;
@@ -2028,6 +2027,11 @@ public class MainActivity extends Activity {
             while (renderTo < total && "tool".equals((String) snap.get(renderTo - 1)[0])
                     && "tool".equals((String) snap.get(renderTo)[0])) renderTo++;
             java.util.Set<Integer> collapsedActivity = collapsedActivityIndexes(snap, renderFrom, renderTo);
+            java.util.Map<Integer, Object[]> completionCards = completionCardsBeforeFinal(snap, renderFrom, renderTo);
+            java.util.Set<Integer> movedCompletionCards = new java.util.HashSet<>();
+            for (Object[] card : completionCards.values()) {
+                movedCompletionCards.add((Integer) card[3]);
+            }
             String prev = null;
             // The tail page may move past early milestones while a long run keeps adding tool records.
             // Replay only user-facing progress rows here; raw commands remain paged and expandable.
@@ -2041,8 +2045,16 @@ public class MainActivity extends Activity {
                 Object[] m = snap.get(i);
                 String role = (String) m[0];
                 int bubbleIndex = ((Integer) m[3]).intValue();
+                Object[] completionCard = completionCards.get(Integer.valueOf(bubbleIndex));
+                if (completionCard != null) {
+                    int cardIndex = addRunActivityCard((JSONObject) completionCard[4],
+                            ((Integer) completionCard[3]).intValue());
+                    tagTranscriptRow(cardIndex, ((Integer) completionCard[3]).intValue());
+                    prev = ROLE_RUN_ACTIVITY;
+                }
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
+                    if (movedCompletionCards.contains(Integer.valueOf(bubbleIndex))) continue;
                     int cardIndex = addRunActivityCard((JSONObject) m[4], bubbleIndex);
                     tagTranscriptRow(cardIndex, bubbleIndex);
                     prev = role;
@@ -2231,7 +2243,6 @@ public class MainActivity extends Activity {
         for (int i = Math.max(0, from); i < end; i++) {
             Object[] item = snap.get(i);
             if (!ROLE_AGENT_PROGRESS.equals((String) item[0])) continue;
-            if (retained.size() >= PINNED_PROGRESS_LIMIT) retained.remove(0);
             retained.add(item);
         }
         return retained;
@@ -2279,11 +2290,29 @@ public class MainActivity extends Activity {
         return hidden;
     }
 
+    /** Completed activity belongs directly above its final answer, not below it. */
+    private java.util.Map<Integer, Object[]> completionCardsBeforeFinal(ArrayList<Object[]> snap,
+                                                                          int from, int to) {
+        java.util.Map<Integer, Object[]> cards = new java.util.HashMap<>();
+        if (snap == null) return cards;
+        for (int i = Math.max(0, from); i < to && i < snap.size(); i++) {
+            Object[] item = snap.get(i);
+            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
+            JSONObject summary = (JSONObject) item[4];
+            if (!"completed".equals(summary.optString("outcome", "completed"))) continue;
+            int start = Math.max(0, summary.optInt("from", 0));
+            int end = Math.max(start, summary.optInt("to", start));
+            int finalIndex = RunActivitySummary.finalResponseIndex(snap, start, end);
+            if (finalIndex >= from && finalIndex < to) cards.put(Integer.valueOf(finalIndex), item);
+        }
+        return cards;
+    }
+
     private String activitySummaryKey(int bubbleIndex) {
         return cur.optString("id", "") + ":activity:" + bubbleIndex;
     }
 
-    /** One calm completion card replaces noisy live progress; raw records remain one tap away. */
+    /** Completion card summarizes work; final response renders immediately below it. */
     private int addRunActivityCard(final JSONObject summary, final int bubbleIndex) {
         final String key = activitySummaryKey(bubbleIndex);
         final boolean open = expandedRunActivity.contains(key);

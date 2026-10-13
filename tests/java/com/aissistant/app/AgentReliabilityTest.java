@@ -616,6 +616,8 @@ public final class AgentReliabilityTest {
                 "completed work yields to final answer while stopped work retains progress bubbles");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
                 "collapsed activity retains its latest user-facing milestone");
+        check(RunActivitySummary.finalResponseIndex(bubbles, 1, bubbles.length()) == 4,
+                "completed activity card anchors directly above its final assistant response");
         check(RunActivitySummary.recentProgressTexts(bubbles, 1, bubbles.length(), 2).size() == 1,
                 "live activity receives only bounded chronological milestones");
         JSONArray changed = new JSONArray()
@@ -784,6 +786,7 @@ public final class AgentReliabilityTest {
                         && main.contains("ROLE_RUN_ACTIVITY.equals(role)")
                         && main.contains("RunActivitySummary.isCollapsedActivityRole(role, outcome)")
                         && main.contains("pinnedProgressRows(snap, renderFrom)")
+                        && main.contains("completionCardsBeforeFinal(snap, renderFrom, renderTo)")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
                 "terminal command detail stays expandable while milestones remain visible across tail pagination");
         String skills = AgentSkills.list();
