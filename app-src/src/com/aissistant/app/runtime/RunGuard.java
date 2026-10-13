@@ -352,6 +352,7 @@ public final class RunGuard {
 
     private static boolean usesToolInventory(String low) {
         return low.contains("agent_tool_find") || low.contains("agent_tool_list")
+                || low.contains("agent_tool_resolve") || low.contains("agent_tool_acquire")
                 || low.contains("tool-index.tsv") || low.contains("command -v") || low.contains("which ");
     }
 

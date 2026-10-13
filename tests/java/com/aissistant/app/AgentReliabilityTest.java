@@ -249,6 +249,8 @@ public final class AgentReliabilityTest {
                 "tool inventory commands are recognized");
         check("python3".equals(ToolPolicy.unavailableExecutable("sh: python3: not found")),
                 "missing executable is extracted for cache-first recovery");
+        check("jadx".equals(ToolPolicy.unavailableExecutable("sh: /data/local/ai-ssistant/tools/shared/jadx/1.5.1/arm64-v8a/bin/jadx: No such file or directory")),
+                "missing absolute tool path is reduced to its reusable tool name");
         check(ToolPolicy.unavailableExecutable("cat: file not found").isEmpty(),
                 "ordinary path diagnostics are not treated as tool names");
         check(ToolPolicy.commandProtocolFailure("cd work\njava -jar tool.jar\ntimeout 20 tool", "Unknown option: timeout"),
@@ -339,6 +341,10 @@ public final class AgentReliabilityTest {
         check(knownTools.contains("java: /data/data/com.termux/files/usr/bin/java")
                         && knownTools.contains("jadx: /data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx"),
                 "structured tool routes survive a session boundary");
+        ToolMemory.recordProbe(root.toFile(),
+                "jadx\t1.5.1\tarm64\t/data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx-all.jar\tshared");
+        check(ToolMemory.summary(root.toFile()).contains("JAR; invoke with agent_tool_exec jadx"),
+                "JAR tool memory records its launcher contract");
         ToolMemory.recordProbe(root.toFile(), "java=/data/data/com.termux/files/usr/lib/jvm/default/bin/java");
         check(ToolMemory.summary(root.toFile()).contains("java: /data/data/com.termux/files/usr/lib/jvm/default/bin/java"),
                 "fresh probe replaces an older route for same tool");
@@ -543,6 +549,8 @@ public final class AgentReliabilityTest {
                 "a search with no match must not be read as an absent file");
         check(!guard.reAskRedirect("test -f VipManager.java && wc -l VipManager.java").contains("REASK_BLOCKED"),
                 "an existence/size check is always allowed as the way out");
+        check(guard.reAskRedirect("agent_tool_resolve jadx").isEmpty(),
+                "tool resolver remains available as a different recovery route");
         check(guard.reAskRedirect("ls -la vip_out").contains("REASK_BLOCKED"),
                 "another listing is blocked once the run is re-asking");
         guard.reset();
@@ -714,7 +722,12 @@ public final class AgentReliabilityTest {
                         && bootstrap.contains("agent_tool_acquire()"),
                 "workspace bootstrap binds session and shared tool cache");
         check(ToolWorkspace.resolverOverrides().contains("rt_find()")
-                        && ToolWorkspace.normalizeKnownToolInvocation("jadx classes.dex").contains("jadx_jar"),
+                        && ToolWorkspace.resolverOverrides().contains("agent_tool_resolve()")
+                        && ToolWorkspace.resolverOverrides().contains("agent_tool_exec()")
+                        && ToolWorkspace.resolverOverrides().contains("tool_index_route")
+                        && ToolWorkspace.resolverOverrides().contains("agent_tool_acquire_known()")
+                        && ToolWorkspace.resolverOverrides().contains("repo1.maven.org/maven2/org/smali")
+                        && ToolWorkspace.normalizeKnownToolInvocation("jadx classes.dex").contains("jadx"),
                 "workspace resolver avoids recursive wrappers and normalizes known tool entry points");
     }
     private static void testCapabilityTriage() {
@@ -893,7 +906,8 @@ public final class AgentReliabilityTest {
         check(prompt.contains("heavy or background job") && prompt.contains("stop blind waiting"),
                 "heavy tool work has a bounded progress and recovery rule");
         check(prompt.contains("Each `run_shell` call must be one complete executable script")
-                        && prompt.contains("agent_tool_acquire") && prompt.contains("Never guess a cache path"),
+                        && prompt.contains("agent_tool_acquire") && prompt.contains("agent_tool_resolve")
+                        && prompt.contains("Never guess a cache path"),
                 "prompt requires valid shell units and reusable autonomous tool acquisition");
         check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")
                         && prompt.contains("Status: DONE_WITH_CONCERNS"),

@@ -58,6 +58,9 @@ final class ToolMemory {
             for (Route route : routes.values()) {
                 if (count++ >= MAX_SUMMARY_ROUTES || text.length() >= MAX_SUMMARY_CHARS) break;
                 text.append("\n- ").append(route.name).append(": ").append(route.path)
+                        .append(route.path.toLowerCase(java.util.Locale.US).endsWith(".jar")
+                                ? " [JAR; invoke with agent_tool_exec " + route.name + "]"
+                                : "")
                         .append(" [").append(route.source).append("]");
             }
             return text.toString();

@@ -36,10 +36,17 @@ public final class ToolWorkspace {
     /**
      * Definitions appended after the bootstrap replace only resolver helpers. `command -v` reports
      * shell functions too; accepting that result made wrappers resolve to themselves and recurse.
-     * These helpers accept executable paths only, then try ordinary aliases before cache/download work.
+     * These helpers accept executable paths or registered archives, then try ordinary aliases before
+     * cache/download work.
      */
     public static String resolverOverrides() {
-        return "\nrt_find() {\n"
+        return "\ntool_index_route() { N=\"$1\"; [ -s \"$TOOLS/tool-index.tsv\" ] || return 1; awk -F '\\t' -v n=\"$1\" 'tolower($1)==tolower(n) { print $4; exit }' \"$TOOLS/tool-index.tsv\" 2>/dev/null; }\n"
+                + "tool_shared_jar() {\n"
+                + "  N=\"$1\"; P=$(tool_index_route \"$N\"); case \"$P\" in *.jar) [ -f \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
+                + "  for J in \"$TOOLS\"/lib/\"$N\"-*.jar \"$TOOLS\"/shared/\"$N\"/*/*/*.jar \"$TOOLS\"/shared/\"$N\"/*/*/lib/*.jar; do [ -f \"$J\" ] && { printf '%s\\n' \"$J\"; return 0; }; done; return 1\n"
+                + "}\n"
+                + "jadx_jar() { tool_shared_jar jadx; }\n"
+                + "rt_find() {\n"
                 + "  N=\"$1\"\n"
                 + "  P=$(command -v \"$N\" 2>/dev/null)\n"
                 + "  case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
@@ -53,6 +60,7 @@ public final class ToolWorkspace {
                 + "  N=\"$1\"; [ \"$N\" = python ] && N=python3\n"
                 + "  case \"$N\" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES=\"$N\" ;; esac\n"
                 + "  [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ] && { printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; }\n"
+                + "  P=$(tool_index_route \"$N\"); case \"$P\" in /*) { [ -x \"$P\" ] || [ -f \"$P\" ]; } && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
                 + "  for A in $CANDIDATES; do\n"
                 + "    for F in \"$TOOLS/bin/$A\" \"$TOOLS/shared/\"*/*/*/\"$A\" \"$TERMUX_BIN/$A\" /system/bin/\"$A\" /system/xbin/\"$A\" /vendor/bin/\"$A\"; do\n"
                 + "      [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n"
@@ -61,6 +69,41 @@ public final class ToolWorkspace {
                 + "    case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
                 + "  done\n"
                 + "  rt_find \"$N\"\n"
+                + "}\n"
+                + "agent_tool_resolve() {\n"
+                + "  N=\"$1\"; [ -n \"$N\" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }; P=$(agent_tool_find \"$N\")\n"
+                + "  if [ -n \"$P\" ]; then case \"$P\" in *.jar) echo \"tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N\" ;; *) echo \"tool=$N kind=executable path=$P invoke=$P\" ;; esac; return 0; fi\n"
+                + "  echo \"tool=$N missing; inspect agent_tool_list once, then acquire one compatible source into $TOOLS/shared\"; return 127\n"
+                + "}\n"
+                + "agent_tool_known_source() {\n"
+                + "  N=\"$1\"; V=\"$2\"; case \"$N\" in\n"
+                + "    jadx) echo \"https://github.com/skylot/jadx/releases/download/v${V:-1.5.1}/jadx-${V:-1.5.1}.zip\" ;;\n"
+                + "    smali) echo \"https://repo1.maven.org/maven2/org/smali/smali/${V:-2.5.2}/smali-${V:-2.5.2}.jar\" ;;\n"
+                + "    baksmali) echo \"https://repo1.maven.org/maven2/org/smali/baksmali/${V:-2.5.2}/baksmali-${V:-2.5.2}.jar\" ;;\n"
+                + "    apktool) echo \"https://github.com/iBotPeaches/Apktool/releases/download/v${V:-2.9.3}/apktool_${V:-2.9.3}.jar\" ;;\n"
+                + "    uber-apk-signer) echo \"https://github.com/patrickfav/uber-apk-signer/releases/download/v${V:-1.3.0}/uber-apk-signer-${V:-1.3.0}.jar\" ;;\n"
+                + "    *) return 1 ;;\n"
+                + "  esac\n"
+                + "}\n"
+                + "agent_tool_acquire_known() {\n"
+                + "  N=\"$1\"; V=\"${2:-}\"; ABI=\"${3:-$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)}\"; agent_tool_part \"$N\" || return $?; if [ -z \"$V\" ]; then case \"$N\" in jadx) V=1.5.1 ;; smali|baksmali) V=2.5.2 ;; apktool) V=2.9.3 ;; uber-apk-signer) V=1.3.0 ;; *) V=1.0.0 ;; esac; fi; agent_tool_part \"$V\" && agent_tool_part \"$ABI\" || return $?\n"
+                + "  P=$(agent_tool_find \"$N\" 2>/dev/null); case \"$P\" in /*) echo \"cached_route=$P\"; return 0 ;; esac\n"
+                + "  URL=$(agent_tool_known_source \"$N\" \"$V\") || { echo \"no curated source for $N; use agent_tool_acquire with an official URL\" >&2; return 2; }; F=${URL##*/}; D=$(agent_tool_shared \"$N\" \"$V\" \"$ABI\") || return $?; agent_tool_acquire \"$N\" \"$V\" \"$ABI\" \"$URL\" \"$F\" || return $?; IN=\"$D/_downloads/$F\"\n"
+                + "  case \"$F\" in *.jar) OUT=\"$D/$F\"; cp \"$IN\" \"$OUT\" && chmod 600 \"$OUT\" && agent_tool_register_shared \"$N\" \"$V\" \"$ABI\" \"$OUT\" java-jar ;; *.zip) unzip -oq \"$IN\" -d \"$D\"; J=$(find \"$D\" -type f -name '*.jar' | head -1); [ -f \"$J\" ] && agent_tool_register_shared \"$N\" \"$V\" \"$ABI\" \"$J\" java-jar ;; *) echo \"downloaded archive needs manual install: $IN\"; return 2 ;; esac\n"
+                + "}\n"
+                + "agent_tool_exec() {\n"
+                + "  N=\"$1\"; shift; P=$(agent_tool_find \"$N\") || { echo \"$N: unavailable; run agent_tool_resolve $N\" >&2; return 127; }; case \"$P\" in *.jar) J=\"$(rt_java)\"; [ -x \"$J\" ] || { echo 'java runtime unavailable for archive tool' >&2; return 127; }; mkdir -p \"$WD/tmp\"; LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -jar \"$P\" \"$@\" ;; *) \"$P\" \"$@\" ;; esac\n"
+                + "}\n"
+                + "jadx() { agent_tool_exec jadx \"$@\"; }\n"
+                + "apktool() { agent_tool_exec apktool \"$@\"; }\n"
+                + "smali() { agent_tool_exec smali \"$@\"; }\n"
+                + "baksmali() { agent_tool_exec baksmali \"$@\"; }\n"
+                + "apksigner() { agent_tool_exec apksigner \"$@\"; }\n"
+                + "zipalign() { agent_tool_exec zipalign \"$@\"; }\n"
+                + "agent_tool_register_shared() {\n"
+                + "  [ \"$#\" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }; agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" && agent_tool_part \"$5\" || return $?\n"
+                + "  case \"$4\" in *.jar) [ -f \"$4\" ] || { echo 'tool register: JAR not found' >&2; return 1; } ;; *) [ -x \"$4\" ] || { echo 'tool register: executable test failed' >&2; return 1; } ;; esac\n"
+                + "  printf '%s\\t%s\\t%s\\t%s\\t%s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/tool-index.tsv\"; printf '%s | %s | %s | %s | %s\\n' \"$1\" \"$2\" \"$3\" \"$4\" \"$5\" >> \"$TOOLS/agent-tools.md\"\n"
                 + "}\n";
     }
 

@@ -153,7 +153,14 @@ if ($LASTEXITCODE -ne 0) { Die "javac failed" }
 
 Say "[2/6] dexing (d8)"
 $classes = (Get-ChildItem (Join-Path $Build "classes") -Recurse -Filter *.class).FullName
-& $Java -cp $d8Jar com.android.tools.r8.D8 --release --min-api 26 --lib $AJar --output (Join-Path $Build "dex") @classes
+# Windows has a command-line length limit. The complete class list can exceed it as the app
+# grows, so let the Java launcher expand an argument file instead of passing every class path
+# through CreateProcess.
+$d8ArgsFile = Join-Path $Build "d8.args"
+$d8Args = @("-cp", $d8Jar, "com.android.tools.r8.D8", "--release", "--min-api", "26",
+  "--lib", $AJar, "--output", (Join-Path $Build "dex")) + $classes
+[IO.File]::WriteAllLines($d8ArgsFile, [string[]]$d8Args, [Text.UTF8Encoding]::new($false))
+& $Java "@$d8ArgsFile"
 if ($LASTEXITCODE -ne 0) { Die "d8 failed" }
 
 Say "[3/6] aapt2 compile + link"

@@ -11,6 +11,8 @@ final class ToolPolicy {
     private static final Pattern MISSING_EXECUTABLE = Pattern.compile(
             "(?im)(?:^|\\s)(?:sh:\\s*)?([A-Za-z][A-Za-z0-9._+-]{0,80}):\\s*"
                     + "(?:not found|inaccessible or not found|command not found)");
+    private static final Pattern MISSING_PATH = Pattern.compile(
+            "(?im)(?:^|\\s)(/[^\\s:]+):\\s*(?:not found|no such file or directory|inaccessible or not found)");
 
     private ToolPolicy() { }
 
@@ -36,9 +38,19 @@ final class ToolPolicy {
     static String unavailableExecutable(String output) {
         if (output == null || output.isEmpty()) return "";
         Matcher matcher = MISSING_EXECUTABLE.matcher(output);
-        if (!matcher.find()) return "";
-        String name = matcher.group(1).toLowerCase(Locale.ENGLISH);
+        String name;
+        if (matcher.find()) {
+            name = matcher.group(1).toLowerCase(Locale.ENGLISH);
+        } else {
+            Matcher path = MISSING_PATH.matcher(output);
+            if (!path.find()) return "";
+            String value = path.group(1);
+            int slash = value.lastIndexOf('/');
+            name = slash >= 0 ? value.substring(slash + 1).toLowerCase(Locale.ENGLISH) : value.toLowerCase(Locale.ENGLISH);
+            if (name.endsWith(".sh")) name = name.substring(0, name.length() - 3);
+        }
         if ("file".equals(name) || "directory".equals(name) || "command".equals(name)) return "";
+        if (name.contains("/")) return "";
         return name;
     }
 

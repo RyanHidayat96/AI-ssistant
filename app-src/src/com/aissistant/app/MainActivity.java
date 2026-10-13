@@ -5835,15 +5835,16 @@ public class MainActivity extends Activity {
             h.append("\n");
         }
         if (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]")) {
-            h.append("- a tool path is unavailable. This does not prove the task or hardware is impossible. First inspect the exact capability: built-ins, installed PATH, $TOOLS inventory, compatible ABI, and execution context. If a compatible tool is absent, acquire/setup it in $TOOLS or the matching user-space, run a harmless version/test, then resume. Ask the user only if compatible acquisition is proven to need an external requirement.\n");
+            h.append("- a tool path is unavailable. This does not prove the task or hardware is impossible. Resolve the named capability once with `agent_tool_resolve <name>`; it checks installed routes and registered JARs and prints the correct launcher. If absent, inspect `agent_tool_list` once, acquire/setup one compatible tool in $TOOLS, run a harmless version/test, then resume. Do not repeat equivalent listings or execute a guessed bin/ path. Ask the user only if compatible acquisition is proven to need an external requirement.\n");
             if (cmd != null && cmd.toLowerCase(Locale.US).matches("(?s).*\\bjadx\\b.*")) {
                 h.append("- JADX: never assume a version path. Resolve the jar at run time with `jadx_jar` (checks $TOOLS/lib and $TOOLS/shared/jadx/*/*/lib), then `java -jar \"$(jadx_jar)\" <args>`; the java wrapper redirects it to the tested CLI entry point with compatible libraries and temp directory.\n");
             }
         }
         if (!missingTool.isEmpty()) {
-            h.append("- `").append(missingTool).append("` did not resolve. Run `agent_tool_find ")
-                    .append(missingTool).append("` once. If absent, inspect `agent_tool_list`; acquire a compatible "
-                            + "version into $TOOLS/shared, verify a harmless command, and register its executable for later sessions. "
+            h.append("- `").append(missingTool).append("` did not resolve. Run `agent_tool_resolve ")
+                    .append(missingTool).append("` once. If it reports a JAR, invoke it through `agent_tool_exec `")
+                    .append(missingTool).append("` or its wrapper; if absent, inspect `agent_tool_list` once, acquire a compatible "
+                            + "version into $TOOLS/shared, verify a harmless command, and register its executable or JAR for later sessions. "
                             + "Do not guess an absolute tool path or re-download a cached version.\n");
         }
         if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
