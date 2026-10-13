@@ -1223,8 +1223,18 @@ public final class AgentReliabilityTest {
                         && agents.contains("Never end a run at \"I do not have tool X\"")
                         && agents.contains("search_reference"),
                 "the operating contract routes a missing capability to search + official source + self-setup");
+        check(agents.contains("never a bare `curl`/`wget`")
+                        && agents.contains("run `agent_tool_find <name>` once - it reports an unregistered artifact"),
+                "the contract forbids hand-rolled downloads and points at the unregistered-artifact route");
         check(!agents.contains("not web search"),
                 "the old 'this is not a web search' limitation is gone from the contract");
+
+        // 4. a hand-downloaded artifact is still discoverable instead of invisible
+        check(workspace.contains("unregistered_artifact=")
+                        && workspace.matches("(?s).*agent_tool_find.*unregistered_artifact.*rt_find.*"),
+                "agent_tool_find reports an on-disk artifact that was never registered");
+        check(workspace.contains("next step is a single setup call, not a manual download"),
+                "a missing tool resolves to the setup call, not an open-ended acquisition instruction");
 
         // 4. the guide a stuck run loads carries the same loop
         String guide = AgentSkills.read("tool-recovery");
