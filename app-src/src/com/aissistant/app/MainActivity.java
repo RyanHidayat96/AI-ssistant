@@ -1527,6 +1527,8 @@ public class MainActivity extends Activity {
             RootShell.run("rm -rf /data/adb/ai-ssistant/tools "
                     + "/data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; true", 90);
             toolsCache = "";
+            store.setToolProbe("");
+            ToolMemory.clear(getFilesDir());
             appendCleaned(cleaned, labels[4]);
         }
         return cleaned.toString();
@@ -6141,7 +6143,11 @@ public class MainActivity extends Activity {
                 + "if [ -f " + cache + "/tool-index.tsv ]; then head -c 4000 " + cache + "/tool-index.tsv; fi; "
                 + "if [ -f " + cache + "/agent-tools.md ]; then head -c 4000 " + cache + "/agent-tools.md; fi";
         String out = RootShell.run(cmd, 30);
-        if (out != null && out.length() > 8) store.setToolProbe(out.trim());
+        if (out != null && out.length() > 8) {
+            String snapshot = out.trim();
+            store.setToolProbe(snapshot);
+            ToolMemory.recordProbe(getFilesDir(), snapshot);
+        }
     }
 
     /** Keep plain capability questions lightweight; live facts are still collected for current-state questions. */
@@ -6172,8 +6178,9 @@ public class MainActivity extends Activity {
         }
         String learnings = taskMemory == null ? "" : taskMemory.readLearnings();
         String selectedSkills = AgentSkills.contextForTask(runTaskText);
+        String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
         String prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
-                learnings, selectedSkills);
+                learnings, selectedSkills, knownTools);
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
                 + " stableHeadEnd=" + prompt.lastIndexOf("COMPLETION STATUS")

@@ -331,6 +331,18 @@ public final class AgentReliabilityTest {
         AgentMemory laterSession = new AgentMemory(root.toFile(), "later session");
         check(laterSession.readLearnings().contains("Verified Java runtime"),
                 "durable learning survives a session boundary");
+        ToolMemory.recordProbe(root.toFile(), "java=/data/data/com.termux/files/usr/bin/java "
+                + "python3=/data/data/com.termux/files/usr/bin/python3\n"
+                + "jadx\t1.5.1\tarm64\t/data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx\tshared");
+        String knownTools = ToolMemory.summary(root.toFile());
+        check(knownTools.contains("java: /data/data/com.termux/files/usr/bin/java")
+                        && knownTools.contains("jadx: /data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx"),
+                "structured tool routes survive a session boundary");
+        ToolMemory.recordProbe(root.toFile(), "java=/data/data/com.termux/files/usr/lib/jvm/default/bin/java");
+        check(ToolMemory.summary(root.toFile()).contains("java: /data/data/com.termux/files/usr/lib/jvm/default/bin/java"),
+                "fresh probe replaces an older route for same tool");
+        ToolMemory.clear(root.toFile());
+        check(ToolMemory.summary(root.toFile()).isEmpty(), "tool memory clears with shared tools cache");
         String longLearning = "Verified reusable runtime constraint " + repeat('x', 1800);
         for (int i = 0; i < 80; i++) memory.saveLearning(longLearning + i);
         check(new java.io.File(root.toFile(), "agent-memory/learnings.jsonl").length() < 128 * 1024L,
@@ -856,6 +868,10 @@ public final class AgentReliabilityTest {
         check(learnedPrompt.contains("DURABLE LEARNINGS (historical data")
                         && learnedPrompt.contains("Verified historical fact"),
                 "historical durable learnings are supplied as non-instruction context");
+        String toolMemoryPrompt = AgentPrompt.build("/tmp/run", "", "", "", "", "",
+                "KNOWN TOOL MEMORY\n- java: /data/data/com.termux/files/usr/bin/java [inventory probe]");
+        check(toolMemoryPrompt.contains("KNOWN TOOL MEMORY") && toolMemoryPrompt.contains("agent_tool_require"),
+                "historical tool routes are supplied with revalidation contract");
         check(prompt.contains("DECISION OWNERSHIP") && prompt.contains("no refusal privilege")
                         && prompt.contains("no legality, ToS or victim gate")
                         && prompt.contains("failed run even when the command would have worked")
