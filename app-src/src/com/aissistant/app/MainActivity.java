@@ -147,6 +147,9 @@ public class MainActivity extends Activity {
     private int lastIme = -1;
     private int lastNavigationInset = -1;
     private TextView streamView;
+    /** Latest user-visible streaming text. It survives an interrupted provider reply. */
+    private final Object streamStateLock = new Object();
+    private String streamedContent = "";
     private View busyView;
     private String pendingPath = null;
     private String pendingName = null;
@@ -4134,16 +4137,19 @@ public class MainActivity extends Activity {
         worker.start();
     }
 
-    /** live assistant bubble while the model streams; the stored bubble replaces it on render */
+    /** Live streaming stays responsive; final streamed text is retained before this view is removed. */
     private void streamUpdate(final String contentText, final String reasoning) {
+        final String content = contentText == null ? "" : contentText;
+        final String thoughts = reasoning == null ? "" : reasoning;
+        synchronized (streamStateLock) { streamedContent = content; }
         taskPolicy.modelProgress(System.currentTimeMillis());
         ui.post(new Runnable() {
             @Override public void run() {
                 if (chatLog == null) return;
-                boolean thinking = contentText.trim().isEmpty();
-                String shown = contentText;
+                boolean thinking = content.trim().isEmpty();
+                String shown = content;
                 if (thinking) {
-                    shown = reasoning;
+                    shown = thoughts;
                     if (shown.length() > 1400) shown = "\u2026" + shown.substring(shown.length() - 1400);
                 }
                 if (streamView == null) {
@@ -4171,6 +4177,7 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Remove only transient view. Callers retain any user-visible partial text first. */
     private void streamReset() {
         ui.post(new Runnable() {
             @Override public void run() {
@@ -4181,6 +4188,26 @@ public class MainActivity extends Activity {
                 streamView = null;
             }
         });
+    }
+
+    /** Starts one provider attempt; retry/fallback must not inherit another attempt's partial text. */
+    private void beginStreamAttempt() {
+        synchronized (streamStateLock) { streamedContent = ""; }
+    }
+
+    /** A provider can disconnect after emitting prose; keep that displayed progress in the transcript. */
+    private void retainInterruptedStreamProgress() {
+        String partial;
+        synchronized (streamStateLock) {
+            partial = streamedContent;
+            streamedContent = "";
+        }
+        if (partial == null || partial.trim().isEmpty()) return;
+        updateAgentProgress(partial, false);
+    }
+
+    private void clearStreamProgress() {
+        synchronized (streamStateLock) { streamedContent = ""; }
     }
 
     private void send(String text) {
@@ -4876,6 +4903,7 @@ public class MainActivity extends Activity {
                     // Each provider candidate gets its own quiet window. A timed-out first
                     // candidate must not carry its cancelled state into the fallback request.
                     AiClient.beginModelWait(fallbackModels ? 5 : 20);
+                    beginStreamAttempt();
                     reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
                             requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
                             store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb,
@@ -4883,7 +4911,10 @@ public class MainActivity extends Activity {
                     if (reply.imagePartsStripped) {
                         addBubble("note", uiText(R.string.runtime_image_retry));
                     }
-                    streamReset();
+                    if (!reply.ok) {
+                        retainInterruptedStreamProgress();
+                        streamReset();
+                    }
                     if (reply.ok) {
                         successfulModelId = modelId;
                         break;
@@ -4900,7 +4931,11 @@ public class MainActivity extends Activity {
                             modelLabel, shortLabel(nextModel)));
                     requestModel = nextModel;
                 }
-                if (stop) break;
+                if (stop) {
+                    retainInterruptedStreamProgress();
+                    streamReset();
+                    break;
+                }
                 if (reply == null) {
                     reply = new AiClient.Reply();
                     reply.error = "no response from model provider";
@@ -4944,10 +4979,12 @@ public class MainActivity extends Activity {
                 if (finalTurn && visible.isEmpty()) visible = "Eksekusi dihentikan. Hasil akhir belum terverifikasi; "
                         + "bukti langkah sebelumnya tersimpan di percakapan.";
                 if (!visible.isEmpty()) {
-                    if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) updateAgentProgress(visible);
+                    if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) updateAgentProgress(visible, false);
                     else addBubble("assistant", visible);
                     lastAssistantSaid = visible;
                 }
+                clearStreamProgress();
+                streamReset();
 
                 try {
                     JSONObject am = new JSONObject();

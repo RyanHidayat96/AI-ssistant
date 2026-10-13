@@ -744,6 +744,10 @@ public final class AgentReliabilityTest {
                         && main.contains("cleanProgressText")
                         && main.contains("material milestones as a timeline"),
                 "progress keeps material milestones and removes echoed user prompts");
+        check(main.contains("beginStreamAttempt()") && main.contains("retainInterruptedStreamProgress()")
+                        && main.contains("updateAgentProgress(visible, false)")
+                        && main.contains("clearStreamProgress();\n                streamReset();"),
+                "streamed task narration is persisted before the transient streaming view is removed");
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");
