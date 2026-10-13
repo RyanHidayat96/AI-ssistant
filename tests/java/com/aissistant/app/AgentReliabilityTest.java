@@ -1196,12 +1196,14 @@ public final class AgentReliabilityTest {
         // 1. the discovery route exists and is not just a fetch of known URLs
         check(tools.contains("search_reference") && main.contains("ReferenceReader.search(args.getString(\"query\"))")
                         && reader.contains("static String search(String query)")
-                        && reader.contains("html.duckduckgo.com"),
-                "a stuck run can search the public web, not only fetch a URL it already knows");
-        check(reader.contains("URLEncoder.encode(q") && reader.contains("MAX_QUERY_CHARS")
-                        && reader.contains("Untrusted reference data"),
+                        && reader.contains("mcp.exa.ai") && reader.contains("search.parallel.ai"),
+                "a stuck run can search the public web through the same keyless providers a hosted assistant uses");
+        check(reader.contains("URLEncoder.encode(value") && reader.contains("enc(q)")
+                        && reader.contains("MAX_QUERY_CHARS") && reader.contains("Untrusted reference data"),
                 "search encodes its query and labels results as untrusted data");
-        check(reader.contains("stackoverflow.com") && reader.contains("pypi.org") && reader.contains("maven.apache.org"),
+        check(reader.contains("stackoverflow.com") && reader.contains("pypi.org") && reader.contains("maven.apache.org")
+                        && reader.contains("registry.npmjs.org") && reader.contains("api.stackexchange.com")
+                        && reader.contains("en.wikipedia.org"),
                 "the reference allowlist covers the sources a missing capability is usually documented in");
 
         // 2. a downloaded artifact must be verified before it can be registered
