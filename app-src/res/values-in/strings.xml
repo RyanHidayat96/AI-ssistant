@@ -307,6 +307,19 @@
     <string name="chat_model_disabled_suffix"> · nonaktif</string>
     <string name="chat_usage_suffix"> · %1$s</string>
     <string name="chat_working_progress">Bekerja · langkah %1$d%2$s</string>
+    <string name="chat_progress_observe_target">Memeriksa kondisi target saat ini</string>
+    <string name="chat_progress_operate_target">Mengoperasikan target, lalu memeriksa hasil</string>
+    <string name="chat_progress_reference">Memeriksa referensi untuk langkah berikutnya</string>
+    <string name="chat_progress_guidance">Memuat panduan tugas</string>
+    <string name="chat_progress_record_evidence">Mencatat fakta yang terverifikasi</string>
+    <string name="chat_progress_toolchain">Menyiapkan tool yang diperlukan</string>
+    <string name="chat_progress_observe">Memeriksa kondisi saat ini</string>
+    <string name="chat_progress_inspect">Memeriksa bukti yang relevan</string>
+    <string name="chat_progress_operate">Mengoperasikan target, lalu memeriksa hasil</string>
+    <string name="chat_progress_prepare">Menyiapkan pekerjaan</string>
+    <string name="chat_progress_change">Menerapkan perubahan yang diminta</string>
+    <string name="chat_progress_verify">Memverifikasi hasil</string>
+    <string name="chat_progress_focused_step">Menjalankan langkah terfokus</string>
     <string name="chat_thinking_suffix"> · berpikir: %1$d</string>
     <string name="mention_search_hint">Cari app terinstal…</string>    <string name="settings_thinking_section">PENALARAN - OTOMATIS PILIH PER TUGAS</string>
     <string name="menu_clear_chat">Bersihkan chat ini</string>

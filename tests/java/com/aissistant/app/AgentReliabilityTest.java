@@ -666,6 +666,13 @@ public final class AgentReliabilityTest {
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
                 "tool calls have a shared progress seam");
+        check(!main.contains("progressTaskSubject()") && main.contains("chat_progress_inspect"),
+                "generated progress uses compact phase text instead of repeating the user prompt");
+        TaskRunPolicy progress = TaskRunPolicy.forTask("repair the current issue");
+        check(progress.shouldShowToolProgress("repair_inspect|Inspecting relevant evidence", 10_000L)
+                        && !progress.shouldShowToolProgress("repair_evidence|Recording verified facts", 12_000L)
+                        && progress.shouldShowToolProgress("repair_change|Applying requested change", 12_000L),
+                "fast passive tool-phase churn stays hidden while an action phase remains visible");
         check(main.contains("list_evidence") && main.contains("taskMemory.listEvidence")
                         && AgentTools.definitions().toString().contains("compact saved-evidence provenance"),
                 "evidence provenance can be paged before loading a raw historical result");

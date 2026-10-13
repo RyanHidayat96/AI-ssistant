@@ -3686,35 +3686,22 @@ public class MainActivity extends Activity {
     }
 
     private String toolProgressText(String name, String phase) {
-        String task = progressTaskSubject();
-        if ("observe_app".equals(name)) return task + " — baseline: observing current target state; result selects next branch.";
-        if ("act_app".equals(name) || "scroll_app".equals(name)) return task + " — operating target; next state will be checked.";
-        if ("read_reference".equals(name)) return task + " — checking relevant reference before next decision.";
-        if ("read_skill".equals(name) || "list_skills".equals(name)) return task + " — selecting only task-relevant guidance.";
+        // Generated status must not repeat the user's full prompt as if it were an agent reply.
+        if ("observe_app".equals(name)) return uiText(R.string.chat_progress_observe_target);
+        if ("act_app".equals(name) || "scroll_app".equals(name)) return uiText(R.string.chat_progress_operate_target);
+        if ("read_reference".equals(name)) return uiText(R.string.chat_progress_reference);
+        if ("read_skill".equals(name) || "list_skills".equals(name)) return uiText(R.string.chat_progress_guidance);
         if ("read_evidence".equals(name) || "list_evidence".equals(name) || "save_checkpoint".equals(name)
                 || "save_learning".equals(name) || "read_learnings".equals(name))
-            return task + " — recording verified facts for next decision.";
-        if ("toolchain".equals(phase)) return task + " — resolving required capability before use.";
-        if ("observe".equals(phase)) return task + " — baseline: observing current state; result selects next branch.";
-        if ("inspect".equals(phase)) return task + " — inspecting bounded evidence for next decision.";
-        if ("operate".equals(phase)) return task + " — operating target, then checking new state.";
-        if ("transform".equals(phase)) return task + " — preparing bounded work with a completion signal.";
-        if ("change".equals(phase)) return task + " — applying requested change, then checking result.";
-        if ("verify".equals(phase)) return task + " — verifying requested outcome against current evidence.";
-        return task + " — running focused step; result selects next branch.";
-    }
-
-    /** Generated progress must identify the task object without dumping its full chat context. */
-    private String progressTaskSubject() {
-        String task = runTaskText == null ? "" : runTaskText;
-        String lower = task.toLowerCase(Locale.US);
-        String marker = "\nlatest user request:";
-        int latest = lower.lastIndexOf(marker);
-        if (latest >= 0) task = task.substring(latest + marker.length());
-        task = task.replaceAll("\\s+", " ").trim();
-        task = task.replaceFirst("(?i)^(?:task|request|permintaan)\\s*:\\s*", "");
-        if (task.length() > 88) task = task.substring(0, 87).trim() + "…";
-        return task.isEmpty() ? "Task" : task;
+            return uiText(R.string.chat_progress_record_evidence);
+        if ("toolchain".equals(phase)) return uiText(R.string.chat_progress_toolchain);
+        if ("observe".equals(phase)) return uiText(R.string.chat_progress_observe);
+        if ("inspect".equals(phase)) return uiText(R.string.chat_progress_inspect);
+        if ("operate".equals(phase)) return uiText(R.string.chat_progress_operate);
+        if ("transform".equals(phase)) return uiText(R.string.chat_progress_prepare);
+        if ("change".equals(phase)) return uiText(R.string.chat_progress_change);
+        if ("verify".equals(phase)) return uiText(R.string.chat_progress_verify);
+        return uiText(R.string.chat_progress_focused_step);
     }
 
     private void updateToolProgress(String name, JSONObject args) {

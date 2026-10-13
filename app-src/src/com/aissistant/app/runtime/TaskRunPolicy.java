@@ -241,10 +241,20 @@ public final class TaskRunPolicy {
         boolean changed = !phase.equals(lastProgressPhase);
         // Phase changes are useful even if tools run quickly. Same-phase command churn is not.
         if (!changed && lastProgressAt >= 0 && now - lastProgressAt < 45_000) return false;
+        // Consecutive reads can change internal phase without changing what the user needs to
+        // know. Keep one status until an action, verification, or meaningful time gap occurs.
+        if (changed && isPassiveProgressPhase(phase) && lastProgressAt >= 0
+                && now - lastProgressAt < 10_000) return false;
         if (modelProgressThisTurn && !changed) return false;
         lastProgressPhase = phase;
         lastProgressAt = now;
         return true;
+    }
+
+    private static boolean isPassiveProgressPhase(String phase) {
+        String key = phase == null ? "" : phase.toLowerCase(Locale.US);
+        return !(key.contains("_operate") || key.contains("_change")
+                || key.contains("_verify") || key.contains("_transform"));
     }
     public boolean progressDue(long now) { return lastProgressAt < 0 || now - lastProgressAt >= 45000; }
 

@@ -307,6 +307,19 @@
     <string name="chat_model_disabled_suffix"> · disabled</string>
     <string name="chat_usage_suffix"> · %1$s</string>
     <string name="chat_working_progress">Working · step %1$d%2$s</string>
+    <string name="chat_progress_observe_target">Checking current target state</string>
+    <string name="chat_progress_operate_target">Operating target, then checking result</string>
+    <string name="chat_progress_reference">Checking reference needed for next step</string>
+    <string name="chat_progress_guidance">Loading task guidance</string>
+    <string name="chat_progress_record_evidence">Recording verified facts</string>
+    <string name="chat_progress_toolchain">Preparing required tool</string>
+    <string name="chat_progress_observe">Checking current state</string>
+    <string name="chat_progress_inspect">Inspecting relevant evidence</string>
+    <string name="chat_progress_operate">Operating target, then checking result</string>
+    <string name="chat_progress_prepare">Preparing work</string>
+    <string name="chat_progress_change">Applying requested change</string>
+    <string name="chat_progress_verify">Verifying result</string>
+    <string name="chat_progress_focused_step">Running focused step</string>
     <string name="chat_thinking_suffix"> · thinking: %1$d</string>
     <string name="mention_search_hint">Search installed apps…</string>    <string name="settings_thinking_section">THINKING - AUTO PICKS PER TASK</string>
     <string name="menu_clear_chat">Clear this chat</string>
