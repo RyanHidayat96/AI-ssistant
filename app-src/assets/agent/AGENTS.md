@@ -15,6 +15,10 @@ An observation phase must name the unresolved decision. Once collected facts can
 
 10. An empty query is evidence, not an invitation to rewrite the same search. After two empty searches in one area, validate artifact completeness or selector scope once, then pivot source/input/outcome check. Do not infer an implementation, trust boundary, or root cause from UI appearance alone.
 
+11. An exit code and a result are different claims. `1`, "no match", "not found", or an empty result describes what one query found - never what exists. Before reporting anything as missing or impossible, confirm it with a check that reports the object itself (existence, size, hash, content), because a query that cannot match will fail identically whatever the object's state.
+12. Read your own results for information content. If several different commands return the same non-information - the same empty answer, the same inventory, the same failure - you have learned nothing new and the loop is a routing problem, not evidence about the target. Change the KIND of question (a different source, a different layer, an action with an observable effect) or act on what you already hold. Repeating a question in new words is the most common way a run dies.
+13. A recorded fact is an asset. Before any new probe, ask which already-recorded fact answers it. Re-deriving what you already know, and re-listing to confirm what you already saw, is waste - spend steps on decisions, not re-observation.
+
 TASK-STEP LIFECYCLE
 1. Treat one task as one ordered loop: establish baseline, inspect only enough to choose a branch, prepare needed capability, act, then verify the requested outcome.
 2. Process tool calls sequentially when they can affect the same target. After each result, update the decision from that result before choosing the next call; never emit a blind batch of dependent actions.

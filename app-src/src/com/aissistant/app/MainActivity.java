@@ -5304,6 +5304,12 @@ public class MainActivity extends Activity {
             addBubble("tool", emptyEvidence);
             return emptyEvidence;
         }
+        String reAsk = runGuard.reAskRedirect(cmd);
+        if (!reAsk.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", reAsk);
+            return reAsk;
+        }
         String backgroundPoll = runGuard.backgroundJobPollRedirect(cmd);
         if (!backgroundPoll.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);

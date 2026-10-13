@@ -527,11 +527,33 @@ public final class AgentReliabilityTest {
         check(guard.reportOnly(), "unchanged action/result eventually stops the run");
         guard.reset();
         for (int i = 0; i < 3; i++) note = guard.observe("read_evidence {\"id\":\"e-1-1.txt\"}", "historical");
-        check(note.contains("historical evidence"), "repeated historical evidence gets a pivot nudge");
+        check(note.contains("RUNTIME PIVOT") || note.contains("RUNTIME RE-ASKED"),
+                "repeated historical evidence gets a pivot nudge");
         check(!guard.reportOnly(), "historical evidence read does not automatically stop a run");
         guard.reset();
         for (int i = 0; i < 20; i++) guard.observe("inspect artifact " + i, "new fact " + i);
         check(!guard.reportOnly(), "different observations remain available; guard does not prescribe a patch");
+        guard.reset();
+        // Repeated non-information from differently worded checks: the same question re-asked must be
+        // detected even though every command text is unique.
+        String[] noMatchChecks = {"grep -n 'isVip' VipManager.java", "grep -nE 'isVipUser|vipLevel' VipManager.java",
+                "find . -iname '*VipManager*'", "ls -la vip_out", "ls -la", "find vip_out -type f"};
+        for (String check : noMatchChecks) note = guard.observe(check, "[exit 1]");
+        check(note.contains("RE-ASKED") || guard.reportOnly(),
+                "a search with no match must not be read as an absent file");
+        check(!guard.reAskRedirect("test -f VipManager.java && wc -l VipManager.java").contains("REASK_BLOCKED"),
+                "an existence/size check is always allowed as the way out");
+        check(guard.reAskRedirect("ls -la vip_out").contains("REASK_BLOCKED"),
+                "another listing is blocked once the run is re-asking");
+        guard.reset();
+        String inventory = "VipManager.java\nVipManager$1.java\nVipManager$2.java";
+        boolean inventoryDetected = false;
+        for (String check : new String[]{"ls vip_out", "find . -name 'Vip*'", "ls -la vip_out/", "find . | grep Vip"}) {
+            note = guard.observe(check, inventory);
+            if (note.contains("RE-ASKED")) inventoryDetected = true;
+        }
+        check(inventoryDetected,
+                "the same inventory from different commands counts as one repeated answer");
         guard.reset();
         guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 0);
         guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 45_000);

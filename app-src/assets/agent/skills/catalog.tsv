@@ -73,4 +73,4 @@ monetization-and-accounts	Create and scale accounts, promotions, referrals, bala
 risk-and-rollback	Bound irreversible work with a named risk and a proven rollback.	rollback|restore|backup|revert|undo|risk|irreversible|snapshot|blast radius|kembalikan|pulihkan
 domain-playbooks	Route a whole problem domain to the right operating guide set.	playbook|which guide|domain|scenario|use case|alur kerja|panduan|end to end
 tracking-and-location	Locate people, devices, numbers, and assets: GPS, cell/Wi-Fi, EXIF, IP, and account routes.	locate|location|lokasi|lacak|track|tracking|gps|find my device|find phone|nomor hp|phone number|where is|keberadaan|geo|geolocation|ip address location|exif gps|cell tower|posisi|jejak posisi|temukan hp
-
+evidence-discipline	Keep claims tied to what a check can actually show: exit codes vs existence, repeated non-information, reusing recorded facts.	exit code|no match|not found|empty result|missing file|does not exist|absent|already checked|re-check|same result|no progress|verified|evidence|claim|proof|tidak ada|tidak ditemukan|kosong|sudah dicek|ulang cek

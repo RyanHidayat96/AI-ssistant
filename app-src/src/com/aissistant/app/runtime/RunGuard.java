@@ -48,6 +48,23 @@ public final class RunGuard {
     private int emptySearches;
     private boolean emptySearchGate;
     private int emptyEvidencePivots;
+    /**
+     * The same INFORMATION can come back from differently worded checks. Counting per command
+     * misses that, so the result itself (normalized) is counted across the whole run. Kept apart
+     * from {@link #latest} on purpose: this answers "did I learn anything new?", not "did I repeat
+     * a command?". Any run of this kind is a routing problem, never proof about the target.
+     */
+    private final Map<String, Integer> resultCounts = new LinkedHashMap<String, Integer>() {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Integer> entry) { return size() > 128; }
+    };
+    /** Below this many characters a result is treated as an acknowledgement, not information. */
+    private static final int SIGNATURE_MIN_CHARS = 12;
+    /** No-information results needed before the run is told it is re-asking the same question. */
+    private static final int RESULT_REPEAT_NUDGE = 3;
+    /** …and before the run is stopped with a report instead of more variants. */
+    private static final int RESULT_REPEAT_STOP = 6;
+    /** Set while the run is re-asking; blocks another query of the same kind before it executes. */
+    private boolean reAskGate;
 
     public void reset() {
         latest.clear();
@@ -68,6 +85,8 @@ public final class RunGuard {
         emptySearches = 0;
         emptySearchGate = false;
         emptyEvidencePivots = 0;
+        resultCounts.clear();
+        reAskGate = false;
     }
 
     public boolean reportOnly() { return exhausted; }
@@ -99,6 +118,7 @@ public final class RunGuard {
         String triage = capabilityTriage(prior == null ? failureFamily(result) : null);
         String stalledJob = observeHeavyJobProgress(result, nowMs);
         String emptyEvidence = observeEmptySearch(key, result);
+        String repeatedEvidence = observeRepeatedInformation(result);
 
         // ---- Karpathy goal + scope checks -------------------------------------------------
         boolean verifies = verifiesOutcome(key);
@@ -130,6 +150,7 @@ public final class RunGuard {
                     + "verified results, uncertainty, and one specific resume step. The budget is not proof task is impossible.]";
         }
         if (!stalledJob.isEmpty()) return triage + "\n" + stalledJob;
+        if (!repeatedEvidence.isEmpty()) return triage + "\n" + repeatedEvidence;
         if (!emptyEvidence.isEmpty()) return triage + "\n" + emptyEvidence;
         if (repeatedEvidenceRead == 2) {
             return triage + "\n[RUNTIME PIVOT: the same historical evidence was retrieved repeatedly. Use the recorded fact now; "
@@ -271,6 +292,121 @@ public final class RunGuard {
         String low = normalize(action);
         return low.matches("(?s).*\\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump)\\b.*");
     }
+
+    /**
+     * Counts the same INFORMATION arriving from differently worded checks.
+     *
+     * Why this exists: a run can ask the same question six different ways and learn nothing, while
+     * the per-command repeat counter never fires because every command text is unique. The trigger is
+     * the result's own fingerprint, not the command's. A result that carries new content is a normal
+     * observation and clears nothing; a result that is empty, an acknowledgement, or a bare failure
+     * marker is "no information", and re-asking can never turn it into evidence.
+     */
+    private String observeRepeatedInformation(String output) {
+        String result = output == null ? "" : output;
+        String signature = noInformationSignature(result);
+        if (signature.isEmpty()) return "";
+        Integer prior = resultCounts.get(signature);
+        int count = prior == null ? 1 : prior + 1;
+        resultCounts.put(signature, count);
+        reAskGate = count >= RESULT_REPEAT_NUDGE;
+        if (count == RESULT_REPEAT_NUDGE) {
+            return "[RUNTIME RE-ASKED: " + count + " consecutive checks returned the same non-information "
+                    + "(" + signature + "). Different wording of the same question is not new evidence. Name the exact "
+                    + "fact you still lack, then choose a check that can produce a DIFFERENT KIND of answer, or act on "
+                    + "what you already have. Never conclude a file, path, or target is absent from a search that "
+                    + "returned no match - confirm existence with a check that reports the object itself.]";
+        }
+        if (count >= RESULT_REPEAT_STOP) {
+            exhausted = true;
+            return "[RUNTIME RE-ASKED LIMIT: " + count + " consecutive non-informative results. Stop querying. Report "
+                    + "the facts you actually hold, the exact unknown, and the single different route that could resolve "
+                    + "it - a repeated empty answer is not evidence about the target.]";
+        }
+        return "";
+    }
+
+    /**
+     * Blocks another non-informative query before it runs, once the run has already been told it is
+     * re-asking. The check exists because advice alone was ignored: a model that has decided a file is
+     * missing keeps listing for it. Any check that reports the object itself (existence, size, hash)
+     * is still allowed, which is exactly the escape hatch the blocker names.
+     */
+    public String reAskRedirect(String action) {
+        if (!reAskGate || !isNonInformativeQuery(action)) return "";
+        return "[RUNTIME NOT_EXECUTED: REASK_BLOCKED. Recent checks returned the same non-information. Another "
+                + "listing, search, or same-kind probe would repeat it. Either run a check that reports the object "
+                + "itself (existence, size, hash, content) or use the facts you already hold and move to the next "
+                + "phase.]";
+    }
+
+    /** Queries that can only return another inventory: listing, searching, counting a directory. */
+    private static boolean isNonInformativeQuery(String action) {
+        String low = normalize(action);
+        if (low.isEmpty()) return false;
+        if (isEvidenceValidation(low)) return false;   // existence/hash/size checks are the way out
+        if (usesToolInventory(low)) return false;
+        return low.matches("(?s).*\\b(?:ls|find|locate|tree|du|wc|grep|rg|strings|readelf|objdump)\\b.*")
+                || low.matches("(?s).*\\bpm\\s+list\\b.*");
+    }
+
+    private static boolean usesToolInventory(String low) {
+        return low.contains("agent_tool_find") || low.contains("agent_tool_list")
+                || low.contains("tool-index.tsv") || low.contains("command -v") || low.contains("which ");
+    }
+
+    /**
+     * Fingerprint of a result that carries no information, else the content's own fingerprint.
+     *
+     * Length is deliberately NOT the discriminator: two short results with different content are
+     * different information. Only genuinely contentless answers collapse to a marker, bare failures
+     * collapse to their failure family, and inventories (a listing that prints the same names whatever
+     * the query) collapse to a set key. Everything else keys on its own normalized text, so identical
+     * content repeated is counted while new content never is.
+     */
+    private static String noInformationSignature(String output) {
+        String normalized = normalize(output);
+        if (normalized.isEmpty()) return "empty";
+        if (ACK_ONLY.matcher(normalized).matches()) return "ack";
+        if (isBareSearchFailure(normalized)) return "no-match";
+        String family = failureFamily(normalized);
+        if (family != null && normalized.length() < 200) return "fail:" + family;
+        java.util.TreeSet<String> names = new java.util.TreeSet<String>();
+        int named = 0;
+        for (String line : normalized.split("\r?\n")) {
+            String value = line.trim();
+            if (value.isEmpty()) continue;
+            if (++named > 60) return contentKey(normalized);
+            if (!INVENTORY_TOKEN.matcher(value).matches()) return contentKey(normalized);
+            names.add(value);
+        }
+        if (names.isEmpty()) return "empty";
+        // A single short line is content, not an inventory: two different short facts must not collide.
+        if (names.size() < 2) return contentKey(normalized);
+        return "inventory:" + names.size() + ":" + Integer.toHexString(names.toString().hashCode());
+    }
+
+    /** The result's own text, normalized: identical content collides, different content never does. */
+    private static String contentKey(String normalized) {
+        return "text:" + Integer.toHexString(normalized.replaceAll("\\s+", " ").hashCode());
+    }
+
+    /** Acknowledgement-only answers: a status word, a tick, or a bare exit marker. */
+    private static final Pattern ACK_ONLY = Pattern.compile(
+            "(?i)(ok|okay|done|success|succeeded|true|yes|none|siap|berhasil|selesai|sukses"
+            + "|[\\u2713\\u2714\\u2717\\u2718\\u2610.]+|\\[exit \\d+\\]){1,3}");
+
+    /** A search that simply found nothing: "no match", exit 1, or an empty result marker. */
+    private static boolean isBareSearchFailure(String low) {
+        return low.contains("no match") || low.contains("no matches") || low.contains("no such file")
+                || low.contains("not found") || low.contains("no results") || low.contains("nothing found")
+                || low.trim().equals("[exit 1]") || low.contains("[exit 1]\n[exit 1]");
+    }
+
+    /** A bare list of names - not evidence content, just a repeated inventory. */
+    private static final Pattern INVENTORY_TOKEN =
+            Pattern.compile("[\\w.@-]{1,60}(\\.[a-z0-9]{1,8})?(:\\s*\\d+)?");
+
 
     private static boolean isEvidenceValidation(String action) {
         String low = normalize(action);
