@@ -3,6 +3,7 @@ package com.aissistant.app;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
+import com.aissistant.app.runtime.AgentRunCoordinator;
 import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.InvestigationLedger;
@@ -54,6 +55,7 @@ public final class AgentReliabilityTest {
         testRunGuard();
         testRunActivitySummary();
         testRunActivityTracker();
+        testAgentRunCoordinator();
         testTaskStepController();
         testInvestigationLedger();
         testCommandText();
@@ -202,7 +204,7 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 11, "all registered tools exposed");
+        check(tools.length() == 12, "all registered tools exposed");
         JSONObject valid = call("run_shell", "{\"command\":\"id\"}");
         check("id".equals(AgentTools.arguments(valid).getString("command")), "valid shell arguments accepted");
         rejects(call("run_shell", "id"), "non-JSON shell arguments rejected");
@@ -222,6 +224,9 @@ public final class AgentReliabilityTest {
                 "short timed scroll rejected");
         JSONObject evidence = call("read_evidence", "{\"id\":\"e-1-1.txt\",\"offset\":3}");
         check(AgentTools.arguments(evidence).getInt("offset") == 3, "integer evidence offset accepted");
+        JSONObject evidencePage = call("list_evidence", "{\"page\":2}");
+        check(AgentTools.arguments(evidencePage).getInt("page") == 2,
+                "evidence index accepts a bounded page selector");
         JSONObject learning = call("save_learning", "{\"summary\":\"Verified Java runtime requires the Termux library directory on this device.\"}");
         check(AgentTools.arguments(learning).getString("summary").contains("Verified Java runtime"),
                 "durable learning arguments accepted");
@@ -291,8 +296,13 @@ public final class AgentReliabilityTest {
         String id = memory.evidence("inspect", "first\n" + repeat('x', 7000) + "\nlast");
         String page = memory.readEvidence(id, 0);
         check(page.contains("ACTION: inspect") && page.contains("HISTORICAL EVIDENCE"), "evidence round-trip");
+        String index = memory.listEvidence(1);
+        check(index.contains(id) && index.contains("OBSERVATION") && index.contains("run_shell"),
+                "evidence index exposes compact provenance without raw output");
         check(AgentMemory.isEvidenceReadAction("read_evidence {\"id\":\"" + id + "\"}"),
                 "evidence retrieval action recognized");
+        check(AgentMemory.isEvidenceReadAction("list_evidence {\"page\":1}"),
+                "evidence index retrieval is not re-saved as fresh evidence");
         check(!AgentMemory.isEvidenceReadAction("run_shell {\"command\":\"id\"}"),
                 "ordinary action is not evidence retrieval");
         String excerpt = AgentMemory.excerpt("head" + repeat('x', 80) + "tail", 20);
@@ -577,6 +587,25 @@ public final class AgentReliabilityTest {
         check(tracker.finish(bubbles) == null,
                 "reset tracker has no stale task activity");
     }
+
+    private static void testAgentRunCoordinator() {
+        AgentRunCoordinator run = new AgentRunCoordinator();
+        JSONArray bubbles = new JSONArray().put(new JSONObject().put("role", "user"));
+        run.begin(bubbles.length());
+        check(run.active() && run.resume(), "coordinator keeps a logical task active for continuation");
+        TaskStepController steps = run.beginTurn(3);
+        check(steps == run.steps() && steps.stateSummary().contains("model turn 3"),
+                "coordinator owns one task-step controller across turns");
+        bubbles.put(new JSONObject().put("role", "agent_progress"));
+        RunActivityTracker.CompletedActivity done = run.finish(bubbles);
+        check(done != null && done.from == 1 && !run.active(),
+                "coordinator closes the transient range exactly once");
+        check(run.finish(bubbles) == null, "coordinator cannot close one task twice");
+        run.begin(bubbles.length());
+        check(run.steps() != steps, "new task receives fresh lifecycle state");
+        run.reset();
+        check(!run.active(), "reset clears run lifecycle after a branch change");
+    }
     private static void testCommandText() {
         String preview = CommandText.display("export PATH=/runtime/bin; unset LD_PRELOAD; unset LD_LIBRARY_PATH; cd \"$WD\"; echo first\nprintf second");
         check(preview.contains("echo first") && preview.contains("printf second")
@@ -637,6 +666,9 @@ public final class AgentReliabilityTest {
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
                 "tool calls have a shared progress seam");
+        check(main.contains("list_evidence") && main.contains("taskMemory.listEvidence")
+                        && AgentTools.definitions().toString().contains("compact saved-evidence provenance"),
+                "evidence provenance can be paged before loading a raw historical result");
         check(main.contains("liveProgressBubbleIndex") && main.contains("isTemplateOnlyProgress")
                         && main.contains("every meaningful update is appended")
                         && main.contains("final answer stands alone"),

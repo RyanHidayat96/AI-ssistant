@@ -55,6 +55,7 @@ import com.aissistant.app.security.AppLock;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
+import com.aissistant.app.runtime.AgentRunCoordinator;
 import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskStepController;
@@ -228,7 +229,7 @@ public class MainActivity extends Activity {
     private String liveProgressSessionId = "";
 
     /** Bubbles created after the latest user task and before its completion card. */
-    private final RunActivityTracker runActivity = new RunActivityTracker();
+    private final AgentRunCoordinator runCoordinator = new AgentRunCoordinator();
     /** tool runs the user expanded in the transcript: keys are "sessionId:firstBubbleIndex" */
     private final java.util.Set<String> expandedGroups = new java.util.HashSet<>();
     /** Completion cards the user expanded back into their raw progress and tool records. */
@@ -3569,7 +3570,7 @@ public class MainActivity extends Activity {
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         expandedGroups.clear();
         expandedRunActivity.clear();
-        runActivity.reset();
+        runCoordinator.reset();
         renderFrom = Integer.MAX_VALUE;
         renderTo = Integer.MAX_VALUE;
         chatAtBottom = true;
@@ -3623,7 +3624,7 @@ public class MainActivity extends Activity {
 
     /** New task starts immediately after its user bubble, so the prompt and final answer stay visible. */
     private void beginTaskActivity() {
-        runActivity.begin(bubbleCount());
+        runCoordinator.begin(bubbleCount());
         liveProgressBubbleIndex = -1;
         liveProgressSessionId = cur == null ? "" : cur.optString("id", "");
     }
@@ -3642,7 +3643,7 @@ public class MainActivity extends Activity {
     private void finishTaskActivity() {
         RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
-            completed = runActivity.finish(bubblesOf(cur));
+            completed = runCoordinator.finish(bubblesOf(cur));
         }
         if (completed == null) return;
         try {
@@ -3678,7 +3679,7 @@ public class MainActivity extends Activity {
         if ("act_app".equals(name) || "scroll_app".equals(name)) return task + " — operating target; next state will be checked.";
         if ("read_reference".equals(name)) return task + " — checking relevant reference before next decision.";
         if ("read_skill".equals(name) || "list_skills".equals(name)) return task + " — selecting only task-relevant guidance.";
-        if ("read_evidence".equals(name) || "save_checkpoint".equals(name)
+        if ("read_evidence".equals(name) || "list_evidence".equals(name) || "save_checkpoint".equals(name)
                 || "save_learning".equals(name) || "read_learnings".equals(name))
             return task + " — recording verified facts for next decision.";
         if ("toolchain".equals(phase)) return task + " — resolving required capability before use.";
@@ -3916,6 +3917,9 @@ public class MainActivity extends Activity {
     /** run the loop again for a message that was injected while the previous run was finishing */
     private void continueRun() {
         if (busy) return;
+        // A normal continuation retains its original activity span and step controller. If an
+        // interrupted lifecycle was reset externally, recover as a fresh visible span instead.
+        if (!runCoordinator.resume()) beginTaskActivity();
         busy = true;
         stop = false;
         runCounts.clear();
@@ -4031,10 +4035,10 @@ public class MainActivity extends Activity {
         }
         addBubble("user", text);
         clearRuntimeStateForNewTask();
-        beginTaskActivity();
         lastPrompt = text;
         fastPathText = text;      // the hybrid router gets first shot inside the worker
         runTaskText = text;       // kept for the whole run: the guard reads it to tell analysis from action
+        beginTaskActivity();
         try {
             JSONObject um = new JSONObject();
             um.put("role", "user");
@@ -4542,6 +4546,7 @@ public class MainActivity extends Activity {
         if ("save_learning".equals(name)) return taskMemory.saveLearning(args.getString("summary"));
         if ("read_learnings".equals(name)) return taskMemory.readLearnings();
         if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
+        if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
         throw new IllegalArgumentException("Unknown tool");
     }
 
@@ -4575,7 +4580,7 @@ public class MainActivity extends Activity {
             boolean escalate = false;
             int silentTurns = 0;
             final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
-            final TaskStepController taskSteps = new TaskStepController();
+            final TaskStepController taskSteps = runCoordinator.steps();
             final String recoveredRuntimeState = taskMemory.runtimeState();
             // The full raw output is archived. Every new observation is executed fresh.
             for (int step = 1; !stop; step++) {
@@ -4586,7 +4591,7 @@ public class MainActivity extends Activity {
                 }
                 int bubblesBeforeTurn = bubbleCount();
                 taskPolicy.beginTurn();
-                taskSteps.beginTurn(step);
+                runCoordinator.beginTurn(step);
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
                 final boolean finalTurn = reportOnly || loopBroken;
@@ -4799,7 +4804,8 @@ public class MainActivity extends Activity {
                                 JSONObject args = AgentTools.arguments(call);
                                 toolName = call.getJSONObject("function").getString("name");
                                 cmd = "run_shell".equals(toolName) ? args.getString("command") : toolName + " " + args;
-                                if ("read_evidence".equals(toolName) && ++evidenceCallsThisTurn > 4) {
+                                if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
+                                        && ++evidenceCallsThisTurn > 4) {
                                     loopBroken = true;
                                     reportOnly = true;
                                     result = "[EVIDENCE LOOP STOPPED: too many historical-evidence reads in one turn. "

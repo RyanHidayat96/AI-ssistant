@@ -12,7 +12,7 @@ duplicated under `app/`.
 | `com.aissistant.app.data` | local storage contracts, provider/model records, session journal, data migration | Android storage only in concrete stores; repositories depend on interfaces |
 | `com.aissistant.app.security` | local password derivation and verification | Java cryptography only |
 | `AgentDocuments`, `AgentPrompt`, `AgentSkills`, `AgentMemory` | Markdown instruction package, prompt composition, skill routing, durable evidence | plain Java, app assets, and data contracts |
-| `com.aissistant.app.runtime` | command parsing/presentation, agent-run policy, guardrails, transcript activity tracking/summaries | plain Java and data contracts |
+| `com.aissistant.app.runtime` | command parsing/presentation, agent-run coordination, policy, guardrails, and transcript activity tracking | plain Java and data contracts |
 | `AiClient` | provider transport and streaming lifecycle | model request/response types only |
 | com.aissistant.app.execution | shell workspace bootstrap and portable tool resolution | pure Java; execution remains in RootShell |
 | `RootShell`, `AgentA11y`, `AgentTools` | device execution and automation | Android/platform APIs; never views from `MainActivity` |
@@ -51,7 +51,7 @@ The project is intentionally migrated in small behavior-preserving boundaries:
 2. `SessionStore`, `SessionLog`, and `SessionRepository` own session metadata, recovery, journal
    replay, ordering, and persistence.
 3. `runtime/CommandText`, `RunGuard`, `TaskRunPolicy`, `RunActivityTracker`, and `RunActivitySummary` own pure per-run rules and are JVM-tested without Android.
-4. Agent-run lifecycle should move behind an `AgentRunCoordinator`; the activity should observe state rather than create long-running worker threads itself.
+4. `AgentRunCoordinator` owns task activity span plus ordered lifecycle state across continuation. The next extraction moves the worker and provider/tool dispatch behind it so the activity becomes a state observer.
 5. Screen rendering should be extracted by feature only after its controller boundary is covered by a regression test.
 
 Each step must keep the Android build and `tests/run-reliability.ps1` passing.

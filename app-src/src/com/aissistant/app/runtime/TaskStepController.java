@@ -110,7 +110,7 @@ public final class TaskStepController {
         }
         return !("observe_app".equals(name) || "list_skills".equals(name)
                 || "read_skill".equals(name) || "read_reference".equals(name)
-                || "read_evidence".equals(name) || "read_learnings".equals(name)
+                || "read_evidence".equals(name) || "list_evidence".equals(name) || "read_learnings".equals(name)
                 || "save_checkpoint".equals(name) || "save_learning".equals(name));
     }
 

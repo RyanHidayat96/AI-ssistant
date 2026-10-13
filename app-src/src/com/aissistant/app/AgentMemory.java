@@ -16,6 +16,9 @@ import java.util.List;
 
 /** Session-scoped checkpoints and addressable evidence, independent of transcript rendering. */
 final class AgentMemory {
+    private static final int EVIDENCE_PER_PAGE = 8;
+    private static final long MAX_EVIDENCE_INDEX_BYTES = 128 * 1024L;
+    private static final int RETAINED_EVIDENCE_INDEX_ROWS = 512;
     private final File dir;
     private int sequence;
 
@@ -136,14 +139,45 @@ final class AgentMemory {
     String evidence(String action, String output) throws Exception {
         ensureDir();
         String id = "e-" + System.currentTimeMillis() + "-" + (++sequence) + ".txt";
+        String text = output == null ? "" : output;
         Files.write(new File(dir, id).toPath(), ("ACTION: " + action + "\nRESULT:\n"
                 + (output == null ? "" : output)).getBytes(StandardCharsets.UTF_8));
+        // The raw evidence file is authoritative. The compact index is best-effort metadata so
+        // a model can find a prior result without guessing ids or rereading a whole transcript.
+        try { appendEvidenceIndex(id, action, text); } catch (Throwable ignored) { }
         return id;
     }
 
     /** Retrieval output is historical context and must never become another evidence source. */
     static boolean isEvidenceReadAction(String action) {
-        return action != null && action.trim().startsWith("read_evidence");
+        if (action == null) return false;
+        String text = action.trim();
+        return text.startsWith("read_evidence") || text.startsWith("list_evidence");
+    }
+
+    /** Lists compact, addressable provenance records; raw evidence stays out of model context. */
+    String listEvidence(int page) throws Exception {
+        if (page < 1) throw new IllegalArgumentException("Evidence page must be at least 1");
+        ArrayList<JSONObject> rows = evidenceIndexRows();
+        if (rows.isEmpty()) return "No saved evidence for this session.";
+        int pageCount = Math.max(1, (rows.size() + EVIDENCE_PER_PAGE - 1) / EVIDENCE_PER_PAGE);
+        if (page > pageCount) throw new IllegalArgumentException("Evidence page out of range; choose 1 through " + pageCount);
+        int end = rows.size() - (page - 1) * EVIDENCE_PER_PAGE;
+        int start = Math.max(0, end - EVIDENCE_PER_PAGE);
+        StringBuilder out = new StringBuilder("EVIDENCE ").append(rows.size() - end + 1).append('-')
+                .append(rows.size() - start).append(" of ").append(rows.size()).append(" (page ")
+                .append(page).append('/').append(pageCount).append(") newest first:\n");
+        for (int i = end - 1; i >= start; i--) {
+            JSONObject row = rows.get(i);
+            out.append("- ").append(row.optString("id", "unknown"))
+                    .append(" | ").append(row.optString("type", "OBSERVATION"))
+                    .append(" | ").append(row.optString("source", "tool"))
+                    .append(" | ").append(Math.max(0, row.optInt("chars", 0))).append(" chars\n");
+        }
+        if (page < pageCount) out.append("Next page: call list_evidence with {\"page\": ")
+                .append(page + 1).append("}.");
+        else out.append("Read only the evidence id whose omitted content can change the next decision.");
+        return out.toString().trim();
     }
 
     String readEvidence(String id, int offset) throws Exception {
@@ -154,6 +188,56 @@ final class AgentMemory {
         int end = Math.min(text.length(), offset + 6000);
         return "HISTORICAL EVIDENCE " + id + " chars " + offset + ".." + end + " of " + text.length()
                 + "\n" + text.substring(offset, end);
+    }
+
+    private void appendEvidenceIndex(String id, String action, String output) throws Exception {
+        JSONObject row = new JSONObject();
+        row.put("id", id);
+        row.put("t", System.currentTimeMillis());
+        row.put("source", evidenceSource(action));
+        row.put("type", failedEvidence(output) ? "UNKNOWN" : "OBSERVATION");
+        row.put("chars", output == null ? 0 : output.length());
+        File file = new File(dir, "evidence-index.jsonl");
+        try (FileOutputStream stream = new FileOutputStream(file, true)) {
+            stream.write((row.toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            stream.getFD().sync();
+        }
+        trimEvidenceIndex(file);
+    }
+
+    private ArrayList<JSONObject> evidenceIndexRows() {
+        ArrayList<JSONObject> rows = new ArrayList<>();
+        File file = new File(dir, "evidence-index.jsonl");
+        if (!file.isFile()) return rows;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                try {
+                    JSONObject row = new JSONObject(line);
+                    String id = row.optString("id", "");
+                    if (id.matches("e-[0-9]+-[0-9]+\\.txt") && new File(dir, id).isFile()) rows.add(row);
+                } catch (Throwable ignored) { }
+            }
+        } catch (Throwable ignored) { }
+        return rows;
+    }
+
+    private static boolean failedEvidence(String output) {
+        String text = output == null ? "" : output.trim().toLowerCase(java.util.Locale.US);
+        return text.startsWith("[not executed") || text.startsWith("[tool error")
+                || text.startsWith("error:") || text.contains("permission denied")
+                || text.contains("command not found");
+    }
+
+    private static String evidenceSource(String action) {
+        String text = action == null ? "" : action.trim();
+        if (text.isEmpty()) return "tool";
+        int end = text.indexOf(' ');
+        String first = end < 0 ? text : text.substring(0, end);
+        if (first.matches("(?:observe_app|act_app|scroll_app|list_skills|read_skill|read_reference|"
+                + "save_checkpoint|save_learning|read_learnings|read_evidence|list_evidence)")) return first;
+        return "run_shell";
     }
 
     /** Discard task-scoped state when conversation branches before the task. */
@@ -197,6 +281,32 @@ final class AgentMemory {
             for (int i = from; i < rows.size(); i++) {
                 stream.write((rows.get(i) + "\n").getBytes(StandardCharsets.UTF_8));
             }
+            stream.getFD().sync();
+        }
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    private static void trimEvidenceIndex(File file) throws Exception {
+        if (!file.isFile() || file.length() <= MAX_EVIDENCE_INDEX_BYTES) return;
+        ArrayList<String> rows = new ArrayList<>();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                try {
+                    if (new JSONObject(line).optString("id", "").matches("e-[0-9]+-[0-9]+\\.txt")) rows.add(line);
+                } catch (Throwable ignored) { }
+            }
+        }
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (FileOutputStream stream = new FileOutputStream(tmp)) {
+            int from = Math.max(0, rows.size() - RETAINED_EVIDENCE_INDEX_ROWS);
+            for (int i = from; i < rows.size(); i++) stream.write((rows.get(i) + "\n").getBytes(StandardCharsets.UTF_8));
             stream.getFD().sync();
         }
         try {

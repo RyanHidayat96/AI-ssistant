@@ -38,6 +38,7 @@ final class AgentTools {
                 .getJSONObject("parameters").getJSONObject("properties");
         props.put("offset", new JSONObject().put("type", "integer").put("minimum", 0)
                 .put("description", "Character offset; defaults to zero. Returns up to 6000 characters."));
+        addListEvidence(result);
         return result;
     }
 
@@ -63,6 +64,18 @@ final class AgentTools {
         tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
                 .put("name", "list_skills")
                 .put("description", "List available task guides as a compact page. No device changes. Use returned next page only when needed.")
+                .put("parameters", params)));
+    }
+
+    private static void addListEvidence(JSONArray tools) throws Exception {
+        JSONObject props = new JSONObject();
+        props.put("page", new JSONObject().put("type", "integer").put("minimum", 1)
+                .put("description", "Optional page number, defaults to 1. Results contain 8 records newest first."));
+        JSONObject params = new JSONObject().put("type", "object").put("properties", props)
+                .put("required", new JSONArray()).put("additionalProperties", false);
+        tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
+                .put("name", "list_evidence")
+                .put("description", "List compact saved-evidence provenance for this session. Use read_evidence only for an id that can change the next decision.")
                 .put("parameters", params)));
     }
 

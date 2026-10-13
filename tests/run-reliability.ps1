@@ -32,6 +32,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunGuard.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunActivitySummary.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunActivityTracker.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\AgentRunCoordinator.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskStepController.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\InvestigationLedger.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskRunPolicy.java"),
