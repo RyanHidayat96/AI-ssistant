@@ -256,6 +256,8 @@ public class MainActivity extends Activity {
     /** long chats render in a bounded sliding window: one page normally, two while reading history */
     private static final int WINDOW_PAGE = 80;
     private static final int WINDOW_LIMIT = WINDOW_PAGE * 2;
+    /** Milestones remain readable when a long tool run moves raw records outside the tail page. */
+    private static final int PINNED_PROGRESS_LIMIT = 24;
     private static final int OLDER_PRELOAD_DISTANCE = 64;
     /** an expanded tool group bigger than this would itself freeze the UI */
     private static final int GROUP_RENDER_MAX = 150;
@@ -2027,6 +2029,14 @@ public class MainActivity extends Activity {
                     && "tool".equals((String) snap.get(renderTo)[0])) renderTo++;
             java.util.Set<Integer> collapsedActivity = collapsedActivityIndexes(snap, renderFrom, renderTo);
             String prev = null;
+            // The tail page may move past early milestones while a long run keeps adding tool records.
+            // Replay only user-facing progress rows here; raw commands remain paged and expandable.
+            for (Object[] pinned : pinnedProgressRows(snap, renderFrom)) {
+                int pinnedIndex = ((Integer) pinned[3]).intValue();
+                addBubbleView((String) pinned[0], (String) pinned[1], (Long) pinned[2], prev, pinnedIndex);
+                tagLastTranscriptRow(pinnedIndex);
+                prev = (String) pinned[0];
+            }
             for (int i = renderFrom; i < renderTo; i++) {
                 Object[] m = snap.get(i);
                 String role = (String) m[0];
@@ -2208,7 +2218,45 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** Hide transient activity behind its terminal card; the card itself expands below the final answer. */
+    /**
+     * Retain milestone bubbles above a sliding tail window. During a run this is its active span;
+     * after a terminal card it is the latest completed span unless a newer user task has begun.
+     */
+    private ArrayList<Object[]> pinnedProgressRows(ArrayList<Object[]> snap, int renderStart) {
+        ArrayList<Object[]> retained = new ArrayList<>();
+        if (snap == null || renderStart <= 0) return retained;
+        int from = activeOrLatestActivityStart(snap);
+        if (from < 0 || from >= renderStart) return retained;
+        int end = Math.min(renderStart, snap.size());
+        for (int i = Math.max(0, from); i < end; i++) {
+            Object[] item = snap.get(i);
+            if (!ROLE_AGENT_PROGRESS.equals((String) item[0])) continue;
+            if (retained.size() >= PINNED_PROGRESS_LIMIT) retained.remove(0);
+            retained.add(item);
+        }
+        return retained;
+    }
+
+    private int activeOrLatestActivityStart(ArrayList<Object[]> snap) {
+        if (busy && runCoordinator.active()) {
+            int activeStart = runCoordinator.activityStart();
+            if (activeStart >= 0) return activeStart;
+        }
+        for (int i = snap.size() - 1; i >= 0; i--) {
+            Object[] item = snap.get(i);
+            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
+            // A later user bubble starts another task, so old progress must not leak into its tail.
+            for (int later = i + 1; later < snap.size(); later++) {
+                if ("user".equals((String) snap.get(later)[0])) return -1;
+            }
+            JSONObject summary = (JSONObject) item[4];
+            int start = summary.optInt("from", -1);
+            return start >= 0 && start <= i ? start : -1;
+        }
+        return -1;
+    }
+
+    /** Hide command activity behind its terminal card; progress bubbles remain readable in place. */
     private java.util.Set<Integer> collapsedActivityIndexes(ArrayList<Object[]> snap, int from, int to) {
         java.util.Set<Integer> hidden = new java.util.HashSet<>();
         for (int i = from; i < to && i < snap.size(); i++) {
@@ -2221,7 +2269,7 @@ public class MainActivity extends Activity {
             for (Object[] candidate : snap) {
                 int index = ((Integer) candidate[3]).intValue();
                 if (index < start || index >= end) continue;
-                if (RunActivitySummary.isActivityRole((String) candidate[0])) hidden.add(Integer.valueOf(index));
+                if (RunActivitySummary.isCollapsibleActivityRole((String) candidate[0])) hidden.add(Integer.valueOf(index));
             }
         }
         return hidden;
@@ -2320,7 +2368,7 @@ public class MainActivity extends Activity {
                 JSONObject bubble = bubbles.optJSONObject(i);
                 if (bubble == null) continue;
                 String role = bubble.optString("role", "");
-                if (!RunActivitySummary.isActivityRole(role)) continue;
+                if (!RunActivitySummary.isCollapsibleActivityRole(role)) continue;
                 details.add(new Object[]{role, bubble.optString("text", ""), bubble.optLong("t", 0), Integer.valueOf(i)});
             }
         }

@@ -23,6 +23,11 @@ public final class RunActivitySummary {
         return ROLE_PROGRESS.equals(role) || ROLE_TOOL.equals(role);
     }
 
+    /** Tool records can hide behind a terminal card; user-facing milestones remain in the transcript. */
+    public static boolean isCollapsibleActivityRole(String role) {
+        return ROLE_TOOL.equals(role);
+    }
+
     public static Counts count(JSONArray bubbles, int fromInclusive, int toExclusive) {
         Counts out = new Counts();
         if (bubbles == null) return out;
@@ -98,9 +103,9 @@ public final class RunActivitySummary {
         files.add(path);
     }
 
-    /** Any completed transient activity belongs behind the terminal answer. */
+    /** A terminal card is useful only when it can hide expandable command detail. */
     public static boolean shouldCollapse(Counts counts) {
-        return counts != null && counts.activityBubbles() > 0;
+        return counts != null && counts.toolBubbles > 0;
     }
 
     public static final class Counts {

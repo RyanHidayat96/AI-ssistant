@@ -607,7 +607,10 @@ public final class AgentReliabilityTest {
         check(RunActivitySummary.shouldCollapse(counts),
                 "completed transient activity hides behind terminal answer");
         check(RunActivitySummary.isActivityRole("tool") && !RunActivitySummary.isActivityRole("assistant"),
-                "only transient progress and tool records collapse");
+                "task activity identifies progress and tool records without treating final prose as activity");
+        check(RunActivitySummary.isCollapsibleActivityRole("tool")
+                        && !RunActivitySummary.isCollapsibleActivityRole("agent_progress"),
+                "terminal card hides command detail but leaves agent milestones readable");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
                 "collapsed activity retains its latest user-facing milestone");
         check(RunActivitySummary.recentProgressTexts(bubbles, 1, bubbles.length(), 2).size() == 1,
@@ -618,7 +621,11 @@ public final class AgentReliabilityTest {
                 "completion card uses only tool-reported changed paths");
         RunActivitySummary.Counts one = RunActivitySummary.count(
                 new JSONArray().put(new JSONObject().put("role", "tool").put("text", "$ id")), 0, 1);
-        check(RunActivitySummary.shouldCollapse(one), "even one completed transient record yields to terminal answer");
+        check(RunActivitySummary.shouldCollapse(one), "even one completed command yields to terminal detail card");
+        RunActivitySummary.Counts progressOnly = RunActivitySummary.count(
+                new JSONArray().put(new JSONObject().put("role", "agent_progress").put("text", "Milestone")), 0, 1);
+        check(!RunActivitySummary.shouldCollapse(progressOnly),
+                "a progress-only run leaves its milestone bubble directly readable");
     }
 
     private static void testRunActivityTracker() {
@@ -650,8 +657,8 @@ public final class AgentReliabilityTest {
                 "coordinator owns one task-step controller across turns");
         bubbles.put(new JSONObject().put("role", "agent_progress"));
         RunActivityTracker.CompletedActivity done = run.finish(bubbles);
-        check(done != null && done.from == 1 && !run.active(),
-                "coordinator closes the transient range exactly once");
+        check(done == null && !run.active(),
+                "coordinator ends a progress-only run without hiding its milestone bubble");
         check(run.finish(bubbles) == null, "coordinator cannot close one task twice");
         run.begin(bubbles.length());
         check(run.steps() != steps, "new task receives fresh lifecycle state");
@@ -772,9 +779,10 @@ public final class AgentReliabilityTest {
                 "terminal activity reports whether the user stopped it, the model paused, or work completed");
         check(main.contains("addRunActivityDetails(summary)")
                         && main.contains("ROLE_RUN_ACTIVITY.equals(role)")
-                        && main.contains("RunActivitySummary.isActivityRole(role)")
+                        && main.contains("RunActivitySummary.isCollapsibleActivityRole(role)")
+                        && main.contains("pinnedProgressRows(snap, renderFrom)")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
-                "terminal task activity stays below final response and expands raw records in place");
+                "terminal command detail stays expandable while milestones remain visible across tail pagination");
         String skills = AgentSkills.list();
         String secondSkillPage = AgentSkills.list(2);
         check(skills.contains("Skills 1-12 of") && skills.contains("page 1/")
