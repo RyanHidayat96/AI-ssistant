@@ -238,23 +238,26 @@ public final class TaskRunPolicy {
         return true;
     }
     public boolean shouldShowToolProgress(String phase, long now) {
+        if (phase == null || phase.trim().isEmpty()) return false;
         boolean changed = !phase.equals(lastProgressPhase);
-        // Phase changes are useful even if tools run quickly. Same-phase command churn is not.
+        boolean milestone = isMilestoneProgressPhase(phase);
+        boolean firstProgress = lastProgressPhase.isEmpty();
+        long elapsed = lastProgressAt < 0L ? Long.MAX_VALUE : now - lastProgressAt;
+        // Same-phase command churn is never a user-facing update.
         if (!changed && lastProgressAt >= 0 && now - lastProgressAt < 45_000) return false;
-        // Consecutive reads can change internal phase without changing what the user needs to
-        // know. Keep one status until an action, verification, or meaningful time gap occurs.
-        if (changed && isPassiveProgressPhase(phase) && lastProgressAt >= 0
-                && now - lastProgressAt < 10_000) return false;
-        if (modelProgressThisTurn && !changed) return false;
+        // A run gets one initial baseline and then only action, build, or verification milestones.
+        // Internal inspection and preparation remain in the expandable activity record.
+        if (!firstProgress && !milestone && elapsed < 30_000L) return false;
+        if (modelProgressThisTurn && !milestone && elapsed < 30_000L) return false;
         lastProgressPhase = phase;
         lastProgressAt = now;
         return true;
     }
 
-    private static boolean isPassiveProgressPhase(String phase) {
+    private static boolean isMilestoneProgressPhase(String phase) {
         String key = phase == null ? "" : phase.toLowerCase(Locale.US);
-        return !(key.contains("_operate") || key.contains("_change")
-                || key.contains("_verify") || key.contains("_transform"));
+        return key.contains("_operate") || key.contains("_change")
+                || key.contains("_verify") || key.contains("_transform");
     }
     public boolean progressDue(long now) { return lastProgressAt < 0 || now - lastProgressAt >= 45000; }
 

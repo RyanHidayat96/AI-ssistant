@@ -37,6 +37,21 @@ public final class RunActivitySummary {
         return out;
     }
 
+    /** Latest user-facing milestone for the collapsed activity card. Raw output stays in the transcript. */
+    public static String lastProgressText(JSONArray bubbles, int fromInclusive, int toExclusive) {
+        if (bubbles == null) return "";
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
+        for (int i = to - 1; i >= from; i--) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_PROGRESS.equals(bubble.optString("role", ""))) continue;
+            String text = bubble.optString("text", "").replaceAll("\\s+", " ").trim();
+            if (text.isEmpty()) continue;
+            return text.length() <= 220 ? text : text.substring(0, 217).trim() + "…";
+        }
+        return "";
+    }
+
     /** Any completed transient activity belongs behind the terminal answer. */
     public static boolean shouldCollapse(Counts counts) {
         return counts != null && counts.activityBubbles() > 0;

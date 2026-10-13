@@ -564,6 +564,8 @@ public final class AgentReliabilityTest {
                 "completed transient activity hides behind terminal answer");
         check(RunActivitySummary.isActivityRole("tool") && !RunActivitySummary.isActivityRole("assistant"),
                 "only transient progress and tool records collapse");
+        check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
+                "collapsed activity retains its latest user-facing milestone");
         RunActivitySummary.Counts one = RunActivitySummary.count(
                 new JSONArray().put(new JSONObject().put("role", "tool").put("text", "$ id")), 0, 1);
         check(RunActivitySummary.shouldCollapse(one), "even one completed transient record yields to terminal answer");
@@ -677,9 +679,9 @@ public final class AgentReliabilityTest {
                         && AgentTools.definitions().toString().contains("compact saved-evidence provenance"),
                 "evidence provenance can be paged before loading a raw historical result");
         check(main.contains("liveProgressBubbleIndex") && main.contains("isTemplateOnlyProgress")
-                        && main.contains("every meaningful update is appended")
-                        && main.contains("final answer stands alone"),
-                "progress updates persist during a run and collapse only after terminal answer");
+                        && main.contains("cleanProgressText")
+                        && main.contains("material milestones as a timeline"),
+                "progress keeps material milestones and removes echoed user prompts");
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");
@@ -711,9 +713,14 @@ public final class AgentReliabilityTest {
                 "long runs bound serialized context while retaining durable raw evidence");
         check(main.contains("reviewBeforeFinal()"),
                 "action tasks receive one evidence review before final response");
-        check(main.contains("finishTaskActivity()") && main.contains("collapsedActivityIndexes")
-                        && main.contains("RunActivitySummary.isActivityRole"),
-                "completed task activity collapses without removing final answers or raw records");
+        check(main.contains("finishTaskActivity(String outcome)") && main.contains("collapsedActivityIndexes")
+                        && main.contains("addRunActivityCard((JSONObject) activitySummary[4], summaryIndex)")
+                        && main.contains("activitySummariesByStart")
+                        && main.contains("RunActivitySummary.lastProgressText"),
+                "completed task activity collapses into a visible in-place expandable summary with raw records intact");
+        check(main.contains("chat_task_activity_stopped") && main.contains("chat_task_activity_paused")
+                        && main.contains("finishTaskActivity(outcome)"),
+                "terminal activity reports whether the user stopped it, the model paused, or work completed");
         String skills = AgentSkills.list();
         String secondSkillPage = AgentSkills.list(2);
         check(skills.contains("Skills 1-12 of") && skills.contains("page 1/")

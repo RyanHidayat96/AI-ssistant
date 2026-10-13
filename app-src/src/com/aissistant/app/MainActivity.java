@@ -2021,16 +2021,25 @@ public class MainActivity extends Activity {
                     && "tool".equals((String) snap.get(renderFrom - 1)[0])) renderFrom--;
             while (renderTo < total && "tool".equals((String) snap.get(renderTo - 1)[0])
                     && "tool".equals((String) snap.get(renderTo)[0])) renderTo++;
+            // A completed activity card belongs where work began, not at its terminal marker.
+            // Keep its start in the window so a long run cannot hide all visible activity.
+            renderFrom = includeActivitySummaryStarts(snap, renderFrom, renderTo);
             java.util.Set<Integer> collapsedActivity = collapsedActivityIndexes(snap, renderFrom, renderTo);
+            java.util.Map<Integer, Object[]> activitySummaries = activitySummariesByStart(snap, renderFrom, renderTo);
             String prev = null;
             for (int i = renderFrom; i < renderTo; i++) {
                 Object[] m = snap.get(i);
                 String role = (String) m[0];
                 int bubbleIndex = ((Integer) m[3]).intValue();
+                Object[] activitySummary = activitySummaries.get(Integer.valueOf(bubbleIndex));
+                if (activitySummary != null) {
+                    int summaryIndex = ((Integer) activitySummary[3]).intValue();
+                    addRunActivityCard((JSONObject) activitySummary[4], summaryIndex);
+                    tagLastTranscriptRow(summaryIndex);
+                    prev = ROLE_RUN_ACTIVITY;
+                }
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
-                    // Marker only: during a run every meaningful agent update stays visible.
-                    // At terminal state, its activity range is hidden so final answer stands alone.
                     prev = role;
                     continue;
                 }
@@ -2224,6 +2233,31 @@ public class MainActivity extends Activity {
         return hidden;
     }
 
+    /** A terminal marker is stored at run end; render its card beside the first activity entry. */
+    private int includeActivitySummaryStarts(ArrayList<Object[]> snap, int from, int to) {
+        int earliest = Math.max(0, from);
+        for (int i = earliest; i < to && i < snap.size(); i++) {
+            Object[] item = snap.get(i);
+            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
+            JSONObject summary = (JSONObject) item[4];
+            int start = Math.max(0, summary.optInt("from", earliest));
+            if (start < earliest) earliest = start;
+        }
+        return earliest;
+    }
+
+    private java.util.Map<Integer, Object[]> activitySummariesByStart(ArrayList<Object[]> snap, int from, int to) {
+        java.util.Map<Integer, Object[]> summaries = new java.util.HashMap<>();
+        for (int i = from; i < to && i < snap.size(); i++) {
+            Object[] item = snap.get(i);
+            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
+            JSONObject summary = (JSONObject) item[4];
+            int start = Math.max(0, summary.optInt("from", -1));
+            if (start >= from && start < to) summaries.put(Integer.valueOf(start), item);
+        }
+        return summaries;
+    }
+
     private String activitySummaryKey(int bubbleIndex) {
         return cur.optString("id", "") + ":activity:" + bubbleIndex;
     }
@@ -2241,8 +2275,23 @@ public class MainActivity extends Activity {
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
 
         TextView title = tv(13, FG, Typeface.BOLD);
-        title.setText(uiText(R.string.chat_task_activity_title));
+        String outcome = summary.optString("outcome", "completed");
+        int titleRes = "stopped".equals(outcome) ? R.string.chat_task_activity_stopped
+                : "paused".equals(outcome) ? R.string.chat_task_activity_paused
+                : R.string.chat_task_activity_completed;
+        title.setText(uiText(titleRes));
         card.addView(title);
+
+        String latest = summary.optString("latest", "").trim();
+        if (!latest.isEmpty()) {
+            TextView milestone = tv(12, FG, Typeface.NORMAL);
+            milestone.setText(uiText(R.string.chat_task_activity_last_step, latest));
+            milestone.setMaxLines(2);
+            milestone.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+            mlp.setMargins(0, dp(4), 0, 0);
+            card.addView(milestone, mlp);
+        }
 
         TextView detail = tv(12, MUTED, Typeface.NORMAL);
         String action = uiText(open ? R.string.chat_action_hide_details : R.string.chat_action_show_details);
@@ -3652,7 +3701,7 @@ public class MainActivity extends Activity {
     }
 
     /** Persist a compact card only after the run becomes terminal; no evidence is deleted or altered. */
-    private void finishTaskActivity() {
+    private void finishTaskActivity(String outcome) {
         RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
             completed = runCoordinator.finish(bubblesOf(cur));
@@ -3664,10 +3713,13 @@ public class MainActivity extends Activity {
             metadata.put("to", completed.to);
             metadata.put("updates", completed.counts.updates);
             metadata.put("commands", completed.counts.commands);
+            metadata.put("outcome", outcome == null ? "completed" : outcome);
+            metadata.put("latest", RunActivitySummary.lastProgressText(bubblesOf(cur),
+                    completed.from, completed.to));
             addBubble(ROLE_RUN_ACTIVITY, "", metadata);
         } catch (Throwable ignored) { }
     }
-    /** Codex-like progress: one compact agent bubble is updated during tool work, not duplicated. */
+    /** Persist only milestones that improve the next user decision; raw commands remain expandable. */
     private void updateAutoProgress(String phase, String text) {
         if (phase == null || phase.trim().isEmpty()) return;
         if (!taskPolicy.shouldShowToolProgress(phase, System.currentTimeMillis())) return;
@@ -3698,7 +3750,7 @@ public class MainActivity extends Activity {
         if ("observe".equals(phase)) return uiText(R.string.chat_progress_observe);
         if ("inspect".equals(phase)) return uiText(R.string.chat_progress_inspect);
         if ("operate".equals(phase)) return uiText(R.string.chat_progress_operate);
-        if ("transform".equals(phase)) return uiText(R.string.chat_progress_prepare);
+        if ("transform".equals(phase)) return uiText(R.string.chat_progress_build);
         if ("change".equals(phase)) return uiText(R.string.chat_progress_change);
         if ("verify".equals(phase)) return uiText(R.string.chat_progress_verify);
         return uiText(R.string.chat_progress_focused_step);
@@ -3721,7 +3773,7 @@ public class MainActivity extends Activity {
 
     /** Model updates take precedence over generated status text; generated text must not masquerade as model progress. */
     private void updateAgentProgress(final String text, boolean fromModel) {
-        final String shown = text == null ? "" : text.trim();
+        final String shown = cleanProgressText(text);
         if (shown.isEmpty()) return;
         if (fromModel && isTemplateOnlyProgress(shown)) return;
         long now = System.currentTimeMillis();
@@ -3744,8 +3796,8 @@ public class MainActivity extends Activity {
                     liveProgressSessionId = sessionId;
                     liveProgressBubbleIndex = -1;
                 }
-                // Keep in-run progress as a timeline. Overwriting this row made early useful
-                // updates look like they disappeared when the next phase arrived.
+                // Keep material milestones as a timeline. The terminal activity card preserves
+                // their summary while command detail stays available without cluttering the run.
                 JSONObject o = new JSONObject();
                 o.put("role", ROLE_AGENT_PROGRESS);
                 o.put("text", shown);
@@ -3779,7 +3831,18 @@ public class MainActivity extends Activity {
                 || low.contains("failed") || low.contains("error") || low.contains("result")
                 || low.contains("evidence") || low.contains("ditemukan") || low.contains("terverifikasi")
                 || low.contains("gagal") || low.contains("hasil") || low.contains("bukti");
-        return continuation && genericPhase && !material;
+        return genericPhase && !material && (continuation || low.length() <= 180);
+    }
+
+    /** Some providers echo the full user request before a phase label; never render that as progress. */
+    private String cleanProgressText(String text) {
+        String shown = text == null ? "" : text.trim();
+        String prompt = lastPrompt == null ? "" : lastPrompt.trim();
+        if (!prompt.isEmpty() && shown.length() >= prompt.length()
+                && shown.regionMatches(true, 0, prompt, 0, prompt.length())) {
+            shown = shown.substring(prompt.length()).replaceFirst("^[\\s—–:;-]+", "").trim();
+        }
+        return shown.length() <= 320 ? shown : shown.substring(0, 317).trim() + "…";
     }
 
     // ==================== send + agent loop ====================
@@ -4332,7 +4395,7 @@ public class MainActivity extends Activity {
     private void finishHybridRun() {
         hygieneQuiet();
         notifyRunFinished("");
-        finishTaskActivity();
+        finishTaskActivity("completed");
         busy = false;
         armAppLockWhenRunStopsOffscreen();
         stop = false;
@@ -4935,7 +4998,8 @@ public class MainActivity extends Activity {
         } finally {
             hygieneQuiet();      // never leave a hooking server running for the next app to detect
             notifyRunFinished(runErrored ? "error" : (loopBroken ? "dihentikan guard" : ""));
-            if (AiClient.modelWaitExpired()) {
+            boolean modelWaitExpired = AiClient.modelWaitExpired();
+            if (modelWaitExpired) {
                 addBubble("note", uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds()));
                 AiClient.resetCancel();
             } else if (stop) addBubble("note", uiText(R.string.chat_stopped));
@@ -4949,7 +5013,11 @@ public class MainActivity extends Activity {
                 if (!injectedQueue.isEmpty()) trailing = true;
             }
             boolean restart = trailing && !stop && !runErrored && !midRunRestartUsed;
-            if (!restart) finishTaskActivity();
+            if (!restart) {
+                String outcome = stop ? "stopped"
+                        : (runErrored || loopBroken || modelWaitExpired ? "paused" : "completed");
+                finishTaskActivity(outcome);
+            }
             busy = false;
             stop = false;
             stepNow = 0;
