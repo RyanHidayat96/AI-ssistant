@@ -79,10 +79,10 @@
     <string name="settings_auto_run">Run safe commands automatically</string>
     <string name="settings_auto_help">Off by default. Risky actions still need review unless you enable AUTO for this chat.</string>
     <string name="settings_model_fallback">Auto-switch model if connection fails</string>
-    <string name="settings_model_fallback_help">When enabled, if the selected model cannot connect within 5 seconds, the agent tries the next enabled model in order.</string>
+    <string name="settings_model_fallback_help">When enabled, if the selected model cannot connect within 5 seconds, the agent tries the next enabled model from the same provider. Rate limits use a shared cooldown; no other provider receives the conversation.</string>
     <string name="runtime_model_switching">%1$s did not respond in time - trying %2$s</string>
     <string name="runtime_model_switched">Switched to %1$s</string>
-    <string name="runtime_model_no_fallback">No other enabled model available.</string>
+    <string name="runtime_model_no_fallback">No other enabled model from this provider is available.</string>
     <string name="settings_section_app_lock">APP LOCK</string>
     <string name="settings_lock_enabled">Password active. Asked after leaving while idle, except when returning from the floating panel.</string>
     <string name="settings_lock_disabled">Password is not active.</string>
@@ -264,6 +264,10 @@
     <string name="runtime_model_wait_countdown">Waiting for model · %1$d s left - step %2$d</string>
     <string name="runtime_model_rate_limit_wait">Provider rate-limited. Waiting %1$d s before retry - step %2$d</string>
     <string name="runtime_model_rate_limit_retry">Provider rate-limited. Waiting %1$d s, retry %2$d/%3$d.</string>
+    <string name="runtime_model_retry_wait">Waiting for provider · %1$d s before retry - step %2$d</string>
+    <string name="runtime_model_cooldown_wait">Provider cooldown is still active. Waiting %1$d s before requesting again.</string>
+    <string name="runtime_model_cooldown_saved">Provider cooldown saved: %1$d s. Your conversation is kept; continuing will respect this wait.</string>
+    <string name="runtime_model_billing">Provider balance or billing quota exhausted. Check your account before continuing.</string>
     <string name="runtime_model_connected">Connected - writing - step %1$d</string>
     <string name="runtime_model_wait_down">Model did not respond within %1$d s - run stopped. Check the provider, base URL or model, then retry.</string>
     <string name="runtime_model_waiting_seconds">Waiting for model (max %1$d s) - step %2$d</string>

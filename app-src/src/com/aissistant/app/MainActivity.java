@@ -425,6 +425,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         initializeAgentDocuments();
         store = new Store(this);
+        AiClient.setCooldownStore(store);
         modelRepository = new ModelRepository(store);
         boolean retainedLanguageSession = unlockAfterLanguageChange;
         unlockAfterLanguageChange = false;
@@ -2984,7 +2985,8 @@ public class MainActivity extends Activity {
                 TextView label = busyLabel;
                 if (!busy || label == null) { busyTick = null; return; }
                 String text;
-                text = stepNow > 0 ? modelWaitStatus(stepNow) : uiText(R.string.busy_working);
+                text = stop ? uiText(R.string.busy_stopping)
+                        : stepNow > 0 ? modelWaitStatus(stepNow) : uiText(R.string.busy_working);
                 try { label.setText(text); } catch (Throwable ignored) { }
                 ui.postDelayed(this, 500L);
             }
@@ -3149,8 +3151,8 @@ public class MainActivity extends Activity {
         if (provider == null) return "";
         String id = provider.optString("id", "").trim();
         if (!id.isEmpty()) return id;
-        return provider.optString("baseUrl", "").trim().toLowerCase(Locale.US)
-                + "\n" + provider.optString("apiKey", "");
+        return ProviderRetryPolicy.providerKey(provider.optString("baseUrl", ""),
+                provider.optString("apiKey", ""));
     }
 
     private JSONObject nextFallbackModelAfter(String afterId, String requiredProviderKey,
@@ -3172,6 +3174,11 @@ public class MainActivity extends Activity {
 
     private boolean shouldFallbackModel(AiClient.Reply reply) {
         if (reply == null || reply.ok || reply.responseStarted || stop) return false;
+        ProviderRetryPolicy.Failure failure = AiClient.failureKind(reply);
+        if (reply.cooldownRemainingMs > 0L || failure == ProviderRetryPolicy.Failure.RATE_LIMIT
+                || failure == ProviderRetryPolicy.Failure.BILLING
+                || failure == ProviderRetryPolicy.Failure.AUTH
+                || failure == ProviderRetryPolicy.Failure.REQUEST_SIZE) return false;
         // A silent provider is a failed candidate when fallback is enabled. The request watchdog
         // cancels its socket as "stopped", but that is not a user Stop and must not strand a run.
         if (AiClient.modelWaitExpired()) return true;
@@ -3226,15 +3233,17 @@ public class MainActivity extends Activity {
     /** the busy bubble label. "Waiting for model" exists ONLY while a model request is pending and
      *  silent; running a command or any other work always reads as "Working". */
     private String modelWaitStatus(final int step) {
-        if (AiClient.rateLimitWaitActive()) {
-            return uiText(R.string.runtime_model_rate_limit_wait,
-                    AiClient.currentRateLimitWaitSeconds(), step);
+        if (AiClient.retryWaitActive()) {
+            return uiText(AiClient.retryWaitIsRateLimited()
+                            ? R.string.runtime_model_rate_limit_wait : R.string.runtime_model_retry_wait,
+                    AiClient.currentRetryWaitSeconds(), step);
         }
         if (AiClient.modelWaitExpired()) {
             return uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds());
         }
         long quiet = AiClient.modelQuietForMs();
-        if (AiClient.inFlight() && quiet != Long.MAX_VALUE && quiet >= MODEL_WAIT_LABEL_GRACE_MS) {
+        if (AiClient.inFlight() && !AiClient.modelResponded()
+                && quiet != Long.MAX_VALUE && quiet >= MODEL_WAIT_LABEL_GRACE_MS) {
             int left = (int) Math.max(0L, AiClient.currentWaitSeconds() - quiet / 1000L);
             return uiText(R.string.runtime_model_wait_countdown, left, step);
         }
@@ -3255,11 +3264,19 @@ public class MainActivity extends Activity {
 
     private AiClient.StatusCb modelStatusCallback(final int step) {
         return new AiClient.StatusCb() {
+            @Override public void onRequestStarted() {
+                setRunStatus(uiText(R.string.busy_working_step, step));
+            }
             @Override public void onRetry(int retry, int maxRetries, String error, long waitMs) {
                 String status = uiText(R.string.runtime_model_reconnecting, retry, maxRetries);
                 setRunStatus(status);
                 addBubble("note", uiText(R.string.runtime_model_reconnecting_detail,
                         retry, maxRetries, classifyModelError(error)));
+            }
+            @Override public void onCooldownWait(long waitMs) {
+                int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
+                setRunStatus(uiText(R.string.runtime_model_retry_wait, seconds, step));
+                addBubble("note", uiText(R.string.runtime_model_cooldown_wait, seconds));
             }
             @Override public void onRateLimitWait(int retry, int maxRetries, String error, long waitMs) {
                 int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
@@ -3275,22 +3292,11 @@ public class MainActivity extends Activity {
         String low = e.toLowerCase(Locale.ENGLISH);
         if (low.isEmpty()) return uiText(R.string.runtime_model_no_response);
         if (low.contains("stopped")) return uiText(R.string.chat_stopped);
-        if (low.startsWith("http 401") || low.startsWith("http 403")
-                || low.contains("unauthorized") || low.contains("invalid api key")
-                || low.contains("invalid_api_key") || low.contains("authentication")) {
-            return uiText(R.string.runtime_model_auth_failed);
-        }
-        if (low.startsWith("http 402") || low.startsWith("http 429")
-                || low.contains("quota") || low.contains("rate limit") || low.contains("rate_limit")
-                || low.contains("billing") || low.contains("credit") || low.contains("insufficient")) {
-            return uiText(R.string.runtime_model_quota);
-        }
-        if (low.startsWith("http 413") || low.contains("context length")
-                || low.contains("maximum context") || low.contains("token limit")
-                || low.contains("too many tokens") || low.contains("prompt too long")
-                || low.contains("max_tokens")) {
-            return uiText(R.string.runtime_model_token_limit);
-        }
+        ProviderRetryPolicy.Failure failure = ProviderRetryPolicy.classify(0, e);
+        if (failure == ProviderRetryPolicy.Failure.AUTH) return uiText(R.string.runtime_model_auth_failed);
+        if (failure == ProviderRetryPolicy.Failure.BILLING) return uiText(R.string.runtime_model_billing);
+        if (failure == ProviderRetryPolicy.Failure.REQUEST_SIZE) return uiText(R.string.runtime_model_token_limit);
+        if (failure == ProviderRetryPolicy.Failure.RATE_LIMIT) return uiText(R.string.runtime_model_quota);
         if (low.contains("stream disconnected") || low.contains("timed out")
                 || low.contains("timeout") || low.contains("connection reset")
                 || low.contains("connection refused") || low.contains("broken pipe")
@@ -4722,6 +4728,10 @@ public class MainActivity extends Activity {
                     String status = classifyModelError(reply.error);
                     setRunStatus(status);
                     addBubble("note", modelErrorDetail(reply.error));
+                    if (reply.cooldownRemainingMs > 0L) {
+                        long seconds = (reply.cooldownRemainingMs + 999L) / 1000L;
+                        addBubble("note", uiText(R.string.runtime_model_cooldown_saved, seconds));
+                    }
                     brokeEarly = true;
                     break;
                 }

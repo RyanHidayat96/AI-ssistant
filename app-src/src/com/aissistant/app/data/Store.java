@@ -17,7 +17,7 @@ import android.content.SharedPreferences;
  * This class owns preference keys only. Domain repositories decide how those values are
  * structured, migrated, and selected.
  */
-public final class Store implements ModelStore, SessionStore {
+public final class Store implements ModelStore, SessionStore, ProviderCooldownStore {
 
     private static final String PREF = "aissistant";
     public static final String LANGUAGE_SYSTEM = "system";
@@ -37,6 +37,33 @@ public final class Store implements ModelStore, SessionStore {
     public boolean modelFallbackEnabled() { return sp.getBoolean("modelFallbackEnabled", false); }
     public void setModelFallbackEnabled(boolean enabled) { sp.edit().putBoolean("modelFallbackEnabled", enabled).apply(); }
     public int thinking() { return sp.getInt("thinking", 3); }   // 0 off, 1 low, 2 high, 3 auto
+
+    /** Provider cooldown survives a turn/app restart so a 429 cannot become a request storm. */
+    public long providerRateLimitUntil(String providerId) {
+        return sp.getLong(rateLimitKey(providerId, "until"), 0L);
+    }
+
+    public int providerRateLimitStreak(String providerId) {
+        return Math.max(0, sp.getInt(rateLimitKey(providerId, "streak"), 0));
+    }
+
+    public void setProviderRateLimitCooldown(String providerId, long untilMs, int streak) {
+        if (providerId == null || providerId.trim().isEmpty()) return;
+        sp.edit()
+                .putLong(rateLimitKey(providerId, "until"), Math.max(0L, untilMs))
+                .putInt(rateLimitKey(providerId, "streak"), Math.max(0, Math.min(16, streak)))
+                .apply();
+    }
+
+    public void clearProviderRateLimitCooldown(String providerId) {
+        if (providerId == null || providerId.trim().isEmpty()) return;
+        sp.edit().remove(rateLimitKey(providerId, "until"))
+                .remove(rateLimitKey(providerId, "streak")).apply();
+    }
+
+    private static String rateLimitKey(String providerId, String field) {
+        return "providerRateLimit." + (providerId == null ? "" : providerId.trim()) + "." + field;
+    }
 
     /** cached inventory of the device's tools, injected into the system prompt */
     public String toolProbe() { return sp.getString("toolProbe", ""); }

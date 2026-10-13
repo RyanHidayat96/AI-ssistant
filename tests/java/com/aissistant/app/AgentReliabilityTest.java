@@ -59,6 +59,7 @@ public final class AgentReliabilityTest {
         testKarpathyEnforcement();
         testPromptAndScopePolicy();
         testStreamingResponses();
+        ProviderRecoveryTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -800,8 +801,6 @@ public final class AgentReliabilityTest {
         transientReply.retryAfterMs = 30_000L;
         check(AiClient.rateLimitDelayMs(transientReply) == 30_000L,
                 "provider Retry-After extends cooldown when it is longer than the default");
-        check(AiClient.retryDelayMs(0) == 1_000L && AiClient.retryDelayMs(1) == 3_000L,
-                "transport retry backoff is bounded and visible to the runtime");
         AtomicInteger request = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/chat/completions", exchange -> respond(exchange, request.incrementAndGet()));

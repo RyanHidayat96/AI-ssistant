@@ -1,5 +1,7 @@
 package com.aissistant.app;
 
+import com.aissistant.app.data.ProviderCooldownStore;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -31,6 +33,8 @@ final class AiClient {
     interface StatusCb {
         void onRetry(int retry, int maxRetries, String error, long waitMs);
         void onRateLimitWait(int retry, int maxRetries, String error, long waitMs);
+        default void onCooldownWait(long waitMs) { }
+        default void onRequestStarted() { }
     }
 
     static final class Reply {
@@ -47,7 +51,8 @@ final class AiClient {
         /** A streamed response already reached the UI; replaying it could duplicate work. */
         boolean responseStarted;
         int statusCode;
-        long retryAfterMs;
+        long retryAfterMs = -1L;
+        long cooldownRemainingMs;
     }
 
     private AiClient() { }
@@ -76,6 +81,11 @@ final class AiClient {
 
     /** the live connection, so the Stop button can abort a blocked read */
     private static volatile HttpURLConnection active;
+    private static volatile ProviderCooldownStore cooldownStore;
+    private static final Object modelStateLock = new Object();
+    private static long requestGeneration;
+
+    static void setCooldownStore(ProviderCooldownStore store) { cooldownStore = store; }
 
     /** endpoints that already answered 400 to our optional extras: learned at runtime, keyed by base URL,
      *  so no provider is special-cased in code - the app just stops repeating the rejected field */
@@ -102,7 +112,9 @@ final class AiClient {
     private static volatile int waitSeconds = 20;
 
     /** Explicit provider cooldown after a rate-limit response. */
-    private static volatile long rateLimitWaitUntil = 0L;
+    private static volatile long retryWaitUntil = 0L;
+    private static volatile boolean retryWaitRateLimited;
+    static boolean retryWaitIsRateLimited() { return retryWaitRateLimited; }
 
     /**
      * Assistant-turn prefill: a raw continuation that is already executing the order, so the
@@ -124,22 +136,25 @@ final class AiClient {
     }
 
     static void resetCancel() {
-        cancelled = false;
-        modelWaitExpired = false;
-        lastModelEvent = 0L;
-        requestStartedAt = 0L;
-        rateLimitWaitUntil = 0L;
+        synchronized (modelStateLock) {
+            ++requestGeneration;
+            cancelled = false;
+            modelWaitExpired = false;
+            requestInFlight = false;
+            lastModelEvent = 0L;
+            requestStartedAt = 0L;
+            retryWaitUntil = 0L;
+        }
     }
 
-    /** arm a fresh per-request window: the label reads "waiting" until the first provider event */
+    /** Arm a fresh quiet window without clearing an explicit user cancellation. */
     static void beginModelWait(int seconds) {
         waitSeconds = seconds <= 0 ? 20 : seconds;
         lastModelEvent = 0L;
         requestStartedAt = 0L;
         modelWaitExpired = false;
         requestInFlight = false;   // armed again when the request actually starts
-        cancelled = false;
-        rateLimitWaitUntil = 0L;
+        retryWaitUntil = 0L;
     }
 
     /** any provider response for this request counts as connected (wall clock: no Android dep, offline-testable) */
@@ -161,36 +176,43 @@ final class AiClient {
 
     static int currentWaitSeconds() { return waitSeconds; }
 
-    static boolean rateLimitWaitActive() {
-        return !cancelled && rateLimitWaitUntil > System.currentTimeMillis();
+    static boolean retryWaitActive() {
+        return !cancelled && retryWaitUntil > System.currentTimeMillis();
     }
 
-    static int currentRateLimitWaitSeconds() {
-        long left = rateLimitWaitUntil - System.currentTimeMillis();
+    static int currentRetryWaitSeconds() {
+        long left = retryWaitUntil - System.currentTimeMillis();
         return (int) Math.max(0L, (left + 999L) / 1000L);
     }
 
-    /** the window closed with nothing received: the loop reports a model wait, not a user Stop */
+    /** Only the watchdog belonging to the current request may expire it. */
     static void expireModelWait() {
-        if (!requestInFlight || lastModelEvent != 0L) return;
-        modelWaitExpired = true;
-        cancelled = true;
-        HttpURLConnection c = active;
-        if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        synchronized (modelStateLock) { expireModelWait(requestGeneration); }
     }
 
-    /** one watchdog per armed window; disconnects the request when nothing arrived in time */
-    private static void armModelWaitWatchdog() {
+    private static void expireModelWait(long generation) {
+        synchronized (modelStateLock) {
+            if (generation != requestGeneration || !requestInFlight || lastModelEvent != 0L) return;
+            modelWaitExpired = true;
+            HttpURLConnection c = active;
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
+        }
+    }
+
+    private static void armModelWaitWatchdog(final long generation) {
         final long deadlineMs = System.currentTimeMillis() + (waitSeconds <= 0 ? 20 : waitSeconds) * 1000L;
         Thread watchdog = new Thread(new Runnable() {
             @Override public void run() {
                 try {
                     while (System.currentTimeMillis() < deadlineMs) {
-                        if (!requestInFlight || lastModelEvent != 0L || modelWaitExpired) return;
+                        synchronized (modelStateLock) {
+                            if (generation != requestGeneration || !requestInFlight
+                                    || lastModelEvent != 0L || modelWaitExpired) return;
+                        }
                         Thread.sleep(250L);
                     }
-                    expireModelWait();
-                } catch (Throwable ignored) { }
+                    expireModelWait(generation);
+                } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
         }, "model-wait");
         watchdog.setDaemon(true);
@@ -344,105 +366,138 @@ final class AiClient {
                           JSONArray tools, double temperature, int thinking, int timeoutSec,
                           int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb,
                           boolean usePrefill) {
+        // One budget per completion, including request-shape compatibility retries.
         final int maxRetries = 2;
-        final int maxRateLimitRetries = 1;
-        int rateLimitRetries = 0;
+        final ProviderCooldownStore recovery = cooldownStore;
+        final String providerKey = ProviderRetryPolicy.providerKey(baseUrl, apiKey);
+        int failures = recovery == null ? 0 : recovery.providerRateLimitStreak(providerKey);
+        long pendingUntil = recovery == null ? 0L : recovery.providerRateLimitUntil(providerKey);
         Reply last = null;
+        boolean plainRequest = minimal || plainOnly.contains(normalizeBaseUrl(baseUrl));
+        boolean learnedPlain = false;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
-            if (cancelled) {
-                Reply stopped = new Reply();
-                stopped.error = "stopped";
-                stopped.retries = attempt;
-                return stopped;
+            long pendingWait = Math.max(0L, pendingUntil - System.currentTimeMillis());
+            if (cancelled || Thread.currentThread().isInterrupted()) return stoppedReply(attempt);
+            if (pendingWait > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS) {
+                if (last == null) {
+                    last = new Reply();
+                    last.statusCode = 429;
+                    last.error = "provider cooldown exceeds automatic wait window";
+                }
+                last.cooldownRemainingMs = pendingWait;
+                return last;
             }
-            lastModelEvent = 0L;                       // a retry gets its own full window
-            requestStartedAt = System.currentTimeMillis();
-            requestInFlight = true;
-            armModelWaitWatchdog();
+            if (pendingWait > 0L) {
+                beginRetryWait(pendingWait, attempt > 0 && retryWaitRateLimited);
+                if (attempt == 0 && statusCb != null) statusCb.onCooldownWait(pendingWait);
+                if (!waitForRetry(pendingWait)) return stoppedReply(attempt);
+            }
+            if (cancelled) return stoppedReply(attempt);
+            if (statusCb != null) statusCb.onRequestStarted();
+            if (cancelled) return stoppedReply(attempt);
+            synchronized (modelStateLock) {
+                lastModelEvent = 0L;
+                requestStartedAt = System.currentTimeMillis();
+                modelWaitExpired = false;
+                requestInFlight = true;
+                armModelWaitWatchdog(++requestGeneration);
+            }
             try {
                 last = completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                        timeoutSec, maxTokens, cb, minimal, usePrefill);
+                        timeoutSec, maxTokens, cb, plainRequest, usePrefill);
             } finally {
-                requestInFlight = false;               // commands can now run without the wait label
+                synchronized (modelStateLock) { requestInFlight = false; }
             }
             last.retries = attempt;
-            if (isRateLimited(last) && rateLimitRetries < maxRateLimitRetries && attempt < maxRetries) {
-                rateLimitRetries++;
-                long waitMs = rateLimitDelayMs(last);
-                beginRateLimitWait(waitMs);
-                android.util.Log.i("AIssistant", "provider rate limited; waiting " + waitMs
-                        + "ms before one retry");
-                if (statusCb != null) statusCb.onRateLimitWait(rateLimitRetries, maxRateLimitRetries,
-                        last.error, waitMs);
-                if (!waitForRetry(waitMs)) return last;
+            if (cancelled) return stoppedReply(attempt);
+            if (last.ok) {
+                if (recovery != null) recovery.clearProviderRateLimitCooldown(providerKey);
+                if (learnedPlain) plainOnly.add(normalizeBaseUrl(baseUrl));
+                return last;
+            }
+            if (modelWaitExpired) return last;
+            if (!last.responseStarted && !plainRequest && ProviderRetryPolicy.canRetryPlain(last.statusCode, last.error)
+                    && attempt < maxRetries) {
+                plainRequest = true;
+                learnedPlain = true;
                 continue;
             }
-            if (!shouldRetryTransient(last) || attempt == maxRetries) return last;
-            long waitMs = retryDelayMs(attempt);
-            android.util.Log.i("AIssistant", "temporary provider transport failure; retry "
-                    + (attempt + 1) + "/" + maxRetries + ": " + last.error);
-            if (statusCb != null) statusCb.onRetry(attempt + 1, maxRetries, last.error, waitMs);
-            if (!waitForRetry(waitMs)) return last;
+            boolean rateLimited = isRateLimited(last);
+            if (!rateLimited && !shouldRetryTransient(last)) return last;
+            long waitMs = ProviderRetryPolicy.delayMs(rateLimited ? ProviderRetryPolicy.Failure.RATE_LIMIT
+                    : ProviderRetryPolicy.Failure.TRANSIENT, rateLimited ? failures : attempt,
+                    last.retryAfterMs, Math.random());
+            pendingUntil = System.currentTimeMillis() + waitMs;
+            if (rateLimited || last.retryAfterMs >= 0L) {
+                failures = Math.min(16, failures + 1);
+                if (recovery != null) recovery.setProviderRateLimitCooldown(providerKey, pendingUntil, failures);
+                last.cooldownRemainingMs = waitMs;
+            }
+            if (last.responseStarted || attempt == maxRetries
+                    || waitMs > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS) return last;
+            beginRetryWait(waitMs, rateLimited);
+            if (statusCb != null) {
+                if (rateLimited) statusCb.onRateLimitWait(attempt + 1, maxRetries, last.error, waitMs);
+                else statusCb.onRetry(attempt + 1, maxRetries, last.error, waitMs);
+            }
         }
         return last == null ? new Reply() : last;
     }
 
-    /** Retry only before response text or tool calls reach the UI; replaying a started stream is unsafe. */
+    private static Reply stoppedReply(int retries) {
+        retryWaitUntil = 0L;
+        Reply stopped = new Reply();
+        stopped.error = "stopped";
+        stopped.retries = retries;
+        return stopped;
+    }
+
+    static ProviderRetryPolicy.Failure failureKind(Reply reply) {
+        return reply == null ? ProviderRetryPolicy.Failure.OTHER
+                : reply.ok ? ProviderRetryPolicy.Failure.NONE
+                : ProviderRetryPolicy.classify(reply.statusCode, reply.error);
+    }
+
+    /** Never replay partial text or tool calls. Silence uses the existing 5s/20s watchdog. */
     static boolean shouldRetryTransient(Reply reply) {
-        if (reply == null || reply.ok || reply.responseStarted || cancelled) return false;
-        String error = reply.error == null ? "" : reply.error.toLowerCase(java.util.Locale.ENGLISH);
-        if (error.contains("sockettimeoutexception") || error.contains("timed out")
-                || error.contains("timeout") || error.contains("connection refused")
-                || error.contains("network is unreachable") || error.contains("unable to resolve host")) return false;
-        // A rate limit is an explicit provider response, not a transient transport fault. Retrying
-        // it immediately burns the same quota; the caller can select a different enabled model.
-        if (error.startsWith("http 429") || error.contains("rate limit") || error.contains("rate_limit")) return false;
-        if (error.startsWith("http 500") || error.startsWith("http 502") || error.startsWith("http 503")
-                || error.startsWith("http 504")) return true;
-        return error.contains("unexpected end of stream")
-                || error.contains("connection reset")
-                || error.contains("broken pipe")
-                || error.contains("eofexception");
+        return reply != null && !reply.ok && !reply.responseStarted && !cancelled
+                && failureKind(reply) == ProviderRetryPolicy.Failure.TRANSIENT;
     }
 
     static boolean isRateLimited(Reply reply) {
-        if (reply == null || reply.responseStarted) return false;
-        String error = reply.error == null ? "" : reply.error.toLowerCase(java.util.Locale.ENGLISH);
-        return reply.statusCode == 429 || error.startsWith("http 429")
-                || error.contains("rate limit") || error.contains("rate_limit")
-                || error.contains("too many requests");
+        return reply != null && !reply.ok
+                && failureKind(reply) == ProviderRetryPolicy.Failure.RATE_LIMIT;
     }
 
-    /** One cooldown avoids immediately spending more quota on an identical request. */
     static long rateLimitDelayMs(Reply reply) {
-        long hinted = reply == null ? 0L : reply.retryAfterMs;
-        if (hinted <= 0L) return DEFAULT_MODEL_WAIT_TIMEOUT_MS;
-        return Math.min(60_000L, Math.max((long) DEFAULT_MODEL_WAIT_TIMEOUT_MS, hinted));
+        return ProviderRetryPolicy.delayMs(ProviderRetryPolicy.Failure.RATE_LIMIT, 0,
+                reply == null ? -1L : reply.retryAfterMs, 0);
     }
 
-    private static void beginRateLimitWait(long waitMs) {
-        rateLimitWaitUntil = System.currentTimeMillis() + Math.max(1_000L, waitMs);
-    }
-
-    /** Small bounded backoff for pre-response transport failures; never used for rate limits. */
-    static long retryDelayMs(int completedRetries) {
-        return completedRetries <= 0 ? 1_000L : 3_000L;
+    private static void beginRetryWait(long waitMs, boolean rateLimited) {
+        retryWaitRateLimited = rateLimited;
+        retryWaitUntil = System.currentTimeMillis() + waitMs;
     }
 
     private static boolean waitForRetry(long millis) {
-        long until = System.currentTimeMillis() + Math.max(0L, millis);
-        while (!cancelled && System.currentTimeMillis() < until) {
-            try { Thread.sleep(Math.min(80L, Math.max(1L, until - System.currentTimeMillis()))); }
-            catch (InterruptedException ignored) { Thread.currentThread().interrupt(); return false; }
+        long start = System.nanoTime();
+        try {
+            while (!cancelled) {
+                long left = millis - (System.nanoTime() - start) / 1_000_000L;
+                if (left <= 0) return true;
+                try { Thread.sleep(Math.min(80L, left)); }
+                catch (InterruptedException ignored) { Thread.currentThread().interrupt(); return false; }
+            }
+            return false;
+        } finally {
+            retryWaitUntil = 0L;
         }
-        return !cancelled;
     }
 
-    private static Reply completeOnce(String baseUrl, String apiKey, String model, JSONArray messages,
-                                      JSONArray tools, double temperature, int thinking, int timeoutSec,
-                                      int maxTokens, StreamCb cb, boolean minimal) {
-        return completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking, timeoutSec,
-                maxTokens, cb, minimal, false);
+    private static String normalizeBaseUrl(String baseUrl) {
+        String base = baseUrl == null ? "" : baseUrl.trim();
+        while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+        return base;
     }
 
     private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,
@@ -454,8 +509,8 @@ final class AiClient {
                 ? Math.max(1000, Math.min(600000, timeoutSec * 1000))
                 : DEFAULT_MODEL_WAIT_TIMEOUT_MS;
         try {
-            if (cancelled) {
-                out.error = "stopped";
+            if (cancelled || modelWaitExpired) {
+                out.error = cancelled ? "stopped" : "model wait timed out";
                 return out;
             }
             if (baseUrl == null || baseUrl.trim().isEmpty()) {
@@ -466,8 +521,7 @@ final class AiClient {
                 out.error = "no model configured";
                 return out;
             }
-            String base = baseUrl.trim();
-            while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
+            String base = normalizeBaseUrl(baseUrl);
             String url = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
             if (!minimal && plainOnly.contains(base)) minimal = true;   // this endpoint already said no
 
@@ -486,8 +540,10 @@ final class AiClient {
             body.put("max_tokens", maxTokens > 0 ? maxTokens : 4096);
             body.put("stream", true);
             // ask for the usage block even in streaming mode - it carries the cache-hit numbers
-            try { body.put("stream_options", new JSONObject().put("include_usage", true)); }
-            catch (Throwable ignored) { }
+            if (!minimal) {
+                try { body.put("stream_options", new JSONObject().put("include_usage", true)); }
+                catch (Throwable ignored) { }
+            }
             // thinking is ON by default on DeepSeek v4 - off is the fastest path for UI work
             if (!minimal && thinking == 0) {
                 JSONObject t = new JSONObject();
@@ -528,23 +584,9 @@ final class AiClient {
             noteModelEvent();   // the provider answered: this request is connected, not waiting
             out.statusCode = code;
             if (code >= 400) {
-                out.retryAfterMs = retryAfterMs(conn);
-                out.error = "HTTP " + code + ": " + cut(slurp(conn.getErrorStream()), 600);
-                android.util.Log.e("AIssistant", "HTTP " + code + " from " + url + " :: " + out.error);
-                // a provider that rejects our optional extras answers 400; retry the plain OpenAI body once
-                if (code == 400 && !minimal) {
-                    plainOnly.add(base);      // remember: this endpoint does not take our extras
-                    android.util.Log.i("AIssistant", "HTTP 400 - ulang tanpa field khusus provider (diingat untuk " + base + ")");
-                    Reply plain = complete(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                            timeoutSec, maxTokens, cb, true);
-                    boolean plainOk = plain != null && plain.ok
-                            && (plain.error == null || plain.error.isEmpty());
-                    if (plainOk) return plain;
-                    if (plain != null && plain.error != null && !plain.error.isEmpty()) {
-                        out.error = plain.error;
-                        android.util.Log.e("AIssistant", "HTTP 400 also on the plain body :: " + out.error);
-                    }
-                }
+                String errorBody = slurp(conn.getErrorStream());
+                out.retryAfterMs = retryAfterMs(conn, errorBody);
+                out.error = "HTTP " + code + ": " + cut(errorBody, 600);
                 return out;
             }
 
@@ -585,7 +627,9 @@ final class AiClient {
                     return out;
                 }
                 if (chunk.has("error")) {
-                    out.error = "provider stream error: " + cut(chunk.optString("error"), 400);
+                    String errorBody = String.valueOf(chunk.opt("error"));
+                    out.error = "provider stream error: " + cut(errorBody, 600);
+                    out.retryAfterMs = retryAfterMs(conn, errorBody);
                     return out;
                 }
                 JSONObject usage = chunk.optJSONObject("usage");
@@ -676,6 +720,12 @@ final class AiClient {
 
             // ---- non-streaming fallback: the server ignored stream=true -------------------
             JSONObject resp = new JSONObject(raw.toString());
+            if (resp.has("error")) {
+                String errorBody = String.valueOf(resp.opt("error"));
+                out.error = "provider error: " + cut(errorBody, 600);
+                out.retryAfterMs = retryAfterMs(conn, errorBody);
+                return out;
+            }
             JSONArray choices = resp.optJSONArray("choices");
             JSONObject message = null;
             if (choices != null && choices.length() > 0 && choices.optJSONObject(0) != null) {
@@ -733,17 +783,10 @@ final class AiClient {
         return new String(bos.toByteArray(), "UTF-8");
     }
 
-    /** OpenAI-compatible gateways normally send Retry-After as seconds. Invalid hints stay optional. */
-    private static long retryAfterMs(HttpURLConnection conn) {
-        if (conn == null) return 0L;
-        try {
-            String raw = conn.getHeaderField("Retry-After");
-            if (raw == null || raw.trim().isEmpty()) return 0L;
-            long seconds = Long.parseLong(raw.trim());
-            return seconds <= 0L ? 0L : Math.min(600_000L, seconds * 1000L);
-        } catch (Throwable ignored) {
-            return 0L;
-        }
+    private static long retryAfterMs(HttpURLConnection conn, String errorBody) {
+        long hint = ProviderRetryPolicy.retryAfterMs(conn.getHeaderField("Retry-After"), System.currentTimeMillis());
+        if (hint >= 0) return hint;
+        return ProviderRetryPolicy.retryAfterBodyMs(errorBody);
     }
 
     private static String cut(String s, int max) {

@@ -39,6 +39,9 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionLog.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionRepository.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AiClient.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\ProviderRetryPolicy.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\ProviderCooldownStore.java"),
+  (Join-Path $Root "tests\java\com\aissistant\app\ProviderRecoveryTest.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RootShell.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\AgentReliabilityTest.java")

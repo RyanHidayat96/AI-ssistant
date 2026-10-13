@@ -79,10 +79,10 @@
     <string name="settings_auto_run">Jalankan perintah aman otomatis</string>
     <string name="settings_auto_help">Mati secara default. Tindakan berisiko tetap perlu review kecuali AUTO aktif untuk chat ini.</string>
     <string name="settings_model_fallback">Ganti model otomatis jika koneksi gagal</string>
-    <string name="settings_model_fallback_help">Jika aktif, saat model terpilih tidak tersambung dalam 5 detik, agent mencoba model aktif berikutnya secara berurutan.</string>
+    <string name="settings_model_fallback_help">Jika aktif, saat model terpilih tidak tersambung dalam 5 detik, agent mencoba model aktif berikutnya dari provider yang sama. Rate limit memakai cooldown bersama; percakapan tidak dikirim ke provider lain.</string>
     <string name="runtime_model_switching">%1$s tidak merespons tepat waktu - mencoba %2$s</string>
     <string name="runtime_model_switched">Berhasil pindah ke %1$s</string>
-    <string name="runtime_model_no_fallback">Tidak ada model aktif lain yang tersedia.</string>
+    <string name="runtime_model_no_fallback">Tidak ada model aktif lain dari provider ini yang tersedia.</string>
     <string name="settings_section_app_lock">KUNCI APP</string>
     <string name="settings_lock_enabled">Password aktif. Diminta setelah meninggalkan app saat idle, kecuali kembali dari panel floating.</string>
     <string name="settings_lock_disabled">Password belum aktif.</string>
@@ -264,6 +264,10 @@
     <string name="runtime_model_wait_countdown">Menunggu model · sisa %1$d detik - step %2$d</string>
     <string name="runtime_model_rate_limit_wait">Provider terkena rate limit. Menunggu %1$d detik sebelum retry - langkah %2$d</string>
     <string name="runtime_model_rate_limit_retry">Provider terkena rate limit. Menunggu %1$d detik, retry %2$d/%3$d.</string>
+    <string name="runtime_model_retry_wait">Menunggu provider · %1$d detik sebelum retry - langkah %2$d</string>
+    <string name="runtime_model_cooldown_wait">Cooldown provider masih aktif. Menunggu %1$d detik sebelum mengirim request lagi.</string>
+    <string name="runtime_model_cooldown_saved">Cooldown provider disimpan: %1$d detik. Percakapan tetap tersimpan; saat dilanjutkan, waktu tunggu ini tetap berlaku.</string>
+    <string name="runtime_model_billing">Saldo atau kuota tagihan provider habis. Periksa akun sebelum melanjutkan.</string>
     <string name="runtime_model_connected">Terhubung - menulis - step %1$d</string>
     <string name="runtime_model_wait_down">Model tidak merespons dalam %1$d detik - sesi dihentikan. Cek provider, base URL, atau model, lalu coba lagi.</string>
     <string name="runtime_model_waiting_seconds">Menunggu model (maks %1$d detik) - step %2$d</string>

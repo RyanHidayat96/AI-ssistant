@@ -1,0 +1,255 @@
+package com.aissistant.app;
+
+import com.aissistant.app.data.ProviderCooldownStore;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.json.JSONArray;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/** Local HTTP regression tests. Never contact a real provider or execute model tool calls. */
+final class ProviderRecoveryTest {
+    private static final String OK = "{\"choices\":[{\"message\":{\"content\":\"OK\"},\"finish_reason\":\"stop\"}]}";
+    private static final String LIMITED = "{\"error\":{\"code\":\"rate_limit_exceeded\",\"message\":\"Too many requests\"}}";
+
+    static void run() throws Exception {
+        testPolicy();
+        testRecoverWithoutReplay();
+        testRetryBudgetAndPersistence();
+        testCompatibilityBudget();
+        testPermanentFailures();
+        testBodyErrorAndOverload();
+        testPartialStream();
+        testStopAndWatchdog();
+        AiClient.setCooldownStore(null);
+        AiClient.resetCancel();
+        AiClient.beginModelWait(20);
+        System.out.println("ProviderRecoveryTest: PASS");
+    }
+
+    private static void testPolicy() {
+        check(ProviderRetryPolicy.classify(429, "insufficient_quota") == ProviderRetryPolicy.Failure.BILLING,
+                "billing wrapped in 429 is not a throttle");
+        check(ProviderRetryPolicy.classify(429, "tokens per minute quota exceeded")
+                == ProviderRetryPolicy.Failure.RATE_LIMIT, "time-window quota remains retryable");
+        check(ProviderRetryPolicy.classify(429, "max_tokens exceeds maximum output")
+                == ProviderRetryPolicy.Failure.REQUEST_SIZE, "wrapped output size does not consume retry quota");
+        check(ProviderRetryPolicy.classify(0, "HTTP 401: invalid key")
+                == ProviderRetryPolicy.Failure.AUTH, "legacy status text is classified");
+        check(ProviderRetryPolicy.retryAfterMs("1.25", 0) == 1250L, "fractional Retry-After");
+        check(ProviderRetryPolicy.retryAfterMs("Wed, 21 Oct 2015 07:28:00 GMT", 1445412470000L) == 10000L,
+                "HTTP-date Retry-After");
+        for (String bad : new String[]{"NaN", "Infinity", "-5", "garbage", ""})
+            check(ProviderRetryPolicy.retryAfterMs(bad, 0) == -1, "invalid delay: " + bad);
+        check(ProviderRetryPolicy.retryAfterBodyMs("{\"retry_after\":3.5}") == 3500L, "JSON delay");
+        check(ProviderRetryPolicy.retryAfterBodyMs("quotaResetDelay: \"1500ms\"") == 1500L, "millisecond delay");
+        check(ProviderRetryPolicy.retryAfterBodyMs("Try again in 2 minutes.") == 120000L, "minute delay");
+        check(ProviderRetryPolicy.retryAfterBodyMs("Resets in 1 hour 2 minutes 3 seconds") == 3723000L,
+                "compound quota reset");
+        check(ProviderRetryPolicy.retryAfterBodyMs("Retry after 4 seconds. Resets in 5 hours") == 4000L,
+                "explicit retry delay precedes long quota window");
+        check(ProviderRetryPolicy.retryAfterBodyMs("quota is limited") == -1L, "no invented delay");
+        check(ProviderRetryPolicy.delayMs(ProviderRetryPolicy.Failure.RATE_LIMIT, 0, -1, .9) == 20000L,
+                "first unhinted wait remains 20 seconds");
+        check(ProviderRetryPolicy.delayMs(ProviderRetryPolicy.Failure.RATE_LIMIT, 1, -1, 1) == 50000L,
+                "repeated throttle widens delay with bounded jitter");
+        check(ProviderRetryPolicy.delayMs(ProviderRetryPolicy.Failure.RATE_LIMIT, 16, -1, 1) == 600000L,
+                "unhinted backoff capped");
+        check(ProviderRetryPolicy.delayMs(ProviderRetryPolicy.Failure.RATE_LIMIT, 9, 900000L, 1) == 900000L,
+                "long server hint retained, never shortened into an early retry");
+        check(ProviderRetryPolicy.providerKey("https://host/v1/", " key ").equals(
+                ProviderRetryPolicy.providerKey("https://host/v1/chat/completions", "key")),
+                "models using the same endpoint and credential share cooldown");
+        check(!ProviderRetryPolicy.providerKey("https://host/v1", "key").equals(
+                ProviderRetryPolicy.providerKey("https://host/v1", "new-key")), "new credential has its own cooldown");
+        check(!ProviderRetryPolicy.canRetryPlain(400, "model not found")
+                && !ProviderRetryPolicy.canRetryPlain(400, "unsupported model"),
+                "no blind compatibility retry");
+    }
+
+    private static void testRecoverWithoutReplay() throws Exception {
+        List<String> bodies = new ArrayList<>();
+        List<Long> callsAt = new ArrayList<>();
+        try (Harness h = new Harness((e, n) -> {
+            callsAt.add(System.nanoTime());
+            bodies.add(new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            send(e, n == 1 ? 429 : 200, n == 1 ? LIMITED : OK, n == 1 ? "1" : null);
+        })) {
+            List<String> statuses = new ArrayList<>();
+            AiClient.StatusCb callback = callback(statuses);
+            AiClient.Reply result = h.complete(callback);
+            check(result.ok && result.retries == 1 && h.count.get() == 2, "429 then success retries once");
+            check(bodies.get(0).equals(bodies.get(1)), "retry preserves exact conversation and request");
+            check((callsAt.get(1) - callsAt.get(0)) / 1_000_000 >= 900, "no request before Retry-After");
+            check(statuses.size() == 1 && statuses.get(0).equals("rate"), "rate-limit notice and countdown");
+            check(h.store.until.isEmpty() && !AiClient.retryWaitActive(), "successful recovery clears cooldown");
+        }
+    }
+
+    private static void testRetryBudgetAndPersistence() throws Exception {
+        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, "1"))) {
+            AiClient.Reply result = h.complete(null);
+            check(!result.ok && result.statusCode == 429 && h.count.get() == 3,
+                    "rate limit has exactly three wire attempts");
+            String key = ProviderRetryPolicy.providerKey(h.base, "");
+            check(h.store.providerRateLimitUntil(key) > System.currentTimeMillis()
+                    && h.store.providerRateLimitStreak(key) == 3, "final failed attempt leaves cooldown and streak");
+            MemoryStore restarted = new MemoryStore();
+            restarted.until.putAll(h.store.until);
+            restarted.streak.putAll(h.store.streak);
+            AiClient.setCooldownStore(restarted);
+            AiClient.resetCancel();
+            AiClient.Reply stopped = h.complete(new AiClient.StatusCb() {
+                public void onRetry(int r, int max, String e, long ms) { }
+                public void onRateLimitWait(int r, int max, String e, long ms) { }
+                public void onCooldownWait(long ms) { AiClient.cancel(); }
+            });
+            check("stopped".equals(stopped.error) && h.count.get() == 3,
+                    "restored cooldown gates a new run before any network request; Stop interrupts it");
+            check(!restarted.until.isEmpty() && !AiClient.retryWaitActive(), "Stop keeps cooldown but clears waiting UI");
+            AiClient.beginModelWait(5);
+            check("stopped".equals(h.complete(null).error) && h.count.get() == 3,
+                    "arming fallback window cannot undo user Stop");
+        }
+        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, "900"))) {
+            AiClient.Reply result = h.complete(null);
+            check(h.count.get() == 1 && result.cooldownRemainingMs >= 899000,
+                    "server wait over ten minutes is retained without automatic early retry");
+        }
+    }
+
+    private static void testCompatibilityBudget() throws Exception {
+        List<String> bodies = new ArrayList<>();
+        try (Harness h = new Harness((e, n) -> {
+            bodies.add(new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            send(e, n == 1 ? 400 : 429,
+                    n == 1 ? "{\"error\":\"unsupported parameter thinking\"}" : LIMITED, "1");
+        })) {
+            AiClient.Reply result = h.complete(null);
+            check(!result.ok && result.statusCode == 429 && h.count.get() == 3,
+                    "compatibility and rate-limit retries share one budget and preserve final HTTP status");
+            check(bodies.get(0).contains("\"thinking\"") && !bodies.get(1).contains("\"thinking\"")
+                    && !bodies.get(1).contains("\"stream_options\""), "plain retry removes optional parameters");
+        }
+    }
+
+    private static void testPermanentFailures() throws Exception {
+        for (String message : new String[]{"insufficient_quota", "maximum context length exceeded", "invalid_api_key"}) {
+            try (Harness h = new Harness((e, n) -> send(e, 429, "{\"error\":\"" + message + "\"}", "1"))) {
+                AiClient.Reply result = h.complete(null);
+                check(!result.ok && h.count.get() == 1 && h.store.until.isEmpty(),
+                        "permanent error never retries or starts throttle cooldown: " + message);
+            }
+        }
+    }
+
+    private static void testBodyErrorAndOverload() throws Exception {
+        try (Harness h = new Harness((e, n) -> send(e, 200,
+                n == 1 ? "{\"error\":{\"code\":\"rate_limit_exceeded\",\"retry_after\":1}}" : OK, null))) {
+            check(h.complete(null).ok && h.count.get() == 2, "HTTP 200 error body still enters rate recovery");
+        }
+        try (Harness h = new Harness((e, n) -> send(e, n == 1 ? 503 : 200, n == 1 ? "Service unavailable" : OK, "1"))) {
+            List<String> statuses = new ArrayList<>();
+            check(h.complete(callback(statuses)).ok && h.count.get() == 2 && statuses.contains("transport"),
+                    "503 honors server delay with transport status");
+        }
+    }
+
+    private static void testPartialStream() throws Exception {
+        try (Harness h = new Harness((e, n) -> {
+            e.getResponseHeaders().set("Content-Type", "text/event-stream");
+            send(e, 200, "data: {\"choices\":[{\"delta\":{\"content\":\"Started\"}}]}\n\n"
+                    + "data: {\"error\":{\"code\":\"rate_limit_exceeded\",\"retry_after\":1}}\n\n", null);
+        })) {
+            AiClient.Reply result = h.complete(null);
+            check(!result.ok && result.responseStarted && h.count.get() == 1 && !h.store.until.isEmpty(),
+                    "partial stream is never replayed; provider cooldown still persists");
+        }
+    }
+
+    private static void testStopAndWatchdog() throws Exception {
+        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, "30"))) {
+            AiClient.Reply result = h.complete(new AiClient.StatusCb() {
+                public void onRetry(int r, int max, String e, long ms) { AiClient.cancel(); }
+                public void onRateLimitWait(int r, int max, String e, long ms) { AiClient.cancel(); }
+            });
+            check("stopped".equals(result.error) && h.count.get() == 1 && !h.store.until.isEmpty(),
+                    "stop during backoff makes no retry and retains provider cooldown");
+        }
+        try (Harness h = new Harness((e, n) -> {
+            if (n == 2) {
+                try { Thread.sleep(1500); } catch (InterruptedException ex) { Thread.currentThread().interrupt(); }
+            }
+            send(e, 200, OK, null);
+        })) {
+            AiClient.beginModelWait(1);
+            check(h.complete(null).ok, "first quick request succeeds");
+            AiClient.beginModelWait(3);
+            check(h.complete(null).ok && !AiClient.modelWaitExpired(),
+                    "previous request watchdog cannot expire a later request");
+        }
+    }
+
+    private static AiClient.StatusCb callback(List<String> statuses) {
+        return new AiClient.StatusCb() {
+            public void onRetry(int r, int max, String e, long ms) {
+                check(AiClient.retryWaitActive() && !AiClient.retryWaitIsRateLimited(), "transport countdown active");
+                statuses.add("transport");
+            }
+            public void onRateLimitWait(int r, int max, String e, long ms) {
+                check(AiClient.retryWaitActive() && AiClient.retryWaitIsRateLimited(), "throttle countdown active");
+                statuses.add("rate");
+            }
+        };
+    }
+
+    private interface Handler { void handle(HttpExchange e, int count) throws IOException; }
+    private static final class Harness implements AutoCloseable {
+        final HttpServer server;
+        final AtomicInteger count = new AtomicInteger();
+        final MemoryStore store = new MemoryStore();
+        final String base;
+        Harness(Handler handler) throws IOException {
+            AiClient.resetCancel();
+            AiClient.beginModelWait(5);
+            AiClient.setCooldownStore(store);
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/chat/completions", e -> handler.handle(e, count.incrementAndGet()));
+            server.start();
+            base = "http://127.0.0.1:" + server.getAddress().getPort();
+        }
+        AiClient.Reply complete(AiClient.StatusCb callback) {
+            return AiClient.complete(base, "", "test", new JSONArray(), null, 0, 0, 5, null, callback);
+        }
+        public void close() { server.stop(0); AiClient.setCooldownStore(null); AiClient.resetCancel(); }
+    }
+
+    private static void send(HttpExchange e, int status, String body, String retryAfter) throws IOException {
+        e.getRequestBody().readAllBytes();
+        if (retryAfter != null) e.getResponseHeaders().set("Retry-After", retryAfter);
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        e.sendResponseHeaders(status, bytes.length);
+        e.getResponseBody().write(bytes);
+        e.close();
+    }
+
+    private static final class MemoryStore implements ProviderCooldownStore {
+        final Map<String, Long> until = new HashMap<>();
+        final Map<String, Integer> streak = new HashMap<>();
+        public long providerRateLimitUntil(String key) { return until.getOrDefault(key, 0L); }
+        public int providerRateLimitStreak(String key) { return streak.getOrDefault(key, 0); }
+        public void setProviderRateLimitCooldown(String key, long at, int n) { until.put(key, at); streak.put(key, n); }
+        public void clearProviderRateLimitCooldown(String key) { until.remove(key); streak.remove(key); }
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+}
