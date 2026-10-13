@@ -551,12 +551,12 @@ public final class AgentReliabilityTest {
         check(counts.updates == 1 && counts.commands == 1 && counts.toolBubbles == 2,
                 "task activity counts progress and command detail without counting final answer");
         check(RunActivitySummary.shouldCollapse(counts),
-                "multi-step activity becomes one expandable completion card");
+                "completed transient activity hides behind terminal answer");
         check(RunActivitySummary.isActivityRole("tool") && !RunActivitySummary.isActivityRole("assistant"),
                 "only transient progress and tool records collapse");
         RunActivitySummary.Counts one = RunActivitySummary.count(
                 new JSONArray().put(new JSONObject().put("role", "tool").put("text", "$ id")), 0, 1);
-        check(!RunActivitySummary.shouldCollapse(one), "single command stays visible without needless card");
+        check(RunActivitySummary.shouldCollapse(one), "even one completed transient record yields to terminal answer");
     }
 
     private static void testRunActivityTracker() {
@@ -638,8 +638,9 @@ public final class AgentReliabilityTest {
         check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
                 "tool calls have a shared progress seam");
         check(main.contains("liveProgressBubbleIndex") && main.contains("isTemplateOnlyProgress")
-                        && main.contains("Tool records may follow it without creating progress spam"),
-                "one live progress bubble survives interleaved tool records while empty model narration is suppressed");
+                        && main.contains("every meaningful update is appended")
+                        && main.contains("final answer stands alone"),
+                "progress updates persist during a run and collapse only after terminal answer");
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");

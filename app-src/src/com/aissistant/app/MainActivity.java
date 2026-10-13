@@ -223,7 +223,7 @@ public class MainActivity extends Activity {
     private static final String ROLE_AGENT_PROGRESS = RunActivitySummary.ROLE_PROGRESS;
     private static final String ROLE_RUN_ACTIVITY = RunActivitySummary.ROLE_SUMMARY;
     private String lastAutoProgressPhase = "";
-    /** One mutable progress row per active run. Tool records may follow it without creating progress spam. */
+    /** Last progress row in active run; every meaningful update is appended, never overwritten. */
     private int liveProgressBubbleIndex = -1;
     private String liveProgressSessionId = "";
 
@@ -2027,8 +2027,8 @@ public class MainActivity extends Activity {
                 int bubbleIndex = ((Integer) m[3]).intValue();
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
-                    addRunActivityCard((JSONObject) m[4], bubbleIndex);
-                    tagLastTranscriptRow(bubbleIndex);
+                    // Marker only: during a run every meaningful agent update stays visible.
+                    // At terminal state, its activity range is hidden so final answer stands alone.
                     prev = role;
                     continue;
                 }
@@ -3744,21 +3744,16 @@ public class MainActivity extends Activity {
                     liveProgressSessionId = sessionId;
                     liveProgressBubbleIndex = -1;
                 }
-                JSONObject live = liveProgressBubbleIndex >= 0 && liveProgressBubbleIndex < b.length()
-                        ? b.optJSONObject(liveProgressBubbleIndex) : null;
-                if (live != null && ROLE_AGENT_PROGRESS.equals(live.optString("role", ""))) {
-                    live.put("text", shown);
-                    live.put("t", System.currentTimeMillis());
-                } else {
-                    JSONObject o = new JSONObject();
-                    o.put("role", ROLE_AGENT_PROGRESS);
-                    o.put("text", shown);
-                    o.put("t", System.currentTimeMillis());
-                    b.put(o);
-                    liveProgressBubbleIndex = b.length() - 1;
-                    created = true;
-                    if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), o);
-                }
+                // Keep in-run progress as a timeline. Overwriting this row made early useful
+                // updates look like they disappeared when the next phase arrived.
+                JSONObject o = new JSONObject();
+                o.put("role", ROLE_AGENT_PROGRESS);
+                o.put("text", shown);
+                o.put("t", System.currentTimeMillis());
+                b.put(o);
+                liveProgressBubbleIndex = b.length() - 1;
+                created = true;
+                if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), o);
             } catch (Throwable ignored) { }
         }
         if (created) {

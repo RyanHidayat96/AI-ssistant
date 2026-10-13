@@ -37,9 +37,9 @@ public final class RunActivitySummary {
         return out;
     }
 
-    /** Avoid adding a control for a one-line task where hiding detail provides no benefit. */
+    /** Any completed transient activity belongs behind the terminal answer. */
     public static boolean shouldCollapse(Counts counts) {
-        return counts != null && counts.activityBubbles() >= 3;
+        return counts != null && counts.activityBubbles() > 0;
     }
 
     public static final class Counts {
