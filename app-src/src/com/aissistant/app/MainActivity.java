@@ -3110,32 +3110,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    private static boolean hasImagePart(JSONArray msgs) {
-        for (int i = 0; i < msgs.length(); i++) {
-            JSONObject m = msgs.optJSONObject(i);
-            if (m == null) continue;
-            if (m.opt("content") instanceof JSONArray) return true;
-        }
-        return false;
-    }
-
-    /** turn multimodal messages back into plain text (used when a model rejects images) */
-    private static void stripImageParts(JSONArray msgs) {
-        for (int i = 0; i < msgs.length(); i++) {
-            JSONObject m = msgs.optJSONObject(i);
-            if (m == null) continue;
-            Object c = m.opt("content");
-            if (!(c instanceof JSONArray)) continue;
-            JSONArray parts = (JSONArray) c;
-            StringBuilder sb = new StringBuilder();
-            for (int k = 0; k < parts.length(); k++) {
-                JSONObject p = parts.optJSONObject(k);
-                if (p != null && "text".equals(p.optString("type"))) sb.append(p.optString("text", ""));
-            }
-            try { m.put("content", sb.toString()); } catch (Throwable ignored) { }
-        }
-    }
-
     private String shortLabel(JSONObject model) { return modelRepository.label(model); }
     private String activeLabel() { return modelRepository.activeLabel(); }
     private String activeModelName() { return modelRepository.activeModelName(); }
@@ -3175,7 +3149,7 @@ public class MainActivity extends Activity {
     private boolean shouldFallbackModel(AiClient.Reply reply) {
         if (reply == null || reply.ok || reply.responseStarted || stop) return false;
         ProviderRetryPolicy.Failure failure = AiClient.failureKind(reply);
-        if (reply.cooldownRemainingMs > 0L || failure == ProviderRetryPolicy.Failure.RATE_LIMIT
+        if (reply.cooldownRemainingMs > 0L || failure == ProviderRetryPolicy.Failure.ACCOUNT_LIMIT
                 || failure == ProviderRetryPolicy.Failure.BILLING
                 || failure == ProviderRetryPolicy.Failure.AUTH
                 || failure == ProviderRetryPolicy.Failure.REQUEST_SIZE) return false;
@@ -3296,7 +3270,8 @@ public class MainActivity extends Activity {
         if (failure == ProviderRetryPolicy.Failure.AUTH) return uiText(R.string.runtime_model_auth_failed);
         if (failure == ProviderRetryPolicy.Failure.BILLING) return uiText(R.string.runtime_model_billing);
         if (failure == ProviderRetryPolicy.Failure.REQUEST_SIZE) return uiText(R.string.runtime_model_token_limit);
-        if (failure == ProviderRetryPolicy.Failure.RATE_LIMIT) return uiText(R.string.runtime_model_quota);
+        if (failure == ProviderRetryPolicy.Failure.ACCOUNT_LIMIT) return uiText(R.string.runtime_model_quota);
+        if (failure == ProviderRetryPolicy.Failure.UPSTREAM_OVERLOAD) return uiText(R.string.runtime_model_overloaded);
         if (low.contains("stream disconnected") || low.contains("timed out")
                 || low.contains("timeout") || low.contains("connection reset")
                 || low.contains("connection refused") || low.contains("broken pipe")
@@ -4566,7 +4541,7 @@ public class MainActivity extends Activity {
             final int thinkBase = store.thinking();
             boolean escalate = false;
             int silentTurns = 0;
-            final int maxAgentTurns = 1000;                     // effectively unlimited; RunGuard bounds real loops
+            final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
             // The full raw output is archived. Every new observation is executed fresh.
             for (int step = 1; !stop; step++) {
                 if (step > maxAgentTurns) {
@@ -4645,7 +4620,6 @@ public class MainActivity extends Activity {
                     @Override public void onDelta(String text, String reasoning) { streamUpdate(text, reasoning); }
                 };
                 final AiClient.StatusCb statusCb = modelStatusCallback(stepNow);
-                boolean imagePartsStripped = false;
                 AiClient.Reply reply = null;
                 JSONObject requestModel = activeModelObj();
                 String successfulModelId = "";
@@ -4684,16 +4658,8 @@ public class MainActivity extends Activity {
                             requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
                             store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb,
                             usePrefill);
-                    if (!reply.ok && !imagePartsStripped && hasImagePart(msgs)
-                            && reply.error != null && reply.error.indexOf("400") >= 0) {
-                        // this model cannot take image parts - fall back to the file path and retry once
-                        stripImageParts(msgs);
-                        imagePartsStripped = true;
+                    if (reply.imagePartsStripped) {
                         addBubble("note", uiText(R.string.runtime_image_retry));
-                        setRunStatus(uiText(R.string.busy_working_step, stepNow));
-                        reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
-                                requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
-                                store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb);
                     }
                     streamReset();
                     if (reply.ok) {

@@ -796,11 +796,11 @@ public final class AgentReliabilityTest {
         check(!AiClient.shouldRetryTransient(transientReply),
                 "generic transport retry never replays a rate-limited request");
         check(AiClient.isRateLimited(transientReply)
-                        && AiClient.rateLimitDelayMs(transientReply) == 20_000L,
-                "rate limits enter a bounded 20-second cooldown instead of an immediate retry");
+                        && AiClient.rateLimitDelayMs(transientReply) == 60_000L,
+                "rate limits enter a durable 60-second cooldown instead of request churn");
         transientReply.retryAfterMs = 30_000L;
-        check(AiClient.rateLimitDelayMs(transientReply) == 30_000L,
-                "provider Retry-After extends cooldown when it is longer than the default");
+        check(AiClient.rateLimitDelayMs(transientReply) == 60_000L,
+                "short provider Retry-After never shortens durable account cooldown");
         AtomicInteger request = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/chat/completions", exchange -> respond(exchange, request.incrementAndGet()));

@@ -276,6 +276,7 @@
     <string name="runtime_model_no_response">Tidak ada respons dari provider model</string>
     <string name="runtime_model_auth_failed">Auth provider gagal - cek API key</string>
     <string name="runtime_model_quota">Kuota atau rate limit provider tercapai</string>
+    <string name="runtime_model_overloaded">Provider sedang overload. Coba lagi setelah masa pemulihan provider.</string>
     <string name="runtime_model_token_limit">Limit token/context tercapai - kurangi context atau mulai sesi baru</string>
     <string name="runtime_model_connection_lost">Koneksi model terputus atau timeout - dihentikan setelah 20 detik</string>
     <string name="runtime_model_error_status">Model berhenti: %1$s</string>

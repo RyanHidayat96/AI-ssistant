@@ -6,6 +6,8 @@ import java.util.regex.Pattern;
 /** Scope hints and bounded completion review. This is not an NLP or outcome-verification oracle. */
 public final class TaskRunPolicy {
     public enum Mode { INFORMATION, DIAGNOSIS, REPAIR }
+    /** Bounds model turns across every task type; tool-level limits remain in RunGuard. */
+    private static final int MAX_AGENT_TURNS = 128;
 
     private Mode mode;
     private boolean completionReviewed;
@@ -27,6 +29,7 @@ public final class TaskRunPolicy {
 
     private TaskRunPolicy(Mode mode) { this.mode = mode; }
     public static TaskRunPolicy forTask(String task) { return new TaskRunPolicy(modeOf(task)); }
+    public static int maxAgentTurns() { return MAX_AGENT_TURNS; }
 
     public static Mode modeOf(String task) {
         String low = normalize(task);

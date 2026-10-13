@@ -10,8 +10,10 @@ import java.util.regex.Pattern;
 
 /** Pure recovery decisions shared by transport, UI classification, and offline tests. */
 final class ProviderRetryPolicy {
-    enum Failure { NONE, RATE_LIMIT, BILLING, AUTH, REQUEST_SIZE, TRANSIENT, OTHER }
-    static final long MAX_AUTOMATIC_WAIT_MS = 600_000L;
+    enum Failure { NONE, ACCOUNT_LIMIT, UPSTREAM_OVERLOAD, BILLING, AUTH, REQUEST_SIZE, TRANSIENT, OTHER }
+    /** A live turn never blocks for a long provider cooldown. The deadline still persists. */
+    static final long MAX_AUTOMATIC_WAIT_MS = 20_000L;
+    static final long MAX_PROVIDER_COOLDOWN_MS = 4L * 60L * 60L * 1000L;
     private static final Pattern HTTP_CODE = Pattern.compile("^http (\\d{3})\\b");
     private static final Pattern RETRY_VALUE = Pattern.compile(
             "(?:retry[_ -]?after|retryDelay|quotaResetDelay|try again in)[\\s\"':=]*"
@@ -44,9 +46,12 @@ final class ProviderRetryPolicy {
                 || e.contains("payload too large") || e.contains("request_too_large")
                 || (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large"))))
             return Failure.REQUEST_SIZE;
+        if (isUpstreamOverload(status, e)) return Failure.UPSTREAM_OVERLOAD;
         if (status == 429 || e.contains("rate limit") || e.contains("rate_limit")
-                || e.contains("too many requests")) return Failure.RATE_LIMIT;
-        if ((status >= 500 && status <= 599 && status != 501 && status != 505)
+                || e.contains("too many requests") || e.contains("requests per minute")
+                || e.contains("tokens per minute") || e.contains("requests per day")
+                || e.contains("quota exceeded")) return Failure.ACCOUNT_LIMIT;
+        if ((status >= 500 && status <= 599 && status != 501 && status != 503 && status != 505)
                 || e.contains("connection reset") || e.contains("broken pipe")
                 || e.contains("unexpected end of stream") || e.contains("eofexception"))
             return Failure.TRANSIENT;
@@ -103,14 +108,36 @@ final class ProviderRetryPolicy {
         return -1L;
     }
 
-    /** First rate-limit wait keeps the existing 20s default; repeated limits widen with jitter. */
-    static long delayMs(Failure failure, int previousFailures, long hintMs, double jitter) {
+    /** Retry delay for an upstream outage. Account limits use persistentCooldownMs instead. */
+    static long retryDelayMs(Failure failure, int previousFailures, long hintMs, double jitter) {
         if (hintMs >= 0L) return Math.max(1000L, hintMs);
         int exponent = Math.max(0, Math.min(10, previousFailures));
         long base = Math.min(MAX_AUTOMATIC_WAIT_MS,
-                (failure == Failure.RATE_LIMIT ? 20_000L : 1000L) * (1L << exponent));
-        double spread = failure == Failure.RATE_LIMIT && exponent == 0 ? 0 : Math.max(0, Math.min(1, jitter));
-        return Math.min(MAX_AUTOMATIC_WAIT_MS, base + (long) (base * .25 * spread));
+                (failure == Failure.UPSTREAM_OVERLOAD ? 2_000L : 1_000L) * (1L << exponent));
+        return Math.min(MAX_AUTOMATIC_WAIT_MS, withJitter(base, jitter));
+    }
+
+    /**
+     * Durable account throttling: 60s, 2m, 4m ... up to 4h. A server hint can only extend it.
+     * Jitter starts on the first unhinted cooldown so concurrent sessions do not retry together.
+     */
+    static long persistentCooldownMs(int previousLimits, long hintMs, double jitter) {
+        int exponent = Math.max(0, Math.min(16, previousLimits));
+        long base = 60_000L;
+        for (int i = 0; i < exponent && base < MAX_PROVIDER_COOLDOWN_MS; i++) {
+            base = Math.min(MAX_PROVIDER_COOLDOWN_MS, base * 2L);
+        }
+        long calculated = Math.min(MAX_PROVIDER_COOLDOWN_MS, withJitter(base, jitter));
+        return hintMs >= 0L ? Math.max(calculated, hintMs) : calculated;
+    }
+
+    static boolean persistsCooldown(Failure failure) {
+        return failure == Failure.ACCOUNT_LIMIT;
+    }
+
+    static boolean retriesInTransport(Failure failure) {
+        return failure == Failure.ACCOUNT_LIMIT || failure == Failure.UPSTREAM_OVERLOAD
+                || failure == Failure.TRANSIENT;
     }
 
     static boolean canRetryPlain(int status, String error) {
@@ -122,8 +149,19 @@ final class ProviderRetryPolicy {
     }
 
     private static double number(String s) { return s == null ? 0 : Double.parseDouble(s); }
+    private static boolean isUpstreamOverload(int status, String error) {
+        return status == 503 || error.contains("upstream overload") || error.contains("server overloaded")
+                || error.contains("model overloaded") || error.contains("overloaded_error")
+                || error.contains("service unavailable") || error.contains("server busy")
+                || error.contains("at capacity") || error.contains("no capacity")
+                || error.contains("temporarily unavailable");
+    }
+    private static long withJitter(long base, double jitter) {
+        double spread = Math.max(0D, Math.min(1D, jitter));
+        return Math.min(Long.MAX_VALUE / 2L, base + (long) (base * .25D * spread));
+    }
     private static long milliseconds(double value, long multiplier) {
-        // Retain long server windows. The transport declines automatic waits longer than ten minutes.
+        // Retain server windows even when they exceed the live retry budget.
         return (long) Math.min(Long.MAX_VALUE / 2.0, Math.ceil(value * multiplier));
     }
 }

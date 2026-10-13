@@ -13,7 +13,8 @@ import java.util.regex.Pattern;
 public final class RunGuard {
     private static final int SAME_RESULT_NUDGE = 3;
     private static final int SAME_RESULT_STOP = 12;
-    private static final int TOTAL_CALL_STOP = 400;
+    /** Global per-run tool budget. A bounded report follows instead of more model/tool churn. */
+    private static final int TOTAL_CALL_STOP = 160;
     private static final int EMPTY_EVIDENCE_PIVOT_LIMIT = 3;
     /** Three unchanged progress samples over this interval mean waiting is no longer evidence. */
     private static final long HEAVY_JOB_STALL_MS = 90_000L;

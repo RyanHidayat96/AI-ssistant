@@ -53,6 +53,8 @@ final class AiClient {
         int statusCode;
         long retryAfterMs = -1L;
         long cooldownRemainingMs;
+        /** Request was retried once with image parts removed, inside this completion's shared budget. */
+        boolean imagePartsStripped;
     }
 
     private AiClient() { }
@@ -375,6 +377,7 @@ final class AiClient {
         Reply last = null;
         boolean plainRequest = minimal || plainOnly.contains(normalizeBaseUrl(baseUrl));
         boolean learnedPlain = false;
+        boolean imagePartsStripped = false;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             long pendingWait = Math.max(0L, pendingUntil - System.currentTimeMillis());
             if (cancelled || Thread.currentThread().isInterrupted()) return stoppedReply(attempt);
@@ -385,10 +388,13 @@ final class AiClient {
                     last.error = "provider cooldown exceeds automatic wait window";
                 }
                 last.cooldownRemainingMs = pendingWait;
+                last.imagePartsStripped = imagePartsStripped;
+                if (statusCb != null) statusCb.onCooldownWait(pendingWait);
+                if (cancelled) return stoppedReply(attempt);
                 return last;
             }
             if (pendingWait > 0L) {
-                beginRetryWait(pendingWait, attempt > 0 && retryWaitRateLimited);
+                beginRetryWait(pendingWait, true);
                 if (attempt == 0 && statusCb != null) statusCb.onCooldownWait(pendingWait);
                 if (!waitForRetry(pendingWait)) return stoppedReply(attempt);
             }
@@ -409,6 +415,7 @@ final class AiClient {
                 synchronized (modelStateLock) { requestInFlight = false; }
             }
             last.retries = attempt;
+            last.imagePartsStripped = imagePartsStripped;
             if (cancelled) return stoppedReply(attempt);
             if (last.ok) {
                 if (recovery != null) recovery.clearProviderRateLimitCooldown(providerKey);
@@ -422,22 +429,29 @@ final class AiClient {
                 learnedPlain = true;
                 continue;
             }
-            boolean rateLimited = isRateLimited(last);
-            if (!rateLimited && !shouldRetryTransient(last)) return last;
-            long waitMs = ProviderRetryPolicy.delayMs(rateLimited ? ProviderRetryPolicy.Failure.RATE_LIMIT
-                    : ProviderRetryPolicy.Failure.TRANSIENT, rateLimited ? failures : attempt,
-                    last.retryAfterMs, Math.random());
+            if (!last.responseStarted && !imagePartsStripped && canRetryWithoutImages(last, messages)
+                    && attempt < maxRetries) {
+                stripImageParts(messages);
+                imagePartsStripped = true;
+                continue;
+            }
+            ProviderRetryPolicy.Failure failure = failureKind(last);
+            if (!ProviderRetryPolicy.retriesInTransport(failure) || cancelled) return last;
+            boolean accountLimit = ProviderRetryPolicy.persistsCooldown(failure);
+            long waitMs = accountLimit
+                    ? ProviderRetryPolicy.persistentCooldownMs(failures, last.retryAfterMs, Math.random())
+                    : ProviderRetryPolicy.retryDelayMs(failure, attempt, last.retryAfterMs, Math.random());
             pendingUntil = System.currentTimeMillis() + waitMs;
-            if (rateLimited || last.retryAfterMs >= 0L) {
+            if (accountLimit) {
                 failures = Math.min(16, failures + 1);
                 if (recovery != null) recovery.setProviderRateLimitCooldown(providerKey, pendingUntil, failures);
                 last.cooldownRemainingMs = waitMs;
             }
             if (last.responseStarted || attempt == maxRetries
                     || waitMs > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS) return last;
-            beginRetryWait(waitMs, rateLimited);
+            beginRetryWait(waitMs, accountLimit);
             if (statusCb != null) {
-                if (rateLimited) statusCb.onRateLimitWait(attempt + 1, maxRetries, last.error, waitMs);
+                if (accountLimit) statusCb.onRateLimitWait(attempt + 1, maxRetries, last.error, waitMs);
                 else statusCb.onRetry(attempt + 1, maxRetries, last.error, waitMs);
             }
         }
@@ -466,11 +480,11 @@ final class AiClient {
 
     static boolean isRateLimited(Reply reply) {
         return reply != null && !reply.ok
-                && failureKind(reply) == ProviderRetryPolicy.Failure.RATE_LIMIT;
+                && failureKind(reply) == ProviderRetryPolicy.Failure.ACCOUNT_LIMIT;
     }
 
     static long rateLimitDelayMs(Reply reply) {
-        return ProviderRetryPolicy.delayMs(ProviderRetryPolicy.Failure.RATE_LIMIT, 0,
+        return ProviderRetryPolicy.persistentCooldownMs(0,
                 reply == null ? -1L : reply.retryAfterMs, 0);
     }
 
@@ -498,6 +512,34 @@ final class AiClient {
         String base = baseUrl == null ? "" : baseUrl.trim();
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         return base;
+    }
+
+    private static boolean canRetryWithoutImages(Reply reply, JSONArray messages) {
+        return reply != null && reply.statusCode == 400 && hasImageParts(messages);
+    }
+
+    private static boolean hasImageParts(JSONArray messages) {
+        if (messages == null) return false;
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject message = messages.optJSONObject(i);
+            if (message != null && message.opt("content") instanceof JSONArray) return true;
+        }
+        return false;
+    }
+
+    /** Keeps the text instruction when a provider rejects OpenAI-style image content parts. */
+    private static void stripImageParts(JSONArray messages) {
+        for (int i = 0; i < messages.length(); i++) {
+            JSONObject message = messages.optJSONObject(i);
+            if (message == null || !(message.opt("content") instanceof JSONArray)) continue;
+            JSONArray parts = (JSONArray) message.opt("content");
+            StringBuilder text = new StringBuilder();
+            for (int part = 0; part < parts.length(); part++) {
+                JSONObject value = parts.optJSONObject(part);
+                if (value != null && "text".equals(value.optString("type"))) text.append(value.optString("text", ""));
+            }
+            try { message.put("content", text.toString()); } catch (Throwable ignored) { }
+        }
     }
 
     private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,

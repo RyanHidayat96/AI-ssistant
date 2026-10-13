@@ -276,6 +276,7 @@
     <string name="runtime_model_no_response">No response from model provider</string>
     <string name="runtime_model_auth_failed">Provider auth failed - check API key</string>
     <string name="runtime_model_quota">Provider quota or rate limit reached</string>
+    <string name="runtime_model_overloaded">Provider is temporarily overloaded. Retry after its recovery window.</string>
     <string name="runtime_model_token_limit">Token/context limit reached - reduce context or start a new session</string>
     <string name="runtime_model_connection_lost">Model connection lost or timed out - stopped after 20s</string>
     <string name="runtime_model_error_status">Model stopped: %1$s</string>
