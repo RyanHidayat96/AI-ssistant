@@ -118,6 +118,8 @@ final class AiClient {
     /** Explicit provider cooldown after a rate-limit response. */
     private static volatile long retryWaitUntil = 0L;
     private static volatile boolean retryWaitRateLimited;
+    /** User requested one early probe while an account-rate-limit wait is active. */
+    private static volatile boolean manualRateLimitRetry;
     static boolean retryWaitIsRateLimited() { return retryWaitRateLimited; }
 
     /** Test seam keeps long cooldown recovery deterministic without changing production timing. */
@@ -141,6 +143,7 @@ final class AiClient {
 
     static void cancel() {
         cancelled = true;
+        manualRateLimitRetry = false;
         HttpURLConnection c = active;
         if (c != null) { try { c.disconnect(); } catch (Throwable ignored) { } }
     }
@@ -155,6 +158,7 @@ final class AiClient {
             requestStartedAt = 0L;
             retryWaitUntil = 0L;
             retryWaitRateLimited = false;
+            manualRateLimitRetry = false;
         }
     }
 
@@ -167,6 +171,7 @@ final class AiClient {
         requestInFlight = false;   // armed again when the request actually starts
         retryWaitUntil = 0L;
         retryWaitRateLimited = false;
+        manualRateLimitRetry = false;
     }
 
     /** any provider response for this request counts as connected (wall clock: no Android dep, offline-testable) */
@@ -195,6 +200,28 @@ final class AiClient {
     static int currentRetryWaitSeconds() {
         long left = retryWaitUntil - System.currentTimeMillis();
         return (int) Math.max(0L, (left + 999L) / 1000L);
+    }
+
+    /**
+     * One user-initiated early probe.  It bypasses the local wait once, but does not erase the
+     * durable provider deadline: a further temporary failure returns to that same deadline.
+     */
+    static boolean requestManualRateLimitRetry() {
+        synchronized (modelStateLock) {
+            if (cancelled || !retryWaitRateLimited || retryWaitUntil <= System.currentTimeMillis()) return false;
+            manualRateLimitRetry = true;
+            // Update UI immediately. The retry waiter reads manualRateLimitRetry and wakes within 80 ms.
+            retryWaitUntil = System.currentTimeMillis();
+            return true;
+        }
+    }
+
+    private static boolean takeManualRateLimitRetry() {
+        synchronized (modelStateLock) {
+            boolean requested = manualRateLimitRetry;
+            manualRateLimitRetry = false;
+            return requested;
+        }
     }
 
     static void setRetryWaiterForTests(RetryWaiter waiter) {
@@ -396,8 +423,11 @@ final class AiClient {
         boolean learnedPlain = false;
         boolean imagePartsStripped = false;
         boolean waitedForAccountLimit = false;
+        long manualProbeCooldownDeadline = 0L;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             long pendingWait = Math.max(0L, pendingUntil - System.currentTimeMillis());
+            long cooldownDeadlineBeforeProbe = pendingUntil;
+            boolean manualCooldownProbe = false;
             if (cancelled || Thread.currentThread().isInterrupted()) return stoppedReply(attempt);
             boolean canResumeCooldown = ProviderRetryPolicy.shouldResumeSameProviderSession(
                     pendingWait, sessionCooldownResumes);
@@ -419,6 +449,8 @@ final class AiClient {
                 if (canResumeCooldown) sessionCooldownResumes++;
                 if (attempt == 0 && statusCb != null) statusCb.onCooldownWait(pendingWait);
                 if (!waitForRetry(pendingWait)) return stoppedReply(attempt);
+                manualCooldownProbe = takeManualRateLimitRetry();
+                if (manualCooldownProbe) manualProbeCooldownDeadline = cooldownDeadlineBeforeProbe;
                 pendingUntil = 0L;
             }
             if (cancelled) return stoppedReply(attempt);
@@ -461,6 +493,25 @@ final class AiClient {
             }
             ProviderRetryPolicy.Failure failure = failureKind(last);
             if (!ProviderRetryPolicy.retriesInTransport(failure) || cancelled) return last;
+            if (manualCooldownProbe && !last.responseStarted
+                    && manualProbeCooldownDeadline > System.currentTimeMillis()) {
+                long now = System.currentTimeMillis();
+                long providerDeadline = last.retryAfterMs >= 0L ? now + last.retryAfterMs : 0L;
+                pendingUntil = Math.max(manualProbeCooldownDeadline, providerDeadline);
+                long remaining = Math.max(1L, pendingUntil - now);
+                // The manual probe did not prove the provider ready. Keep the existing rate-limit
+                // streak and deadline instead of extending a 60-second cooldown on every tap.
+                if (recovery != null && pendingUntil > manualProbeCooldownDeadline) {
+                    recovery.setProviderRateLimitCooldown(providerKey, pendingUntil, failures);
+                }
+                last.cooldownRemainingMs = remaining;
+                if (statusCb != null) statusCb.onRateLimitWait(attempt, maxRetries, last.error, remaining);
+                // An early probe is extra, not one of the bounded automatic retry attempts.
+                manualProbeCooldownDeadline = 0L;
+                sessionCooldownResumes = Math.max(0, sessionCooldownResumes - 1);
+                attempt--;
+                continue;
+            }
             boolean accountLimit = ProviderRetryPolicy.persistsCooldown(failure);
             long waitMs = accountLimit
                     ? ProviderRetryPolicy.persistentCooldownMs(failures, last.retryAfterMs, Math.random())
@@ -487,6 +538,7 @@ final class AiClient {
     private static Reply stoppedReply(int retries) {
         retryWaitUntil = 0L;
         retryWaitRateLimited = false;
+        manualRateLimitRetry = false;
         Reply stopped = new Reply();
         stopped.error = "stopped";
         stopped.retries = retries;
@@ -532,6 +584,7 @@ final class AiClient {
     private static boolean waitForRetryRealtime(long millis) {
         long start = System.nanoTime();
         while (!cancelled) {
+            if (manualRateLimitRetry) return true;
             long left = millis - (System.nanoTime() - start) / 1_000_000L;
             if (left <= 0) return true;
             try { Thread.sleep(Math.min(80L, left)); }

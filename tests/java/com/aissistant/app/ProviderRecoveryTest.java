@@ -25,6 +25,8 @@ final class ProviderRecoveryTest {
         testPolicy();
         testRecoverWithoutReplay();
         testSessionCooldownResume();
+        testManualCooldownProbe();
+        testManualProbeFailureRestoresCooldown();
         testRetryBudgetAndPersistence();
         testCompatibilityBudget();
         testImageDowngradeBudget();
@@ -136,6 +138,54 @@ final class ProviderRecoveryTest {
                     "repeated account limit stops after one same-provider recovery");
             check(h.store.providerRateLimitStreak(key) == 2 && result.cooldownRemainingMs >= 120_000L,
                     "repeated limit increases durable cooldown instead of looping");
+        } finally {
+            AiClient.setRetryWaiterForTests(null);
+        }
+    }
+
+    private static void testManualCooldownProbe() throws Exception {
+        List<Long> callsAt = new ArrayList<>();
+        try (Harness h = new Harness((e, n) -> {
+            callsAt.add(System.nanoTime());
+            send(e, n == 1 ? 429 : 200, n == 1 ? LIMITED : OK, null);
+        })) {
+            AiClient.Reply result = h.complete(new AiClient.StatusCb() {
+                public void onRetry(int r, int max, String e, long ms) { }
+                public void onCooldownWait(long ms) { }
+                public void onRateLimitWait(int r, int max, String e, long ms) {
+                    check(AiClient.requestManualRateLimitRetry(), "manual retry wakes an active rate-limit wait");
+                }
+            });
+            check(result.ok && result.retries == 1 && h.count.get() == 2,
+                    "manual rate-limit probe retries once without waiting for the full cooldown");
+            check((callsAt.get(1) - callsAt.get(0)) / 1_000_000L < 2_000L,
+                    "manual retry does not wait for the durable 60-second cooldown");
+            check(h.store.until.isEmpty(), "successful manual probe clears provider cooldown");
+        }
+    }
+
+    private static void testManualProbeFailureRestoresCooldown() throws Exception {
+        AtomicInteger waits = new AtomicInteger();
+        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, null))) {
+            AiClient.setRetryWaiterForTests(millis -> {
+                if (waits.incrementAndGet() == 1) {
+                    check(millis >= 60_000L && millis <= 75_000L,
+                            "manual probe starts from the stored cooldown deadline");
+                    check(AiClient.requestManualRateLimitRetry(), "manual probe wakes the first wait");
+                    return true;
+                }
+                check(millis > 50_000L && millis <= 75_000L,
+                        "failed manual probe returns to the original cooldown remaining time");
+                AiClient.cancel();
+                return false;
+            });
+            AiClient.Reply result = h.complete(null);
+            String key = ProviderRetryPolicy.providerKey(h.base, "");
+            check("stopped".equals(result.error) && h.count.get() == 2 && waits.get() == 2,
+                    "failed manual probe waits again instead of creating extra wire requests");
+            check(h.store.providerRateLimitStreak(key) == 1
+                            && h.store.providerRateLimitUntil(key) > System.currentTimeMillis() + 50_000L,
+                    "failed manual probe preserves the original durable cooldown");
         } finally {
             AiClient.setRetryWaiterForTests(null);
         }

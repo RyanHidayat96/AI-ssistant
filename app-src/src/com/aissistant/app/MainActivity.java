@@ -1934,6 +1934,10 @@ public class MainActivity extends Activity {
             @Override public void onClick(View x) {
                 if (busy) {
                     if (input != null && input.getText().toString().trim().length() > 0) midRunSend();
+                    else if (AiClient.requestManualRateLimitRetry()) {
+                        setRunStatus(uiText(R.string.runtime_model_manual_retry));
+                        refreshSendBtn();
+                    }
                     else doStop();
                 } else onSend();
             }
@@ -3404,6 +3408,7 @@ public class MainActivity extends Activity {
         return new AiClient.StatusCb() {
             @Override public void onRequestStarted() {
                 setRunStatus(uiText(R.string.busy_working_step, step));
+                ui.post(new Runnable() { @Override public void run() { refreshSendBtn(); } });
             }
             @Override public void onRetry(int retry, int maxRetries, String error, long waitMs) {
                 String status = uiText(R.string.runtime_model_reconnecting, retry, maxRetries);
@@ -3415,12 +3420,14 @@ public class MainActivity extends Activity {
                 int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
                 setRunStatus(uiText(R.string.runtime_model_rate_limit_wait, seconds, step));
                 addBubble("note", uiText(R.string.runtime_model_cooldown_wait, seconds));
+                ui.post(new Runnable() { @Override public void run() { refreshSendBtn(); } });
             }
             @Override public void onRateLimitWait(int retry, int maxRetries, String error, long waitMs) {
                 int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
                 setRunStatus(uiText(R.string.runtime_model_rate_limit_wait, seconds, step));
                 addBubble("note", uiText(R.string.runtime_model_rate_limit_retry,
                         seconds, retry, maxRetries));
+                ui.post(new Runnable() { @Override public void run() { refreshSendBtn(); } });
             }
         };
     }
@@ -4059,12 +4066,18 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** ■ when a run is in flight and the input is empty (tap = stop); ↑ whenever there is text to send */
+    /** During a provider rate-limit wait, the run button becomes one explicit early retry probe. */
     private void refreshSendBtn() {
         if (sendBtn == null) return;
         boolean hasText = input != null && input.getText().toString().trim().length() > 0;
-        boolean showStop = busy && !hasText;
-        if (showStop) {
+        boolean showResume = busy && !hasText && AiClient.retryWaitActive()
+                && AiClient.retryWaitIsRateLimited();
+        boolean showStop = busy && !hasText && !showResume;
+        if (showResume) {
+            sendBtn.setImageResource(R.drawable.ic_resume_24);
+            sendBtn.setImageTintList(ColorStateList.valueOf(ON_ACCENT));
+            sendBtn.setBackground(circle(ACCENT_BG));
+        } else if (showStop) {
             sendBtn.setImageResource(R.drawable.ic_stop_20);
             sendBtn.setImageTintList(ColorStateList.valueOf(ON_ACCENT));
             sendBtn.setBackground(circle(DANGER));
@@ -4073,8 +4086,9 @@ public class MainActivity extends Activity {
             sendBtn.setImageTintList(ColorStateList.valueOf(hasText ? FG : MUTED));
             sendBtn.setBackground(circle(hasText ? ACCENT_BG : LINE));
         }
-        sendBtn.setAlpha(showStop || hasText ? 1f : 0.78f);
-        setButtonA11y(sendBtn, showStop ? uiText(R.string.a11y_stop_run) : uiText(R.string.a11y_send_message));
+        sendBtn.setAlpha(showResume || showStop || hasText ? 1f : 0.78f);
+        setButtonA11y(sendBtn, showResume ? uiText(R.string.a11y_resume_rate_limited_run)
+                : (showStop ? uiText(R.string.a11y_stop_run) : uiText(R.string.a11y_send_message)));
     }
 
     /** text typed while a run is in flight: feed it to the agent instead of stopping the run */
