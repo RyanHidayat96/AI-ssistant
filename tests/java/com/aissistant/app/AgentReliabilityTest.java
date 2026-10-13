@@ -4,6 +4,7 @@ import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
 import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
 
 import com.aissistant.app.data.ModelRepository;
@@ -52,6 +53,7 @@ public final class AgentReliabilityTest {
         testRunGuard();
         testRunActivitySummary();
         testRunActivityTracker();
+        testTaskStepController();
         testCommandText();
         testToolWorkspace();
         testRuntimePolicyIntegration();
@@ -280,6 +282,10 @@ public final class AgentReliabilityTest {
         check(memory.checkpoint().isEmpty(), "new memory starts blank");
         memory.saveCheckpoint("GOAL\nrepair\nVERIFIED\nnone yet");
         check(memory.checkpoint().contains("repair"), "checkpoint round-trip");
+        memory.saveRuntimeState("RUNTIME TASK STATE\nphase=ACT");
+        check(memory.runtimeState().contains("phase=ACT"), "runtime state round-trip");
+        memory.clearRuntimeState();
+        check(memory.runtimeState().isEmpty(), "runtime state clears after verification");
         String id = memory.evidence("inspect", "first\n" + repeat('x', 7000) + "\nlast");
         String page = memory.readEvidence(id, 0);
         check(page.contains("ACTION: inspect") && page.contains("HISTORICAL EVIDENCE"), "evidence round-trip");
@@ -320,6 +326,40 @@ public final class AgentReliabilityTest {
             actionKept |= text.contains("ACTION: id");
         }
         check(goalKept && actionKept, "resume retains goal and paired tool evidence");
+    }
+
+    private static void testTaskStepController() {
+        check(!TaskStepController.mayHaveSideEffect("observe_app", "observe_app"),
+                "target observation is read-only");
+        check(TaskStepController.mayHaveSideEffect("act_app", "act_app"),
+                "target operation is treated as effectful");
+        check(TaskStepController.mayHaveSideEffect("unknown_tool", "unknown"),
+                "unknown tool is conservatively treated as effectful");
+        check(!TaskStepController.mayHaveSideEffect("run_shell", "dumpsys window"),
+                "read-only shell probe is not journaled as an effect");
+        check(TaskStepController.mayHaveSideEffect("run_shell", "gradle assembleRelease"),
+                "build shell step is journaled before execution");
+
+        TaskStepController steps = new TaskStepController();
+        steps.beginTurn(1);
+        TaskStepController.Outcome baseline = steps.record("observe_app", "observe_app", "TARGET WINDOW");
+        check(steps.phase() == TaskStepController.Phase.BASELINE && baseline.changedPhase(),
+                "first target observation enters baseline phase");
+        steps.record("act_app", "act_app", "clicked");
+        check(steps.outcomeCheckRequired() && steps.recoveryMarkerRequired(),
+                "effectful step requires independent outcome verification");
+        steps.record("observe_app", "observe_app", "TARGET WINDOW updated");
+        check(steps.outcomeCheckRequired(), "observation does not falsely claim outcome success");
+        steps.record("run_shell", "sha256sum artifact.apk", "hash");
+        check(!steps.recoveryMarkerRequired() && steps.phase() == TaskStepController.Phase.VERIFY,
+                "verification settles the recovery marker");
+
+        TaskStepController failed = new TaskStepController();
+        failed.beginTurn(1);
+        failed.record("act_app", "act_app", "[TOOL ERROR: unavailable]");
+        check(failed.effectStateUncertain(), "failed effect marks target state uncertain");
+        failed.record("observe_app", "observe_app", "TARGET WINDOW");
+        check(!failed.effectStateUncertain(), "fresh observation reconciles uncertain effect");
     }
 
     private static void testMessageBranch() throws Exception {

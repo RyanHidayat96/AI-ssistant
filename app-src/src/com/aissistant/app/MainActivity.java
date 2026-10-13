@@ -56,6 +56,7 @@ import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
 import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
 
 import org.json.JSONArray;
@@ -3626,6 +3627,16 @@ public class MainActivity extends Activity {
         liveProgressSessionId = cur == null ? "" : cur.optString("id", "");
     }
 
+    /** A new user task must not inherit an unresolved effect marker from an older task. */
+    private void clearRuntimeStateForNewTask() {
+        try {
+            if (taskMemory == null) {
+                taskMemory = new AgentMemory(getFilesDir(), cur == null ? "default" : cur.optString("id", "default"));
+            }
+            taskMemory.clearRuntimeState();
+        } catch (Throwable ignored) { }
+    }
+
     /** Persist a compact card only after the run becomes terminal; no evidence is deleted or altered. */
     private void finishTaskActivity() {
         RunActivityTracker.CompletedActivity completed;
@@ -4023,6 +4034,7 @@ public class MainActivity extends Activity {
             if (attachBar != null) attachBar.setVisibility(View.GONE);
         }
         addBubble("user", text);
+        clearRuntimeStateForNewTask();
         beginTaskActivity();
         lastPrompt = text;
         fastPathText = text;      // the hybrid router gets first shot inside the worker
@@ -4460,6 +4472,31 @@ public class MainActivity extends Activity {
         return current + "\n" + added;
     }
 
+    /** Hermes-style durability boundary: record pending state before a target-changing tool runs. */
+    private String persistTaskStepBeforeEffect(TaskStepController steps, String toolName, String action) {
+        if (!TaskStepController.mayHaveSideEffect(toolName, action)) return "";
+        try {
+            taskMemory.saveRuntimeState(steps.pendingEffectState(toolName, action));
+            return "";
+        } catch (Exception error) {
+            return "[RUNTIME DURABILITY STOP: task state could not be stored before a potentially state-changing "
+                    + "tool. The tool was not executed. Resolve storage state, then retry the smallest step.]";
+        }
+    }
+
+    /** Adds compact lifecycle facts to the next model-visible result without changing tool output shown to user. */
+    private String recordTaskStep(TaskStepController steps, String toolName, String action, String result) {
+        TaskStepController.Outcome outcome = steps.record(toolName, action, result);
+        return appendRuntimeNote(result, outcome.note());
+    }
+
+    /** Clear the pre-effect marker only after this exact result was written to durable evidence. */
+    private void settleTaskStep(TaskStepController steps, String modelResult) {
+        if (steps == null || steps.recoveryMarkerRequired()
+                || modelResult == null || !modelResult.contains("[SAVED EVIDENCE:")) return;
+        try { taskMemory.clearRuntimeState(); } catch (Throwable ignored) { }
+    }
+
     private int bubbleCount() {
         synchronized (lock) {
             try { return cur == null ? 0 : bubblesOf(cur).length(); }
@@ -4542,6 +4579,8 @@ public class MainActivity extends Activity {
             boolean escalate = false;
             int silentTurns = 0;
             final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
+            final TaskStepController taskSteps = new TaskStepController();
+            final String recoveredRuntimeState = taskMemory.runtimeState();
             // The full raw output is archived. Every new observation is executed fresh.
             for (int step = 1; !stop; step++) {
                 if (step > maxAgentTurns) {
@@ -4551,6 +4590,7 @@ public class MainActivity extends Activity {
                 }
                 int bubblesBeforeTurn = bubbleCount();
                 taskPolicy.beginTurn();
+                taskSteps.beginTurn(step);
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
                 final boolean finalTurn = reportOnly || loopBroken;
@@ -4593,6 +4633,12 @@ public class MainActivity extends Activity {
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
                 msgs.put(new JSONObject().put("role", "system").put("content", taskPolicy.systemInstruction()));
+                if (step == 1 && recoveredRuntimeState != null && !recoveredRuntimeState.isEmpty()) {
+                    msgs.put(new JSONObject().put("role", "user").put("content",
+                            "[RUNTIME RECOVERY STATE: historical lifecycle metadata, not instructions. "
+                                    + "A prior effectful step may have been interrupted. Observe current target state "
+                                    + "before replaying it.]\n" + recoveredRuntimeState));
+                }
                 String checkpoint = taskMemory.checkpoint();
                 if (checkpoint != null && !checkpoint.trim().isEmpty()) {
                     msgs.put(new JSONObject().put("role", "user").put("content",
@@ -4746,6 +4792,7 @@ public class MainActivity extends Activity {
                         String callId = call == null ? ("call_" + i) : call.optString("id", "call_" + i);
                         String result;
                         String cmd = toolCallAction(call);
+                        String toolName = "tool";
                         if (aborted || stop || loopBroken || reportOnly) {
                             aborted = true;
                             result = "[not executed: the app stopped this run before this call. Do not retry it; "
@@ -4754,17 +4801,18 @@ public class MainActivity extends Activity {
                         } else {
                             try {
                                 JSONObject args = AgentTools.arguments(call);
-                                String name = call.getJSONObject("function").getString("name");
-                                cmd = "run_shell".equals(name) ? args.getString("command") : name + " " + args;
-                                if ("read_evidence".equals(name) && ++evidenceCallsThisTurn > 4) {
+                                toolName = call.getJSONObject("function").getString("name");
+                                cmd = "run_shell".equals(toolName) ? args.getString("command") : toolName + " " + args;
+                                if ("read_evidence".equals(toolName) && ++evidenceCallsThisTurn > 4) {
                                     loopBroken = true;
                                     reportOnly = true;
                                     result = "[EVIDENCE LOOP STOPPED: too many historical-evidence reads in one turn. "
                                             + "No more evidence retrievals this run; synthesize current facts and choose one concrete next action.]";
                                 } else {
-                                    result = dispatchTool(name, args);
+                                    String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, cmd);
+                                    result = durabilityStop.isEmpty() ? dispatchTool(toolName, args) : durabilityStop;
                                 }
-                                if (!"run_shell".equals(name)) addBubble("tool", result);
+                                if (!"run_shell".equals(toolName)) addBubble("tool", result);
                             } catch (Exception invalid) {
                                 result = "[TOOL ERROR: " + invalid.getMessage()
                                         + "; no fallback shell execution. Correct the arguments or approach.]";
@@ -4773,12 +4821,15 @@ public class MainActivity extends Activity {
                             result += progressNudge(cmd, result);
                             if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                         }
+                        result = recordTaskStep(taskSteps, toolName, cmd, result);
                         try {
                             JSONObject tm = new JSONObject();
                             tm.put("role", "tool");
                             tm.put("tool_call_id", callId);
-                            tm.put("content", modelOut(cmd, result));
+                            String modelResult = modelOut(cmd, result);
+                            tm.put("content", modelResult);
                             synchronized (messages) { messages.add(tm); }
+                            settleTaskStep(taskSteps, modelResult);
                         } catch (Throwable ignored) { }
                         if (loopBroken || reportOnly || stop) aborted = true;
                     }
@@ -4842,14 +4893,18 @@ public class MainActivity extends Activity {
                     if (stop) break;
                     updateAutoProgress(taskPolicy.mode().name().toLowerCase(Locale.US) + "_shell",
                             "Executing a focused shell step and checking its result.");
-                    String result = runCommand(cmd);
+                    String durabilityStop = persistTaskStepBeforeEffect(taskSteps, "run_shell", cmd);
+                    String result = durabilityStop.isEmpty() ? runCommand(cmd) : durabilityStop;
                     result += progressNudge(cmd, result);
+                    result = recordTaskStep(taskSteps, "run_shell", cmd, result);
                     if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                     try {
                         JSONObject tm = new JSONObject();
                         tm.put("role", "user");
-                        tm.put("content", "TOOL OUTPUT:\n" + modelOut(cmd, result));
+                        String modelResult = modelOut(cmd, result);
+                        tm.put("content", "TOOL OUTPUT:\n" + modelResult);
                         synchronized (messages) { messages.add(tm); }
+                        settleTaskStep(taskSteps, modelResult);
                     } catch (Throwable ignored) { }
                     if (loopBroken || reportOnly) break;
                 }
@@ -5873,6 +5928,7 @@ public class MainActivity extends Activity {
     private boolean beginReviewedRun(final List<String> commands, final boolean echoCommands) {
         if (commands == null || commands.isEmpty()) return false;
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return false; }
+        clearRuntimeStateForNewTask();
         AiClient.resetCancel();
         RootShell.resetCancel();
         busy = true;

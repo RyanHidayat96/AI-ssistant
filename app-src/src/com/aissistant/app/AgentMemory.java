@@ -37,19 +37,50 @@ final class AgentMemory {
         if (summary == null || summary.trim().isEmpty() || summary.length() > 12000)
             throw new IllegalArgumentException("Checkpoint must contain 1..12000 characters");
         ensureDir();
-        File tmp = new File(dir, "checkpoint.tmp");
+        atomicWrite("checkpoint", summary);
+        return "Checkpoint saved for this session. Recorded claims still require verification evidence.";
+    }
+
+    /**
+     * Minimal pre-effect journal. It contains lifecycle metadata only, never a command,
+     * tool output, private target content, or credentials.
+     */
+    void saveRuntimeState(String state) throws Exception {
+        String text = state == null ? "" : state.trim();
+        if (text.isEmpty() || text.length() > 2000)
+            throw new IllegalArgumentException("Runtime state must contain 1..2000 characters");
+        ensureDir();
+        atomicWrite("runtime-state", text + "\n");
+    }
+
+    String runtimeState() {
+        try {
+            File file = new File(dir, "runtime-state.txt");
+            if (!file.isFile() || file.length() <= 0 || file.length() > 4000) return "";
+            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+        } catch (Exception ignored) { return ""; }
+    }
+
+    void clearRuntimeState() {
+        try {
+            File file = new File(dir, "runtime-state.txt");
+            if (file.isFile()) file.delete();
+        } catch (Throwable ignored) { }
+    }
+
+    private void atomicWrite(String basename, String text) throws Exception {
+        File tmp = new File(dir, basename + ".tmp");
         try (FileOutputStream stream = new FileOutputStream(tmp)) {
-            stream.write(summary.getBytes(StandardCharsets.UTF_8));
+            stream.write(text.getBytes(StandardCharsets.UTF_8));
             stream.getFD().sync();
         }
-        File destination = new File(dir, "checkpoint.txt");
+        File destination = new File(dir, basename + ".txt");
         try {
             Files.move(tmp.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.ATOMIC_MOVE);
         } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
             Files.move(tmp.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING);
         }
-        return "Checkpoint saved for this session. Recorded claims still require verification evidence.";
     }
 
     /** Durable facts belong beside session folders so a later task can reuse a verified route. */
