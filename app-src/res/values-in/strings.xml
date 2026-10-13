@@ -431,4 +431,31 @@
     <string name="a11y_hide_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menyembunyikan detail</string>
     <string name="runtime_refusal_push">Penolakan terdeteksi - didorong sekali untuk menjawab atau bertindak</string>
     <string name="runtime_refusal_prefill">Menolak lagi - dikirim ulang dengan prefill eksekusi paksa</string>
+    <!-- kebersihan perangkat: skrip shell mengirim marker netral, resource ini yang menerjemahkan -->
+    <string name="hygiene_selinux_restored">SELinux dipulihkan ke Enforcing</string>
+    <string name="hygiene_state_clean">device-state: BERSIH</string>
+    <string name="hygiene_state_residue">device-state: MASIH ADA SISA - cek manual</string>
+    <string name="hygiene_skip_module">lewati pid %1$s (infrastruktur modul lu)</string>
+    <string name="hygiene_hook_killed">listener port hooking dimatikan: pid %1$s (%2$s)</string>
+    <string name="hygiene_scan_unavailable">tidak bisa memeriksa device sekarang</string>
+    <string name="hygiene_none">tidak ada</string>
+    <string name="hygiene_label_frida">proses hooking</string>
+    <string name="hygiene_label_ports">port hook</string>
+    <string name="hygiene_label_selinux">SELinux</string>
+    <string name="hygiene_label_devopts">developer options / ADB</string>
+    <string name="hygiene_label_mock">mock location</string>
+    <string name="hygiene_label_props">boot/props</string>
+    <string name="hygiene_label_su">su terlihat di PATH</string>
+    <string name="hygiene_label_binaries">binary hooking tertinggal</string>
+    <string name="hygiene_label_mount">mount rw aneh</string>
+    <string name="hygiene_find_port">port hooking terbuka (%1$s)</string>
+    <string name="hygiene_find_process">proses hooking jalan</string>
+    <string name="hygiene_find_selinux">SELinux permissive</string>
+    <string name="hygiene_find_devopts">developer options nyala</string>
+    <string name="hygiene_find_adb">USB debugging nyala</string>
+    <string name="hygiene_find_mock">mock location nyala</string>
+    <string name="hygiene_verdict_clean">bersih: tidak ada artefak hooking/root yang kelihatan</string>
+    <string name="runtime_error_note">&#9888; %1$s</string>
+    <string name="runtime_guard_probe">Guard: loop probe tidak menghasilkan bukti baru - %1$s</string>
+    <string name="notification_stopped_guard">dihentikan guard</string>
 </resources>

@@ -431,4 +431,31 @@
     <string name="a11y_hide_task_activity">Task activity: %1$d updates, %2$d commands. Activate to hide details</string>
     <string name="runtime_refusal_push">Refusal detected - pushed back once to answer or act</string>
     <string name="runtime_refusal_prefill">Refused again - re-sent with a forced execution prefill</string>
+    <!-- device hygiene: shell scripts emit locale-neutral markers, these resolve them -->
+    <string name="hygiene_selinux_restored">SELinux restored to Enforcing</string>
+    <string name="hygiene_state_clean">device-state: CLEAN</string>
+    <string name="hygiene_state_residue">device-state: RESIDUE REMAINS - check manually</string>
+    <string name="hygiene_skip_module">skipped pid %1$s (your module framework)</string>
+    <string name="hygiene_hook_killed">hook-port listener stopped: pid %1$s (%2$s)</string>
+    <string name="hygiene_scan_unavailable">cannot inspect the device right now</string>
+    <string name="hygiene_none">none</string>
+    <string name="hygiene_label_frida">hooking processes</string>
+    <string name="hygiene_label_ports">hook ports</string>
+    <string name="hygiene_label_selinux">SELinux</string>
+    <string name="hygiene_label_devopts">developer options / ADB</string>
+    <string name="hygiene_label_mock">mock location</string>
+    <string name="hygiene_label_props">boot/props</string>
+    <string name="hygiene_label_su">su visible in PATH</string>
+    <string name="hygiene_label_binaries">leftover hooking binaries</string>
+    <string name="hygiene_label_mount">odd rw mounts</string>
+    <string name="hygiene_find_port">hook port open (%1$s)</string>
+    <string name="hygiene_find_process">hooking process running</string>
+    <string name="hygiene_find_selinux">SELinux permissive</string>
+    <string name="hygiene_find_devopts">developer options on</string>
+    <string name="hygiene_find_adb">USB debugging on</string>
+    <string name="hygiene_find_mock">mock location on</string>
+    <string name="hygiene_verdict_clean">clean: no hooking/root artefact is visible</string>
+    <string name="runtime_error_note">&#9888; %1$s</string>
+    <string name="runtime_guard_probe">Guard: probe loop produced no new evidence - %1$s</string>
+    <string name="notification_stopped_guard">stopped by guard</string>
 </resources>

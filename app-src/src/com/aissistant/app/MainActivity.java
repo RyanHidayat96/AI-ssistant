@@ -95,21 +95,23 @@ public class MainActivity extends Activity {
     private static final int ROW_MIN = 56;
 
     private static final int BG        = Color.rgb(14, 15, 17);
-    private static final int SURFACE   = Color.rgb(23, 25, 28);
-    private static final int TOOL_BG   = Color.rgb(16, 17, 19);
-    private static final int LINE      = Color.rgb(42, 45, 51);
+    private static final int SURFACE   = Color.rgb(30, 34, 40);
+    private static final int TOOL_BG   = Color.rgb(22, 25, 30);
+    private static final int LINE      = Color.rgb(112, 119, 128);
     private static final int FG        = Color.rgb(231, 233, 236);
     private static final int MUTED     = Color.rgb(155, 161, 169);
-    private static final int STAMP     = Color.rgb(111, 125, 150);
-    private static final int ACCENT    = Color.rgb(90, 110, 140);
+    private static final int STAMP     = Color.rgb(150, 163, 186);
+    private static final int ACCENT    = Color.rgb(140, 163, 197);
     private static final int COMMAND   = Color.rgb(134, 239, 172);
     private static final int OUTPUT    = Color.rgb(203, 213, 225);
     private static final int CODE_BG   = Color.rgb(30, 41, 59);
     private static final int CODE_FG   = Color.rgb(226, 232, 240);
     private static final int OK        = Color.rgb(34, 197, 94);
     private static final int WARN      = Color.rgb(245, 158, 11);
-    private static final int DANGER    = Color.rgb(239, 68, 68);
+    private static final int DANGER    = Color.rgb(248, 113, 113);
     private static final int ON_ACCENT = Color.rgb(14, 15, 17);
+    /** filled accent surfaces (buttons, active chips): same weight as the old accent */
+    private static final int ACCENT_BG = Color.rgb(62, 78, 104);
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Object lock = new Object();
@@ -493,7 +495,7 @@ public class MainActivity extends Activity {
                     Thread.sleep(1500);            // let the UI come up first
                     String out = Hygiene.clean();
                     if (Hygiene.cleanFoundSomething(out)) {
-                        final String line = out.replace("\n", " \u00b7 ");
+                        final String line = Hygiene.describeClean(MainActivity.this, out);
                         ui.post(new Runnable() { @Override public void run() {
                             addBubble("note", uiText(R.string.runtime_stale_session, line));
                             persist();
@@ -831,8 +833,8 @@ public class MainActivity extends Activity {
         unlock.setAllCaps(false);
         unlock.setTextSize(15);
         unlock.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        unlock.setTextColor(ON_ACCENT);
-        unlock.setBackground(ripple(ACCENT, ACCENT, 14));
+        unlock.setTextColor(FG);
+        unlock.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
         unlock.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { unlockWithPassword(password); }
         });
@@ -1113,8 +1115,8 @@ public class MainActivity extends Activity {
         ncBtn.setAllCaps(false);
         ncBtn.setTextSize(15);
         ncBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        ncBtn.setTextColor(ON_ACCENT);
-        ncBtn.setBackground(ripple(ACCENT, ACCENT, 14));
+        ncBtn.setTextColor(FG);
+        ncBtn.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
         ncBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { newChat(); }
         });
@@ -1417,8 +1419,8 @@ public class MainActivity extends Activity {
         save.setAllCaps(false);
         save.setTextSize(15);
         save.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        save.setTextColor(ON_ACCENT);
-        save.setBackground(ripple(ACCENT, ACCENT, 14));
+        save.setTextColor(FG);
+        save.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) {
                 Integer tempValue = wholeNumber(temp, 0, 100, "Temperature");
@@ -2448,7 +2450,7 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { copyMessage(text); }
                 }));
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(40));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
         lp.gravity = user ? Gravity.END : Gravity.START;
         lp.setMargins(user ? 0 : dp(2), 0, user ? dp(2) : 0, 0);
         row.addView(meta, lp);
@@ -2463,7 +2465,7 @@ public class MainActivity extends Activity {
         b.setBackground(ripple(Color.TRANSPARENT, 0, 20));
         b.setOnClickListener(listener);
         setButtonA11y(b, label);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(40)));
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
         return b;
     }
 
@@ -2681,10 +2683,10 @@ public class MainActivity extends Activity {
 
     /** a stopped run becomes a button: tap = send "continue" */
     private void addContinueCard() {
-        TextView c = tv(13, ON_ACCENT, Typeface.BOLD);
+        TextView c = tv(13, FG, Typeface.BOLD);
         c.setText(uiText(R.string.chat_continue));
         c.setGravity(Gravity.CENTER);
-        c.setBackground(ripple(ACCENT, ACCENT, 14));
+        c.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
         setButtonA11y(c, uiText(R.string.a11y_continue_task));
         c.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) {
@@ -2872,12 +2874,12 @@ public class MainActivity extends Activity {
             @Override public void onClick(View v) { jumpToLatest(); }
         });
 
-        newMessagesChip = tv(12, ON_ACCENT, Typeface.BOLD);
+        newMessagesChip = tv(12, FG, Typeface.BOLD);
         newMessagesChip.setGravity(Gravity.CENTER);
         newMessagesChip.setMinHeight(dp(48));
         newMessagesChip.setPadding(dp(16), 0, dp(16), 0);
         newMessagesChip.setText(uiText(R.string.chat_new_messages, 1));
-        newMessagesChip.setBackground(ripple(ACCENT, ACCENT, 24));
+        newMessagesChip.setBackground(ripple(ACCENT_BG, ACCENT_BG, 24));
         newMessagesChip.setVisibility(View.GONE);
         FrameLayout.LayoutParams updatesLp = new FrameLayout.LayoutParams(-2, dp(48),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -3983,8 +3985,8 @@ public class MainActivity extends Activity {
             sendBtn.setBackground(circle(DANGER));
         } else {
             sendBtn.setImageResource(R.drawable.ic_arrow_upward_24);
-            sendBtn.setImageTintList(ColorStateList.valueOf(hasText ? ON_ACCENT : MUTED));
-            sendBtn.setBackground(circle(hasText ? ACCENT : LINE));
+            sendBtn.setImageTintList(ColorStateList.valueOf(hasText ? FG : MUTED));
+            sendBtn.setBackground(circle(hasText ? ACCENT_BG : LINE));
         }
         sendBtn.setAlpha(showStop || hasText ? 1f : 0.78f);
         setButtonA11y(sendBtn, showStop ? uiText(R.string.a11y_stop_run) : uiText(R.string.a11y_send_message));
@@ -4351,7 +4353,7 @@ public class MainActivity extends Activity {
         try {
             String out = Hygiene.clean();
             if (Hygiene.cleanFoundSomething(out)) {
-                final String line = out.replace("\n", " \u00b7 ");
+                final String line = Hygiene.describeClean(MainActivity.this, out);
                 ui.post(new Runnable() { @Override public void run() {
                     addBubble("note", uiText(R.string.hygiene_status, line));
                 } });
@@ -4369,9 +4371,10 @@ public class MainActivity extends Activity {
         worker = new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    final String report = Hygiene.scan();
-                    final String verdict = Hygiene.verdict(report);
-                    final String cleaned = Hygiene.clean();
+                    final String rawScan = Hygiene.scan();
+                    final String report = Hygiene.renderScan(MainActivity.this, rawScan);
+                    final String verdict = Hygiene.verdict(MainActivity.this, rawScan);
+                    final String cleaned = Hygiene.describeClean(MainActivity.this, Hygiene.clean());
                     ui.post(new Runnable() { @Override public void run() {
                         addBubble("assistant", uiText(R.string.hygiene_report, report, verdict));
                         addBubble("note", uiText(R.string.hygiene_cleaning, cleaned.replace("\n", " - ")));
@@ -5019,10 +5022,10 @@ public class MainActivity extends Activity {
             }
         } catch (Throwable t) {
             runErrored = true;
-            addBubble("note", "\u26a0 " + t);
+            addBubble("note", uiText(R.string.runtime_error_note, String.valueOf(t)));
         } finally {
             hygieneQuiet();      // never leave a hooking server running for the next app to detect
-            notifyRunFinished(runErrored ? "error" : (loopBroken ? "dihentikan guard" : ""));
+            notifyRunFinished(runErrored ? "error" : (loopBroken ? getString(R.string.notification_stopped_guard) : ""));
             boolean modelWaitExpired = AiClient.modelWaitExpired();
             if (modelWaitExpired) {
                 addBubble("note", uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds()));
@@ -5335,7 +5338,7 @@ public class MainActivity extends Activity {
         if (!semanticGuard.isEmpty()) {
             loopBroken = true;
             reportOnly = true;
-            addBubble("note", "Guard: probe loop produced no new evidence - " + CommandText.firstLine(cmd));
+            addBubble("note", uiText(R.string.runtime_guard_probe, CommandText.firstLine(cmd)));
             return semanticGuard;
         }
         final String wd = workDir();
@@ -5894,8 +5897,8 @@ public class MainActivity extends Activity {
     private void styleAutoBtn() {
         if (autoBtn == null) return;
         autoBtn.setText(autoApprove ? uiText(R.string.chat_auto) : uiText(R.string.chat_review));
-        autoBtn.setTextColor(autoApprove ? ON_ACCENT : MUTED);
-        autoBtn.setBackground(round(autoApprove ? ACCENT : SURFACE, autoApprove ? ACCENT : LINE, 14));
+        autoBtn.setTextColor(autoApprove ? FG : MUTED);
+        autoBtn.setBackground(round(autoApprove ? ACCENT_BG : SURFACE, autoApprove ? ACCENT_BG : LINE, 14));
         setButtonA11y(autoBtn, autoApprove
                 ? uiText(R.string.a11y_auto_approve_on)
                 : uiText(R.string.a11y_auto_approve_off));
@@ -6013,8 +6016,8 @@ public class MainActivity extends Activity {
                 run.setAllCaps(false);
                 run.setTextSize(14);
                 run.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-                run.setTextColor(ON_ACCENT);
-                run.setBackground(ripple(ACCENT, ACCENT, 14));
+                run.setTextColor(FG);
+                run.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
                 run.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View x) { runPending(); }
                 });
@@ -6082,7 +6085,7 @@ public class MainActivity extends Activity {
                         executeCommand(cmd, echoCommands);
                     }
                 } catch (Throwable t) {
-                    addBubble("note", "\u26a0 " + t);
+                    addBubble("note", uiText(R.string.runtime_error_note, String.valueOf(t)));
                 } finally {
                     // Manual/external commands can drive another app too. Finish their visual
                     // session through the same path as an agent-loop run, so the border lasts
@@ -6476,8 +6479,8 @@ public class MainActivity extends Activity {
     private void setVoiceUi(boolean on) {
         if (micBtn == null) return;
         micBtn.setImageResource(on ? R.drawable.ic_stop_20 : R.drawable.ic_mic_24);
-        micBtn.setImageTintList(ColorStateList.valueOf(on ? ON_ACCENT : MUTED));
-        micBtn.setBackground(on ? circle(ACCENT) : ripple(Color.TRANSPARENT, 0, 24));
+        micBtn.setImageTintList(ColorStateList.valueOf(on ? FG : MUTED));
+        micBtn.setBackground(on ? circle(ACCENT_BG) : ripple(Color.TRANSPARENT, 0, 24));
         micBtn.setAlpha(on && voiceStopRequested ? 0.68f : 1f);
         if (!on) {
             micBtn.setScaleX(1f);
@@ -6742,8 +6745,8 @@ public class MainActivity extends Activity {
     }
 
     private void styleThinking(Button b, boolean on) {
-        b.setTextColor(on ? ON_ACCENT : FG);
-        b.setBackground(ripple(on ? ACCENT : SURFACE, on ? ACCENT : LINE, 12));
+        b.setTextColor(FG);
+        b.setBackground(ripple(on ? ACCENT_BG : SURFACE, on ? ACCENT_BG : LINE, 12));
     }
 
     // ==================== models & providers screen ====================
@@ -6854,8 +6857,8 @@ public class MainActivity extends Activity {
         addM.setAllCaps(false);
         addM.setTextSize(15);
         addM.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        addM.setTextColor(ON_ACCENT);
-        addM.setBackground(ripple(ACCENT, ACCENT, 14));
+        addM.setTextColor(FG);
+        addM.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
         addM.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { modelDialog(null); }
         });
@@ -7013,7 +7016,7 @@ public class MainActivity extends Activity {
         TextView b = tv(10, ACCENT, Typeface.BOLD);
         b.setText(text);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(40));
+        b.setMinHeight(dp(48));
         b.setPadding(dp(4), 0, dp(4), 0);
         b.setBackground(ripple(SURFACE, ACCENT, 10));
         b.setOnClickListener(listener);

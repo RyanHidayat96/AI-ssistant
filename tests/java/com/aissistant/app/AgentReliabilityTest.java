@@ -65,6 +65,7 @@ public final class AgentReliabilityTest {
         testCapabilityTriage();
         testKarpathyEnforcement();
         testPromptAndScopePolicy();
+        testLocalizationHygiene();
         testStreamingResponses();
         ProviderRecoveryTest.run();
         testPersistentShellMarker();
@@ -1057,6 +1058,75 @@ public final class AgentReliabilityTest {
         StringBuilder result = new StringBuilder(count);
         for (int i = 0; i < count; i++) result.append(character);
         return result.toString();
+    }
+
+    private static void testLocalizationHygiene() throws Exception {
+        String main = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "MainActivity.java"));
+        String hygiene = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "Hygiene.java"));
+        String values = Files.readString(Path.of("app-src", "res", "values", "strings.xml"));
+        String valuesIn = Files.readString(Path.of("app-src", "res", "values-in", "strings.xml"));
+
+        // 1. every user-visible surface resolves through a resource (a shell echo of the user's own
+        // command is data, not UI copy, so "$ ..." stays allowed)
+        StringBuilder offenders = new StringBuilder();
+        Matcher bubble = Pattern.compile("addBubble\\(\"[a-z]+\",\\s*\"").matcher(main);
+        while (bubble.find()) {
+            if (main.startsWith("$ ", bubble.end())) continue;
+            offenders.append(lineOf(main, bubble.start())).append(" | ");
+        }
+        for (String call : new String[]{"toast(\"", ".setMessage(\"", ".setTitle(\""}) {
+            Matcher m = Pattern.compile(Pattern.quote(call)).matcher(main);
+            while (m.find()) {
+                int after = m.end();
+                if (main.startsWith("$ ", after) || main.startsWith("\" +", after)) continue;
+                offenders.append(lineOf(main, m.start())).append(" | ");
+            }
+        }
+        check(offenders.length() == 0,
+                "user-visible text must come from resources, found: " + offenders);
+
+        // 2. base and Indonesian resources stay in step (parity in both directions)
+        java.util.Set<String> base = stringNames(values);
+        java.util.Set<String> translated = stringNames(valuesIn);
+        java.util.Set<String> onlyBase = new java.util.HashSet<>(base);
+        onlyBase.removeAll(translated);
+        java.util.Set<String> onlyTranslated = new java.util.HashSet<>(translated);
+        onlyTranslated.removeAll(base);
+        check(base.size() > 400 && onlyBase.isEmpty() && onlyTranslated.isEmpty(),
+                "resource parity: missing in values-in=" + onlyBase + " without a base string=" + onlyTranslated);
+
+        // 3. shell scripts stay locale-neutral: state changes are markers, prose lives in resources
+        check(hygiene.contains("AISS-SELINUX-RESTORED") && hygiene.contains("AISS-STATE-CLEAN")
+                        && hygiene.contains("AISS-KILLED-PID") && hygiene.contains("##FRIDA")
+                        && hygiene.contains("describeClean(Context ctx") && hygiene.contains("renderScan(Context ctx")
+                        && hygiene.contains("verdict(Context ctx"),
+                "hygiene reports facts as markers and resolves every sentence through resources");
+        for (String literal : new String[]{"dipulihkan", "MASIH ADA SISA", "tidak ada", "lewati pid",
+                "tidak bisa memeriksa"}) {
+            check(!hygiene.contains(literal),
+                    "hygiene script/output still carries hardcoded user text: " + literal);
+        }
+
+        // 4. the removed UI literals must not come back anywhere in the shared sources
+        check(!main.contains("\"dihentikan guard\"") && !main.contains("\"\\u26a0 \" +")
+                        && main.contains("R.string.runtime_error_note")
+                        && main.contains("R.string.runtime_guard_probe")
+                        && main.contains("R.string.notification_stopped_guard"),
+                "guard/error notes and the run notification read from resources");
+    }
+
+    private static java.util.Set<String> stringNames(String xml) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        Matcher m = Pattern.compile("<string name=\"([^\"]+)\"").matcher(xml);
+        while (m.find()) names.add(m.group(1));
+        return names;
+    }
+
+    private static String lineOf(String text, int index) {
+        int start = text.lastIndexOf('\n', index) + 1;
+        int end = text.indexOf('\n', index);
+        String line = text.substring(start, end < 0 ? text.length() : end).trim();
+        return line.length() > 90 ? line.substring(0, 90) : line;
     }
 
     private static void check(boolean condition, String message) {
