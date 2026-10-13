@@ -10,6 +10,7 @@ device-maintenance	Change device settings, packages, or data with recovery in mi
 karpathy-guide	Behavioural discipline for any task: think first, simplest thing, surgical change, verifiable goal.	engineering discipline|simplest solution|surgical change|verifiable goal|avoid overengineering
 offensive-web	Any operation on a target the user names: recon, weaknesses, exploitation, evidence pack.	web security|recon|exploit|pentest|web target|vulnerability|weakness|attack
 evidence-report	Close work with evidence, not a story.	evidence report|final report|proof|verified|result summary|findings|evidence
+rea-investigation	Run bounded, provenance-preserving investigation workflows across apps, artifacts, logs, and runtime evidence.	rea|investigation workflow|evidence ledger|provenance|observation|derivation|inference|unknown|trace crash|compare versions|reconstruction|process capture
 durable-learning	Save verified reusable device and tool facts across sessions.	durable learning|remember tool|save learning|reusable fact|known issue|device quirk
 task-triage	Turn any request into an outcome, scope, evidence plan, and stop condition.	what|why|how|apa|kenapa|mengapa|tugas|task|request|perintah|goal|tujuan|complex|sulit|hard|simple|sederhana
 information-answering	Answer basic and difficult questions clearly without inventing device work.	apa|apakah|siapa|kapan|dimana|mengapa|kenapa|jelaskan|jelas|arti|maksud|what|whether|who|when|where|why|explain|meaning|skill|bisa apa|can you

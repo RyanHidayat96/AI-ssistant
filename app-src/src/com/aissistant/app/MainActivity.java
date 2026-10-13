@@ -56,6 +56,7 @@ import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
 import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
 
@@ -5636,12 +5637,11 @@ public class MainActivity extends Activity {
     private String modelOut(String action, String output) {
         String out = output == null || output.isEmpty() ? "(no output)" : output;
         if (AgentMemory.isEvidenceReadAction(action)) {
-            return AgentMemory.excerpt(out, 2400)
-                    + "\n[HISTORICAL EVIDENCE RETRIEVED: this retrieval was not saved again. Use its source facts; do not read evidence of this retrieval.]";
+            return InvestigationLedger.historicalRecord(out);
         }
         try {
             String id = taskMemory.evidence(action, out);
-            return AgentMemory.excerpt(out, 2400)
+            return InvestigationLedger.modelRecord(action, out, id)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
         } catch (Exception error) {
             return AgentMemory.excerpt(out, 2400)

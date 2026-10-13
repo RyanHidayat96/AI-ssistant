@@ -33,6 +33,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunActivitySummary.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunActivityTracker.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskStepController.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\InvestigationLedger.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskRunPolicy.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelRepository.java"),

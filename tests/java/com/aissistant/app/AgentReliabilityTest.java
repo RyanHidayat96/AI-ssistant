@@ -5,6 +5,7 @@ import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
 import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.TaskStepController;
+import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskRunPolicy;
 
 import com.aissistant.app.data.ModelRepository;
@@ -54,6 +55,7 @@ public final class AgentReliabilityTest {
         testRunActivitySummary();
         testRunActivityTracker();
         testTaskStepController();
+        testInvestigationLedger();
         testCommandText();
         testToolWorkspace();
         testRuntimePolicyIntegration();
@@ -360,6 +362,23 @@ public final class AgentReliabilityTest {
         check(failed.effectStateUncertain(), "failed effect marks target state uncertain");
         failed.record("observe_app", "observe_app", "TARGET WINDOW");
         check(!failed.effectStateUncertain(), "fresh observation reconciles uncertain effect");
+    }
+
+    private static void testInvestigationLedger() {
+        String observed = InvestigationLedger.modelRecord("observe_app {package=com.example.target}",
+                "TARGET WINDOW com.example.target\\nBUTTON Login", "e-1-1.txt");
+        check(observed.contains("TYPE: OBSERVATION") && observed.contains("SOURCE: observe_app")
+                        && observed.contains("EVIDENCE ID: e-1-1.txt")
+                        && observed.contains("NEXT DECISION:"),
+                "successful tool output becomes bounded provenance-preserving evidence");
+        String unknown = InvestigationLedger.modelRecord("act_app {node=n1, action=click}",
+                "[TOOL ERROR: stale node]", "e-1-2.txt");
+        check(unknown.contains("TYPE: UNKNOWN") && unknown.contains("fresh check"),
+                "failed effect is labelled unknown instead of claimed as an outcome");
+        String historical = InvestigationLedger.historicalRecord("HISTORICAL EVIDENCE e-1-1.txt");
+        check(historical.contains("HISTORICAL EVIDENCE RETRIEVED")
+                        && historical.contains("not saved again"),
+                "historical retrieval remains distinct from fresh evidence");
     }
 
     private static void testMessageBranch() throws Exception {
