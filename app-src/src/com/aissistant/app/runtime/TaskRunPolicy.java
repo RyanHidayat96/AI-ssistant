@@ -218,7 +218,9 @@ public final class TaskRunPolicy {
                 ? "Deliver cause/evidence report. Reproduce and inspect only what distinguishes plausible causes; do not turn diagnosis into repair.\n"
                 : mode == Mode.REPAIR
                 ? "Execute requested work and verify requested outcome. Continue routine authorized steps without a continuation question.\n"
-                : "Answer from evidence; do not invent a device-change task.\n");
+                : "Answer from evidence; do not invent a device-change task. This is a conversational information reply: "
+                + "do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT, review, or a task-completion label. "
+                + "Answer directly first; for capability questions use a compact category overview that fits one phone screen.\n");
     }
 
     public void beginTurn() { modelProgressThisTurn = false; }

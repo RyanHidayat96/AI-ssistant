@@ -1848,6 +1848,7 @@ public class MainActivity extends Activity {
         reviewLp.setMargins(0, 0, 0, dp(5));
         composer.addView(autoBtn, reviewLp);
         styleAutoBtn();
+        refreshAutoApprovalVisibility();
 
         LinearLayout field = new LinearLayout(this);
         field.setOrientation(LinearLayout.HORIZONTAL);
@@ -3874,7 +3875,10 @@ public class MainActivity extends Activity {
             try { AgentBorder.finishRun(); } catch (Throwable ignored) { }
         }
         ui.post(new Runnable() {
-            @Override public void run() { refreshSendBtn(); }
+            @Override public void run() {
+                refreshSendBtn();
+                refreshAutoApprovalVisibility();
+            }
         });
     }
 
@@ -5798,6 +5802,13 @@ public class MainActivity extends Activity {
         setButtonA11y(autoBtn, autoApprove
                 ? uiText(R.string.a11y_auto_approve_on)
                 : uiText(R.string.a11y_auto_approve_off));
+    }
+
+    /** Approval mode matters only while work can request a risky action. Keep information chat uncluttered. */
+    private void refreshAutoApprovalVisibility() {
+        if (autoBtn == null) return;
+        boolean actionRun = busy || taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;
+        autoBtn.setVisibility(actionRun ? View.VISIBLE : View.GONE);
     }
 
     private void confirmAutoApproval() {

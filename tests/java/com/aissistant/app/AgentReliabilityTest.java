@@ -754,6 +754,9 @@ public final class AgentReliabilityTest {
                         && main.contains("Executing a focused shell step")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
                 "selected skills, shell progress, and lightweight information routing are active");
+        check(main.contains("refreshAutoApprovalVisibility")
+                        && main.contains("busy || taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
+                "approval control stays out of completed information chat");
         String guide = AgentSkills.read("karpathy-guide");
         check(guide.contains("THINK BEFORE ACTING") && guide.contains("SIMPLEST THING THAT SOLVES IT")
                         && guide.contains("SURGICAL CHANGE") && guide.contains("GOAL-DRIVEN EXECUTION")
@@ -844,6 +847,14 @@ public final class AgentReliabilityTest {
         check(TaskRunPolicy.forTask("lu punya skill apa saja").reviewBeforeFinal().isEmpty()
                         && TaskRunPolicy.forTask("cek penyebab force close").reviewBeforeFinal().isEmpty(),
                 "information and diagnosis answers do not receive a repair-only completion loop");
+        String informationHint = TaskRunPolicy.forTask("lu bisa apa aja").systemInstruction();
+        check(informationHint.contains("do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT")
+                        && informationHint.contains("compact category overview"),
+                "information replies bypass task-completion labels and stay mobile-sized");
+        String stableAgentRules = AgentDocuments.require("agent/AGENTS.md");
+        check(stableAgentRules.contains("Never apply a completion status to INFORMATION replies")
+                        && stableAgentRules.contains("at most six short categories"),
+                "stable response rules distinguish conversational answers from task reports");
         check(TaskRunPolicy.isContinuation("continue")
                         && TaskRunPolicy.followup("repair the target", "continue").contains("repair the target"),
                 "continue preserves original task scope");
