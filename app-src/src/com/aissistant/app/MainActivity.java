@@ -2021,25 +2021,16 @@ public class MainActivity extends Activity {
                     && "tool".equals((String) snap.get(renderFrom - 1)[0])) renderFrom--;
             while (renderTo < total && "tool".equals((String) snap.get(renderTo - 1)[0])
                     && "tool".equals((String) snap.get(renderTo)[0])) renderTo++;
-            // A completed activity card belongs where work began, not at its terminal marker.
-            // Keep its start in the window so a long run cannot hide all visible activity.
-            renderFrom = includeActivitySummaryStarts(snap, renderFrom, renderTo);
             java.util.Set<Integer> collapsedActivity = collapsedActivityIndexes(snap, renderFrom, renderTo);
-            java.util.Map<Integer, Object[]> activitySummaries = activitySummariesByStart(snap, renderFrom, renderTo);
             String prev = null;
             for (int i = renderFrom; i < renderTo; i++) {
                 Object[] m = snap.get(i);
                 String role = (String) m[0];
                 int bubbleIndex = ((Integer) m[3]).intValue();
-                Object[] activitySummary = activitySummaries.get(Integer.valueOf(bubbleIndex));
-                if (activitySummary != null) {
-                    int summaryIndex = ((Integer) activitySummary[3]).intValue();
-                    addRunActivityCard((JSONObject) activitySummary[4], summaryIndex);
-                    tagLastTranscriptRow(summaryIndex);
-                    prev = ROLE_RUN_ACTIVITY;
-                }
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
+                    int cardIndex = addRunActivityCard((JSONObject) m[4], bubbleIndex);
+                    tagTranscriptRow(cardIndex, bubbleIndex);
                     prev = role;
                     continue;
                 }
@@ -2213,14 +2204,13 @@ public class MainActivity extends Activity {
         return false;
     }
 
-    /** Hide only transient records covered by a visible, still-collapsed completion card. */
+    /** Hide transient activity behind its terminal card; the card itself expands below the final answer. */
     private java.util.Set<Integer> collapsedActivityIndexes(ArrayList<Object[]> snap, int from, int to) {
         java.util.Set<Integer> hidden = new java.util.HashSet<>();
         for (int i = from; i < to && i < snap.size(); i++) {
             Object[] item = snap.get(i);
             if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
             int summaryIndex = ((Integer) item[3]).intValue();
-            if (expandedRunActivity.contains(activitySummaryKey(summaryIndex))) continue;
             JSONObject summary = (JSONObject) item[4];
             int start = Math.max(0, summary.optInt("from", -1));
             int end = Math.max(start, summary.optInt("to", start));
@@ -2233,37 +2223,12 @@ public class MainActivity extends Activity {
         return hidden;
     }
 
-    /** A terminal marker is stored at run end; render its card beside the first activity entry. */
-    private int includeActivitySummaryStarts(ArrayList<Object[]> snap, int from, int to) {
-        int earliest = Math.max(0, from);
-        for (int i = earliest; i < to && i < snap.size(); i++) {
-            Object[] item = snap.get(i);
-            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
-            JSONObject summary = (JSONObject) item[4];
-            int start = Math.max(0, summary.optInt("from", earliest));
-            if (start < earliest) earliest = start;
-        }
-        return earliest;
-    }
-
-    private java.util.Map<Integer, Object[]> activitySummariesByStart(ArrayList<Object[]> snap, int from, int to) {
-        java.util.Map<Integer, Object[]> summaries = new java.util.HashMap<>();
-        for (int i = from; i < to && i < snap.size(); i++) {
-            Object[] item = snap.get(i);
-            if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
-            JSONObject summary = (JSONObject) item[4];
-            int start = Math.max(0, summary.optInt("from", -1));
-            if (start >= from && start < to) summaries.put(Integer.valueOf(start), item);
-        }
-        return summaries;
-    }
-
     private String activitySummaryKey(int bubbleIndex) {
         return cur.optString("id", "") + ":activity:" + bubbleIndex;
     }
 
     /** One calm completion card replaces noisy live progress; raw records remain one tap away. */
-    private void addRunActivityCard(final JSONObject summary, final int bubbleIndex) {
+    private int addRunActivityCard(final JSONObject summary, final int bubbleIndex) {
         final String key = activitySummaryKey(bubbleIndex);
         final boolean open = expandedRunActivity.contains(key);
         final int updates = Math.max(0, summary.optInt("updates", 0));
@@ -2293,6 +2258,28 @@ public class MainActivity extends Activity {
             card.addView(milestone, mlp);
         }
 
+        JSONArray files = summary.optJSONArray("files");
+        int fileCount = files == null ? 0 : files.length();
+        if (fileCount > 0) {
+            TextView filesTitle = tv(12, FG, Typeface.BOLD);
+            filesTitle.setText(uiText(R.string.chat_task_activity_files, fileCount));
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+            flp.setMargins(0, dp(7), 0, 0);
+            card.addView(filesTitle, flp);
+            if (open) {
+                for (int i = 0; i < files.length(); i++) {
+                    TextView file = tv(12, MUTED, Typeface.NORMAL);
+                    file.setTypeface(Typeface.MONOSPACE);
+                    file.setText(files.optString(i, ""));
+                    file.setSingleLine(true);
+                    file.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                    LinearLayout.LayoutParams fip = new LinearLayout.LayoutParams(-1, -2);
+                    fip.setMargins(dp(4), dp(3), 0, 0);
+                    card.addView(file, fip);
+                }
+            }
+        }
+
         TextView detail = tv(12, MUTED, Typeface.NORMAL);
         String action = uiText(open ? R.string.chat_action_hide_details : R.string.chat_action_show_details);
         detail.setText(uiText(R.string.chat_task_activity_detail, updates, commands, action));
@@ -2311,6 +2298,35 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(12), 0, 0);
         chatLog.addView(card, lp);
+        int cardIndex = chatLog.getChildCount() - 1;
+        if (open) addRunActivityDetails(summary);
+        return cardIndex;
+    }
+
+    /** Raw progress and tool evidence open directly beneath the terminal activity card. */
+    private void addRunActivityDetails(JSONObject summary) {
+        if (summary == null || cur == null) return;
+        int from = Math.max(0, summary.optInt("from", 0));
+        int to = Math.max(from, summary.optInt("to", from));
+        ArrayList<Object[]> details = new ArrayList<>();
+        synchronized (lock) {
+            JSONArray bubbles = bubblesOf(cur);
+            to = Math.min(to, bubbles.length());
+            for (int i = from; i < to; i++) {
+                JSONObject bubble = bubbles.optJSONObject(i);
+                if (bubble == null) continue;
+                String role = bubble.optString("role", "");
+                if (!RunActivitySummary.isActivityRole(role)) continue;
+                details.add(new Object[]{role, bubble.optString("text", ""), bubble.optLong("t", 0), Integer.valueOf(i)});
+            }
+        }
+        String prev = ROLE_RUN_ACTIVITY;
+        for (Object[] detail : details) {
+            addBubbleView((String) detail[0], (String) detail[1], (Long) detail[2], prev,
+                    ((Integer) detail[3]).intValue());
+            tagLastTranscriptRow(((Integer) detail[3]).intValue());
+            prev = (String) detail[0];
+        }
     }
 
     private void addBubbleView(String role, String text, long t, String prevRole, final int bubbleIndex) {
@@ -2683,6 +2699,7 @@ public class MainActivity extends Activity {
     private int addToolGroup(final int start, final int count, final boolean open, final String key) {
         int cmds = 0;
         String last = "";
+        java.util.List<String> changed = java.util.Collections.emptyList();
         synchronized (lock) {
             JSONArray b = bubblesOf(cur);
             for (int k = start; k < start + count && k < b.length(); k++) {
@@ -2704,8 +2721,9 @@ public class MainActivity extends Activity {
                     }
                 }
             }
+            changed = RunActivitySummary.changedFiles(b, start, start + count, 6);
         }
-        if (cmds == 0) cmds = count;
+        int toolCalls = count;
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -2716,8 +2734,11 @@ public class MainActivity extends Activity {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         String action = uiText(open ? R.string.chat_action_hide : R.string.chat_action_show_output);
-        String groupText = uiText(R.string.chat_command_group_base, cmds)
-                + (last.isEmpty() ? "" : uiText(R.string.chat_command_group_last, last))
+        String base = cmds > 0 ? uiText(R.string.chat_command_group_base, cmds)
+                : uiText(R.string.chat_tool_group_base, toolCalls);
+        if (!changed.isEmpty()) base = uiText(R.string.chat_command_group_changed, changed.size(), cmds);
+        String groupText = base
+                + (last.isEmpty() || !changed.isEmpty() ? "" : uiText(R.string.chat_command_group_last, last))
                 + uiText(R.string.chat_command_group_action, action);
         SpannableString title = new SpannableString(groupText);
         if (!last.isEmpty()) {
@@ -2740,7 +2761,8 @@ public class MainActivity extends Activity {
                 renderTranscript();
             }
         });
-        setButtonA11y(card, uiText(open ? R.string.a11y_hide_commands : R.string.a11y_show_commands, cmds));
+        setButtonA11y(card, uiText(open ? R.string.a11y_hide_commands : R.string.a11y_show_commands,
+                cmds > 0 ? cmds : toolCalls));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(12), 0, 0);
         card.setLayoutParams(lp);
@@ -3716,6 +3738,11 @@ public class MainActivity extends Activity {
             metadata.put("outcome", outcome == null ? "completed" : outcome);
             metadata.put("latest", RunActivitySummary.lastProgressText(bubblesOf(cur),
                     completed.from, completed.to));
+            JSONArray files = new JSONArray();
+            for (String file : RunActivitySummary.changedFiles(bubblesOf(cur), completed.from, completed.to, 12)) {
+                files.put(file);
+            }
+            metadata.put("files", files);
             addBubble(ROLE_RUN_ACTIVITY, "", metadata);
         } catch (Throwable ignored) { }
     }

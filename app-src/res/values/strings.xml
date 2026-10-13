@@ -332,7 +332,9 @@
     <string name="a11y_jump_latest">Jump to latest messages, %1$d new messages</string>
     <string name="a11y_jump_end">Jump to end of conversation</string>
     <string name="a11y_new_messages_announcement">%1$d new messages. Tap for latest messages.</string>
-    <string name="chat_command_group_base">%1$d commands</string>
+    <string name="chat_command_group_base">Ran %1$d commands</string>
+    <string name="chat_tool_group_base">Ran %1$d tool calls</string>
+    <string name="chat_command_group_changed">Edited %1$d files · ran %2$d commands</string>
     <string name="chat_command_group_last"> - %1$s</string>
     <string name="chat_command_group_action"> - %1$s</string>
     <string name="chat_action_hide">hide</string>
@@ -422,6 +424,7 @@
     <string name="chat_task_activity_paused">Task activity paused</string>
     <string name="chat_task_activity_detail">%1$d updates · %2$d commands · %3$s</string>
     <string name="chat_task_activity_last_step">Last milestone: %1$s</string>
+    <string name="chat_task_activity_files">Edited %1$d files</string>
     <string name="chat_action_hide_details">Hide details</string>
     <string name="chat_action_show_details">Show details</string>
     <string name="a11y_show_task_activity">Task activity: %1$d updates, %2$d commands. Activate to show details</string>

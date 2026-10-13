@@ -3,6 +3,10 @@ package com.aissistant.app.runtime;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+
 /**
  * Counts the transient part of one agent run. The transcript keeps every raw entry; the UI may
  * collapse these entries behind a single task-activity card after the run ends.
@@ -39,7 +43,14 @@ public final class RunActivitySummary {
 
     /** Latest user-facing milestone for the collapsed activity card. Raw output stays in the transcript. */
     public static String lastProgressText(JSONArray bubbles, int fromInclusive, int toExclusive) {
-        if (bubbles == null) return "";
+        List<String> recent = recentProgressTexts(bubbles, fromInclusive, toExclusive, 1);
+        return recent.isEmpty() ? "" : recent.get(recent.size() - 1);
+    }
+
+    /** Latest milestones in chronological order for the compact live activity card. */
+    public static List<String> recentProgressTexts(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
+        ArrayList<String> recent = new ArrayList<>();
+        if (bubbles == null) return recent;
         int from = Math.max(0, fromInclusive);
         int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
         for (int i = to - 1; i >= from; i--) {
@@ -47,9 +58,44 @@ public final class RunActivitySummary {
             if (bubble == null || !ROLE_PROGRESS.equals(bubble.optString("role", ""))) continue;
             String text = bubble.optString("text", "").replaceAll("\\s+", " ").trim();
             if (text.isEmpty()) continue;
-            return text.length() <= 220 ? text : text.substring(0, 217).trim() + "…";
+            recent.add(0, text.length() <= 220 ? text : text.substring(0, 217).trim() + "…");
+            if (recent.size() >= Math.max(1, max)) break;
         }
-        return "";
+        return recent;
+    }
+
+    /** Returns only paths that a tool result explicitly reported as changed. */
+    public static List<String> changedFiles(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
+        LinkedHashSet<String> files = new LinkedHashSet<>();
+        if (bubbles == null || max <= 0) return new ArrayList<>();
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
+        for (int i = from; i < to && files.size() < max; i++) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
+            String output = bubble.optString("text", "");
+            if (output.startsWith("$ ")) continue;
+            String[] lines = output.split("\\r?\\n");
+            for (String line : lines) {
+                addChangedPath(files, line, max);
+                if (files.size() >= max) break;
+            }
+        }
+        return new ArrayList<>(files);
+    }
+
+    private static void addChangedPath(LinkedHashSet<String> files, String raw, int max) {
+        if (raw == null || files.size() >= max) return;
+        String line = raw.trim();
+        String path = "";
+        if (line.startsWith("--- a/") || line.startsWith("+++ b/")) path = line.substring(6).trim();
+        else if (line.matches("^[MADRCTU?!]{1,2}\\s+.+$")) path = line.replaceFirst("^[MADRCTU?!]{1,2}\\s+", "");
+        else if (line.matches("^.+?\\s+\\|\\s+\\d+.*$")) path = line.replaceFirst("^(.+?)\\s+\\|\\s+\\d+.*$", "$1").trim();
+        path = path.replace('\\', '/').trim();
+        if (path.startsWith("/dev/null") || path.startsWith("-") || path.length() > 240) return;
+        if (!(path.contains("/") || path.contains("."))) return;
+        if (path.matches(".*[\\[\\]{}<>|].*")) return;
+        files.add(path);
     }
 
     /** Any completed transient activity belongs behind the terminal answer. */

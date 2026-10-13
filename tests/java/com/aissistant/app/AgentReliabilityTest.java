@@ -566,6 +566,12 @@ public final class AgentReliabilityTest {
                 "only transient progress and tool records collapse");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
                 "collapsed activity retains its latest user-facing milestone");
+        check(RunActivitySummary.recentProgressTexts(bubbles, 1, bubbles.length(), 2).size() == 1,
+                "live activity receives only bounded chronological milestones");
+        JSONArray changed = new JSONArray()
+                .put(new JSONObject().put("role", "tool").put("text", "M app-src/MainActivity.java\n+++ b/app-src/res/values/strings.xml"));
+        check(RunActivitySummary.changedFiles(changed, 0, changed.length(), 8).size() == 2,
+                "completion card uses only tool-reported changed paths");
         RunActivitySummary.Counts one = RunActivitySummary.count(
                 new JSONArray().put(new JSONObject().put("role", "tool").put("text", "$ id")), 0, 1);
         check(RunActivitySummary.shouldCollapse(one), "even one completed transient record yields to terminal answer");
@@ -714,13 +720,18 @@ public final class AgentReliabilityTest {
         check(main.contains("reviewBeforeFinal()"),
                 "action tasks receive one evidence review before final response");
         check(main.contains("finishTaskActivity(String outcome)") && main.contains("collapsedActivityIndexes")
-                        && main.contains("addRunActivityCard((JSONObject) activitySummary[4], summaryIndex)")
-                        && main.contains("activitySummariesByStart")
-                        && main.contains("RunActivitySummary.lastProgressText"),
-                "completed task activity collapses into a visible in-place expandable summary with raw records intact");
+                        && main.contains("addRunActivityCard((JSONObject) m[4], bubbleIndex)")
+                        && main.contains("RunActivitySummary.lastProgressText")
+                        && main.contains("RunActivitySummary.changedFiles"),
+                "completed task activity collapses below final answer with verified file evidence");
         check(main.contains("chat_task_activity_stopped") && main.contains("chat_task_activity_paused")
                         && main.contains("finishTaskActivity(outcome)"),
                 "terminal activity reports whether the user stopped it, the model paused, or work completed");
+        check(main.contains("addRunActivityDetails(summary)")
+                        && main.contains("ROLE_RUN_ACTIVITY.equals(role)")
+                        && main.contains("RunActivitySummary.isActivityRole(role)")
+                        && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
+                "terminal task activity stays below final response and expands raw records in place");
         String skills = AgentSkills.list();
         String secondSkillPage = AgentSkills.list(2);
         check(skills.contains("Skills 1-12 of") && skills.contains("page 1/")

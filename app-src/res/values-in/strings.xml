@@ -332,7 +332,9 @@
     <string name="a11y_jump_latest">Lompat ke pesan terbaru, %1$d pesan baru</string>
     <string name="a11y_jump_end">Lompat ke akhir percakapan</string>
     <string name="a11y_new_messages_announcement">%1$d pesan baru. Ketuk untuk melihat pesan terbaru.</string>
-    <string name="chat_command_group_base">%1$d perintah</string>
+    <string name="chat_command_group_base">Menjalankan %1$d perintah</string>
+    <string name="chat_tool_group_base">Menjalankan %1$d panggilan tool</string>
+    <string name="chat_command_group_changed">Mengedit %1$d file · menjalankan %2$d perintah</string>
     <string name="chat_command_group_last"> - %1$s</string>
     <string name="chat_command_group_action"> - %1$s</string>
     <string name="chat_action_hide">sembunyikan</string>
@@ -422,6 +424,7 @@
     <string name="chat_task_activity_paused">Aktivitas task dijeda</string>
     <string name="chat_task_activity_detail">%1$d pembaruan · %2$d perintah · %3$s</string>
     <string name="chat_task_activity_last_step">Milestone terakhir: %1$s</string>
+    <string name="chat_task_activity_files">Mengedit %1$d file</string>
     <string name="chat_action_hide_details">Sembunyikan detail</string>
     <string name="chat_action_show_details">Tampilkan detail</string>
     <string name="a11y_show_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menampilkan detail</string>

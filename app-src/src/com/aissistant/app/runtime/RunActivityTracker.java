@@ -17,6 +17,11 @@ public final class RunActivityTracker {
         closed = false;
     }
 
+    /** Current transient range start, or -1 when there is no active task activity. */
+    public synchronized int start() {
+        return closed ? -1 : start;
+    }
+
     /** Returns details only when a completed span merits a collapse card. */
     public synchronized CompletedActivity finish(JSONArray bubbles) {
         if (closed) return null;

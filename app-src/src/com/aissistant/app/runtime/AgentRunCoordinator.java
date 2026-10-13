@@ -34,6 +34,7 @@ public final class AgentRunCoordinator {
 
     public synchronized TaskStepController steps() { return steps; }
     public synchronized boolean active() { return active; }
+    public synchronized int activityStart() { return active ? activity.start() : -1; }
 
     /** Ends once; the returned range lets the renderer hide only transient activity. */
     public synchronized RunActivityTracker.CompletedActivity finish(JSONArray bubbles) {
