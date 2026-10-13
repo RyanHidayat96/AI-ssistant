@@ -724,6 +724,7 @@ public final class AgentReliabilityTest {
         check(ToolWorkspace.resolverOverrides().contains("rt_find()")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_resolve()")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_exec()")
+                        && ToolWorkspace.resolverOverrides().contains("agent_tool_setup()")
                         && ToolWorkspace.resolverOverrides().contains("tool_index_route")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_acquire_known()")
                         && ToolWorkspace.resolverOverrides().contains("repo1.maven.org/maven2/org/smali")
@@ -907,6 +908,7 @@ public final class AgentReliabilityTest {
                 "heavy tool work has a bounded progress and recovery rule");
         check(prompt.contains("Each `run_shell` call must be one complete executable script")
                         && prompt.contains("agent_tool_acquire") && prompt.contains("agent_tool_resolve")
+                        && prompt.contains("agent_tool_setup")
                         && prompt.contains("Never guess a cache path"),
                 "prompt requires valid shell units and reusable autonomous tool acquisition");
         check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")

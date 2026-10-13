@@ -20,6 +20,8 @@ final class ToolPolicy {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         return c.contains("agent_tool_list") || c.contains("agent_tool_find")
+                || c.contains("agent_tool_resolve") || c.contains("agent_tool_acquire")
+                || c.contains("agent_tool_setup")
                 || c.contains("tool-index.tsv") || c.contains("agent-tools.md")
                 || c.contains("tool-candidates.tsv");
     }
