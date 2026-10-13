@@ -460,4 +460,6 @@
     <string name="runtime_error_note">&#9888; %1$s</string>
     <string name="runtime_guard_probe">Guard: loop probe tidak menghasilkan bukti baru - %1$s</string>
     <string name="notification_stopped_guard">dihentikan guard</string>
+    <string name="chat_progress_search">Mencari referensi</string>
+    <string name="research_unblock">Buntu karena kemampuan kurang? Cari solusi persisnya, baca halaman resminya, lalu setup tool-nya sendiri dan lanjut.</string>
 </resources>

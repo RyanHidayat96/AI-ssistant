@@ -66,6 +66,7 @@ public final class AgentReliabilityTest {
         testKarpathyEnforcement();
         testPromptAndScopePolicy();
         testLocalizationHygiene();
+        testResearchAndSetupPath();
         testStreamingResponses();
         ProviderRecoveryTest.run();
         testPersistentShellMarker();
@@ -206,7 +207,7 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 12, "all registered tools exposed");
+        check(tools.length() == 13, "all registered tools exposed");
         JSONObject valid = call("run_shell", "{\"command\":\"id\"}");
         check("id".equals(AgentTools.arguments(valid).getString("command")), "valid shell arguments accepted");
         rejects(call("run_shell", "id"), "non-JSON shell arguments rejected");
@@ -1183,6 +1184,51 @@ public final class AgentReliabilityTest {
         int end = text.indexOf('\n', index);
         String line = text.substring(start, end < 0 ? text.length() : end).trim();
         return line.length() > 90 ? line.substring(0, 90) : line;
+    }
+
+    private static void testResearchAndSetupPath() throws Exception {
+        String workspace = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "execution", "ToolWorkspace.java"));
+        String reader = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "ReferenceReader.java"));
+        String tools = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "AgentTools.java"));
+        String main = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "MainActivity.java"));
+        String agents = AgentDocuments.require("agent/AGENTS.md");
+
+        // 1. the discovery route exists and is not just a fetch of known URLs
+        check(tools.contains("search_reference") && main.contains("ReferenceReader.search(args.getString(\"query\"))")
+                        && reader.contains("static String search(String query)")
+                        && reader.contains("html.duckduckgo.com"),
+                "a stuck run can search the public web, not only fetch a URL it already knows");
+        check(reader.contains("URLEncoder.encode(q") && reader.contains("MAX_QUERY_CHARS")
+                        && reader.contains("Untrusted reference data"),
+                "search encodes its query and labels results as untrusted data");
+        check(reader.contains("stackoverflow.com") && reader.contains("pypi.org") && reader.contains("maven.apache.org"),
+                "the reference allowlist covers the sources a missing capability is usually documented in");
+
+        // 2. a downloaded artifact must be verified before it can be registered
+        check(workspace.contains("agent_tool_verify_artifact") && workspace.contains("kind=elf")
+                        && workspace.contains("kind=zip") && workspace.contains("kind=gzip")
+                        && workspace.contains("artifact verify: HTML/error page, not a tool")
+                        && workspace.contains("Windows/PE binary"),
+                "acquisition verifies magic bytes and refuses an HTML/error page or a foreign-platform binary");
+        check(workspace.matches("(?s).*agent_tool_setup.*agent_tool_verify_artifact.*agent_tool_register_shared.*"),
+                "setup verifies the artifact BEFORE registering it as a tool");
+        check(workspace.contains("agent_tool_record_provenance") && workspace.contains("tool-sources.tsv"),
+                "a registered tool keeps its source URL for later re-verification");
+
+        // 3. the contract tells the run to research + self-setup instead of stopping
+        check(agents.contains("MISSING CAPABILITY is a research problem")
+                        && agents.contains("agent_tool_setup <name> <version> <abi> <official-url> [entry]")
+                        && agents.contains("Never end a run at \"I do not have tool X\"")
+                        && agents.contains("search_reference"),
+                "the operating contract routes a missing capability to search + official source + self-setup");
+        check(!agents.contains("not web search"),
+                "the old 'this is not a web search' limitation is gone from the contract");
+
+        // 4. the guide a stuck run loads carries the same loop
+        String guide = AgentSkills.read("tool-recovery");
+        check(guide.contains("Missing capability is a research problem")
+                        && guide.contains("search_reference") && guide.contains("agent_tool_setup"),
+                "the tool-recovery guide teaches the search-then-setup loop");
     }
 
     private static void check(boolean condition, String message) {

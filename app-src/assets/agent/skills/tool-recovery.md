@@ -1,14 +1,39 @@
 # Tool recovery
 
-Use when a required capability is unavailable, misconfigured, incompatible, or failed at runtime.
+Use when a required capability is unavailable, misconfigured, incompatible, or failed at runtime - and whenever the task cannot finish with the tools the device already has.
 
-1. Read the live inventory and the shared registry before searching or downloading anything; test the closest installed candidate with a harmless `--version`/`--help`/sample.
-2. Classify the failure before retrying: missing binary, missing runtime (JVM/Python), ABI mismatch, permission/SELinux, namespace visibility, network, or bad input. Each class has a different fix.
-3. Acquisition happens inside the shared cache only: `agent_tool_find <name>` -> `agent_tool_resolve <name>` -> `agent_tool_list` once -> `agent_tool_acquire_known` for a curated source, or `agent_tool_setup <name> <version> <abi> <official-url> [entry]` for an unlisted executable/JAR/zip/tar/tar.gz. The helper unpacks, finds the entry, and registers it; verify a harmless command afterward with `agent_tool_exec`, then reuse the registered route. Use `agent_tool_acquire` only when a custom package-manager/setup command is required. Never guess a cache path; never re-download what is already registered.
-4. These helpers are shell functions in the command environment. If a name resolves to "not found" even though registration succeeded, check that the call runs in the normal shell context (they are not exported to a fresh `sh -c`), and fall back to `command -v` plus the registered path from `tool-index.tsv`.
-5. After any failure, pivot on changed evidence: different candidate, different runtime, different namespace. Never re-run the same acquisition or invocation unchanged.
-6. Keep the verified launch context with the registration (java wrapper vs direct exec, required env, working directory), because "which command actually worked" is the part a later run cannot reconstruct.
-7. A download that succeeds is not a working tool: the registration step exists to force one real execution first.
+## 0. Missing capability is a research problem, not a stop
+
+The moment you notice the requested outcome needs a tool, library, or method you do not have, run this loop inside the same task:
+
+1. Search for the exact problem, not the goal: the error text, the file format, the protocol, or the name of the thing you are trying to do (`search_reference`).
+2. Read the most official result far enough to name the concrete tool and where its official release lives - the release page, the package, or the repository (`read_reference`). A search hit is a lead; only the official artefact counts.
+3. Set it up yourself: `agent_tool_setup <name> <version> <abi> <official-url> [entry]` for an executable/JAR/zip/tar/tar.gz, or `agent_tool_acquire_known <name>` when the curated source covers it.
+4. Verify it harmlessly (`--version`, `--help`, a sample input) with `agent_tool_exec`, never by assuming the download worked.
+5. Register it (`agent_tool_register_shared`) and continue the original task with it.
+
+If the search route itself is unreachable, skip step 1 (name the tool from what you know) and go straight to its official release page. Never end a run at "I do not have tool X"; end it at "X is installed, verified, and the task continued", or at a proven external requirement with the evidence you gathered while trying.
+
+## 1. Order of work
+
+- Read the live inventory, KNOWN TOOL MEMORY, and `$TOOLS/tool-index.tsv` first. A remembered path is historical evidence, never proof: confirm with `command -v <tool>` / `test -x <path>` / `agent_tool_require <name>`.
+- Test the closest installed candidate with a harmless `--version`/`--help`/sample, in the same context (root, namespace, ABI) the real task will run in.
+- Classify the failure before retrying: missing binary, missing runtime (JVM/Python), ABI mismatch, permission/SELinux, namespace visibility, network, or bad input. Each class has a different fix.
+- Acquire only into the shared cache, unpack only there, verify, then register. Never guess a cache path; never re-download what the registry already has.
+
+## 2. Verification and provenance
+
+- A download that succeeds is not a working tool. The setup path checks the artefact's magic bytes first (ELF / zip-jar / ar / gzip / shell text) and refuses HTML or error pages, because a failed fetch often returns a perfectly fine 200 with a "404" page inside.
+- Registration records `name/version/abi/path/kind` in `tool-index.tsv` and the source URL in `tool-sources.tsv`. Keep that provenance: it is how a later run re-verifies instead of re-downloading.
+- Verify with the runtime that will actually execute it: a JAR needs the Java wrapper (`agent_tool_exec`), a native binary must match the device ABI, and a script needs its interpreter present.
+- Keep the launch context in the registration note (wrapper vs direct exec, required env, working dir) - "which command actually worked" is the part a later run cannot reconstruct.
+
+## 3. When it still fails
+
+- Pivot on changed evidence: different candidate, different runtime, different namespace, different mirror. Never re-run the same acquisition or invocation unchanged.
+- These helpers are shell functions in the command environment; if a registered name still resolves to "not found", confirm the call runs in the normal shell context (they are not exported into a fresh `sh -c`) and fall back to the registered path from `tool-index.tsv`.
+- A tool that needs a runtime the device lacks (no JVM, no Python, wrong ABI) is a *different* acquisition: install the runtime first, or choose a route that does not need it.
+- Two identical failures on the same route mean the route is wrong, not the tool. Say what it proved and change layer.
 
 ## Report
-- Candidate tested, failure class, chosen alternative, verified path, registration line, remaining gap.
+- Capability needed, how it was found (search → official source), artefact + version + ABI, verification command and result, registration line, remaining gap or proven external requirement.

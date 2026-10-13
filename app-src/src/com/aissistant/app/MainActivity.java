@@ -3865,6 +3865,7 @@ public class MainActivity extends Activity {
         if ("observe_app".equals(name)) return uiText(R.string.chat_progress_observe_target);
         if ("act_app".equals(name) || "scroll_app".equals(name)) return uiText(R.string.chat_progress_operate_target);
         if ("read_reference".equals(name)) return uiText(R.string.chat_progress_reference);
+        if ("search_reference".equals(name)) return uiText(R.string.chat_progress_search);
         if ("read_skill".equals(name) || "list_skills".equals(name)) return uiText(R.string.chat_progress_guidance);
         if ("read_evidence".equals(name) || "list_evidence".equals(name) || "save_checkpoint".equals(name)
                 || "save_learning".equals(name) || "read_learnings".equals(name))
@@ -4754,6 +4755,7 @@ public class MainActivity extends Activity {
         if ("list_skills".equals(name)) return AgentSkills.list(args.optInt("page", 1));
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
+        if ("search_reference".equals(name)) return ReferenceReader.search(args.getString("query"));
         if ("save_checkpoint".equals(name)) {
             String summary = args.getString("summary");
             taskPolicy.recordCheckpoint(summary);

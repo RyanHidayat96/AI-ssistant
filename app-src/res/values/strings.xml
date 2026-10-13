@@ -460,4 +460,6 @@
     <string name="runtime_error_note">&#9888; %1$s</string>
     <string name="runtime_guard_probe">Guard: probe loop produced no new evidence - %1$s</string>
     <string name="notification_stopped_guard">stopped by guard</string>
+    <string name="chat_progress_search">Searching references</string>
+    <string name="research_unblock">Stuck on a missing capability? Search for the exact solution, read the official page, then set the tool up yourself and continue.</string>
 </resources>
