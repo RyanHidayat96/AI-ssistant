@@ -3144,6 +3144,32 @@ public class MainActivity extends Activity {
         return modelRepository.nextEnabledModelAfter(afterId, triedIds);
     }
 
+    /** Provider boundaries are explicit: fallback never sends a session to another provider. */
+    private static String providerRateKey(JSONObject provider) {
+        if (provider == null) return "";
+        String id = provider.optString("id", "").trim();
+        if (!id.isEmpty()) return id;
+        return provider.optString("baseUrl", "").trim().toLowerCase(Locale.US)
+                + "\n" + provider.optString("apiKey", "");
+    }
+
+    private JSONObject nextFallbackModelAfter(String afterId, String requiredProviderKey,
+                                               java.util.Set<String> triedIds,
+                                               java.util.Set<String> rateLimitedProviders) {
+        String cursor = afterId;
+        while (true) {
+            JSONObject candidate = nextEnabledModelAfter(cursor, triedIds);
+            if (candidate == null) return null;
+            String id = candidate.optString("id", "");
+            if (!id.isEmpty()) triedIds.add(id);
+            JSONObject provider = providerOf(candidate);
+            String candidateProviderKey = providerRateKey(provider);
+            if (provider != null && requiredProviderKey.equals(candidateProviderKey)
+                    && !rateLimitedProviders.contains(candidateProviderKey)) return candidate;
+            cursor = id;
+        }
+    }
+
     private boolean shouldFallbackModel(AiClient.Reply reply) {
         if (reply == null || reply.ok || reply.responseStarted || stop) return false;
         // A silent provider is a failed candidate when fallback is enabled. The request watchdog
@@ -3200,6 +3226,10 @@ public class MainActivity extends Activity {
     /** the busy bubble label. "Waiting for model" exists ONLY while a model request is pending and
      *  silent; running a command or any other work always reads as "Working". */
     private String modelWaitStatus(final int step) {
+        if (AiClient.rateLimitWaitActive()) {
+            return uiText(R.string.runtime_model_rate_limit_wait,
+                    AiClient.currentRateLimitWaitSeconds(), step);
+        }
         if (AiClient.modelWaitExpired()) {
             return uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds());
         }
@@ -3230,6 +3260,12 @@ public class MainActivity extends Activity {
                 setRunStatus(status);
                 addBubble("note", uiText(R.string.runtime_model_reconnecting_detail,
                         retry, maxRetries, classifyModelError(error)));
+            }
+            @Override public void onRateLimitWait(int retry, int maxRetries, String error, long waitMs) {
+                int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
+                setRunStatus(uiText(R.string.runtime_model_rate_limit_wait, seconds, step));
+                addBubble("note", uiText(R.string.runtime_model_rate_limit_retry,
+                        seconds, retry, maxRetries));
             }
         };
     }
@@ -4598,6 +4634,7 @@ public class MainActivity extends Activity {
                         + " payloadChars=" + msgs.toString().length());
                 final boolean fallbackModels = store.modelFallbackEnabled();
                 final java.util.Set<String> triedModelIds = new java.util.HashSet<>();
+                final java.util.Set<String> rateLimitedProviders = new java.util.HashSet<>();
                 final AiClient.StreamCb streamCb = new AiClient.StreamCb() {
                     @Override public void onDelta(String text, String reasoning) { streamUpdate(text, reasoning); }
                 };
@@ -4606,6 +4643,7 @@ public class MainActivity extends Activity {
                 AiClient.Reply reply = null;
                 JSONObject requestModel = activeModelObj();
                 String successfulModelId = "";
+                String fallbackProviderKey = "";
                 while (!stop) {
                     if (requestModel == null || !requestModel.optBoolean("enabled", true) || providerOf(requestModel) == null) {
                         reply = new AiClient.Reply();
@@ -4615,6 +4653,20 @@ public class MainActivity extends Activity {
                     JSONObject provider = providerOf(requestModel);
                     String modelId = requestModel.optString("id");
                     if (!modelId.isEmpty()) triedModelIds.add(modelId);
+                    String providerKey = providerRateKey(provider);
+                    if (fallbackProviderKey.isEmpty()) fallbackProviderKey = providerKey;
+                    if (rateLimitedProviders.contains(providerKey)) {
+                        JSONObject next = nextFallbackModelAfter(modelId, fallbackProviderKey,
+                                triedModelIds, rateLimitedProviders);
+                        if (next == null) {
+                            reply = new AiClient.Reply();
+                            reply.statusCode = 429;
+                            reply.error = "HTTP 429: all enabled models use a provider that is cooling down";
+                            break;
+                        }
+                        requestModel = next;
+                        continue;
+                    }
                     String modelLabel = shortLabel(requestModel);
                     setRunStatus(uiText(R.string.busy_working_step, stepNow));
                     final boolean usePrefill = prefillNext;
@@ -4642,13 +4694,16 @@ public class MainActivity extends Activity {
                         successfulModelId = modelId;
                         break;
                     }
+                    if (AiClient.isRateLimited(reply)) rateLimitedProviders.add(providerKey);
                     if (!fallbackModels || !shouldFallbackModel(reply)) break;
-                    JSONObject nextModel = nextEnabledModelAfter(modelId, triedModelIds);
+                    JSONObject nextModel = nextFallbackModelAfter(modelId, fallbackProviderKey,
+                            triedModelIds, rateLimitedProviders);
                     if (nextModel == null) {
                         addBubble("note", uiText(R.string.runtime_model_no_fallback));
                         break;
                     }
-                    addBubble("note", uiText(R.string.runtime_model_switching, modelLabel, shortLabel(nextModel)));
+                    addBubble("note", uiText(R.string.runtime_model_switching,
+                            modelLabel, shortLabel(nextModel)));
                     requestModel = nextModel;
                 }
                 if (stop) break;

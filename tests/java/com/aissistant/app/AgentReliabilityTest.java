@@ -580,6 +580,9 @@ public final class AgentReliabilityTest {
         check(main.contains("liveProgressBubbleIndex") && main.contains("isTemplateOnlyProgress")
                         && main.contains("Tool records may follow it without creating progress spam"),
                 "one live progress bubble survives interleaved tool records while empty model narration is suppressed");
+        check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
+                        && main.contains("fallback never sends a session to another provider"),
+                "automatic fallback stays within the original provider boundary");
         String commandText = Files.readString(Path.of("app-src/src/com/aissistant/app/runtime/CommandText.java"));
         check(main.contains("CommandText.display(cmd)") && commandText.contains("unset LD_PRELOAD")
                         && main.contains("addToolCommandBubble(cmd)"),
@@ -790,7 +793,13 @@ public final class AgentReliabilityTest {
         check(!AiClient.shouldRetryTransient(transientReply), "credential errors are not retried");
         transientReply.error = "HTTP 429: rate limited";
         check(!AiClient.shouldRetryTransient(transientReply),
-                "rate limits switch provider or surface status instead of immediately retrying the same provider");
+                "generic transport retry never replays a rate-limited request");
+        check(AiClient.isRateLimited(transientReply)
+                        && AiClient.rateLimitDelayMs(transientReply) == 20_000L,
+                "rate limits enter a bounded 20-second cooldown instead of an immediate retry");
+        transientReply.retryAfterMs = 30_000L;
+        check(AiClient.rateLimitDelayMs(transientReply) == 30_000L,
+                "provider Retry-After extends cooldown when it is longer than the default");
         check(AiClient.retryDelayMs(0) == 1_000L && AiClient.retryDelayMs(1) == 3_000L,
                 "transport retry backoff is bounded and visible to the runtime");
         AtomicInteger request = new AtomicInteger();

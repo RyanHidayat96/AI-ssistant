@@ -262,6 +262,8 @@
     <string name="runtime_image_retry">Model menolak gambar — dicoba ulang hanya dengan path file</string>
     <string name="runtime_model_waiting">Menunggu model (maks 20 detik) - step %1$d</string>
     <string name="runtime_model_wait_countdown">Menunggu model · sisa %1$d detik - step %2$d</string>
+    <string name="runtime_model_rate_limit_wait">Provider terkena rate limit. Menunggu %1$d detik sebelum retry - langkah %2$d</string>
+    <string name="runtime_model_rate_limit_retry">Provider terkena rate limit. Menunggu %1$d detik, retry %2$d/%3$d.</string>
     <string name="runtime_model_connected">Terhubung - menulis - step %1$d</string>
     <string name="runtime_model_wait_down">Model tidak merespons dalam %1$d detik - sesi dihentikan. Cek provider, base URL, atau model, lalu coba lagi.</string>
     <string name="runtime_model_waiting_seconds">Menunggu model (maks %1$d detik) - step %2$d</string>

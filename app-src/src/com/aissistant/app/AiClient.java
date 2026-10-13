@@ -30,6 +30,7 @@ final class AiClient {
     /** provider transport status before any model text/tool reaches the UI */
     interface StatusCb {
         void onRetry(int retry, int maxRetries, String error, long waitMs);
+        void onRateLimitWait(int retry, int maxRetries, String error, long waitMs);
     }
 
     static final class Reply {
@@ -45,6 +46,8 @@ final class AiClient {
         int retries;
         /** A streamed response already reached the UI; replaying it could duplicate work. */
         boolean responseStarted;
+        int statusCode;
+        long retryAfterMs;
     }
 
     private AiClient() { }
@@ -98,6 +101,9 @@ final class AiClient {
     /** window length of the request in flight, in seconds */
     private static volatile int waitSeconds = 20;
 
+    /** Explicit provider cooldown after a rate-limit response. */
+    private static volatile long rateLimitWaitUntil = 0L;
+
     /**
      * Assistant-turn prefill: a raw continuation that is already executing the order, so the
      * assistant turn cannot be a refusal - alignment decides what to generate, and this continuation
@@ -122,6 +128,7 @@ final class AiClient {
         modelWaitExpired = false;
         lastModelEvent = 0L;
         requestStartedAt = 0L;
+        rateLimitWaitUntil = 0L;
     }
 
     /** arm a fresh per-request window: the label reads "waiting" until the first provider event */
@@ -132,6 +139,7 @@ final class AiClient {
         modelWaitExpired = false;
         requestInFlight = false;   // armed again when the request actually starts
         cancelled = false;
+        rateLimitWaitUntil = 0L;
     }
 
     /** any provider response for this request counts as connected (wall clock: no Android dep, offline-testable) */
@@ -152,6 +160,15 @@ final class AiClient {
     static boolean modelWaitExpired() { return modelWaitExpired; }
 
     static int currentWaitSeconds() { return waitSeconds; }
+
+    static boolean rateLimitWaitActive() {
+        return !cancelled && rateLimitWaitUntil > System.currentTimeMillis();
+    }
+
+    static int currentRateLimitWaitSeconds() {
+        long left = rateLimitWaitUntil - System.currentTimeMillis();
+        return (int) Math.max(0L, (left + 999L) / 1000L);
+    }
 
     /** the window closed with nothing received: the loop reports a model wait, not a user Stop */
     static void expireModelWait() {
@@ -328,6 +345,8 @@ final class AiClient {
                           int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb,
                           boolean usePrefill) {
         final int maxRetries = 2;
+        final int maxRateLimitRetries = 1;
+        int rateLimitRetries = 0;
         Reply last = null;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             if (cancelled) {
@@ -347,6 +366,17 @@ final class AiClient {
                 requestInFlight = false;               // commands can now run without the wait label
             }
             last.retries = attempt;
+            if (isRateLimited(last) && rateLimitRetries < maxRateLimitRetries && attempt < maxRetries) {
+                rateLimitRetries++;
+                long waitMs = rateLimitDelayMs(last);
+                beginRateLimitWait(waitMs);
+                android.util.Log.i("AIssistant", "provider rate limited; waiting " + waitMs
+                        + "ms before one retry");
+                if (statusCb != null) statusCb.onRateLimitWait(rateLimitRetries, maxRateLimitRetries,
+                        last.error, waitMs);
+                if (!waitForRetry(waitMs)) return last;
+                continue;
+            }
             if (!shouldRetryTransient(last) || attempt == maxRetries) return last;
             long waitMs = retryDelayMs(attempt);
             android.util.Log.i("AIssistant", "temporary provider transport failure; retry "
@@ -373,6 +403,25 @@ final class AiClient {
                 || error.contains("connection reset")
                 || error.contains("broken pipe")
                 || error.contains("eofexception");
+    }
+
+    static boolean isRateLimited(Reply reply) {
+        if (reply == null || reply.responseStarted) return false;
+        String error = reply.error == null ? "" : reply.error.toLowerCase(java.util.Locale.ENGLISH);
+        return reply.statusCode == 429 || error.startsWith("http 429")
+                || error.contains("rate limit") || error.contains("rate_limit")
+                || error.contains("too many requests");
+    }
+
+    /** One cooldown avoids immediately spending more quota on an identical request. */
+    static long rateLimitDelayMs(Reply reply) {
+        long hinted = reply == null ? 0L : reply.retryAfterMs;
+        if (hinted <= 0L) return DEFAULT_MODEL_WAIT_TIMEOUT_MS;
+        return Math.min(60_000L, Math.max((long) DEFAULT_MODEL_WAIT_TIMEOUT_MS, hinted));
+    }
+
+    private static void beginRateLimitWait(long waitMs) {
+        rateLimitWaitUntil = System.currentTimeMillis() + Math.max(1_000L, waitMs);
     }
 
     /** Small bounded backoff for pre-response transport failures; never used for rate limits. */
@@ -477,7 +526,9 @@ final class AiClient {
 
             int code = conn.getResponseCode();
             noteModelEvent();   // the provider answered: this request is connected, not waiting
+            out.statusCode = code;
             if (code >= 400) {
+                out.retryAfterMs = retryAfterMs(conn);
                 out.error = "HTTP " + code + ": " + cut(slurp(conn.getErrorStream()), 600);
                 android.util.Log.e("AIssistant", "HTTP " + code + " from " + url + " :: " + out.error);
                 // a provider that rejects our optional extras answers 400; retry the plain OpenAI body once
@@ -680,6 +731,19 @@ final class AiClient {
         while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
         is.close();
         return new String(bos.toByteArray(), "UTF-8");
+    }
+
+    /** OpenAI-compatible gateways normally send Retry-After as seconds. Invalid hints stay optional. */
+    private static long retryAfterMs(HttpURLConnection conn) {
+        if (conn == null) return 0L;
+        try {
+            String raw = conn.getHeaderField("Retry-After");
+            if (raw == null || raw.trim().isEmpty()) return 0L;
+            long seconds = Long.parseLong(raw.trim());
+            return seconds <= 0L ? 0L : Math.min(600_000L, seconds * 1000L);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
     }
 
     private static String cut(String s, int max) {

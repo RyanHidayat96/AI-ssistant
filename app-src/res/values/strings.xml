@@ -262,6 +262,8 @@
     <string name="runtime_image_retry">Model refused image — retried with file path only</string>
     <string name="runtime_model_waiting">Waiting for model (max 20s) - step %1$d</string>
     <string name="runtime_model_wait_countdown">Waiting for model · %1$d s left - step %2$d</string>
+    <string name="runtime_model_rate_limit_wait">Provider rate-limited. Waiting %1$d s before retry - step %2$d</string>
+    <string name="runtime_model_rate_limit_retry">Provider rate-limited. Waiting %1$d s, retry %2$d/%3$d.</string>
     <string name="runtime_model_connected">Connected - writing - step %1$d</string>
     <string name="runtime_model_wait_down">Model did not respond within %1$d s - run stopped. Check the provider, base URL or model, then retry.</string>
     <string name="runtime_model_waiting_seconds">Waiting for model (max %1$d s) - step %2$d</string>
