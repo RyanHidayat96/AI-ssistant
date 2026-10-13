@@ -56,12 +56,14 @@ public final class TaskStepController {
 
     /** Record one completed or failed tool step and give the model its next-step discipline. */
     public Outcome record(String toolName, String action, String result) {
-        toolStep++;
         Phase next = phaseFor(toolName, action);
-        boolean changed = next != phase;
         boolean ran = executed(result);
         boolean failed = TaskRunPolicy.failed(result);
         boolean effectful = mayHaveSideEffect(toolName, action);
+        // A redirect is not a tool step. Keeping it out of the lifecycle prevents a blocked
+        // command from inventing a phase change, target uncertainty, or resume work.
+        if (ran) toolStep++;
+        boolean changed = ran && next != phase;
 
         // A tool error may occur after a side effect reached the target. Preserve the
         // conservative recovery marker until a fresh observation reconciles that state.
@@ -82,7 +84,7 @@ public final class TaskStepController {
             outcomeCheckRequired = false;
             effectStateUncertain = false;
         }
-        phase = next;
+        if (ran) phase = next;
 
         return new Outcome(noteFor(next, ran, failed, effectful, changed), changed);
     }
@@ -154,7 +156,7 @@ public final class TaskStepController {
 
     private static boolean executed(String result) {
         String low = result == null ? "" : result.trim().toLowerCase(Locale.US);
-        return !low.startsWith("[not executed") && !low.startsWith("[runtime durability stop")
+        return !TaskRunPolicy.wasNotExecuted(result) && !low.startsWith("[runtime durability stop")
                 && !low.startsWith("[tool error");
     }
 

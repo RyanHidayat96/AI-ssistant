@@ -11,6 +11,7 @@ import com.aissistant.app.runtime.TaskRunPolicy;
 
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
+import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.data.SessionRepository;
@@ -256,6 +257,13 @@ public final class AgentReliabilityTest {
     }
 
     private static void testArtifactRoutePolicy() {
+        check(!ShellCommandShape.hasBackgroundProcess("cd $WD && mkdir -p work && cp base.apk work/base.apk")
+                        && !ShellCommandShape.hasBackgroundProcess("tool > run.log 2>&1")
+                        && !ShellCommandShape.hasBackgroundProcess("echo 'literal & marker'"),
+                "shell shape ignores chaining, redirection and quoted ampersands");
+        check(ShellCommandShape.hasBackgroundProcess("worker & wait")
+                        && ShellCommandShape.hasBackgroundProcess("setsid worker"),
+                "shell shape recognizes real detached work");
         check(!ToolPolicy.postBaselineArtifactDetour("jadx -d $WD/dec /data/app/pkg/base.apk"),
                 "direct jadx decode is allowed after UI baseline");
         check(!ToolPolicy.postBaselineArtifactDetour("cd $WD && cp /data/app/pkg/base.apk base.apk"),
@@ -272,6 +280,9 @@ public final class AgentReliabilityTest {
         check(ToolPolicy.expensiveArtifactMaterialization(
                         "nohup java -Xmx3g -cp jadx.jar jadx.cli.JadxCLI -d out base.apk > run.log 2>&1 &"),
                 "background artifact transformations require an explicit focused plan");
+        check(!ToolPolicy.expensiveArtifactMaterialization(
+                        "cd $WD && jadx -d out base.apk && test -d out"),
+                "ordinary command chaining is not mistaken for a background transformation");
         check(!ToolPolicy.expensiveArtifactMaterialization(
                         "java -cp jadx.jar jadx.cli.JadxCLI -d out base.apk"),
                 "ordinary source materialization remains available when a large-job budget is absent");
@@ -365,6 +376,14 @@ public final class AgentReliabilityTest {
         steps.record("run_shell", "sha256sum artifact.apk", "hash");
         check(!steps.recoveryMarkerRequired() && steps.phase() == TaskStepController.Phase.VERIFY,
                 "verification settles the recovery marker");
+
+        TaskStepController redirected = new TaskStepController();
+        redirected.beginTurn(1);
+        redirected.record("run_shell", "mkdir -p work", "[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. No workspace artifact was created.]");
+        check(redirected.phase() == TaskStepController.Phase.START
+                        && !redirected.effectStateUncertain()
+                        && redirected.stateSummary().contains("tool step 0"),
+                "runtime redirects do not invent lifecycle progress or target uncertainty");
 
         TaskStepController failed = new TaskStepController();
         failed.beginTurn(1);
@@ -506,22 +525,22 @@ public final class AgentReliabilityTest {
         note = guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 91_000);
         check(note.contains("RUNTIME STALLED JOB") && !guard.reportOnly(),
                 "stalled background progress stops blind waiting without declaring task impossible");
-        check(guard.stalledJobWaitRedirect("sleep 60; tail job.log").contains("WAIT BLOCKED")
+        check(guard.stalledJobWaitRedirect("sleep 60; tail job.log").contains("NOT_EXECUTED")
                         && guard.stalledJobWaitRedirect("grep -n target source.java").isEmpty(),
                 "only another timed wait is blocked after a heavy job stalls");
         guard.reset();
         guard.observe("nohup worker > run.log 2>&1 & echo PID=$!", "PID=77");
-        check(guard.backgroundJobPollRedirect("sleep 20; tail run.log").contains("WAIT BLOCKED"),
+        check(guard.backgroundJobPollRedirect("sleep 20; tail run.log").contains("NOT_EXECUTED"),
                 "a background poll never occupies the run with a timed wait");
         check(guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").isEmpty()
                         && guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").isEmpty()
-                        && guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").contains("POLL BLOCKED"),
+                        && guard.backgroundJobPollRedirect("kill -0 $PID && tail -n 20 run.log").contains("NOT_EXECUTED"),
                 "background polling permits only two immediate status checks without fresh progress");
         guard.reset();
         guard.observe("grep -rn token work/source", "=== token matches ===\n");
         note = guard.observe("rg secret work/source", "=== secret matches ===\n0");
         check(note.contains("EMPTY-EVIDENCE PIVOT")
-                        && guard.emptyEvidenceRedirect("grep -rn key work/source").contains("SEARCH BLOCKED"),
+                        && guard.emptyEvidenceRedirect("grep -rn key work/source").contains("NOT_EXECUTED"),
                 "repeated empty pattern searches require a bounded validation before more variants");
         guard.observe("wc -l work/source/index.txt", "42");
         check(guard.emptyEvidenceRedirect("grep -rn key work/source").isEmpty(),
@@ -535,8 +554,20 @@ public final class AgentReliabilityTest {
         TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("fix the reported behavior");
         String costly = "nohup worker --threads 4 > run.log 2>&1 & echo PID=$!";
         check(TaskRunPolicy.requiresFocusedPlan(costly)
-                        && taskPolicy.expensiveWorkRedirect(costly).contains("FOCUSED JOB PLAN"),
+                        && taskPolicy.expensiveWorkRedirect(costly).contains("FOCUSED_JOB_PLAN_REQUIRED"),
                 "detached or parallel work requires a task-local decision plan");
+        check(!TaskRunPolicy.requiresFocusedPlan("cd $WD && mkdir -p work && cp base.apk work/base.apk")
+                        && TaskRunPolicy.requiresFocusedPlan("worker & wait"),
+                "shell chaining stays synchronous while a standalone background operator is gated");
+        check(TaskRunPolicy.wasNotExecuted("[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. No state created.]")
+                        && !TaskRunPolicy.failed("[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. No state created.")
+                        && !TaskRunPolicy.wasNotExecuted("[exit 1] command failed"),
+                "non-executed redirects stay distinct from executed failures");
+        guard.reset();
+        for (int i = 0; i < 170; i++) {
+            guard.observe("mkdir -p work", "[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. No state created.]");
+        }
+        check(!guard.reportOnly(), "runtime redirects do not consume the executed tool-call budget");
         String plan = "Observed evidence: current state is reproducible. Hypothesis: one bounded route controls the behavior. "
                 + "Decision: distinguish that route from unrelated state. Completion signal: one verifiable result. "
                 + "A smaller bounded check cannot answer because current evidence lacks the needed discriminator.";
@@ -702,8 +733,7 @@ public final class AgentReliabilityTest {
         check(commandText.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)")
                         && commandText.contains("Runtime/bootstrap") && commandText.contains("shown.length() > 280"),
                 "runtime assignment prelude is hidden while command action remains visible");
-        check(main.contains("TARGET UI BASELINE REQUIRED") && main.contains("FOCUSED JOB PLAN REQUIRED")
-                        && main.contains("EVIDENCE-TO-ACTION REQUIRED")
+        check(main.contains("TARGET_UI_BASELINE_REQUIRED") && main.contains("EVIDENCE_TO_ACTION_REQUIRED")
                         && main.contains("isPreBaselineRuntimeDetour")
                         && main.contains("isTargetArtifactRoute")
                         && main.contains("taskPolicy.expensiveWorkRedirect(cmd)")

@@ -21,7 +21,9 @@ param(
 $ErrorActionPreference = "Stop"
 $Root = $PSScriptRoot
 $Src = Join-Path $Root "app-src"
-$Build = Join-Path $Root "build"
+# Keep intermediate files isolated per invocation. IDE language servers and antivirus can keep
+# a previous manifest or resource archive open on Windows; only the signed APK is persistent.
+$Build = Join-Path ([System.IO.Path]::GetTempPath()) ("ai-ssistant-build-" + $PID)
 $Release = Join-Path $Root "release"
 $Ks = Join-Path $Root "ai-ssistant.keystore"
 $KsAlias = "aissistant"
@@ -29,6 +31,22 @@ $KsPass = "aissistant"
 
 function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
 function Die($m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
+
+function Select-OutputApkPath {
+  param([string]$Directory, [string]$BaseName)
+  $desired = Join-Path $Directory ($BaseName + ".apk")
+  if (-not (Test-Path -LiteralPath $desired)) { return $desired }
+  try {
+    $probe = [IO.File]::Open($desired, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+    $probe.Dispose()
+    return $desired
+  } catch {
+    $suffix = [DateTime]::UtcNow.ToString("yyyyMMddHHmmss")
+    $fallback = Join-Path $Directory ($BaseName + "-" + $suffix + ".apk")
+    Say "      prior APK is locked; writing $([IO.Path]::GetFileName($fallback)) instead" "Yellow"
+    return $fallback
+  }
+}
 
 function Read-Version {
   $mf = Join-Path $Src "manifest\AndroidManifest.xml"
@@ -191,7 +209,7 @@ if (-not (Test-Path $Ks)) {
   )
   if ($LASTEXITCODE -ne 0) { Die "keytool failed" }
 }
-$outApk = Join-Path $Release "AI-ssistant-v$Version.apk"
+$outApk = Select-OutputApkPath $Release "AI-ssistant-v$Version"
 & $Java -jar $signerJar sign --ks $Ks --ks-key-alias $KsAlias `
   --ks-pass "pass:$KsPass" --key-pass "pass:$KsPass" --out $outApk $aligned
 if ($LASTEXITCODE -ne 0) { Die "apksigner failed" }

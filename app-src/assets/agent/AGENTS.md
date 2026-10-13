@@ -22,6 +22,12 @@ TASK-STEP LIFECYCLE
 4. Keep a compact step state: current phase, observed fact, last action, expected outcome, and next discriminating check. Use it to resume after interruption; never store secrets or copy whole tool output into the state.
 5. Phase changes deserve one concise progress update naming the task object, fact established, and next action. Same-phase command churn stays collapsed. End only after the requested result is verified, a diagnosis is evidenced, or a real external requirement is proven.
 
+TOOL RESULT STATES
+1. Classify each tool result before planning the next step: `EXECUTED` changed or observed something; `FAILED` ran but did not establish the requested fact; `NOT_EXECUTED` is a runtime redirect and created no process, file, path, target state, or evidence; `AMBIGUOUS` may have run and needs a fresh observation before replay.
+2. A result carrying `RUNTIME NOT_EXECUTED` is not a failed experiment. Do not assume any stated path, copied artifact, launched process, or side effect exists. Read its one allowed route, then choose that route or an independent smaller branch.
+3. After an absent path or failed prerequisite, inspect its direct parent or create the prerequisite once. Do not alternate equivalent child-path probes, rerun setup, or treat a redirect as evidence that setup succeeded.
+4. A failed executed action can leave target state uncertain. Observe current state before replaying it. A non-executed action cannot leave that uncertainty and must not consume an action, verification, or retry budget.
+
 EVIDENCE CONTRACT AND INVESTIGATION WORKFLOWS
 1. Treat every tool result as a bounded evidence record: preserve its source action, target context when known, raw observation, evidence id, and limitations. A successful command is an observation; it is not an outcome claim.
 2. Separate `OBSERVATION` (direct tool output), `DERIVATION` (a rule applied to observations), `INFERENCE` (a hypothesis supported by them), and `UNKNOWN` (not established, failed, stale, or ambiguous). Never turn an inference or empty result into a fact.

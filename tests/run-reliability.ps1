@@ -27,6 +27,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\ChatBranch.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentMemory.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ReferenceReader.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\execution\ShellCommandShape.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\ToolWorkspace.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\CommandText.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunGuard.java"),

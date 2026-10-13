@@ -1,5 +1,7 @@
 package com.aissistant.app;
 
+import com.aissistant.app.execution.ShellCommandShape;
+
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -105,8 +107,7 @@ final class ToolPolicy {
         boolean longBudget = c.matches("(?s).*\\btimeout\\s+(?:[6-9]\\d\\d|[1-9]\\d{3,})\\b.*");
         boolean largeHeap = c.matches("(?s).*\\b-xmx(?:[2-9]g|[2-9]\\d{3,}m)\\b.*");
         boolean parallel = c.matches("(?s).*--threads(?:-count)?\\s+[2-9]\\b.*");
-        boolean background = c.matches("(?s).*\\bnohup\\b.*")
-                || c.matches("(?s).*&\\s*(?:echo|wait|$).*" );
+        boolean background = ShellCommandShape.hasBackgroundProcess(cmd);
         return longBudget || largeHeap || parallel || background;
     }
 

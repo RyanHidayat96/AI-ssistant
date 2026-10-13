@@ -1,5 +1,7 @@
 package com.aissistant.app.runtime;
 
+import com.aissistant.app.execution.ShellCommandShape;
+
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -76,6 +78,9 @@ public final class RunGuard {
 
     /** Package-visible clock seam keeps stall handling deterministic in desktop tests. */
     public String observe(String action, String output, long nowMs) {
+        // Redirects are advice before execution. They must not consume the call budget, seed
+        // repetition detection, or turn into a fake failed observation on the next model turn.
+        if (TaskRunPolicy.wasNotExecuted(output)) return "";
         calls++;
         String key = normalize(action);
         String result = output == null ? "" : output;
@@ -147,7 +152,7 @@ public final class RunGuard {
         if (!heavyJobStalled || action == null) return "";
         String low = normalize(action);
         if (!low.matches("(?s).*\\bsleep\\s+[0-9]+.*")) return "";
-        return "[RUNTIME STALLED JOB WAIT BLOCKED: progress " + heavyProgress
+        return "[RUNTIME NOT_EXECUTED: STALLED_JOB_WAIT_BLOCKED. Progress " + heavyProgress
                 + " did not advance across " + heavyProgressSamples + " observations over at least "
                 + (HEAVY_JOB_STALL_MS / 1000L) + "s. Do not wait/poll again. Use materialized partial output, "
                 + "cancel only the tracked job if needed, or choose a different bounded method.]";
@@ -157,7 +162,7 @@ public final class RunGuard {
     public String backgroundJobPollRedirect(String action) {
         if (backgroundJob.isEmpty() || action == null) return "";
         if (isBlockingBackgroundWait(action)) {
-            return "[RUNTIME BACKGROUND WAIT BLOCKED: " + backgroundJob
+            return "[RUNTIME NOT_EXECUTED: BACKGROUND_WAIT_BLOCKED. " + backgroundJob
                     + " is tracked as a detached job. Timed sleeping, blocking wait, or follow-mode output "
                     + "would freeze this run without new evidence. Make one immediate non-blocking status check; "
                     + "if it is still running, continue an independent bounded step and check again only when a "
@@ -166,7 +171,7 @@ public final class RunGuard {
         if (!isBackgroundJobPoll(action)) return "";
         backgroundJobPolls++;
         if (backgroundJobPolls <= 2) return "";
-        return "[RUNTIME BACKGROUND JOB POLL BLOCKED: two checks for " + backgroundJob
+        return "[RUNTIME NOT_EXECUTED: BACKGROUND_JOB_POLL_BLOCKED. Two checks for " + backgroundJob
                 + " completed without a fresh progress marker. Do not keep waiting. Use current partial output, "
                 + "cancel the tracked job if it no longer answers the decision, or choose a smaller bounded route.]";
     }
@@ -174,7 +179,7 @@ public final class RunGuard {
     /** A syntax variation is not a new investigation after repeated empty searches. */
     public String emptyEvidenceRedirect(String action) {
         if (!emptySearchGate || !isSearchAction(action)) return "";
-        return "[RUNTIME EMPTY-EVIDENCE SEARCH BLOCKED: repeated searches produced no usable match. "
+        return "[RUNTIME NOT_EXECUTED: EMPTY_EVIDENCE_SEARCH_BLOCKED. Repeated searches produced no usable match. "
                 + "Do not try another query variant yet. First run one bounded artifact/selector validation, "
                 + "then use that result to choose a different source, input, or outcome check.]";
     }
@@ -211,9 +216,7 @@ public final class RunGuard {
     }
 
     private static boolean startsBackgroundJob(String action) {
-        if (action == null) return false;
-        String low = normalize(action);
-        return low.contains("nohup ") || low.matches("(?s).*&\\s*(?:echo|wait|$).*" );
+        return ShellCommandShape.hasBackgroundProcess(action);
     }
 
     private static boolean isBackgroundJobPoll(String action) {

@@ -4545,11 +4545,7 @@ public class MainActivity extends Activity {
         // stuck model; treating every note as a guard made normal work look like a runaway loop.
         if (!note.isEmpty() && (note.contains("RUNAWAY LOOP STOPPED")
                 || note.contains("EVIDENCE LOOP STOPPED")
-                || note.contains("EVIDENCE-TO-ACTION REQUIRED")
-                || note.contains("FOCUSED JOB PLAN REQUIRED")
-                || note.contains("TARGET UI BASELINE REQUIRED")
-                || note.contains("GOAL CHECK")
-                || note.contains("SCOPE CHECK"))) stuckRun = true;
+                || note.contains("RUNTIME STAGNATION"))) stuckRun = true;
         if (runGuard.reportOnly() && !reportOnly) {
             reportOnly = true;
             loopBroken = true;
@@ -4584,8 +4580,8 @@ public class MainActivity extends Activity {
 
     /** Clear the pre-effect marker only after this exact result was written to durable evidence. */
     private void settleTaskStep(TaskStepController steps, String modelResult) {
-        if (steps == null || steps.recoveryMarkerRequired()
-                || modelResult == null || !modelResult.contains("[SAVED EVIDENCE:")) return;
+        if (steps == null || steps.recoveryMarkerRequired() || modelResult == null
+                || (!modelResult.contains("[SAVED EVIDENCE:") && !TaskRunPolicy.wasNotExecuted(modelResult))) return;
         try { taskMemory.clearRuntimeState(); } catch (Throwable ignored) { }
     }
 
@@ -5221,8 +5217,8 @@ public class MainActivity extends Activity {
         String baselinePackage = requiredTargetUiBaseline();
         if (!baselinePackage.isEmpty() && !targetUiObserved(baselinePackage)
                 && isPreBaselineRuntimeDetour(cmd)) {
-            String blocked = "[TARGET UI BASELINE REQUIRED: this task names " + baselinePackage
-                    + " and asks to change its behavior. Tool/runtime scouting was NOT executed before the target baseline. "
+            String blocked = "[RUNTIME NOT_EXECUTED: TARGET_UI_BASELINE_REQUIRED. This task names " + baselinePackage
+                    + " and asks to change its behavior. Tool/runtime scouting did not run before the target baseline. "
                     + "Call observe_app with that exact package first. Use the observed state to decide whether a local tool is even needed.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
@@ -5230,7 +5226,7 @@ public class MainActivity extends Activity {
         }
         if (!baselinePackage.isEmpty() && !targetUiObserved(baselinePackage)
                 && isTargetArtifactRoute(cmd, baselinePackage)) {
-            String blocked = "[TARGET UI BASELINE REQUIRED: this task asks to change behavior in "
+            String blocked = "[RUNTIME NOT_EXECUTED: TARGET_UI_BASELINE_REQUIRED. This task asks to change behavior in "
                     + baselinePackage + ". Before artifact staging or static inspection, call observe_app with that exact package. "
                     + "If its window is not visible, launch it, then observe again. Use that gate/UI state to choose and "
                     + "verify the smallest next action.]";
@@ -5240,8 +5236,8 @@ public class MainActivity extends Activity {
         }
         if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
                 && isPostBaselineArtifactDetour(cmd) && !isToolRuntimeFix(cmd)) {
-            String blocked = "[UI GATE ROUTE REQUIRED: target UI already identifies the gate. "
-                    + "This command was treated as metadata/archive inventory, not as the direct source route. "
+            String blocked = "[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. Target UI already identifies the gate. "
+                    + "No workspace artifact was created; this command was metadata/archive inventory, not the direct source route. "
                     + "Allowed next paths: run one direct decode/decompile into $WD (jadx -d, apktool d, or baksmali d), "
                     + "or stage only the known base APK into $WD and immediately decode it. "
                     + "Do not unzip/list/hash/inventory the whole archive as a separate detour; after decode, query a visible UI ID with line numbers.]";
@@ -5252,7 +5248,7 @@ public class MainActivity extends Activity {
         if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
                 && !targetUiAnchors.isEmpty() && !targetSourceAnchorLocated
                 && isTargetSourceRead(cmd) && !usesTargetUiAnchor(cmd)) {
-            String blocked = "[TARGET SOURCE ANCHOR REQUIRED: target UI already exposed "
+            String blocked = "[RUNTIME NOT_EXECUTED: TARGET_SOURCE_ANCHOR_REQUIRED. Target UI already exposed "
                     + sourceAnchorSummary() + ". Search one of those exact IDs with a line-number query in the decompiled source first. "
                     + "A path-only match is not enough: it must locate a listener, route, or state predicate before other source reads.]";
             if (echoCommand) addToolCommandBubble(cmd);
@@ -5266,7 +5262,7 @@ public class MainActivity extends Activity {
             return evidenceRoute;
         }
         if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage) && isWholeSourceDump(cmd)) {
-            String blocked = "[BOUNDED SOURCE READ REQUIRED: a whole decompiled source file was not read. "
+            String blocked = "[RUNTIME NOT_EXECUTED: BOUNDED_SOURCE_READ_REQUIRED. A whole decompiled source file was not read. "
                     + "Use a UI-id line-number query first, then read only the nearby lines needed to choose one action.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
@@ -5563,9 +5559,9 @@ public class MainActivity extends Activity {
         if (baselinePackage == null || baselinePackage.isEmpty()
                 || !targetUiObserved(baselinePackage) || !isTargetEvidenceStep(command)) return "";
         if (targetEvidenceSteps < TARGET_EVIDENCE_ACTION_REQUIRED_AFTER) return "";
-        return "[EVIDENCE-TO-ACTION REQUIRED: " + targetEvidenceSteps
+        return "[RUNTIME NOT_EXECUTED: EVIDENCE_TO_ACTION_REQUIRED. " + targetEvidenceSteps
                 + " consecutive target-artifact observations already ran after the current target baseline. "
-                + "This inspection was NOT executed. Use current evidence for one smallest reversible action or a bounded "
+                + "Use current evidence for one smallest reversible action or a bounded "
                 + "verification that distinguishes the remaining hypotheses; do not expand the artifact search again first.]";
     }
 

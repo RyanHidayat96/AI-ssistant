@@ -1,5 +1,7 @@
 package com.aissistant.app.runtime;
 
+import com.aissistant.app.execution.ShellCommandShape;
+
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -107,7 +109,8 @@ public final class TaskRunPolicy {
      */
     public String expensiveWorkRedirect(String action) {
         if (mode == Mode.INFORMATION || focusedPlan || !requiresFocusedPlan(action)) return "";
-        return "[RUNTIME FOCUSED JOB PLAN REQUIRED: this operation is detached or resource-heavy and was not executed. "
+        return "[RUNTIME NOT_EXECUTED: FOCUSED_JOB_PLAN_REQUIRED. This operation is detached or resource-heavy; "
+                + "no process, file, or target state was created. "
                 + "Save a checkpoint for this task with observed state, one hypothesis, exact decision, bounded "
                 + "completion signal, and why a smaller check cannot answer it. Then run the narrowest operation "
                 + "that resolves that decision.]";
@@ -116,8 +119,7 @@ public final class TaskRunPolicy {
     public static boolean requiresFocusedPlan(String action) {
         String low = normalize(action);
         if (low.isEmpty()) return false;
-        boolean detached = low.matches("(?s).*\\b(?:nohup|setsid|disown)\\b.*")
-                || low.matches("(?s).*&\\s*(?:echo|wait|$).*");
+        boolean detached = ShellCommandShape.hasBackgroundProcess(action);
         boolean longBudget = low.matches("(?s).*\\btimeout\\s+(?:[6-9]\\d\\d|[1-9]\\d{3,})\\b.*");
         boolean highMemory = low.matches("(?s).*\\b-xmx(?:[2-9]g|[2-9]\\d{3,}m)\\b.*");
         boolean parallel = low.matches("(?s).*\\b(?:--threads(?:-count)?|-j)\\s+[2-9]\\b.*");
@@ -145,7 +147,7 @@ public final class TaskRunPolicy {
                 || a.startsWith("save_checkpoint") || a.startsWith("save_learning")
                 || a.startsWith("read_learnings")) return "";
         String result = normalize(output);
-        if (result.startsWith("[not executed") || result.startsWith("[runtime observation gate")) return "";
+        if (wasNotExecuted(output)) return "";
         observations++;
         if (failed(output)) failures++;
         if (mode != Mode.REPAIR || failed(output)) return "";
@@ -184,13 +186,25 @@ public final class TaskRunPolicy {
     /** Blocks only another unacted observation after the repair observation budget is exhausted. */
     public String observationRedirect(String action) {
         if (mode != Mode.REPAIR || !repairObservationGate || !isObservationPhase(phaseForAction(action))) return "";
-        return "[RUNTIME OBSERVATION GATE: this inspection was not executed because eight earlier observations "
+        return "[RUNTIME NOT_EXECUTED: OBSERVATION_GATE. This inspection was not executed because eight earlier observations "
                 + "have not led to an action or outcome check. Use current evidence to prepare, act, or verify; "
                 + "do not add another inspection variant.]";
     }
+
+    /** A runtime redirect produces no target side effect and must not be counted as a failed tool run. */
+    public static boolean wasNotExecuted(String output) {
+        String low = normalize(output);
+        if (!low.startsWith("[")) return false;
+        int close = low.indexOf(']');
+        if (close <= 0 || close > 900) return false;
+        String header = low.substring(0, close);
+        return header.contains("not executed") || header.contains("not_executed");
+    }
+
     public static boolean failed(String output) {
         String low = normalize(output);
-        return low.startsWith("[not executed") || low.startsWith("[tool error")
+        if (wasNotExecuted(output)) return false;
+        return low.startsWith("[tool error")
                 || low.startsWith("error:") || low.contains("permission denied")
                 || low.contains("command not found") || low.contains("not running visible")
                 || Pattern.compile("(?m)^\\[exit [1-9][0-9]*\\]$").matcher(low).find();
