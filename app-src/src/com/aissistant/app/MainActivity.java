@@ -221,6 +221,9 @@ public class MainActivity extends Activity {
     private static final String ROLE_AGENT_PROGRESS = RunActivitySummary.ROLE_PROGRESS;
     private static final String ROLE_RUN_ACTIVITY = RunActivitySummary.ROLE_SUMMARY;
     private String lastAutoProgressPhase = "";
+    /** One mutable progress row per active run. Tool records may follow it without creating progress spam. */
+    private int liveProgressBubbleIndex = -1;
+    private String liveProgressSessionId = "";
 
     /** Bubbles created after the latest user task and before its completion card. */
     private final RunActivityTracker runActivity = new RunActivityTracker();
@@ -3602,6 +3605,8 @@ public class MainActivity extends Activity {
     /** New task starts immediately after its user bubble, so the prompt and final answer stay visible. */
     private void beginTaskActivity() {
         runActivity.begin(bubbleCount());
+        liveProgressBubbleIndex = -1;
+        liveProgressSessionId = cur == null ? "" : cur.optString("id", "");
     }
 
     /** Persist a compact card only after the run becomes terminal; no evidence is deleted or altered. */
@@ -3689,6 +3694,7 @@ public class MainActivity extends Activity {
     private void updateAgentProgress(final String text, boolean fromModel) {
         final String shown = text == null ? "" : text.trim();
         if (shown.isEmpty()) return;
+        if (fromModel && isTemplateOnlyProgress(shown)) return;
         long now = System.currentTimeMillis();
         boolean display = true;
         if (fromModel) {
@@ -3704,16 +3710,23 @@ public class MainActivity extends Activity {
         synchronized (lock) {
             try {
                 JSONArray b = bubblesOf(cur);
-                JSONObject last = b.length() == 0 ? null : b.optJSONObject(b.length() - 1);
-                if (last != null && ROLE_AGENT_PROGRESS.equals(last.optString("role", ""))) {
-                    last.put("text", shown);
-                    last.put("t", System.currentTimeMillis());
+                String sessionId = cur == null ? "" : cur.optString("id", "");
+                if (!sessionId.equals(liveProgressSessionId)) {
+                    liveProgressSessionId = sessionId;
+                    liveProgressBubbleIndex = -1;
+                }
+                JSONObject live = liveProgressBubbleIndex >= 0 && liveProgressBubbleIndex < b.length()
+                        ? b.optJSONObject(liveProgressBubbleIndex) : null;
+                if (live != null && ROLE_AGENT_PROGRESS.equals(live.optString("role", ""))) {
+                    live.put("text", shown);
+                    live.put("t", System.currentTimeMillis());
                 } else {
                     JSONObject o = new JSONObject();
                     o.put("role", ROLE_AGENT_PROGRESS);
                     o.put("text", shown);
                     o.put("t", System.currentTimeMillis());
                     b.put(o);
+                    liveProgressBubbleIndex = b.length() - 1;
                     created = true;
                     if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), o);
                 }
@@ -3727,6 +3740,22 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() { renderTranscript(); }
         });
+    }
+
+    /** Suppress empty model narration; a phase is useful only once it contains a fact or decision. */
+    private static boolean isTemplateOnlyProgress(String text) {
+        String low = text == null ? "" : text.toLowerCase(Locale.US).replaceAll("\\s+", " ").trim();
+        if (low.length() > 180) return false;
+        boolean continuation = low.matches("^(?:continue|next|then|lanjut(?:kan)?|berikutnya|let me|i(?:'| )ll|saya akan).*?");
+        boolean genericPhase = low.contains("checking") || low.contains("inspecting") || low.contains("verifying")
+                || low.contains("resolving") || low.contains("preparing") || low.contains("running focused")
+                || low.contains("memeriksa") || low.contains("menganalisis") || low.contains("menyiapkan")
+                || low.contains("memverifikasi");
+        boolean material = low.contains("found") || low.contains("verified") || low.contains("observed")
+                || low.contains("failed") || low.contains("error") || low.contains("result")
+                || low.contains("evidence") || low.contains("ditemukan") || low.contains("terverifikasi")
+                || low.contains("gagal") || low.contains("hasil") || low.contains("bukti");
+        return continuation && genericPhase && !material;
     }
 
     // ==================== send + agent loop ====================
@@ -3853,6 +3882,7 @@ public class MainActivity extends Activity {
         lastPrompt = text;
         synchronized (injectedQueue) { injectedQueue.add(text); }
         addBubble("user", text);
+        liveProgressBubbleIndex = -1;
         addBubble("note", uiText(R.string.chat_input_sent));
         ui.post(new Runnable() {
             @Override public void run() { renderTranscript(); }

@@ -577,6 +577,9 @@ public final class AgentReliabilityTest {
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
                 "tool calls have a shared progress seam");
+        check(main.contains("liveProgressBubbleIndex") && main.contains("isTemplateOnlyProgress")
+                        && main.contains("Tool records may follow it without creating progress spam"),
+                "one live progress bubble survives interleaved tool records while empty model narration is suppressed");
         String commandText = Files.readString(Path.of("app-src/src/com/aissistant/app/runtime/CommandText.java"));
         check(main.contains("CommandText.display(cmd)") && commandText.contains("unset LD_PRELOAD")
                         && main.contains("addToolCommandBubble(cmd)"),
@@ -677,7 +680,8 @@ public final class AgentReliabilityTest {
         check(prompt.contains("TASK MODES") && prompt.contains("DIAGNOSIS") && prompt.contains("REPAIR"),
                 "prompt distinguishes diagnosis from repair");
         check(prompt.contains("Name the task object, observed fact, and next action")
-                        && prompt.contains("never use generic status"),
+                        && prompt.contains("never use generic status")
+                        && prompt.contains("never copy every page into one answer"),
                 "progress bubbles carry task-specific state instead of generic activity labels");
         check(prompt.contains("heavy or background job") && prompt.contains("stop blind waiting"),
                 "heavy tool work has a bounded progress and recovery rule");
