@@ -67,6 +67,7 @@ public final class AgentReliabilityTest {
         testPromptAndScopePolicy();
         testLocalizationHygiene();
         testResearchAndSetupPath();
+        testGuardRouteAllowance();
         testStreamingResponses();
         ProviderRecoveryTest.run();
         testPersistentShellMarker();
@@ -1251,6 +1252,37 @@ public final class AgentReliabilityTest {
         check(guide.contains("Missing capability is a research problem")
                         && guide.contains("search_reference") && guide.contains("agent_tool_setup"),
                 "the tool-recovery guide teaches the search-then-setup loop");
+    }
+
+    /** The routes that a stuck run actually needs must survive the detour guards. */
+    private static void testGuardRouteAllowance() {
+        // 1. DEX extraction with a trailing listing is one bounded step, not inventory.
+        check(ToolPolicy.directDexExtraction(
+                        "cd \"$WD\" ; mkdir -p dex ; unzip -o -q camera360-base.apk 'classes*.dex' -d dex ; ls dex/*.dex | wc -l"),
+                "extracting the dex set stays a valid source route even when the command also lists the result");
+        check(!ToolPolicy.directDexExtraction("unzip -l camera360-base.apk"),
+                "listing an archive is still rejected as inventory");
+        check(!ToolPolicy.directDexExtraction("unzip camera360-base.apk 'classes*.dex' -d dex ; sha256sum dex/classes.dex"),
+                "hashing extracted files is not the dex-source route");
+
+        // 2. A bounded query over decompiled source is the work, not a metadata detour.
+        check(!ToolPolicy.postBaselineArtifactDetour(
+                        "grep -rn \"syncVipExpireTimeFromServer\" \"$WD/jadx-out/sources\" | head -5"),
+                "grep over decompiled source is allowed after the UI baseline");
+        check(!ToolPolicy.postBaselineArtifactDetour(
+                        "grep -rn bttimer \"$WD/smali/classes/com/example/User.smali\""),
+                "grep over smali is allowed after the UI baseline");
+        check(ToolPolicy.postBaselineArtifactDetour("aapt2 dump badging base.apk"),
+                "a metadata dump is still treated as a detour");
+        check(ToolPolicy.postBaselineArtifactDetour("ls -la /data/local/ai-ssistant/tools/shared"),
+                "listing the tool cache is still treated as a detour");
+
+        // 3. A real decode stays allowed in every argument order.
+        check(ToolPolicy.directSourceTransformation(
+                        "java -Xmx1200m -jar /tools/shared/apktool/2.11.1/arm64-v8a/_downloads/apktool_2.11.1.jar d -s -f base.apk"),
+                "apktool decode is recognised even when its jar carries a version suffix");
+        check(ToolPolicy.directSourceTransformation("jadx -d out base.apk"),
+                "jadx decode is recognised");
     }
 
     private static void check(boolean condition, String message) {

@@ -189,7 +189,11 @@ public final class RunGuard {
                     + "if it is still running, continue an independent bounded step and check again only when a "
                     + "material progress marker is available.]";
         }
-        if (!isBackgroundJobPoll(action)) return "";
+        if (!isBackgroundJobPoll(action)) {
+            // Real work between checks is progress; only consecutive status checks are the problem.
+            backgroundJobPolls = 0;
+            return "";
+        }
         backgroundJobPolls++;
         if (backgroundJobPolls <= 2) return "";
         return "[RUNTIME NOT_EXECUTED: BACKGROUND_JOB_POLL_BLOCKED. Two checks for " + backgroundJob

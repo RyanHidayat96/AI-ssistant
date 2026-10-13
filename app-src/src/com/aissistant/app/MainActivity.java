@@ -5730,17 +5730,28 @@ public class MainActivity extends Activity {
                 + "verification that distinguishes the remaining hypotheses; do not expand the artifact search again first.]";
     }
 
-    /** Record only executed, target-focused investigation. A test or outcome action starts a new evidence cycle. */
+    /**
+     * Record only executed, target-focused investigation. A productive action consumes the trail:
+     * a successful source read that resolves the anchor, and a completed experiment, both reset it,
+     * so the counter tracks a run of fruitless observations rather than every observation in the run.
+     */
     private String observeTargetEvidenceRoute(String action, String result) {
         String baselinePackage = requiredTargetUiBaseline();
         if (baselinePackage.isEmpty() || !targetUiObserved(baselinePackage)
                 || result == null || result.toLowerCase(Locale.US).contains("not executed")) return "";
         if (isTargetExperiment(action)) {
-            targetEvidenceSteps = Math.max(0, targetEvidenceSteps - TARGET_EVIDENCE_EXPERIMENT_CREDIT);
-            targetEvidenceNudged = targetEvidenceSteps >= TARGET_EVIDENCE_NUDGE_AFTER;
+            targetEvidenceSteps = 0;
+            targetEvidenceNudged = false;
             return "";
         }
         if (!isTargetEvidenceStep(action)) return "";
+        // A source read that finally resolved the UI anchor is a result, not another blind look.
+        if (isTargetSourceRead(action) && usesTargetUiAnchor(action)
+                && hasLineNumberedSourceResult(result) && !isStaticArtifactInspection(action)) {
+            targetEvidenceSteps = 0;
+            targetEvidenceNudged = false;
+            return "";
+        }
         targetEvidenceSteps++;
         if (!targetEvidenceNudged && targetEvidenceSteps >= TARGET_EVIDENCE_NUDGE_AFTER) {
             targetEvidenceNudged = true;

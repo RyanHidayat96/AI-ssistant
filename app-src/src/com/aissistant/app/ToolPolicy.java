@@ -71,12 +71,26 @@ final class ToolPolicy {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         if (directSourceTransformation(c) || targetArtifactStagingOnly(c) || directDexExtraction(c)) return false;
-        if (c.matches("(?s).*\\b(aapt|aapt2|zipinfo|readelf|strings|sha(?:1|256)?sum|md5sum|file)\\b.*")) return true;
-        if (c.matches("(?s).*\\bunzip\\s+-l\\b.*")) return true;
-        if (c.matches("(?s).*\\bunzip\\b.*\\.apk\\b.*")) return true;
-        if (c.matches("(?s).*\\bcp\\b.*\\.apk\\b.*")) return true;
-        return (c.contains("$tools") || c.contains("/tools/"))
-                && c.matches("(?s).*\\b(ls|find|cat)\\b.*");
+        if (isSourceQuery(c)) return false;
+        for (String segment : c.split("[;|&\\n]")) {
+            String s = segment.trim();
+            if (s.isEmpty()) continue;
+            if (s.matches("(?s).*\\b(aapt|aapt2|zipinfo|readelf|strings|sha(?:1|256)?sum|md5sum|file)\\b.*")) return true;
+            if (s.matches("(?s).*\\bunzip\\s+-l\\b.*")) return true;
+            if (s.matches("(?s).*\\bunzip\\b.*\\.apk\\b.*")) return true;
+            if (s.matches("(?s).*\\bcp\\b.*\\.apk\\b.*")) return true;
+            if ((s.contains("$tools") || s.contains("/tools/")) && s.matches("(?s).*\\b(ls|find|cat)\\b.*")) return true;
+        }
+        return false;
+    }
+
+    /** A bounded query over already-materialized source is the work, not metadata inventory. */
+    private static boolean isSourceQuery(String c) {
+        boolean source = c.contains("/sources") || c.contains("jadxout") || c.contains("$wd/dec")
+                || c.contains(".smali") || c.contains(".java") || c.contains("/smali");
+        if (!source) return false;
+        return c.matches("(?s).*\\b(grep|rg|sed|awk)\\b.*")
+                && !c.matches("(?s).*\\b(aapt|aapt2|zipinfo|readelf|strings\\s+[^;|]*\\.(?:apk|dex|so)|sha(?:1|256)?sum|md5sum)\\b.*");
     }
 
     /** A decompiler/disassembler creates the source branch demanded by the UI gate; it is not inventory. */
@@ -97,14 +111,31 @@ final class ToolPolicy {
                 || c.contains("/proc/1/root/data/app/") || c.contains("/data/app/");
     }
 
-    /** Extracting only DEX files is bounded source materialization for a following disassembler. */
+    /**
+     * Extracting only DEX files is bounded source materialization for a following disassembler.
+     * A trailing listing on the extracted directory is part of the same step, not inventory detour,
+     * so each pipeline segment is judged on its own instead of the whole command string.
+     */
     static boolean directDexExtraction(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
-        if (!c.matches("(?s).*\\bunzip\\b.*\\.apk\\b.*")) return false;
-        if (!(c.contains("classes.dex") || c.contains("classes*.dex")
-                || c.matches("(?s).*classes[0-9]+\\.dex.*"))) return false;
-        return !c.matches("(?s).*\\b(unzip\\s+-l|zipinfo|aapt|aapt2|strings|readelf|file|sha(?:1|256)?sum|md5sum|ls|find)\\b.*");
+        boolean unzipApk = false;
+        for (String segment : c.split("[;|&\\n]")) {
+            String s = segment.trim();
+            if (s.isEmpty()) continue;
+            if (s.matches("(?s).*\\bunzip\\b.*\\.apk\\b.*")) {
+                if (s.matches("(?s).*\\bunzip\\s+-l\\b.*") || s.matches("(?s).*\\b(zipinfo|aapt|aapt2|strings|readelf|file|sha(?:1|256)?sum|md5sum)\\b.*"))
+                    return false;
+                if (!(s.contains("classes.dex") || s.contains("classes*.dex")
+                        || s.matches("(?s).*classes[0-9]+\\.dex.*"))) return false;
+                unzipApk = true;
+                continue;
+            }
+            // Any segment that leaves the extracted DEX set and inspects something else defeats the route.
+            if (s.matches("(?s).*\\b(unzip|zipinfo|aapt|aapt2|strings|readelf|objdump|xxd|hexdump|file|sha(?:1|256)?sum|md5sum)\\b.*")
+                    || s.matches("(?s).*\\b(unzip\\s+-l|zipinfo)\\b.*")) return false;
+        }
+        return unzipApk;
     }
 
     /**
