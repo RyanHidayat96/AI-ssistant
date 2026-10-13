@@ -2220,7 +2220,7 @@ public class MainActivity extends Activity {
 
     /**
      * Retain milestone bubbles above a sliding tail window. During a run this is its active span;
-     * after a terminal card it is the latest completed span unless a newer user task has begun.
+     * after a stopped or paused card it is its latest span unless a newer user task has begun.
      */
     private ArrayList<Object[]> pinnedProgressRows(ArrayList<Object[]> snap, int renderStart) {
         ArrayList<Object[]> retained = new ArrayList<>();
@@ -2250,6 +2250,8 @@ public class MainActivity extends Activity {
                 if ("user".equals((String) snap.get(later)[0])) return -1;
             }
             JSONObject summary = (JSONObject) item[4];
+            // A completed run intentionally yields to its final response and expandable card.
+            if ("completed".equals(summary.optString("outcome", "completed"))) return -1;
             int start = summary.optInt("from", -1);
             return start >= 0 && start <= i ? start : -1;
         }
@@ -2266,10 +2268,12 @@ public class MainActivity extends Activity {
             JSONObject summary = (JSONObject) item[4];
             int start = Math.max(0, summary.optInt("from", -1));
             int end = Math.max(start, summary.optInt("to", start));
+            String outcome = summary.optString("outcome", "completed");
             for (Object[] candidate : snap) {
                 int index = ((Integer) candidate[3]).intValue();
                 if (index < start || index >= end) continue;
-                if (RunActivitySummary.isCollapsibleActivityRole((String) candidate[0])) hidden.add(Integer.valueOf(index));
+                if (RunActivitySummary.isCollapsedActivityRole((String) candidate[0], outcome))
+                    hidden.add(Integer.valueOf(index));
             }
         }
         return hidden;
@@ -2360,6 +2364,7 @@ public class MainActivity extends Activity {
         if (summary == null || cur == null) return;
         int from = Math.max(0, summary.optInt("from", 0));
         int to = Math.max(from, summary.optInt("to", from));
+        String outcome = summary.optString("outcome", "completed");
         ArrayList<Object[]> details = new ArrayList<>();
         synchronized (lock) {
             JSONArray bubbles = bubblesOf(cur);
@@ -2368,7 +2373,7 @@ public class MainActivity extends Activity {
                 JSONObject bubble = bubbles.optJSONObject(i);
                 if (bubble == null) continue;
                 String role = bubble.optString("role", "");
-                if (!RunActivitySummary.isCollapsibleActivityRole(role)) continue;
+                if (!RunActivitySummary.isCollapsedActivityRole(role, outcome)) continue;
                 details.add(new Object[]{role, bubble.optString("text", ""), bubble.optLong("t", 0), Integer.valueOf(i)});
             }
         }

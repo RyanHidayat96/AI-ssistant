@@ -103,9 +103,15 @@ public final class RunActivitySummary {
         files.add(path);
     }
 
-    /** A terminal card is useful only when it can hide expandable command detail. */
+    /** A terminal card records every nonempty run; completed runs hide raw activity behind it. */
     public static boolean shouldCollapse(Counts counts) {
-        return counts != null && counts.toolBubbles > 0;
+        return counts != null && counts.activityBubbles() > 0;
+    }
+
+    /** A completed task yields to its final answer; stopped or paused work keeps milestones readable. */
+    public static boolean isCollapsedActivityRole(String role, String outcome) {
+        if ("completed".equals(outcome)) return isActivityRole(role);
+        return isCollapsibleActivityRole(role);
     }
 
     public static final class Counts {
