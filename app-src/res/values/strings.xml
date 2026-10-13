@@ -267,6 +267,7 @@
     <string name="runtime_model_retry_wait">Waiting for provider · %1$d s before retry - step %2$d</string>
     <string name="runtime_model_cooldown_wait">Provider cooldown is still active. Waiting %1$d s before requesting again.</string>
     <string name="runtime_model_cooldown_saved">Provider cooldown saved: %1$d s. Your conversation is kept; continuing will respect this wait.</string>
+    <string name="runtime_model_cooldown_paused">Provider cooldown saved: %1$d s. Automatic retry limit reached; conversation is kept.</string>
     <string name="runtime_model_billing">Provider balance or billing quota exhausted. Check your account before continuing.</string>
     <string name="runtime_model_connected">Connected - writing - step %1$d</string>
     <string name="runtime_model_wait_down">Model did not respond within %1$d s - run stopped. Check the provider, base URL or model, then retry.</string>
@@ -282,6 +283,7 @@
     <string name="runtime_model_error_status">Model stopped: %1$s</string>
     <string name="runtime_model_error_detail">%1$s\nDetail: %2$s</string>
     <string name="runtime_provider_retry">Temporary provider connection issue — resumed automatically (%1$d retry)</string>
+    <string name="runtime_provider_rate_limit_resumed">Provider rate limit cleared — continued automatically after wait</string>
     <string name="runtime_loop_stopped">Command loop paused; agent is preparing a new path from available evidence</string>
     <string name="runtime_input_continuing">Your input has not been processed · continuing automatically</string>
     <string name="runtime_queued">Queued (auto-run is off): %1$s</string>

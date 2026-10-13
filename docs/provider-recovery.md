@@ -24,8 +24,10 @@ Retry-After accepts seconds (including decimals) and HTTP dates. Explicit delay 
 error bodies are also recognized. An account limit starts a persistent cooldown at 60 seconds,
 then doubles through 2 minutes, 4 minutes, and onward to a four-hour calculated cap. Each
 unhinted cooldown includes up to 25% jitter, including the first one. A provider hint can extend
-the deadline. The live turn waits for at most 20 seconds; a longer deadline is stored and stops
-the current request path without issuing another wire request.
+the deadline. Ordinary transport waits stop at 20 seconds. One account-rate-limit cooldown of up
+to two minutes stays in the same completion, then retries the exact same provider and request
+once. Stop cancels this wait. A second account rate limit, a longer server deadline, or a partial
+stream stops the current request path while retaining the durable cooldown and conversation.
 
 ## Durable cooldown and provider boundary
 

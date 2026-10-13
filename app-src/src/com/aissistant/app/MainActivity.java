@@ -3253,7 +3253,7 @@ public class MainActivity extends Activity {
             }
             @Override public void onCooldownWait(long waitMs) {
                 int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
-                setRunStatus(uiText(R.string.runtime_model_retry_wait, seconds, step));
+                setRunStatus(uiText(R.string.runtime_model_rate_limit_wait, seconds, step));
                 addBubble("note", uiText(R.string.runtime_model_cooldown_wait, seconds));
             }
             @Override public void onRateLimitWait(int retry, int maxRetries, String error, long waitMs) {
@@ -3287,7 +3287,18 @@ public class MainActivity extends Activity {
     }
 
     private String modelErrorDetail(String error) {
-        return uiText(R.string.runtime_model_error_detail, classifyModelError(error), compactRuntimeError(error));
+        return uiText(R.string.runtime_model_error_detail, classifyModelError(error), modelErrorEvidence(error));
+    }
+
+    /** Keep provider JSON useful without dumping a raw envelope into a narrow mobile bubble. */
+    private static String modelErrorEvidence(String error) {
+        String e = compactRuntimeError(error);
+        java.util.regex.Matcher code = java.util.regex.Pattern.compile(
+                "\\\"(?:code|type)\\\"\\s*:\\s*\\\"([^\\\"]{1,80})\\\"").matcher(e);
+        if (code.find()) return code.group(1);
+        java.util.regex.Matcher status = java.util.regex.Pattern.compile("(?i)\\bHTTP\\s+(\\d{3})\\b").matcher(e);
+        if (status.find()) return "HTTP " + status.group(1);
+        return e;
     }
 
     private static String compactRuntimeError(String error) {
@@ -4240,7 +4251,7 @@ public class MainActivity extends Activity {
             if (secs > 0) b.append(b.length() > 0 ? "  \u00b7  " : "").append(uiText(R.string.notification_elapsed_seconds, secs));
             if (outcome != null && !outcome.isEmpty()) b.append(b.length() > 0 ? "  \u00b7  " : "").append(outcome);
             String titleName = titleOf(cur);
-            boolean needsUser = reportsEvidenceBlocker(lastAssistantSaid);
+            boolean needsUser = "error".equals(outcome) || reportsEvidenceBlocker(lastAssistantSaid);
             AgentService.done(this, uiText(R.string.notification_task_title,
                     uiText(needsUser ? R.string.notification_task_action_needed : R.string.notification_task_completed))
                     + (titleName.isEmpty() ? "" : uiText(R.string.notification_task_chat_suffix, titleName)),
@@ -4734,20 +4745,26 @@ public class MainActivity extends Activity {
                     reply = new AiClient.Reply();
                     reply.error = "no response from model provider";
                 }
-                if (reply.retries > 0) {
-                    addBubble("note", uiText(R.string.runtime_provider_retry, reply.retries));
+                if (reply.ok && reply.retries > 0) {
+                    addBubble("note", reply.recoveredFromRateLimit
+                            ? uiText(R.string.runtime_provider_rate_limit_resumed)
+                            : uiText(R.string.runtime_provider_retry, reply.retries));
                 }
                 if (reply.promptTokens + reply.completionTokens > 0) {
                     lastUsage = tok(reply.promptTokens) + "\u2192" + tok(reply.completionTokens) + " tok";
                 }
                 if (!reply.ok) {
+                    long cooldownMs = reply.cooldownRemainingMs;
                     runErrored = true;
                     String status = classifyModelError(reply.error);
                     setRunStatus(status);
-                    addBubble("note", modelErrorDetail(reply.error));
-                    if (reply.cooldownRemainingMs > 0L) {
-                        long seconds = (reply.cooldownRemainingMs + 999L) / 1000L;
-                        addBubble("note", uiText(R.string.runtime_model_cooldown_saved, seconds));
+                    if (cooldownMs > 0L) {
+                        long seconds = (cooldownMs + 999L) / 1000L;
+                        addBubble("note", uiText(
+                                R.string.runtime_model_cooldown_paused,
+                                seconds));
+                    } else {
+                        addBubble("note", modelErrorDetail(reply.error));
                     }
                     brokeEarly = true;
                     break;

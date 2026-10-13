@@ -11,8 +11,11 @@ import java.util.regex.Pattern;
 /** Pure recovery decisions shared by transport, UI classification, and offline tests. */
 final class ProviderRetryPolicy {
     enum Failure { NONE, ACCOUNT_LIMIT, UPSTREAM_OVERLOAD, BILLING, AUTH, REQUEST_SIZE, TRANSIENT, OTHER }
-    /** A live turn never blocks for a long provider cooldown. The deadline still persists. */
+    /** Ordinary transport retries never block a live turn longer than this. */
     static final long MAX_AUTOMATIC_WAIT_MS = 20_000L;
+    /** A foreground agent may preserve one short account cooldown, then retry the same provider once. */
+    static final long MAX_SESSION_COOLDOWN_RESUME_MS = 120_000L;
+    static final int MAX_SESSION_COOLDOWN_RESUMES = 1;
     static final long MAX_PROVIDER_COOLDOWN_MS = 4L * 60L * 60L * 1000L;
     private static final Pattern HTTP_CODE = Pattern.compile("^http (\\d{3})\\b");
     private static final Pattern RETRY_VALUE = Pattern.compile(
@@ -52,7 +55,10 @@ final class ProviderRetryPolicy {
                 || e.contains("tokens per minute") || e.contains("requests per day")
                 || e.contains("quota exceeded")) return Failure.ACCOUNT_LIMIT;
         if ((status >= 500 && status <= 599 && status != 501 && status != 503 && status != 505)
-                || e.contains("connection reset") || e.contains("broken pipe")
+                || e.contains("connection reset") || e.contains("connection refused")
+                || e.contains("broken pipe") || e.contains("socket timeout")
+                || e.contains("timed out") || e.contains("network is unreachable")
+                || e.contains("unable to resolve host") || e.contains("unknownhostexception")
                 || e.contains("unexpected end of stream") || e.contains("eofexception"))
             return Failure.TRANSIENT;
         return e.isEmpty() && status < 400 ? Failure.NONE : Failure.OTHER;
@@ -140,6 +146,12 @@ final class ProviderRetryPolicy {
                 || failure == Failure.TRANSIENT;
     }
 
+    /** Never keep a foreground session alive indefinitely or turn a rate limit into a request storm. */
+    static boolean shouldResumeSameProviderSession(long waitMs, int completedResumes) {
+        return waitMs > MAX_AUTOMATIC_WAIT_MS && waitMs <= MAX_SESSION_COOLDOWN_RESUME_MS
+                && completedResumes < MAX_SESSION_COOLDOWN_RESUMES;
+    }
+
     static boolean canRetryPlain(int status, String error) {
         if (status != 400 || classify(status, error) != Failure.OTHER) return false;
         String e = error == null ? "" : error.toLowerCase(Locale.ROOT);
@@ -154,7 +166,13 @@ final class ProviderRetryPolicy {
                 || error.contains("model overloaded") || error.contains("overloaded_error")
                 || error.contains("service unavailable") || error.contains("server busy")
                 || error.contains("at capacity") || error.contains("no capacity")
-                || error.contains("temporarily unavailable");
+                || error.contains("temporarily unavailable")
+                // Aggregators often wrap an upstream capacity event in HTTP 429. It must get
+                // bounded transport recovery, not an account-wide cooldown for a healthy key.
+                || (status == 429 && ((error.contains("upstream") &&
+                (error.contains("overload") || error.contains("capacity") || error.contains("busy")))
+                || error.contains("model at capacity") || error.contains("backend capacity")
+                || error.contains("temporarily overloaded")));
     }
     private static long withJitter(long base, double jitter) {
         double spread = Math.max(0D, Math.min(1D, jitter));

@@ -55,6 +55,8 @@ final class AiClient {
         long cooldownRemainingMs;
         /** Request was retried once with image parts removed, inside this completion's shared budget. */
         boolean imagePartsStripped;
+        /** A durable account cooldown elapsed before this successful response. */
+        boolean recoveredFromRateLimit;
     }
 
     private AiClient() { }
@@ -118,6 +120,12 @@ final class AiClient {
     private static volatile boolean retryWaitRateLimited;
     static boolean retryWaitIsRateLimited() { return retryWaitRateLimited; }
 
+    /** Test seam keeps long cooldown recovery deterministic without changing production timing. */
+    interface RetryWaiter { boolean await(long millis); }
+    private static volatile RetryWaiter retryWaiter = new RetryWaiter() {
+        @Override public boolean await(long millis) { return waitForRetryRealtime(millis); }
+    };
+
     /**
      * Assistant-turn prefill: a raw continuation that is already executing the order, so the
      * assistant turn cannot be a refusal - alignment decides what to generate, and this continuation
@@ -146,6 +154,7 @@ final class AiClient {
             lastModelEvent = 0L;
             requestStartedAt = 0L;
             retryWaitUntil = 0L;
+            retryWaitRateLimited = false;
         }
     }
 
@@ -157,6 +166,7 @@ final class AiClient {
         modelWaitExpired = false;
         requestInFlight = false;   // armed again when the request actually starts
         retryWaitUntil = 0L;
+        retryWaitRateLimited = false;
     }
 
     /** any provider response for this request counts as connected (wall clock: no Android dep, offline-testable) */
@@ -185,6 +195,12 @@ final class AiClient {
     static int currentRetryWaitSeconds() {
         long left = retryWaitUntil - System.currentTimeMillis();
         return (int) Math.max(0L, (left + 999L) / 1000L);
+    }
+
+    static void setRetryWaiterForTests(RetryWaiter waiter) {
+        retryWaiter = waiter == null ? new RetryWaiter() {
+            @Override public boolean await(long millis) { return waitForRetryRealtime(millis); }
+        } : waiter;
     }
 
     /** Only the watchdog belonging to the current request may expire it. */
@@ -374,14 +390,18 @@ final class AiClient {
         final String providerKey = ProviderRetryPolicy.providerKey(baseUrl, apiKey);
         int failures = recovery == null ? 0 : recovery.providerRateLimitStreak(providerKey);
         long pendingUntil = recovery == null ? 0L : recovery.providerRateLimitUntil(providerKey);
+        int sessionCooldownResumes = 0;
         Reply last = null;
         boolean plainRequest = minimal || plainOnly.contains(normalizeBaseUrl(baseUrl));
         boolean learnedPlain = false;
         boolean imagePartsStripped = false;
+        boolean waitedForAccountLimit = false;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
             long pendingWait = Math.max(0L, pendingUntil - System.currentTimeMillis());
             if (cancelled || Thread.currentThread().isInterrupted()) return stoppedReply(attempt);
-            if (pendingWait > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS) {
+            boolean canResumeCooldown = ProviderRetryPolicy.shouldResumeSameProviderSession(
+                    pendingWait, sessionCooldownResumes);
+            if (pendingWait > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS && !canResumeCooldown) {
                 if (last == null) {
                     last = new Reply();
                     last.statusCode = 429;
@@ -395,8 +415,11 @@ final class AiClient {
             }
             if (pendingWait > 0L) {
                 beginRetryWait(pendingWait, true);
+                waitedForAccountLimit = true;
+                if (canResumeCooldown) sessionCooldownResumes++;
                 if (attempt == 0 && statusCb != null) statusCb.onCooldownWait(pendingWait);
                 if (!waitForRetry(pendingWait)) return stoppedReply(attempt);
+                pendingUntil = 0L;
             }
             if (cancelled) return stoppedReply(attempt);
             if (statusCb != null) statusCb.onRequestStarted();
@@ -418,6 +441,7 @@ final class AiClient {
             last.imagePartsStripped = imagePartsStripped;
             if (cancelled) return stoppedReply(attempt);
             if (last.ok) {
+                last.recoveredFromRateLimit = waitedForAccountLimit;
                 if (recovery != null) recovery.clearProviderRateLimitCooldown(providerKey);
                 if (learnedPlain) plainOnly.add(normalizeBaseUrl(baseUrl));
                 return last;
@@ -447,8 +471,10 @@ final class AiClient {
                 if (recovery != null) recovery.setProviderRateLimitCooldown(providerKey, pendingUntil, failures);
                 last.cooldownRemainingMs = waitMs;
             }
+            boolean resumeSameProvider = accountLimit && ProviderRetryPolicy.shouldResumeSameProviderSession(
+                    waitMs, sessionCooldownResumes);
             if (last.responseStarted || attempt == maxRetries
-                    || waitMs > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS) return last;
+                    || (waitMs > ProviderRetryPolicy.MAX_AUTOMATIC_WAIT_MS && !resumeSameProvider)) return last;
             beginRetryWait(waitMs, accountLimit);
             if (statusCb != null) {
                 if (accountLimit) statusCb.onRateLimitWait(attempt + 1, maxRetries, last.error, waitMs);
@@ -460,6 +486,7 @@ final class AiClient {
 
     private static Reply stoppedReply(int retries) {
         retryWaitUntil = 0L;
+        retryWaitRateLimited = false;
         Reply stopped = new Reply();
         stopped.error = "stopped";
         stopped.retries = retries;
@@ -494,18 +521,23 @@ final class AiClient {
     }
 
     private static boolean waitForRetry(long millis) {
-        long start = System.nanoTime();
         try {
-            while (!cancelled) {
-                long left = millis - (System.nanoTime() - start) / 1_000_000L;
-                if (left <= 0) return true;
-                try { Thread.sleep(Math.min(80L, left)); }
-                catch (InterruptedException ignored) { Thread.currentThread().interrupt(); return false; }
-            }
-            return false;
+            return retryWaiter.await(millis);
         } finally {
             retryWaitUntil = 0L;
+            retryWaitRateLimited = false;
         }
+    }
+
+    private static boolean waitForRetryRealtime(long millis) {
+        long start = System.nanoTime();
+        while (!cancelled) {
+            long left = millis - (System.nanoTime() - start) / 1_000_000L;
+            if (left <= 0) return true;
+            try { Thread.sleep(Math.min(80L, left)); }
+            catch (InterruptedException ignored) { Thread.currentThread().interrupt(); return false; }
+        }
+        return false;
     }
 
     private static String normalizeBaseUrl(String baseUrl) {

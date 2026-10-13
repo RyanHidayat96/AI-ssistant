@@ -24,6 +24,7 @@ final class ProviderRecoveryTest {
     static void run() throws Exception {
         testPolicy();
         testRecoverWithoutReplay();
+        testSessionCooldownResume();
         testRetryBudgetAndPersistence();
         testCompatibilityBudget();
         testImageDowngradeBudget();
@@ -46,6 +47,12 @@ final class ProviderRecoveryTest {
                 == ProviderRetryPolicy.Failure.UPSTREAM_OVERLOAD, "gateway overload is distinct from account limit");
         check(ProviderRetryPolicy.classify(429, "max_tokens exceeds maximum output")
                 == ProviderRetryPolicy.Failure.REQUEST_SIZE, "wrapped output size does not consume retry quota");
+        check(ProviderRetryPolicy.classify(0, "connection refused") == ProviderRetryPolicy.Failure.TRANSIENT,
+                "unstarted network failure gets bounded recovery");
+        check(ProviderRetryPolicy.shouldResumeSameProviderSession(60_000L, 0)
+                        && !ProviderRetryPolicy.shouldResumeSameProviderSession(120_001L, 0)
+                        && !ProviderRetryPolicy.shouldResumeSameProviderSession(60_000L, 1),
+                "only one bounded account cooldown stays in a live completion");
         check(ProviderRetryPolicy.classify(0, "HTTP 401: invalid key")
                 == ProviderRetryPolicy.Failure.AUTH, "legacy status text is classified");
         check(ProviderRetryPolicy.retryAfterMs("1.25", 0) == 1250L, "fractional Retry-After");
@@ -100,13 +107,47 @@ final class ProviderRecoveryTest {
         }
     }
 
+    private static void testSessionCooldownResume() throws Exception {
+        List<String> statuses = new ArrayList<>();
+        AtomicInteger waits = new AtomicInteger();
+        AiClient.setRetryWaiterForTests(millis -> {
+            check(millis >= 60_000L && millis <= 75_000L, "first rate-limit wait uses durable cooldown");
+            check(AiClient.retryWaitActive() && AiClient.retryWaitIsRateLimited(),
+                    "same-completion cooldown exposes a live countdown");
+            waits.incrementAndGet();
+            return true;
+        });
+        try (Harness h = new Harness((e, n) -> send(e, n == 1 ? 429 : 200,
+                n == 1 ? LIMITED : OK, null))) {
+            AiClient.Reply result = h.complete(callback(statuses));
+            check(result.ok && result.retries == 1 && result.recoveredFromRateLimit
+                            && h.count.get() == 2 && waits.get() == 1,
+                    "short account cooldown retries same provider and request once");
+            check(statuses.contains("rate") && h.store.until.isEmpty(),
+                    "successful same-provider retry clears durable cooldown");
+        } finally {
+            AiClient.setRetryWaiterForTests(null);
+        }
+        AiClient.setRetryWaiterForTests(millis -> { waits.incrementAndGet(); return true; });
+        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, null))) {
+            AiClient.Reply result = h.complete(null);
+            String key = ProviderRetryPolicy.providerKey(h.base, "");
+            check(!result.ok && result.retries == 1 && h.count.get() == 2 && waits.get() == 2,
+                    "repeated account limit stops after one same-provider recovery");
+            check(h.store.providerRateLimitStreak(key) == 2 && result.cooldownRemainingMs >= 120_000L,
+                    "repeated limit increases durable cooldown instead of looping");
+        } finally {
+            AiClient.setRetryWaiterForTests(null);
+        }
+    }
+
     private static void testRetryBudgetAndPersistence() throws Exception {
-        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, "1"))) {
+        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, "900"))) {
             AiClient.Reply result = h.complete(null);
             check(!result.ok && result.statusCode == 429 && h.count.get() == 1,
                     "account limit persists cooldown before another wire attempt");
             String key = ProviderRetryPolicy.providerKey(h.base, "");
-            check(h.store.providerRateLimitUntil(key) >= System.currentTimeMillis() + 59000L
+            check(h.store.providerRateLimitUntil(key) >= System.currentTimeMillis() + 899000L
                     && h.store.providerRateLimitStreak(key) == 1, "first account limit leaves 60-second cooldown");
             MemoryStore restarted = new MemoryStore();
             restarted.until.putAll(h.store.until);
@@ -125,11 +166,6 @@ final class ProviderRecoveryTest {
             check("stopped".equals(h.complete(null).error) && h.count.get() == 1,
                     "arming fallback window cannot undo user Stop");
         }
-        try (Harness h = new Harness((e, n) -> send(e, 429, LIMITED, "900"))) {
-            AiClient.Reply result = h.complete(null);
-            check(h.count.get() == 1 && result.cooldownRemainingMs >= 899000,
-                    "server wait over ten minutes is retained without automatic early retry");
-        }
     }
 
     private static void testCompatibilityBudget() throws Exception {
@@ -137,7 +173,7 @@ final class ProviderRecoveryTest {
         try (Harness h = new Harness((e, n) -> {
             bodies.add(new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             send(e, n == 1 ? 400 : 429,
-                    n == 1 ? "{\"error\":\"unsupported parameter thinking\"}" : LIMITED, "1");
+                    n == 1 ? "{\"error\":\"unsupported parameter thinking\"}" : LIMITED, "900");
         })) {
             AiClient.Reply result = h.complete(null);
             check(!result.ok && result.statusCode == 429 && h.count.get() == 2,
