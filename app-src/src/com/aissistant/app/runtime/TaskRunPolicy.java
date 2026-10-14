@@ -110,8 +110,23 @@ public final class TaskRunPolicy {
     }
     public Mode mode() { return mode; }
 
-    /** Ordinary checkpoint notes remain useful; only a complete decision plan unlocks costly work. */
-    public void recordCheckpoint(String summary) { focusedPlan = focusedPlan || focusedPlanDetails(summary); }
+    /**
+     * Ordinary checkpoint notes remain useful. A costly-work plan needs facts that constrain the
+     * next operation: observed state, hypothesis, decision, completion signal and next action.
+     * Requiring a magic phrase such as "smaller check" made complete structured checkpoints fail
+     * silently, then redirected the exact same job again.
+     *
+     * @return empty when the checkpoint unlocks costly work; otherwise a precise repair hint.
+     */
+    public String recordCheckpoint(String summary) {
+        String missing = focusedPlanMissing(summary);
+        if (missing.isEmpty()) {
+            focusedPlan = true;
+            return "";
+        }
+        return "[FOCUSED_PLAN_INCOMPLETE: checkpoint was stored but costly work remains locked. "
+                + "Add " + missing + ", then save one revised checkpoint. Do not repeat the job first.]";
+    }
 
     public boolean hasFocusedPlan() { return focusedPlan; }
 
@@ -139,14 +154,39 @@ public final class TaskRunPolicy {
     }
 
     /** A plan must constrain a decision, not merely contain optimistic task prose. */
-    public static boolean focusedPlanDetails(String summary) {
+    public static boolean focusedPlanDetails(String summary) { return focusedPlanMissing(summary).isEmpty(); }
+
+    /**
+     * Returns missing decision fields for a costly-work checkpoint. Accepts compact prose or
+     * structured headings in English/Indonesian; task plans are data, not an exact sentence test.
+     */
+    public static String focusedPlanMissing(String summary) {
         String text = normalize(summary);
-        if (text.length() < 100) return false;
-        return containsAny(text, "observed", "evidence", "fact", "current state")
-                && containsAny(text, "hypothesis", "hypothesize", "suspect")
-                && containsAny(text, "decision", "decide", "distinguish")
-                && containsAny(text, "completion", "signal", "verify", "verification", "expected result")
-                && containsAny(text, "smaller", "bounded", "narrow", "why not", "cannot answer");
+        if (text.length() < 100) return "a concise decision plan (at least 100 characters)";
+        java.util.ArrayList<String> missing = new java.util.ArrayList<String>();
+        if (!containsAny(text, "observed", "evidence", "fact", "current state", "observed state",
+                "verified", "baseline", "state", "teramati", "bukti", "fakta", "kondisi saat ini"))
+            missing.add("observed state/facts");
+        if (!containsAny(text, "hypothesis", "hypothesize", "suspect", "hipotesis", "dugaan"))
+            missing.add("one hypothesis");
+        if (!containsAny(text, "decision", "decide", "distinguish", "choose", "keputusan", "putuskan"))
+            missing.add("exact decision");
+        if (!containsAny(text, "completion", "signal", "verify", "verification", "expected result",
+                "success", "selesai", "verifikasi", "hasil yang diharapkan"))
+            missing.add("bounded completion signal");
+        boolean nextAction = containsAny(text, "next action", "next step", "run ", "execute", "jalankan", "langkah berikutnya");
+        boolean boundedRationale = containsAny(text, "smaller", "bounded", "narrow", "why not", "cannot answer",
+                "lebih kecil", "terbatas", "sempit", "tidak dapat menjawab");
+        // A compact plan can either name its next operation or explain why the proposed scope is
+        // already the smallest discriminating check. Both constrain costly work.
+        if (!nextAction && !boundedRationale) missing.add("next action or bounded rationale");
+        if (missing.isEmpty()) return "";
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < missing.size(); i++) {
+            if (i > 0) out.append(i == missing.size() - 1 ? " and " : ", ");
+            out.append(missing.get(i));
+        }
+        return out.toString();
     }
 
     /**

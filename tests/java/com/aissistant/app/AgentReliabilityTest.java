@@ -626,6 +626,19 @@ public final class AgentReliabilityTest {
         taskPolicy.recordCheckpoint(plan);
         check(taskPolicy.hasFocusedPlan() && taskPolicy.expensiveWorkRedirect(costly).isEmpty(),
                 "complete checkpoint unlocks the planned costly operation only for this task");
+        TaskRunPolicy structuredPolicy = TaskRunPolicy.forTask("repair reported behavior");
+        String structuredPlan = "GOAL: transform current artifact. OBSERVED STATE: source package and tool runtime were "
+                + "verified. HYPOTHESIS: one decoded branch contains the requested behavior. DECISION: materialize "
+                + "only that branch. COMPLETION SIGNAL: output directory and bounded result exist. NEXT ACTION: run "
+                + "the planned transformation once.";
+        check(TaskRunPolicy.focusedPlanDetails(structuredPlan)
+                        && structuredPolicy.recordCheckpoint(structuredPlan).isEmpty()
+                        && structuredPolicy.expensiveWorkRedirect(costly).isEmpty(),
+                "structured checkpoints unlock costly work without brittle magic wording");
+        String incompletePlan = "OBSERVED STATE: source exists and runtime works. DECISION: run one bounded job. "
+                + "COMPLETION SIGNAL: expected output exists. NEXT ACTION: run the job once.";
+        check(TaskRunPolicy.focusedPlanMissing(incompletePlan).contains("hypothesis"),
+                "incomplete costly-work checkpoint reports its missing decision field");
         taskPolicy.steer("fix a different reported behavior");
         check(!taskPolicy.hasFocusedPlan(), "new task steering does not inherit a costly-work plan");
         guard.reset();
@@ -739,6 +752,11 @@ public final class AgentReliabilityTest {
                         && ToolWorkspace.resolverOverrides().contains("repo1.maven.org/maven2/org/smali")
                         && ToolWorkspace.normalizeKnownToolInvocation("jadx classes.dex").contains("jadx"),
                 "workspace resolver avoids recursive wrappers and normalizes known tool entry points");
+        check(ToolPolicy.manualToolRouteDiscovery("ls /data_mirror/data_ce/null/0/com.termux/files/usr/bin/java")
+                        && ToolPolicy.manualToolRouteDiscovery("find /data/adb/ai-ssistant/tools/shared -name '*.jar'")
+                        && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve java")
+                        && !ToolPolicy.manualToolRouteDiscovery("grep -rn marker $WD/source"),
+                "manual cache/runtime executable probes route through generic resolver");
     }
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();

@@ -28,6 +28,8 @@ final class AgentTools {
                 "query", "Search terms: the error text, the missing capability, or the tool you are looking for.");
         add(result, "save_checkpoint", "Persist concise task facts for resume. Record goal, source-linked facts, "
                 + "failed approaches, changes, verification, rollback and next action; no private reasoning. "
+                + "For a costly or detached operation, use named fields: OBSERVED STATE, HYPOTHESIS, DECISION, "
+                + "COMPLETION SIGNAL, NEXT ACTION. The result tells you if that plan unlocks the operation. "
                 + "Claims remain unverified unless supported by evidence.",
                 "summary", "Task checkpoint, at most 12000 characters.");
         add(result, "save_learning", "Persist one verified, reusable device or tool fact across future sessions. "

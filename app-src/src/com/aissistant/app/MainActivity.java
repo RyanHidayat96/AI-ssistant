@@ -4772,8 +4772,11 @@ public class MainActivity extends Activity {
         if ("search_reference".equals(name)) return ReferenceReader.search(args.getString("query"));
         if ("save_checkpoint".equals(name)) {
             String summary = args.getString("summary");
-            taskPolicy.recordCheckpoint(summary);
-            return taskMemory.saveCheckpoint(summary);
+            String planHint = taskPolicy.recordCheckpoint(summary);
+            String stored = taskMemory.saveCheckpoint(summary);
+            return planHint.isEmpty()
+                    ? stored + " This checkpoint authorizes its bounded costly-work plan."
+                    : stored + "\n" + planHint;
         }
         if ("save_learning".equals(name)) return taskMemory.saveLearning(args.getString("summary"));
         if ("read_learnings".equals(name)) return taskMemory.readLearnings();
@@ -5348,6 +5351,15 @@ public class MainActivity extends Activity {
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", focusedPlan);
             return focusedPlan;
+        }
+        if (ToolPolicy.manualToolRouteDiscovery(cmd)) {
+            String blocked = "[RUNTIME NOT_EXECUTED: TOOL_ROUTE_RESOLVER_REQUIRED. This is manual probing of "
+                    + "runtime or cache paths. No command ran. Use agent_tool_resolve <capability> once; it checks "
+                    + "remembered routes, registered tools, and the live runtime. Use agent_tool_list only if that "
+                    + "resolver reports the capability missing.]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
         }
         if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
         if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {

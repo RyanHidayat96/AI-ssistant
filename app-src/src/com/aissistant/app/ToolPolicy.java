@@ -26,6 +26,25 @@ final class ToolPolicy {
                 || c.contains("tool-candidates.tsv");
     }
 
+    /**
+     * Directly scanning runtime/cache directories to find an executable loses remembered routes,
+     * misses wrapper compatibility, and repeatedly burns tool steps. The resolver is generic: it
+     * checks remembered, registered and live paths without hard-coding a specific tool name.
+     */
+    static boolean manualToolRouteDiscovery(String cmd) {
+        if (cmd == null || usesToolInventory(cmd)) return false;
+        String c = cmd.toLowerCase(Locale.ENGLISH);
+        boolean runtimeOrCache = c.contains("/data_mirror/") || c.contains("/data/data/")
+                || c.contains("/data/user/") || c.contains("/files/usr")
+                || c.contains("/tools/shared") || c.contains("/tools/bin") || c.contains("$tools/");
+        if (!runtimeOrCache) return false;
+        boolean discovery = c.matches("(?s).*\\b(?:ls|find|which|whereis|type|command\\s+-v)\\b.*");
+        boolean executableRoute = c.contains("/bin/") || c.contains("/lib/jvm")
+                || c.contains("/shared/") || c.contains("*.jar") || c.contains("-name '*")
+                || c.contains("-iname '*");
+        return discovery && executableRoute;
+    }
+
     static boolean toolAcquisitionAttempt(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
