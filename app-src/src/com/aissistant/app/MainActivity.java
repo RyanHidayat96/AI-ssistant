@@ -346,7 +346,7 @@ public class MainActivity extends Activity {
                 || low.contains("against my");
     }
     private volatile TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("");
-    /** Target UI baselines collected in this run; static artifact work must follow one when relevant. */
+    /** Target UI baselines collected in this run; only UI-driven work requires one. */
     private final java.util.Set<String> observedTargetUi = new java.util.HashSet<String>();
     /** Resource ids seen in the target UI; source investigation starts from these rather than broad scans. */
     private final java.util.Set<String> targetUiAnchors = new java.util.LinkedHashSet<String>();
@@ -5657,10 +5657,14 @@ public class MainActivity extends Activity {
         return ToolPolicy.postBaselineArtifactDetour(command);
     }
 
-    /** Returns the named package that needs a current UI baseline, or empty when static inspection is appropriate. */
+    /**
+     * Returns the named package that needs a current UI baseline. Static artifact tasks deliberately
+     * return empty: package identity, APK staging, and bounded decompile can proceed without Accessibility.
+     */
     private String requiredTargetUiBaseline() {
         String pkg = mentionedTargetPackage();
-        if (pkg.isEmpty() || !isBehaviorChangeTask(runTaskText)) return "";
+        if (pkg.isEmpty() || !isBehaviorChangeTask(runTaskText)
+                || !TaskRunPolicy.requiresUiBaselineForTask(runTaskText)) return "";
         return pkg;
     }
 
@@ -5688,7 +5692,7 @@ public class MainActivity extends Activity {
         return TaskRunPolicy.modeOf(task) == TaskRunPolicy.Mode.REPAIR;
     }
 
-    /** Artifact inspection is valuable after a UI baseline, not a substitute for it. */
+    /** Artifact inspection is valid standalone; UI-gated inspection remains bounded after baseline. */
     private static boolean isStaticArtifactInspection(String command) {
         String low = command == null ? "" : command.toLowerCase(Locale.US);
         return low.matches("(?s).*\\b(jadx|apktool|baksmali|smali|dexdump)\\b.*")

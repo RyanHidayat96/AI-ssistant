@@ -416,7 +416,8 @@ public final class RunGuard {
     private static boolean isEvidenceValidation(String action) {
         String low = normalize(action);
         if (isSearchAction(low)) return false;
-        return low.matches("(?s).*\\b(?:test|stat|file|wc|sha(?:1|256)?sum|md5sum|head|tail)\\b.*");
+        return low.matches("(?s).*\\b(?:test|stat|file|wc|sha(?:1|256)?sum|md5sum|head|tail|"
+                + "pm\\s+path|cmd\\s+package\\s+path|dumpsys\\s+package)\\b.*");
     }
 
     private static boolean hasNoEvidence(String output) {

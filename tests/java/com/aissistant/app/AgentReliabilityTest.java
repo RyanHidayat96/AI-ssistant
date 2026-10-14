@@ -551,6 +551,8 @@ public final class AgentReliabilityTest {
                 "a search with no match must not be read as an absent file");
         check(!guard.reAskRedirect("test -f VipManager.java && wc -l VipManager.java").contains("REASK_BLOCKED"),
                 "an existence/size check is always allowed as the way out");
+        check(!guard.reAskRedirect("pm path com.example.target").contains("REASK_BLOCKED"),
+                "package path lookup remains available as the artifact identity check");
         check(guard.reAskRedirect("agent_tool_resolve jadx").isEmpty(),
                 "tool resolver remains available as a different recovery route");
         check(guard.reAskRedirect("ls -la vip_out").contains("REASK_BLOCKED"),
@@ -803,10 +805,16 @@ public final class AgentReliabilityTest {
         check(main.contains("TARGET_UI_BASELINE_REQUIRED") && main.contains("EVIDENCE_TO_ACTION_REQUIRED")
                         && main.contains("isPreBaselineRuntimeDetour")
                         && main.contains("isTargetArtifactRoute")
+                        && main.contains("requiresUiBaselineForTask")
                         && main.contains("taskPolicy.expensiveWorkRedirect(cmd)")
                         && main.contains("taskPolicy.recordCheckpoint(summary)")
                         && !main.contains("if (false && !baselinePackage.isEmpty()"),
-                "behavior changes establish UI evidence, avoid tool scouting detours, and use a task-local focused plan");
+                "UI tasks establish baseline while static artifact tasks keep a direct route");
+        check(!TaskRunPolicy.requiresUiBaselineForTask(
+                        "reverse engineer @com.example.target and decompile its APK")
+                        && TaskRunPolicy.requiresUiBaselineForTask(
+                        "open @com.example.target, click Login, and verify the screen"),
+                "UI baseline gate distinguishes artifact-only work from UI operation");
         String rootShell = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "RootShell.java"));
         check(rootShell.contains("runUnprivileged") && rootShell.contains("/system/bin/sh")
                         && rootShell.contains("isRootUnavailable"),

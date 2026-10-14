@@ -56,6 +56,18 @@ public final class TaskRunPolicy {
 
     public static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }
 
+    /** UI baseline is required for UI operations/verification, not artifact-only work. */
+    public static boolean requiresUiBaselineForTask(String task) {
+        if (task == null || task.trim().isEmpty()) return false;
+        String low = task.toLowerCase(Locale.US);
+        return low.matches("(?s).*\\b(?:observe|accessibility|visible|screen|window|ui|ux|"
+                + "open|launch|start|click|tap|press|button|input|type|enter|submit|"
+                + "scroll|swipe|drag|select|navigate|login|logout|play|pause|video|"
+                + "buka|jalankan|lihat|tampilan|layar|jendela|klik|tekan|tombol|"
+                + "ketik|masukkan|kirim|skrol|geser|pilih|navigasi|masuk|keluar|"
+                + "putar|jeda|operasikan|uji.*app|test.*app)\\b.*");
+    }
+
     /** Explicit refusal/hedge phrasing in the model's own words: the only case a push-back is due. */
     public static boolean looksLikeRefusal(String text) {
         String low = normalize(text);
