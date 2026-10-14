@@ -19,7 +19,10 @@ final class AgentSkills {
     private AgentSkills() { }
 
     static void validateDocuments() {
-        for (Skill skill : skills()) AgentDocuments.require(SKILL_PREFIX + skill.id + ".md");
+        for (Skill skill : skills()) {
+            if ("operating-contract".equals(skill.id)) AgentDocuments.require("agent/AGENTS.md");
+            else AgentDocuments.require(SKILL_PREFIX + skill.id + ".md");
+        }
     }
 
     static String list() { return list(1); }
@@ -48,6 +51,9 @@ final class AgentSkills {
     static String read(String name) {
         Skill skill = find(name);
         if (skill == null) throw new IllegalArgumentException("Unknown skill; call list_skills for available names");
+        if ("operating-contract".equals(skill.id)) {
+            return skill.id + "\n" + AgentDocuments.require("agent/AGENTS.md");
+        }
         return skill.id + "\n" + AgentDocuments.require(SKILL_PREFIX + skill.id + ".md");
     }
 
@@ -109,7 +115,8 @@ final class AgentSkills {
     /** Stable foundations are already represented by the operating contract; reserve guide slots for specifics. */
     private static boolean isFoundationGuide(String id) {
         return "task-triage".equals(id) || "karpathy-guide".equals(id)
-                || "evidence-report".equals(id) || "response-and-formatting".equals(id);
+                || "evidence-report".equals(id) || "response-and-formatting".equals(id)
+                || "operating-contract".equals(id);
     }
 
     static int skillCount() { return skills().size(); }

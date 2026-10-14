@@ -23,6 +23,7 @@ final class AgentDocuments {
 
     static void verify() {
         require("agent/SOUL.md");
+        require("agent/CORE.md");
         require("agent/AGENTS.md");
         require("agent/skills/catalog.tsv");
     }

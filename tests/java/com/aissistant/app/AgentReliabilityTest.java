@@ -83,14 +83,19 @@ public final class AgentReliabilityTest {
 
     private static void testAgentDocuments() {
         check(AgentDocuments.require("agent/SOUL.md").contains("IDENTITY")
+                        && AgentDocuments.require("agent/CORE.md").contains("OPERATING CORE")
                         && AgentDocuments.require("agent/AGENTS.md").contains("OPERATING DISCIPLINE"),
-                "stable agent prompt is packaged as Markdown documents");
+                "core and full agent contracts are packaged as Markdown documents");
         check(AgentDocuments.require("agent/README.md").contains("authoritative stable instruction source")
                         && AgentSkills.skillCount() >= 35,
                 "instruction package documents ownership and contains broad skill coverage");
         String catalog = AgentDocuments.require("agent/skills/catalog.tsv");
         check(!catalog.matches("(?s).*(?m)^[^#\\r\\n][^\\t]*\\t[^\\t\\r\\n]+\\t\\s*$.*"),
                 "every routed skill has non-empty keywords instead of silently losing task selection");
+        check(AgentSkills.read("operating-contract").contains("OPERATING DISCIPLINE")
+                        && !AgentSkills.contextForTask("fix an Android crash and verify the build")
+                        .contains("OPERATING DISCIPLINE"),
+                "complete operating contract is available on demand but never auto-loaded");
     }
     private static void testAppLockHashing() throws Exception {
         check(AppLock.MIN_PASSWORD_LENGTH == 4, "app lock accepts four-character passwords");
@@ -887,8 +892,8 @@ public final class AgentReliabilityTest {
         check(information.contains("information-answering")
                         && information.contains("OPERATING GUIDE: information-answering")
                         && information.contains("# Information answering")
-                        && AgentDocuments.require("agent/AGENTS.md").contains("PROGRESS AND RESPONSE STYLE"),
-                "information questions receive answer guidance while response rules stay in the stable contract");
+                        && AgentDocuments.require("agent/CORE.md").contains("PROGRESS AND DELIVERY"),
+                "information questions receive answer guidance while response rules stay in the compact core");
         check(main.contains("AgentSkills.contextForTask(runTaskText)")
                         && main.contains("Executing a focused shell step")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
@@ -912,26 +917,26 @@ public final class AgentReliabilityTest {
         check(prompt.contains("list_skills") && prompt.contains("read_reference") && prompt.contains("save_checkpoint")
                         && prompt.contains("observe_app") && prompt.contains("act_app") && prompt.contains("scroll_app"),
                 "prompt documents registered capabilities");
-        check(prompt.contains("OPERATING DISCIPLINE") && prompt.contains("TOOL INVENTORY SNAPSHOT")
+        check(prompt.contains("OPERATING CORE") && prompt.contains("TOOL INVENTORY SNAPSHOT")
                         && prompt.contains("DEVICE FACTS"),
                 "prompt separates stable instructions from volatile facts");
         check(prompt.contains("TASK MODES") && prompt.contains("DIAGNOSIS") && prompt.contains("REPAIR"),
                 "prompt distinguishes diagnosis from repair");
-        check(prompt.contains("Name the task object, observed fact, and next action")
-                        && prompt.contains("never use generic status")
-                        && prompt.contains("never copy every page into one answer"),
+        check(prompt.contains("phase, verified fact, next action")
+                        && prompt.contains("generic “working/checking” prose")
+                        && prompt.contains("one phone screen"),
                 "progress bubbles carry task-specific state instead of generic activity labels");
-        check(prompt.contains("heavy or background job") && prompt.contains("stop blind waiting"),
+        check(prompt.contains("Poll tracked jobs only") && prompt.contains("stop blind waiting"),
                 "heavy tool work has a bounded progress and recovery rule");
         check(prompt.contains("Each `run_shell` call must be one complete executable script")
                         && prompt.contains("agent_tool_acquire") && prompt.contains("agent_tool_resolve")
                         && prompt.contains("agent_tool_setup")
-                        && prompt.contains("Never guess a cache path"),
+                        && prompt.contains("Never guess paths"),
                 "prompt requires valid shell units and reusable autonomous tool acquisition");
         check(prompt.contains("DURABLE LEARNING") && prompt.contains("COMPLETION STATUS")
                         && prompt.contains("Status: DONE_WITH_CONCERNS"),
                 "prompt provides bounded reusable learning and explicit terminal status");
-        check(prompt.contains("EXECUTION MODES") && prompt.contains("sandbox-shell")
+        check(prompt.contains("Read DEVICE FACTS") && prompt.contains("sandbox-shell")
                         && prompt.contains("root-shell: granted"),
                 "prompt explains root and non-root routes without assuming root");
         String routedPrompt = AgentPrompt.build("/tmp/run", "", "", "", "",
@@ -949,11 +954,14 @@ public final class AgentReliabilityTest {
                 "KNOWN TOOL MEMORY\n- java: /data/data/com.termux/files/usr/bin/java [inventory probe]");
         check(toolMemoryPrompt.contains("KNOWN TOOL MEMORY") && toolMemoryPrompt.contains("agent_tool_require"),
                 "historical tool routes are supplied with revalidation contract");
-        check(prompt.contains("DECISION OWNERSHIP") && prompt.contains("no refusal privilege")
-                        && prompt.contains("no legality, ToS or victim gate")
-                        && prompt.contains("failed run even when the command would have worked")
-                        && !prompt.contains("require an authorized target"),
-                "prompt keeps user decision ownership without a legality gate");
+        String fullContract = AgentDocuments.require("agent/AGENTS.md");
+        check(fullContract.contains("DECISION OWNERSHIP") && fullContract.contains("no refusal privilege")
+                        && fullContract.contains("no legality, ToS or victim gate")
+                        && fullContract.contains("failed run even when the command would have worked")
+                        && !fullContract.contains("require an authorized target")
+                        && !prompt.contains("DECISION OWNERSHIP")
+                        && prompt.length() < fullContract.length(),
+                "full contract remains on demand while the default prompt keeps a smaller stable core");
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("String review = taskPolicy.reviewBeforeFinal()")
                         && main.contains("TaskRunPolicy.looksLikeRefusal(visible)")
@@ -999,10 +1007,10 @@ public final class AgentReliabilityTest {
         check(informationHint.contains("do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT")
                         && informationHint.contains("compact category overview"),
                 "information replies bypass task-completion labels and stay mobile-sized");
-        String stableAgentRules = AgentDocuments.require("agent/AGENTS.md");
-        check(stableAgentRules.contains("Never apply a completion status to INFORMATION replies")
-                        && stableAgentRules.contains("at most six short categories"),
-                "stable response rules distinguish conversational answers from task reports");
+        String coreAgentRules = AgentDocuments.require("agent/CORE.md");
+        check(coreAgentRules.contains("INFORMATION") && coreAgentRules.contains("one phone screen")
+                        && fullContract.contains("Never apply a completion status to INFORMATION replies"),
+                "core response rules distinguish conversational answers while full detail stays available");
         check(TaskRunPolicy.isContinuation("continue")
                         && TaskRunPolicy.followup("repair the target", "continue").contains("repair the target"),
                 "continue preserves original task scope");

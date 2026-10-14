@@ -21,12 +21,13 @@ duplicated under `app/`.
 ## Agent instruction package
 
 Runtime instructions are immutable Markdown assets under `app-src/assets/agent/`, not contributor files at
-repository root. `SOUL.md` contains stable identity, `AGENTS.md` contains the operating contract, and
-each skill lives in `skills/<id>.md`; `skills/catalog.tsv` is the single router index. `AgentDocuments`
-loads and normalizes assets, `AgentPrompt` combines the two stable documents with volatile run context,
-and `AgentSkills` parses the catalog then loads a detailed guide on demand. Startup validates every
-listed guide, JVM reliability tests load the same files from disk, Gradle packages them through its assets
-source-set, and `build.ps1` packages them for the standalone deploy path.
+repository root. `SOUL.md` contains stable identity and `CORE.md` contains compact always-on operating
+rules. `AGENTS.md` retains the complete contract and is routed on demand as the `operating-contract`
+skill. Each task skill lives in `skills/<id>.md`; `skills/catalog.tsv` is the router index.
+`AgentDocuments` loads and normalizes assets, `AgentPrompt` combines SOUL + CORE with volatile run
+context, and `AgentSkills` parses the catalog then loads detailed guides on demand. Startup validates
+every listed guide, JVM reliability tests load the same files from disk, Gradle packages them through its
+assets source-set, and `build.ps1` packages them for the standalone deploy path.
 
 The repository-root `AGENTS.md` is only a contributor guide. It is never sent to a model and must not
 contain runtime prompt text.

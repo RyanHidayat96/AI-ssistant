@@ -26,7 +26,7 @@ final class AgentPrompt {
                         String durableLearnings, String selectedSkills, String knownToolMemory) {
         String wd = workDir == null || workDir.trim().isEmpty() ? "$WD" : workDir.trim();
         StringBuilder prompt = new StringBuilder(12_000);
-        prompt.append(AgentDocuments.joinRequired("agent/SOUL.md", "agent/AGENTS.md"))
+        prompt.append(AgentDocuments.joinRequired("agent/SOUL.md", "agent/CORE.md"))
                 .append("\n\nSESSION WORKSPACE: ").append(wd).append("\n");
 
         if (toolProbe != null && !toolProbe.trim().isEmpty()) {
