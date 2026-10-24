@@ -90,6 +90,12 @@ public final class AgentReliabilityTest {
         ReaManagedEngineTest.run();
         ReaArtifactAndNetworkTest.run();
         ReaToolLoopIntegrationTest.run();
+        UiThemeAndModelTest.run();
+        BubbleLayoutAndRenderTest.run();
+        SessionDrawerTest.run();
+        ComposerAndMentionTest.run();
+        WritingStyleAndFormattingTest.run();
+        FloatingBubbleIntegrationTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }

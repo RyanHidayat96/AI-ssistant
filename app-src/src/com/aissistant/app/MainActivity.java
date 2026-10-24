@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
@@ -40,6 +41,7 @@ import android.widget.ImageView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.PopupMenu;
+import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.FrameLayout;
 import android.widget.Switch;
@@ -62,6 +64,10 @@ import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
+import com.aissistant.app.ui.model.UiMessageItem;
+import com.aissistant.app.ui.render.AndroidBubbleRenderer;
+import com.aissistant.app.ui.drawer.SessionItem;
+import com.aissistant.app.ui.drawer.SessionTimeGrouper;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -127,6 +133,9 @@ public class MainActivity extends Activity {
     /** scroll viewport; owns transient chips so they overlay messages without moving the composer */
     private FrameLayout chatScrollWrap;
     private TextView barTitle, subtitle;
+    private TextView composerModelChip;
+    /** Session navigation remains layered over chat; it must never replace an active transcript. */
+    private PopupWindow sessionDrawer;
     /** Current root state appears inside the overflow menu, keeping chat header compact. */
     private String rootStatus = "";
     private EditText input;
@@ -1043,6 +1052,175 @@ public class MainActivity extends Activity {
         renderTranscript(true);
     }
 
+    /**
+     * Drawer stays layered over chat. Opening history never replaces a live transcript or task.
+     */
+    private void openSessionDrawer() {
+        if (requireAppUnlock()) return;
+        if (sessionDrawer != null && sessionDrawer.isShowing()) {
+            sessionDrawer.dismiss();
+            return;
+        }
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(14), statusBarHeight() + dp(8), dp(14), dp(12));
+        panel.setBackgroundColor(Color.rgb(24, 24, 24));
+
+        LinearLayout heading = new LinearLayout(this);
+        heading.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = tv(18, FG, Typeface.BOLD);
+        title.setText(uiText(R.string.history_title));
+        heading.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
+        Button create = new Button(this);
+        create.setText("+");
+        create.setTextSize(22);
+        create.setTextColor(FG);
+        create.setBackground(ripple(SURFACE, LINE, 18));
+        setButtonA11y(create, uiText(R.string.history_new_chat));
+        create.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (sessionDrawer != null) sessionDrawer.dismiss();
+                newChat();
+            }
+        });
+        heading.addView(create, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        panel.addView(heading);
+
+        final EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextSize(14);
+        search.setHint(uiText(R.string.history_search_hint));
+        search.setHintTextColor(MUTED);
+        search.setTextColor(FG);
+        search.setPadding(dp(12), 0, dp(12), 0);
+        search.setBackground(round(SURFACE, LINE, 14));
+        panel.addView(search, new LinearLayout.LayoutParams(-1, dp(48)));
+
+        ScrollView scroll = new ScrollView(this);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(0, dp(12), 0, dp(16));
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        final Runnable render = new Runnable() {
+            @Override public void run() { renderSessionDrawerRows(list, search.getText().toString()); }
+        };
+        render.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable value) { render.run(); }
+        });
+
+        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
+        sessionDrawer = new PopupWindow(panel, width, -1, true);
+        sessionDrawer.setBackgroundDrawable(new ColorDrawable(Color.rgb(24, 24, 24)));
+        sessionDrawer.setOutsideTouchable(true);
+        sessionDrawer.setElevation(dp(18));
+        sessionDrawer.showAtLocation(root, Gravity.LEFT | Gravity.TOP, 0, 0);
+    }
+
+    private void renderSessionDrawerRows(LinearLayout list, String query) {
+        list.removeAllViews();
+        ArrayList<SessionItem> items = new ArrayList<>();
+        for (int i = 0; i < sessions.length(); i++) {
+            JSONObject session = sessions.optJSONObject(i);
+            if (session == null || bubblesOf(session).length() == 0) continue;
+            items.add(SessionItem.fromJson(session, cur == null ? "" : cur.optString("id", "")));
+        }
+        Collections.sort(items, new Comparator<SessionItem>() {
+            @Override public int compare(SessionItem a, SessionItem b) {
+                return Long.compare(b.updatedAtMs(), a.updatedAtMs());
+            }
+        });
+        List<SessionItem> filtered = SessionTimeGrouper.filterSessions(items, query);
+        java.util.Map<String, List<SessionItem>> groups = SessionTimeGrouper.groupByTime(filtered, System.currentTimeMillis());
+        if (groups.isEmpty()) {
+            TextView empty = tv(13, MUTED, Typeface.NORMAL);
+            empty.setText(TextUtils.isEmpty(query) ? uiText(R.string.history_empty) : uiText(R.string.history_empty_filter));
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, dp(32), 0, 0);
+            list.addView(empty);
+            return;
+        }
+        for (java.util.Map.Entry<String, List<SessionItem>> group : groups.entrySet()) {
+            TextView label = tv(12, MUTED, Typeface.BOLD);
+            label.setText(group.getKey());
+            label.setPadding(dp(4), dp(10), 0, dp(6));
+            list.addView(label);
+            for (SessionItem item : group.getValue()) {
+                JSONObject session = findSession(item.id());
+                if (session != null) list.addView(drawerSessionRow(session));
+            }
+        }
+    }
+
+    private JSONObject findSession(String id) {
+        for (int i = 0; i < sessions.length(); i++) {
+            JSONObject session = sessions.optJSONObject(i);
+            if (session != null && id.equals(session.optString("id", ""))) return session;
+        }
+        return null;
+    }
+
+    private View drawerSessionRow(final JSONObject session) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        boolean active = cur != null && session.optString("id", "").equals(cur.optString("id", ""));
+        row.setBackground(ripple(active ? SURFACE : Color.TRANSPARENT, LINE, 14));
+        row.setPadding(dp(12), dp(8), dp(4), dp(8));
+        LinearLayout info = new LinearLayout(this);
+        info.setOrientation(LinearLayout.VERTICAL);
+        TextView name = tv(14, FG, active ? Typeface.BOLD : Typeface.NORMAL);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        name.setText(titleOf(session));
+        info.addView(name);
+        TextView preview = tv(11, MUTED, Typeface.NORMAL);
+        preview.setSingleLine(true);
+        preview.setEllipsize(TextUtils.TruncateAt.END);
+        preview.setText(previewOf(session));
+        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, -2);
+        previewLp.setMargins(0, dp(4), 0, 0);
+        info.addView(preview, previewLp);
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        Button actions = iconBtn("\u22EE", new View.OnClickListener() {
+            @Override public void onClick(View view) { showSessionActions(view, session); }
+        });
+        setButtonA11y(actions, "Session actions");
+        row.addView(actions, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (sessionDrawer != null) sessionDrawer.dismiss();
+                openSession(session.optString("id", ""));
+            }
+        });
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(4));
+        row.setLayoutParams(lp);
+        return row;
+    }
+
+    private void showSessionActions(View anchor, final JSONObject session) {
+        PopupMenu menu = new PopupMenu(this, anchor);
+        menu.getMenu().add("Rename");
+        menu.getMenu().add("Delete");
+        menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
+                if ("Rename".contentEquals(item.getTitle())) renameDialog(session);
+                else confirmDelete(session);
+                return true;
+            }
+        });
+        menu.show();
+    }
+
+    private boolean sessionDrawerVisible() {
+        return sessionDrawer != null && sessionDrawer.isShowing();
+    }
+
     private void showHistory() {
         if (requireAppUnlock()) return;
         screen = 1;
@@ -1758,7 +1936,7 @@ public class MainActivity extends Activity {
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(GUTTER), statusBarHeight() + dp(6), dp(12), dp(6));
         bar.addView(iconBtn("\u2630", new View.OnClickListener() {
-            @Override public void onClick(View x) { showHistory(); }
+            @Override public void onClick(View x) { openSessionDrawer(); }
         }));
 
         LinearLayout head = new LinearLayout(this);
@@ -1882,6 +2060,22 @@ public class MainActivity extends Activity {
         composer.addView(autoBtn, reviewLp);
         styleAutoBtn();
         refreshAutoApprovalVisibility();
+
+        composerModelChip = new TextView(this);
+        composerModelChip.setTextSize(12);
+        composerModelChip.setTextColor(FG);
+        composerModelChip.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        composerModelChip.setGravity(Gravity.CENTER_VERTICAL);
+        composerModelChip.setPadding(dp(10), 0, dp(10), 0);
+        composerModelChip.setBackground(ripple(TOOL_BG, LINE, 16));
+        composerModelChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showComposerModelPicker(); }
+        });
+        setButtonA11y(composerModelChip, uiText(R.string.chat_choose_model_a11y));
+        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, dp(32));
+        chipLp.setMargins(0, 0, 0, dp(5));
+        composer.addView(composerModelChip, chipLp);
+        refreshComposerModelChip();
 
         LinearLayout field = new LinearLayout(this);
         field.setOrientation(LinearLayout.HORIZONTAL);
@@ -2537,24 +2731,20 @@ public class MainActivity extends Activity {
             card.addView(body);
             row.addView(card, new LinearLayout.LayoutParams(-2, -2));
         } else {
-            boolean shell = user && text.trim().startsWith("$ ");
-            TextView b = tv(shell ? 13 : 15, shell ? COMMAND : FG, Typeface.NORMAL);
-            String shown = text.length() > 6000 ? text.substring(0, 6000) + "\n" + uiText(R.string.chat_truncated) : text;
-            b.setText(user ? shown : markdownText(shown));
-            b.setTextIsSelectable(true);
-            b.setLineSpacing(dp(2), 1f);
-            if (shell) {
-                b.setTypeface(Typeface.MONOSPACE);
-                b.setBackground(round(TOOL_BG, LINE, 16));
-                b.setPadding(dp(12), dp(9), dp(12), dp(9));
-                b.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.90f));
-                b.setContentDescription(uiText(R.string.a11y_manual_command, shown));
-            } else {
-                b.setBackground(round(SURFACE, LINE, 18));
-                b.setPadding(dp(14), dp(10), dp(14), dp(10));
-                b.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.84f));
-            }
-            row.addView(b, new LinearLayout.LayoutParams(-2, -2));
+            String shown = text.length() > 6000
+                    ? text.substring(0, 6000) + "\n" + uiText(R.string.chat_truncated) : text;
+            UiMessageItem item = new UiMessageItem("bubble_" + bubbleIndex, user
+                    ? UiMessageItem.ROLE_USER : UiMessageItem.ROLE_ASSISTANT, shown, t,
+                    false, "", "", null);
+            View bubble = AndroidBubbleRenderer.create(this, item,
+                    new AndroidBubbleRenderer.TextFormatter() {
+                        @Override public CharSequence format(String value) { return markdownText(value); }
+                    },
+                    new AndroidBubbleRenderer.CopyHandler() {
+                        @Override public void copy(String value) { copyMessage(value); }
+                    });
+            LinearLayout.LayoutParams bubbleLp = new LinearLayout.LayoutParams(user ? -2 : -1, -2);
+            row.addView(bubble, bubbleLp);
         }
 
         String stamp = fmtStamp(t);
@@ -3445,6 +3635,38 @@ public class MainActivity extends Activity {
                     m.optBoolean("enabled", true) ? "" : uiText(R.string.chat_model_disabled_suffix),
                     lastUsage.isEmpty() ? "" : uiText(R.string.chat_usage_suffix, lastUsage)));
         }
+        refreshComposerModelChip();
+    }
+
+    private void refreshComposerModelChip() {
+        if (composerModelChip == null) return;
+        String label = activeLabel();
+        composerModelChip.setText(label == null || label.trim().isEmpty()
+                ? uiText(R.string.chat_choose_model) : "⚡ " + label);
+    }
+
+    /** Lightweight picker stays in chat; it does not navigate away to model settings. */
+    private void showComposerModelPicker() {
+        JSONArray all = models();
+        final ArrayList<JSONObject> enabled = new ArrayList<>();
+        final ArrayList<String> labels = new ArrayList<>();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject model = all.optJSONObject(i);
+            if (model == null || !model.optBoolean("enabled", true)) continue;
+            enabled.add(model);
+            labels.add(shortLabel(model));
+        }
+        if (enabled.isEmpty()) { toast(uiText(R.string.chat_no_model)); return; }
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.chat_choose_model))
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        JSONObject choice = enabled.get(which);
+                        store.setActiveModelId(choice.optString("id", ""));
+                        updateSubtitle();
+                    }
+                })
+                .show();
     }
 
     /** the provider is connected once any byte or event has arrived in the current quiet stretch */
@@ -3722,6 +3944,8 @@ public class MainActivity extends Activity {
     }
 
     private void deleteSession(String id) {
+        boolean drawerWasVisible = sessionDrawerVisible();
+        if (drawerWasVisible) sessionDrawer.dismiss();
         boolean wasActive = cur != null && id.equals(cur.optString("id"));
         synchronized (lock) {
             SessionRepository.State updated = sessionRepository.delete(sessions, cur, id, NEW_CHAT_TITLE);
@@ -3733,10 +3957,12 @@ public class MainActivity extends Activity {
                 rebuildModelMessages();
             }
         }
-        showHistory();
+        if (drawerWasVisible) showChat(); else showHistory();
     }
 
     private void renameDialog(final JSONObject s) {
+        final boolean drawerWasVisible = sessionDrawerVisible();
+        if (drawerWasVisible) sessionDrawer.dismiss();
         final EditText e = new EditText(this);
         e.setText(titleOf(s));
         e.setHint(uiText(R.string.chat_chat_name));
@@ -3754,7 +3980,7 @@ public class MainActivity extends Activity {
                             synchronized (lock) { sessionRepository.save(sessions); }
                             renderTranscript();
                         }
-                        showHistory();
+                        if (drawerWasVisible) showChat(); else showHistory();
                     }
                 })
                 .setNegativeButton(uiText(R.string.common_cancel), null)

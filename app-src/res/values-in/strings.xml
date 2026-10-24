@@ -138,6 +138,8 @@
     <string name="chat_empty_title">Apa yang ingin Anda cek?</string>
     <string name="chat_setup_title">Atur AI-ssistant</string>
     <string name="chat_no_model">Belum ada model · ⋮ → Pengaturan</string>
+    <string name="chat_choose_model">Pilih model</string>
+    <string name="chat_choose_model_a11y">Pilih model untuk giliran berikutnya</string>
     <string name="chat_requesting_root">Meminta root… setujui prompt KernelSU/Magisk bila muncul</string>
     <string name="chat_stopping">Menghentikan…</string>
     <string name="chat_input_sent">Masukan dikirim ke agent · dipakai di langkah berikutnya</string>

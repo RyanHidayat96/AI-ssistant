@@ -1,0 +1,128 @@
+package com.aissistant.app;
+
+import com.aissistant.app.ui.drawer.SessionItem;
+import com.aissistant.app.ui.drawer.SessionRowView;
+import com.aissistant.app.ui.drawer.SessionTimeGrouper;
+import com.aissistant.app.ui.theme.AppTheme;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.time.Instant;
+import java.time.ZoneOffset;
+
+/**
+ * Unit test suite for Phase 2: Slide-out Session Drawer & Chronological Time Grouping.
+ */
+public final class SessionDrawerTest {
+
+    private static void check(boolean condition, String message) {
+        if (!condition) {
+            throw new AssertionError(message);
+        }
+    }
+
+    public static void main(String[] args) {
+        run();
+    }
+
+    public static void run() {
+        testSessionItemModelAndJson();
+        testTimeBucketCategorization();
+        testChronologicalGrouping();
+        testSessionSearchFiltering();
+        testSessionRowSpecification();
+        System.out.println("SessionDrawerTest: PASS");
+    }
+
+    private static void testSessionItemModelAndJson() {
+        JSONObject raw = new JSONObject();
+        try {
+            raw.put("id", "sess_101");
+            raw.put("title", "Reverse APK Camera360");
+            raw.put("updated", 1700000000L);
+            JSONArray bubbles = new JSONArray();
+            bubbles.put(new JSONObject().put("role", "user").put("text", "crack app"));
+            bubbles.put(new JSONObject().put("role", "assistant").put("text", "Analyzing DEX classes..."));
+            raw.put("bubbles", bubbles);
+        } catch (Exception ignored) { }
+
+        SessionItem item = SessionItem.fromJson(raw, "sess_101");
+        check("sess_101".equals(item.id()), "Session ID restored");
+        check("Reverse APK Camera360".equals(item.title()), "Title restored");
+        check(item.isActive(), "Active state matches current ID");
+        check(item.bubbleCount() == 2, "Bubble count is 2");
+        check(item.previewSnippet().contains("Analyzing DEX classes"), "Preview snippet extracted from last bubble");
+
+        JSONObject roundtrip = item.toJson();
+        check(roundtrip.optBoolean("is_active"), "Active state preserved in JSON");
+    }
+
+    private static void testTimeBucketCategorization() {
+        long now = Instant.parse("2026-10-24T00:30:00Z").toEpochMilli();
+        long today = Instant.parse("2026-10-24T00:01:00Z").toEpochMilli();
+        long yesterdayBeforeMidnight = Instant.parse("2026-10-23T23:59:00Z").toEpochMilli();
+        long fiveDaysAgo = Instant.parse("2026-10-19T12:00:00Z").toEpochMilli();
+        long tenDaysAgo = Instant.parse("2026-10-14T12:00:00Z").toEpochMilli();
+
+        check(SessionTimeGrouper.GROUP_TODAY.equals(SessionTimeGrouper.categorize(today, now, ZoneOffset.UTC)), "Same calendar day belongs to TODAY");
+        check(SessionTimeGrouper.GROUP_YESTERDAY.equals(SessionTimeGrouper.categorize(yesterdayBeforeMidnight, now, ZoneOffset.UTC)), "Previous calendar day belongs to YESTERDAY across midnight");
+        check(SessionTimeGrouper.GROUP_PREVIOUS_7_DAYS.equals(SessionTimeGrouper.categorize(fiveDaysAgo, now, ZoneOffset.UTC)), "5 calendar days ago belongs to 7 DAYS");
+        check(SessionTimeGrouper.GROUP_OLDER.equals(SessionTimeGrouper.categorize(tenDaysAgo, now, ZoneOffset.UTC)), "10 calendar days ago belongs to OLDER");
+    }
+
+    private static void testChronologicalGrouping() {
+        long now = Instant.parse("2026-10-24T12:00:00Z").toEpochMilli();
+
+        SessionItem sToday = new SessionItem("s1", "Today Chat", Instant.parse("2026-10-24T10:00:00Z").toEpochMilli(), "deepseek", "", 1, true);
+        SessionItem sYesterday = new SessionItem("s2", "Yesterday Chat", Instant.parse("2026-10-23T23:00:00Z").toEpochMilli(), "gpt-4o", "", 3, false);
+        SessionItem sWeek = new SessionItem("s3", "Week Chat", Instant.parse("2026-10-20T10:00:00Z").toEpochMilli(), "claude", "", 5, false);
+
+        List<SessionItem> items = Arrays.asList(sToday, sYesterday, sWeek);
+        Map<String, List<SessionItem>> grouped = SessionTimeGrouper.groupByTime(items, now, ZoneOffset.UTC);
+
+        check(grouped.containsKey(SessionTimeGrouper.GROUP_TODAY), "Group TODAY present");
+        check(grouped.containsKey(SessionTimeGrouper.GROUP_YESTERDAY), "Group YESTERDAY present");
+        check(grouped.containsKey(SessionTimeGrouper.GROUP_PREVIOUS_7_DAYS), "Group 7 DAYS present");
+        check(!grouped.containsKey(SessionTimeGrouper.GROUP_OLDER), "Empty group OLDER pruned");
+
+        check(grouped.get(SessionTimeGrouper.GROUP_TODAY).size() == 1, "1 session in TODAY");
+        check("s1".equals(grouped.get(SessionTimeGrouper.GROUP_TODAY).get(0).id()), "Today session ID matches");
+    }
+
+    private static void testSessionSearchFiltering() {
+        SessionItem s1 = new SessionItem("s1", "Camera360 Mod", 1000L, "", "patching smali", 2, false);
+        SessionItem s2 = new SessionItem("s2", "WhatsApp Audio", 2000L, "", "opus decoder", 4, false);
+        SessionItem s3 = new SessionItem("s3", "KernelSU Setup", 3000L, "", "module installation", 1, false);
+
+        List<SessionItem> all = Arrays.asList(s1, s2, s3);
+
+        List<SessionItem> filtered1 = SessionTimeGrouper.filterSessions(all, "camera");
+        check(filtered1.size() == 1, "Expected 1 match for 'camera', got: " + filtered1.size());
+        check("s1".equals(filtered1.get(0).id()), "s1 matched title");
+
+        List<SessionItem> filtered2 = SessionTimeGrouper.filterSessions(all, "opus");
+        check(filtered2.size() == 1, "Expected 1 match for 'opus', got: " + filtered2.size());
+        check("s2".equals(filtered2.get(0).id()), "s2 matched preview snippet");
+
+        List<SessionItem> emptyFilter = SessionTimeGrouper.filterSessions(all, "");
+        check(emptyFilter.size() == 3, "Empty query returns all sessions");
+    }
+
+    private static void testSessionRowSpecification() {
+        SessionItem active = new SessionItem("s1", "Active Session", 1000L, "deepseek", "preview", 2, true);
+        SessionRowView.RowSpec activeSpec = SessionRowView.createRowSpec(active);
+
+        check(activeSpec.isHighlighted, "Active row is highlighted");
+        check(activeSpec.backgroundColor == AppTheme.COLOR_SURFACE_USER, "Active row background is #262626");
+        check("Active Session".equals(activeSpec.displayTitle), "Display title matches");
+
+        SessionItem inactive = new SessionItem("s2", "Inactive Session", 2000L, "gpt", "preview", 1, false);
+        SessionRowView.RowSpec inactiveSpec = SessionRowView.createRowSpec(inactive);
+
+        check(!inactiveSpec.isHighlighted, "Inactive row is not highlighted");
+        check(inactiveSpec.backgroundColor == 0, "Inactive row background is transparent");
+    }
+}

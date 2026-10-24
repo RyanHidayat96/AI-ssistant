@@ -138,6 +138,8 @@
     <string name="chat_empty_title">What would you like to check?</string>
     <string name="chat_setup_title">Set up AI-ssistant</string>
     <string name="chat_no_model">No model configured · ⋮ → Settings</string>
+    <string name="chat_choose_model">Choose model</string>
+    <string name="chat_choose_model_a11y">Choose model for next turn</string>
     <string name="chat_requesting_root">Requesting root… approve KernelSU/Magisk prompt if it appears</string>
     <string name="chat_stopping">Stopping…</string>
     <string name="chat_input_sent">Input sent to agent · used in next step</string>
