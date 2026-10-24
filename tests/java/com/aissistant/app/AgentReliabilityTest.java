@@ -1419,16 +1419,16 @@ public final class AgentReliabilityTest {
     private static void testGuardRouteAllowance() {
         // 1. DEX extraction with a trailing listing is one bounded step, not inventory.
         check(ToolPolicy.directDexExtraction(
-                        "cd \"$WD\" ; mkdir -p dex ; unzip -o -q camera360-base.apk 'classes*.dex' -d dex ; ls dex/*.dex | wc -l"),
+                        "cd \"$WD\" ; mkdir -p dex ; unzip -o -q target-base.apk 'classes*.dex' -d dex ; ls dex/*.dex | wc -l"),
                 "extracting the dex set stays a valid source route even when the command also lists the result");
-        check(!ToolPolicy.directDexExtraction("unzip -l camera360-base.apk"),
+        check(!ToolPolicy.directDexExtraction("unzip -l target-base.apk"),
                 "listing an archive is still rejected as inventory");
-        check(!ToolPolicy.directDexExtraction("unzip camera360-base.apk 'classes*.dex' -d dex ; sha256sum dex/classes.dex"),
+        check(!ToolPolicy.directDexExtraction("unzip target-base.apk 'classes*.dex' -d dex ; sha256sum dex/classes.dex"),
                 "hashing extracted files is not the dex-source route");
 
         // 2. A bounded query over decompiled source is the work, not a metadata detour.
         check(!ToolPolicy.postBaselineArtifactDetour(
-                        "grep -rn \"syncVipExpireTimeFromServer\" \"$WD/jadx-out/sources\" | head -5"),
+                        "grep -rn \"checkSubscriptionStatus\" \"$WD/jadx-out/sources\" | head -5"),
                 "grep over decompiled source is allowed after the UI baseline");
         check(!ToolPolicy.postBaselineArtifactDetour(
                         "grep -rn bttimer \"$WD/smali/classes/com/example/User.smali\""),
@@ -1513,7 +1513,7 @@ public final class AgentReliabilityTest {
 
             // 1. Domain schema serialization and deserialization roundtrip
             long now = System.currentTimeMillis();
-            TaskRun run = new TaskRun("run_101", "sess_202", "Fix crash in Camera360", TaskRun.MODE_REPAIR, now, 0L, TaskRun.OUTCOME_RUNNING);
+            TaskRun run = new TaskRun("run_101", "sess_202", "Fix crash in target application", TaskRun.MODE_REPAIR, now, 0L, TaskRun.OUTCOME_RUNNING);
             check("run_101".equals(run.runId()) && !run.isTerminal(), "TaskRun properties valid");
 
             PlanStep step1 = new PlanStep("step_1", "Inspect logcat stack trace", PlanStep.STATUS_IN_PROGRESS, now, 0L, "");
@@ -1537,11 +1537,11 @@ public final class AgentReliabilityTest {
             check("ev_999".equals(plan3.steps().get(1).verificationEvidenceId()), "Evidence id attached to completed step");
 
             // Events, Invocations, and Evidence
-            RunEvent event1 = new RunEvent(1L, now, RunEvent.TYPE_RUN_STARTED, "user", "Fix crash in Camera360", "", RunEvent.REDACTION_CLEAN);
+            RunEvent event1 = new RunEvent(1L, now, RunEvent.TYPE_RUN_STARTED, "user", "Fix crash in target application", "", RunEvent.REDACTION_CLEAN);
             RunEvent event2 = new RunEvent(2L, now + 50, RunEvent.TYPE_STEP_STARTED, "agent", "Inspect logcat stack trace", "", RunEvent.REDACTION_CLEAN);
 
             ToolInvocation tool1 = new ToolInvocation("inv_1", "run_shell", ToolInvocation.EFFECT_SYSTEM_MUTATION,
-                    "idemp_logcat_dump", "logcat -d", "NullPointerException at VipManager.java:42",
+                    "idemp_logcat_dump", "logcat -d", "NullPointerException at FeatureManager.java:42",
                     ToolInvocation.STATE_VERIFIED, now + 60, 150L);
 
             Evidence ev1 = new Evidence("ev_999", "logcat", now + 70, "sha256_mock_hash",

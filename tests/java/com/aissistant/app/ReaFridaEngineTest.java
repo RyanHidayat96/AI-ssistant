@@ -67,13 +67,13 @@ public final class ReaFridaEngineTest {
         ReaFridaEngine engine = new ReaFridaEngine(new ReaAndroidEngine.CommandExecutor() {
             @Override
             public String execute(String cmd) {
-                return "1001 com.target.app\n1002 vStudio.Android.Camera360\n1003 system_server\n";
+                return "1001 com.target.app\n1002 com.example.targetapp\n1003 system_server\n";
             }
         });
 
-        JSONArray procs = engine.listProcesses("camera");
+        JSONArray procs = engine.listProcesses("targetapp");
         check(procs.length() == 1, "Expected 1 filtered process, got: " + procs.length());
-        check("vStudio.Android.Camera360".equals(procs.getJSONObject(0).optString("name")), "Process name matches");
+        check("com.example.targetapp".equals(procs.getJSONObject(0).optString("name")), "Process name matches");
 
         JSONArray devs = engine.listDevices();
         check(devs.length() >= 1, "At least 1 device listed");
@@ -140,17 +140,17 @@ public final class ReaFridaEngineTest {
         tmpDir.mkdirs();
 
         ReaFridaEngine engine = new ReaFridaEngine();
-        JSONObject inst = engine.instrument("vStudio.Android.Camera360", ReaFridaEngine.TEMPLATE_SSL_UNPINNING, null, tmpDir);
+        JSONObject inst = engine.instrument("com.example.targetapp", ReaFridaEngine.TEMPLATE_SSL_UNPINNING, null, tmpDir);
 
         check(inst.optBoolean("instrumented"), "Instrument must report true");
-        check(inst.optString("execution_command").contains("frida -U -f vStudio.Android.Camera360"), "Execution command generated");
+        check(inst.optString("execution_command").contains("frida -U -f com.example.targetapp"), "Execution command generated");
         File scriptFile = new File(inst.optString("script_path"));
         check(scriptFile.exists() && scriptFile.length() > 0, "Script file must exist on disk");
 
-        JSONObject trace = engine.traceNativeCalls("vStudio.Android.Camera360", "Java_com_camera_MainActivity_checkStatus", 10);
-        check(trace.optString("hook_script").contains("Java_com_camera_MainActivity_checkStatus"), "Hook script matches symbol");
+        JSONObject trace = engine.traceNativeCalls("com.example.targetapp", "Java_com_example_targetapp_MainActivity_checkStatus", 10);
+        check(trace.optString("hook_script").contains("Java_com_example_targetapp_MainActivity_checkStatus"), "Hook script matches symbol");
 
-        JSONObject dylib = engine.traceDylibResolution("vStudio.Android.Camera360");
+        JSONObject dylib = engine.traceDylibResolution("com.example.targetapp");
         check(dylib.optString("script").contains("dlopen"), "Dylib script monitors dlopen");
 
         // Clean up

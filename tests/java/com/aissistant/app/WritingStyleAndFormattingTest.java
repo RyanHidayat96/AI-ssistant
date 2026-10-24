@@ -27,7 +27,7 @@ public final class WritingStyleAndFormattingTest {
     }
 
     private static void testIndonesianSlopStripping() {
-        String raw1 = "Tentu, saya akan bantu kamu membongkar APK ini.\npm path vStudio.Android.Camera360";
+        String raw1 = "Tentu, saya akan bantu kamu membongkar APK ini.\npm path com.example.targetapp";
         String cleaned1 = ResponseStyleFormatter.stripAiSlop(raw1);
         check(!cleaned1.contains("Tentu, saya akan bantu"), "Indonesian 'Tentu' preamble stripped");
         check(cleaned1.startsWith("pm path"), "Cleaned text starts directly with command: " + cleaned1);
@@ -44,7 +44,7 @@ public final class WritingStyleAndFormattingTest {
     }
 
     private static void testEnglishSlopStripping() {
-        String raw1 = "Sure! I'd be happy to help with that.\npm path com.camera";
+        String raw1 = "Sure! I'd be happy to help with that.\npm path com.example.targetapp";
         String cleaned1 = ResponseStyleFormatter.stripAiSlop(raw1);
         check(!cleaned1.contains("Sure! I'd be happy"), "English 'Sure' preamble stripped");
         check(cleaned1.startsWith("pm path"), "Starts directly with command");
@@ -76,15 +76,15 @@ public final class WritingStyleAndFormattingTest {
     }
 
     private static void testActionableReportFormatting() {
-        String outcome = "Tentu, verifikasi VIP check berhasil:";
-        String cmd = "pm path vStudio.Android.Camera360";
+        String outcome = "Tentu, verifikasi status aktivasi berhasil:";
+        String cmd = "pm path com.example.targetapp";
         String table = "| Tool | Status |\n|---|---|\n| apktool | OK |";
-        String evidence = "/data/local/tmp/smali/VIPManager.smali (SHA256: 112233)";
+        String evidence = "/data/local/tmp/smali/TargetManager.smali (SHA256: 112233)";
 
         String formatted = ResponseStyleFormatter.formatActionableReport(outcome, cmd, table, evidence);
 
         check(!formatted.contains("Tentu,"), "Preamble stripped in formatted report");
-        check(formatted.contains("verifikasi VIP check berhasil:"), "Outcome preserved");
+        check(formatted.contains("verifikasi status aktivasi berhasil:"), "Outcome preserved");
         check(formatted.contains("```sh\npm path"), "Command wrapped in sh fence");
         check(formatted.contains("| Tool | Status |"), "Table preserved");
         check(formatted.contains("> **Bukti & Artefak:** /data/local/tmp/smali"), "Evidence block formatted");

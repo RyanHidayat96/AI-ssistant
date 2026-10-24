@@ -53,11 +53,11 @@ public final class ComposerAndMentionTest {
         check("cam".equals(q1.query), "Expected query 'cam', got: " + q1.query);
         check(q1.atIndex == 0, "atIndex is 0");
 
-        // Middle of sentence with leading space: "coba cek @vStudio"
-        String text2 = "coba cek @vStudio";
+        // Middle of sentence with leading space: "coba cek @target"
+        String text2 = "coba cek @target";
         MentionAutocompletePopup.QueryContext q2 = MentionAutocompletePopup.detectQuery(text2, text2.length());
         check(q2.isActive, "Mention must be active for mid-sentence @");
-        check("vStudio".equals(q2.query), "Expected query 'vStudio', got: " + q2.query);
+        check("target".equals(q2.query), "Expected query 'target', got: " + q2.query);
         check(q2.atIndex == 9, "atIndex is 9");
 
         // Regular email address: "user@example.com" should NOT trigger mention autocomplete
@@ -72,7 +72,7 @@ public final class ComposerAndMentionTest {
 
     private static void testMentionFilteringAndReplacement() {
         MentionAutocompletePopup.MentionItem m1 = new MentionAutocompletePopup.MentionItem(
-                MentionAutocompletePopup.MentionType.PACKAGE, "vStudio.Android.Camera360", "Camera360", "Camera App");
+                MentionAutocompletePopup.MentionType.PACKAGE, "com.example.targetapp", "TargetApp", "Sample Application");
         MentionAutocompletePopup.MentionItem m2 = new MentionAutocompletePopup.MentionItem(
                 MentionAutocompletePopup.MentionType.TOOL, "rea_dispatch", "rea_dispatch", "REA Tool");
         MentionAutocompletePopup.MentionItem m3 = new MentionAutocompletePopup.MentionItem(
@@ -80,17 +80,17 @@ public final class ComposerAndMentionTest {
 
         List<MentionAutocompletePopup.MentionItem> all = Arrays.asList(m1, m2, m3);
 
-        List<MentionAutocompletePopup.MentionItem> filtered = MentionAutocompletePopup.filterMentions(all, "camera", 5);
-        check(filtered.size() == 1, "Expected 1 filtered mention for 'camera'");
-        check("vStudio.Android.Camera360".equals(filtered.get(0).identifier()), "Matched Camera360");
+        List<MentionAutocompletePopup.MentionItem> filtered = MentionAutocompletePopup.filterMentions(all, "target", 5);
+        check(filtered.size() == 1, "Expected 1 filtered mention for 'target'");
+        check("com.example.targetapp".equals(filtered.get(0).identifier()), "Matched TargetApp");
 
         // Test replacement
-        String originalText = "coba analisa @cam lalu patch";
+        String originalText = "coba analisa @tar lalu patch";
         MentionAutocompletePopup.QueryContext ctx = MentionAutocompletePopup.detectQuery(originalText, 17);
         check(ctx.isActive, "Query is active");
 
         MentionAutocompletePopup.ReplacementResult rep = MentionAutocompletePopup.applyMention(originalText, ctx, m1);
-        check(rep.updatedText.contains("@vStudio.Android.Camera360 "), "Updated text contains inserted mention tag with trailing space");
+        check(rep.updatedText.contains("@com.example.targetapp "), "Updated text contains inserted mention tag with trailing space");
         check(rep.updatedText.endsWith("lalu patch"), "Tail of text preserved");
         check(rep.newCursorPosition > ctx.atIndex, "Cursor positioned after inserted mention");
     }

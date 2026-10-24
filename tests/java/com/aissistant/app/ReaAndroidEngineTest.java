@@ -43,7 +43,7 @@ public final class ReaAndroidEngineTest {
             @Override
             public String execute(String cmd) {
                 if (cmd.contains("pm list packages")) {
-                    return "package:com.android.settings\npackage:vStudio.Android.Camera360\npackage:com.google.android.gms\n";
+                    return "package:com.android.settings\npackage:com.example.targetapp\npackage:com.google.android.gms\n";
                 }
                 return "";
             }
@@ -51,11 +51,11 @@ public final class ReaAndroidEngineTest {
 
         JSONArray allPkgs = engine.listPackages(null);
         check(allPkgs.length() == 3, "Expected 3 packages, got: " + allPkgs.length());
-        check("vStudio.Android.Camera360".equals(allPkgs.optString(1)), "Package name preserved");
+        check("com.example.targetapp".equals(allPkgs.optString(1)), "Package name preserved");
 
-        JSONArray filtered = engine.resolvePackages("camera");
+        JSONArray filtered = engine.resolvePackages("targetapp");
         check(filtered.length() == 1, "Expected 1 filtered package, got: " + filtered.length());
-        check("vStudio.Android.Camera360".equals(filtered.optString(0)), "Filtered result must match");
+        check("com.example.targetapp".equals(filtered.optString(0)), "Filtered result must match");
     }
 
     private static void testDeviceInspection() {
@@ -87,7 +87,7 @@ public final class ReaAndroidEngineTest {
                 if (cmd.contains("wm size")) return "Physical size: 1200x2670\n";
                 if (cmd.contains("wm density")) return "Physical density: 480\n";
                 if (cmd.contains("dumpsys window displays")) {
-                    return "  mCurrentFocus=Window{7b1899e u0 vStudio.Android.Camera360/com.camera.MainActivity}\n";
+                    return "  mCurrentFocus=Window{7b1899e u0 com.example.targetapp/com.example.targetapp.MainActivity}\n";
                 }
                 return "";
             }
@@ -98,7 +98,7 @@ public final class ReaAndroidEngineTest {
         check(disp.optString("density").contains("480"), "Display density must match");
 
         JSONObject win = engine.inspectWindow();
-        check(win.optString("focused_window").contains("Camera360"), "Focused window must contain Camera360");
+        check(win.optString("focused_window").contains("targetapp"), "Focused window must contain targetapp");
     }
 
     private static void testLogcatAndSettings() {
@@ -106,14 +106,14 @@ public final class ReaAndroidEngineTest {
             @Override
             public String execute(String cmd) {
                 if (cmd.contains("logcat")) {
-                    return "10-24 12:00:00.000  1000  1000 I ActivityManager: Start proc\n10-24 12:00:01.000  1000  1000 D VIPManager: License check passed\n";
+                    return "10-24 12:00:00.000  1000  1000 I ActivityManager: Start proc\n10-24 12:00:01.000  1000  1000 D FeatureManager: License check passed\n";
                 }
                 if (cmd.contains("settings get global adb_enabled")) return "1\n";
                 return "";
             }
         });
 
-        JSONArray logs = engine.readLogcat(10, "VIPManager");
+        JSONArray logs = engine.readLogcat(10, "FeatureManager");
         check(logs.length() == 2, "Logcat lines must be captured");
 
         String setting = engine.readSetting("global", "adb_enabled");
@@ -172,7 +172,7 @@ public final class ReaAndroidEngineTest {
             File apkFile = new File(tmpDir, "sample.apk");
 
             // Construct a valid minimal mock DEX file inside an APK zip
-            byte[] dexBytes = buildMinimalDexWithClass("Lcom/vstudio/camera/VIPManager;");
+            byte[] dexBytes = buildMinimalDexWithClass("Lcom/example/targetapp/FeatureManager;");
 
             try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(apkFile))) {
                 ZipEntry ze = new ZipEntry("classes.dex");
@@ -182,12 +182,12 @@ public final class ReaAndroidEngineTest {
             }
 
             ReaAndroidEngine engine = new ReaAndroidEngine();
-            JSONArray foundClasses = engine.searchClasses(apkFile, "VIPManager", 10);
+            JSONArray foundClasses = engine.searchClasses(apkFile, "FeatureManager", 10);
             check(foundClasses.length() == 1, "Expected 1 found class, got: " + foundClasses.length());
-            check("com.vstudio.camera.VIPManager".equals(foundClasses.optString(0)),
-                    "Expected com.vstudio.camera.VIPManager, got: " + foundClasses.optString(0));
+            check("com.example.targetapp.FeatureManager".equals(foundClasses.optString(0)),
+                    "Expected com.example.targetapp.FeatureManager, got: " + foundClasses.optString(0));
 
-            JSONObject inspectCls = engine.inspectClass(apkFile, "com.vstudio.camera.VIPManager");
+            JSONObject inspectCls = engine.inspectClass(apkFile, "com.example.targetapp.FeatureManager");
             check(inspectCls.optBoolean("found"), "Class must report found");
 
             // Clean up

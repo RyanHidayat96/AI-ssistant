@@ -172,15 +172,15 @@ public final class ReaRegistryAndModelTest {
     }
 
     private static void testEvidenceBundleModel() {
-        EvidenceBundle bundle = new EvidenceBundle("bundle_101", "vStudio.Android.Camera360", 1700000000L, "AI-ssistant REA");
-        bundle.addObservation("pm path vStudio.Android.Camera360", "package:/data/app/~~.../base.apk", "");
+        EvidenceBundle bundle = new EvidenceBundle("bundle_101", "com.example.targetapp", 1700000000L, "AI-ssistant REA");
+        bundle.addObservation("pm path com.example.targetapp", "package:/data/app/~~.../base.apk", "");
         bundle.addArtifact("/data/local/tmp/base.apk", "abcdef123456", "apk");
 
         JSONObject json = bundle.toJson();
         EvidenceBundle restored = EvidenceBundle.fromJson(json);
 
         check("bundle_101".equals(restored.bundleId()), "Bundle ID restored");
-        check("vStudio.Android.Camera360".equals(restored.target()), "Target restored");
+        check("com.example.targetapp".equals(restored.target()), "Target restored");
         check(restored.observations().size() == 1, "Observations restored");
         check(restored.artifacts().size() == 1, "Artifacts restored");
         check("abcdef123456".equals(restored.artifacts().get(0).optString("sha256")), "Artifact hash restored");

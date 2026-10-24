@@ -38,7 +38,7 @@ public final class ContextCompactionAndBoundaryTest {
         List<JSONObject> messages = new ArrayList<>();
 
         // Original goal
-        String originalGoal = "Analyze vulnerability in com.example.camera360 and verify patched DEX";
+        String originalGoal = "Analyze vulnerability in com.example.targetapp and verify patched DEX";
         messages.add(new JSONObject().put("role", "user").put("content", originalGoal));
 
         // 15 verbose turns of tool chatter

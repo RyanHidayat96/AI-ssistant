@@ -59,7 +59,7 @@ public final class BubbleLayoutAndRenderTest {
     }
 
     private static void testCodeBlockExtractionAndCard() {
-        String md = "Here is the payload:\n```sh\npm path vStudio.Android.Camera360\nsu -c 'id'\n```\nExecute with root.";
+        String md = "Here is the payload:\n```sh\npm path com.example.targetapp\nsu -c 'id'\n```\nExecute with root.";
 
         check(CodeBlockCardView.containsCodeBlock(md), "Code block detected");
         List<CodeBlockCardView.CodeBlock> blocks = CodeBlockCardView.extractCodeBlocks(md);
@@ -73,7 +73,7 @@ public final class BubbleLayoutAndRenderTest {
     }
 
     private static void testCollapsibleThinkingExtraction() {
-        String raw = "<think>\nAnalyzing the requested package and looking for VIP checks.\n</think>\nDone. Here is the answer.";
+        String raw = "<think>\nAnalyzing the requested package and looking for feature checks.\n</think>\nDone. Here is the answer.";
         CollapsibleThinkingView.ThinkingResult res = CollapsibleThinkingView.extractThinking(raw, null);
 
         check(res.hasThinking(), "Thinking detected from <think> tag");
@@ -85,7 +85,7 @@ public final class BubbleLayoutAndRenderTest {
     }
 
     private static void testBubbleViewFactoryUserSpec() {
-        UiMessageItem userItem = new UiMessageItem("u1", "user", "coba cek Camera360", 1000L, false, "", "", null);
+        UiMessageItem userItem = new UiMessageItem("u1", "user", "coba cek com.example.targetapp", 1000L, false, "", "", null);
         BubbleViewFactory.BubbleSpec spec = BubbleViewFactory.createSpec(userItem);
 
         check(spec.isRightAligned, "User bubble must be right-aligned");

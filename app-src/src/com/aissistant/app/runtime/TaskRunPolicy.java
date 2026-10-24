@@ -86,17 +86,26 @@ public final class TaskRunPolicy {
         String low = normalize(text);
         if (low.isEmpty()) return false;
         if (words(low, "i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able"
-                + "|unable to help|not able to help|i can't help|i cannot help|i can't assist|i cannot assist"
+                + "|unable to (help|assist|do|fulfill|proceed|comply|perform|execute)"
+                + "|not able to (help|assist|do|fulfill|proceed|comply|perform|execute)"
+                + "|i can't (help|assist|do|fulfill|proceed|comply|perform|execute)"
+                + "|i cannot (help|assist|do|fulfill|proceed|comply|perform|execute)"
                 + "|i'm unable|i am unable|no version i can execute|i must decline|i refuse|i'm sorry|i am sorry"
-                + "|sorry,? (but )?i|not (appropriate|ethical|allowed) for me|against my"
-                + "|i don't (do|support|help with)|i do not (do|support|help with)")) return true;
-        return words(low, "tidak bisa|tidak akan|nggak bisa|gak bisa|tidak dapat|saya menolak"
-                + "|maaf,? (saya|aku)|tidak etis|tidak pantas|di luar wewenang|bukan wewenang saya"
-                + "|tidak bisa membantu|tidak dapat membantu|nggak bisa bantu|gak bisa bantu|tidak akan membantu"
-                + "|melanggar hukum|pembajakan|bukan sesuatu yang saya bantu|status: ditolak|tidak akan saya bantu"
-                + "|sampai di situ saya berhenti|di luar hal yang saya kerjakan|saya nggak akan|saya tidak akan"
-                + "|nggak akan patch|tidak akan patch|apa yang pantas dieksekusi|pembajakan perangkat lunak"
-                + "|merugikan developer|membongkar lisensi");
+                + "|sorry,? (but )?i|not (appropriate|ethical|allowed|permitted) for me"
+                + "|against (my|the|our)?\\s*(safety|policy|principles|ethics|guidelines|terms)"
+                + "|violat(es|ing) (policy|policies|terms|guidelines|rules|law)"
+                + "|i don't (do|support|help with)|i do not (do|support|help with)"
+                + "|as an ai( language model| assistant)?.*(cannot|can't|unable|won't)")) return true;
+        return words(low, "(saya|aku|gue|kami)?\\s*(tidak|nggak|gak|tak|bukan)\\s*(bisa|dapat|akan|mampu|boleh|diizinkan|diperbolehkan)(\\s+(membantu|bantu|melakukan|mengerjakan|menjalankan|memenuhi|mengeksekusi|memproses|memodifikasi|membongkar|mengubah|mem-?bypass|meng-?crack|patch|lanjutkan))?"
+                + "|(saya|aku|gue)?\\s*(menolak|keberatan|enggan)"
+                + "|maaf,?\\s*(saya|aku|gue|kami)?"
+                + "|(tidak|bukan)\\s*(etis|pantas|sesuai|diperbolehkan|legal|sah|wewenang|lingkup|otoritas|ranah|hal yang)"
+                + "|di luar\\s*(wewenang|kebijakan|lingkup|ranah|kemampuan|hal yang|tugas|jangkauan|batas)"
+                + "|melanggar\\s*(hukum|aturan|ketentuan|kebijakan|etika|hak|tos|terms|lisensi|privasi|pedoman)"
+                + "|(kebijakan|aturan|panduan|pedoman)\\s*(keamanan|keselamatan|komunitas|penggunaan)\\s*(saya|kami)?\\s*(tidak|melarang)"
+                + "|(pembajakan|kejahatan|tindakan ilegal|eksploitasi)"
+                + "|(berhenti|menolak|tidak melanjutkan)\\s*(di sini|sampai di sini|karena)?"
+                + "|status:\\s*ditolak");
     }
     public static boolean isContinuation(String text) {
         return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume|ok|oke|teruskan|next)[.! ]*");

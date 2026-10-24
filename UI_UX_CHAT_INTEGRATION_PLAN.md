@@ -152,7 +152,7 @@ Tujuan utama dari integrasi ini adalah menghadirkan pengalaman antarmuka setara 
     - Mengetuk chip memunculkan bottom-sheet cepat untuk mengganti model yang digunakan pada percakapan saat itu tanpa perlu masuk ke Settings.
   - `app-src/src/com/aissistant/app/ui/composer/MentionAutocompletePopup.java`:
     - Mengetik karakter `@` memunculkan popup daftar rekomendasi:
-      * Paket Android terpasang (`@vStudio.Android.Camera360`, `@com.whatsapp`).
+      * Paket Android terpasang (`@com.example.targetapp`, `@com.whatsapp`).
       * Tool / Skill khusus (`@reverse-engineering`, `@rea_dispatch`).
   - Test suite: `tests/java/com/aissistant/app/ComposerAndMentionTest.java`.
 - **Exit Proof**: Mengetik `@` menampilkan popup autocomplete; chip model menampilkan model aktif dan memicu dialog ganti model cepat.

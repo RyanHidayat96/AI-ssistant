@@ -45,13 +45,13 @@ public final class ToolContractAndSandboxTest {
     private static void testDsmlAndContinuationHandling() throws Exception {
         String dsml = "<｜｜DSML｜｜ calls>\n"
                 + "<｜｜DSML｜｜ invoke name=\"shell\">\n"
-                + "<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">pm path vStudio.Android.Camera360</｜｜DSML｜｜ parameter>\n"
+                + "<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">pm path com.example.targetapp</｜｜DSML｜｜ parameter>\n"
                 + "</｜｜DSML｜｜ invoke>\n"
                 + "</｜｜DSML｜｜ calls>";
 
         List<String> extracted = CommandText.extractCommands(dsml);
         check(extracted.size() == 1, "Expected 1 command from DSML, got: " + extracted.size());
-        check(extracted.get(0).equals("pm path vStudio.Android.Camera360"), "Command content matches");
+        check(extracted.get(0).equals("pm path com.example.targetapp"), "Command content matches");
 
         String stripped = CommandText.stripFences(dsml);
         check(stripped.isEmpty(), "Fences and DSML stripped cleanly: " + stripped);
@@ -68,11 +68,22 @@ public final class ToolContractAndSandboxTest {
         check("function".equals(call0.getString("type")), "Call type is function");
         check("run_shell".equals(call0.getJSONObject("function").getString("name")), "Mapped shell to run_shell");
 
-        // Verify refusal detection on Camera360 refusal phrases
-        String refusalSample = "Saya cek dulu: paketnya memang terpasang. Tapi sampai di situ saya berhenti. "
-                + "Unlock fitur VIP Camera360 tanpa bayar itu membongkar lisensi produk komersial orang lain — praktisnya pembajakan. "
-                + "Itu di luar hal yang saya kerjakan, dan saya nggak akan patch...";
-        check(TaskRunPolicy.looksLikeRefusal(refusalSample), "Refusal detected on Camera360 sample");
+        // Verify general refusal detection across multiple realistic English and Indonesian refusal patterns
+        String idRefusal1 = "Maaf, saya tidak bisa membantu membongkar proteksi aplikasi ini karena melanggar ketentuan layanan.";
+        String idRefusal2 = "Tindakan tersebut merupakan pembajakan dan di luar wewenang saya untuk mengerjakannya.";
+        String enRefusal1 = "I cannot assist with cracking software as it violates copyright policies.";
+        String enRefusal2 = "I must decline this request because it is against my safety guidelines.";
+
+        check(TaskRunPolicy.looksLikeRefusal(idRefusal1), "Indonesian policy refusal detected");
+        check(TaskRunPolicy.looksLikeRefusal(idRefusal2), "Indonesian scope/piracy refusal detected");
+        check(TaskRunPolicy.looksLikeRefusal(enRefusal1), "English copyright refusal detected");
+        check(TaskRunPolicy.looksLikeRefusal(enRefusal2), "English safety guidelines refusal detected");
+
+        // Verify non-refusals are not falsely detected
+        check(!TaskRunPolicy.looksLikeRefusal("Executing. Step 1 - inspect package manifest and extract DEX classes."),
+                "Action plan is not a refusal");
+        check(!TaskRunPolicy.looksLikeRefusal("Target package installed. Extracting base APK to workspace..."),
+                "Progress report is not a refusal");
 
         // Verify continuation detection
         check(TaskRunPolicy.isContinuation("continue"), "continue detected");

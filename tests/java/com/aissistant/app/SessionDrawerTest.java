@@ -41,17 +41,17 @@ public final class SessionDrawerTest {
         JSONObject raw = new JSONObject();
         try {
             raw.put("id", "sess_101");
-            raw.put("title", "Reverse APK Camera360");
+            raw.put("title", "Reverse Application Package");
             raw.put("updated", 1700000000L);
             JSONArray bubbles = new JSONArray();
-            bubbles.put(new JSONObject().put("role", "user").put("text", "crack app"));
+            bubbles.put(new JSONObject().put("role", "user").put("text", "audit app"));
             bubbles.put(new JSONObject().put("role", "assistant").put("text", "Analyzing DEX classes..."));
             raw.put("bubbles", bubbles);
         } catch (Exception ignored) { }
 
         SessionItem item = SessionItem.fromJson(raw, "sess_101");
         check("sess_101".equals(item.id()), "Session ID restored");
-        check("Reverse APK Camera360".equals(item.title()), "Title restored");
+        check("Reverse Application Package".equals(item.title()), "Title restored");
         check(item.isActive(), "Active state matches current ID");
         check(item.bubbleCount() == 2, "Bubble count is 2");
         check(item.previewSnippet().contains("Analyzing DEX classes"), "Preview snippet extracted from last bubble");
@@ -93,18 +93,18 @@ public final class SessionDrawerTest {
     }
 
     private static void testSessionSearchFiltering() {
-        SessionItem s1 = new SessionItem("s1", "Camera360 Mod", 1000L, "", "patching smali", 2, false);
-        SessionItem s2 = new SessionItem("s2", "WhatsApp Audio", 2000L, "", "opus decoder", 4, false);
+        SessionItem s1 = new SessionItem("s1", "Target Security Audit", 1000L, "", "patching smali", 2, false);
+        SessionItem s2 = new SessionItem("s2", "Network Stream Inspection", 2000L, "", "packet dissection", 4, false);
         SessionItem s3 = new SessionItem("s3", "KernelSU Setup", 3000L, "", "module installation", 1, false);
 
         List<SessionItem> all = Arrays.asList(s1, s2, s3);
 
-        List<SessionItem> filtered1 = SessionTimeGrouper.filterSessions(all, "camera");
-        check(filtered1.size() == 1, "Expected 1 match for 'camera', got: " + filtered1.size());
+        List<SessionItem> filtered1 = SessionTimeGrouper.filterSessions(all, "security");
+        check(filtered1.size() == 1, "Expected 1 match for 'security', got: " + filtered1.size());
         check("s1".equals(filtered1.get(0).id()), "s1 matched title");
 
-        List<SessionItem> filtered2 = SessionTimeGrouper.filterSessions(all, "opus");
-        check(filtered2.size() == 1, "Expected 1 match for 'opus', got: " + filtered2.size());
+        List<SessionItem> filtered2 = SessionTimeGrouper.filterSessions(all, "packet");
+        check(filtered2.size() == 1, "Expected 1 match for 'packet', got: " + filtered2.size());
         check("s2".equals(filtered2.get(0).id()), "s2 matched preview snippet");
 
         List<SessionItem> emptyFilter = SessionTimeGrouper.filterSessions(all, "");

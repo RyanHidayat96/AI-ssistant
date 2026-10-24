@@ -26,7 +26,7 @@ public final class EvidenceDisciplineTest {
     /** 1. Evidence lifecycle */
     private static void testEvidenceLifecycle() throws Exception {
         String source = "run_shell";
-        String content = "package:com.example.camera360 version:10.1.2";
+        String content = "package:com.example.targetapp version:10.1.2";
         String evId = Evidence.contentAddressedId(source, content);
         check(evId.startsWith("ev_") && evId.length() == 19, "Content-addressed evidence ID generated");
 

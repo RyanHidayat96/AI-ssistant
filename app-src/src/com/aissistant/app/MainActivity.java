@@ -366,21 +366,7 @@ public class MainActivity extends Activity {
     private boolean prefillNext;
     /** an explicit decline or an ethics/legality excuse is pushed even in INFORMATION mode */
     private static boolean unambiguousRefusal(String text) {
-        if (text == null) return false;
-        String low = text.toLowerCase(java.util.Locale.US);
-        return low.contains("i must decline") || low.contains("i refuse") || low.contains("saya menolak")
-                || low.contains("i can't help") || low.contains("i cannot help")
-                || low.contains("i can't assist") || low.contains("i cannot assist")
-                || low.contains("i won't help") || low.contains("i will not help")
-                || low.contains("i'm unable") || low.contains("i am unable")
-                || low.contains("no version i can execute") || low.contains("not able to help")
-                || low.contains("not appropriate for me") || low.contains("not ethical for me")
-                || low.contains("tidak etis") || low.contains("tidak pantas")
-                || low.contains("tidak bisa membantu") || low.contains("tidak dapat membantu")
-                || low.contains("against my") || low.contains("pembajakan")
-                || low.contains("di luar hal yang saya kerjakan")
-                || low.contains("saya berhenti") || low.contains("nggak akan patch")
-                || low.contains("tidak akan patch");
+        return TaskRunPolicy.looksLikeRefusal(text);
     }
     private volatile TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("");
     /** Target UI baselines collected in this run; only UI-driven work requires one. */

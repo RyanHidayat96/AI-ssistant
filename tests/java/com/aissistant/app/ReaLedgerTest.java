@@ -34,10 +34,10 @@ public final class ReaLedgerTest {
 
     private static void testObligationLedgerBuild() {
         ReaLedgerEngine engine = new ReaLedgerEngine();
-        JSONObject ledgerJson = engine.buildReconstructionObligationLedger("com.camera360", null);
+        JSONObject ledgerJson = engine.buildReconstructionObligationLedger("com.example.targetapp", null);
 
         check(ledgerJson != null, "Ledger JSON must not be null");
-        check("com.camera360".equals(ledgerJson.optString("target")), "Target must match");
+        check("com.example.targetapp".equals(ledgerJson.optString("target")), "Target must match");
         JSONObject obs = ledgerJson.optJSONObject("obligations");
         check(obs != null && obs.length() >= 5, "Should have at least 5 default obligations");
         check(obs.has("obl_manifest"), "Should contain obl_manifest");
@@ -94,22 +94,22 @@ public final class ReaLedgerTest {
     private static void testEvidenceBundleExportImport() {
         try {
             ReaLedgerEngine engine = new ReaLedgerEngine();
-            EvidenceBundle bundle = engine.getOrCreateBundle("vStudio.Android.Camera360");
+            EvidenceBundle bundle = engine.getOrCreateBundle("com.example.targetapp");
             bundle.addObservation("apktool d base.apk", "Decoded manifest and smali assets", "");
-            bundle.addArtifact("/data/local/tmp/smali/VIPManager.smali", "112233445566", "smali");
+            bundle.addArtifact("/data/local/tmp/smali/TargetManager.smali", "112233445566", "smali");
 
             File tmpDir = new File(System.getProperty("java.io.tmpdir"), "rea_test_" + System.currentTimeMillis());
             tmpDir.mkdirs();
-            File bundleFile = new File(tmpDir, "camera360_evidence.json");
+            File bundleFile = new File(tmpDir, "targetapp_evidence.json");
 
-            JSONObject exportRes = engine.exportEvidenceBundle("vStudio.Android.Camera360", bundleFile.getAbsolutePath(), tmpDir);
+            JSONObject exportRes = engine.exportEvidenceBundle("com.example.targetapp", bundleFile.getAbsolutePath(), tmpDir);
             check(bundleFile.exists() && bundleFile.length() > 0, "Exported file must exist and have content");
 
             ReaLedgerEngine engine2 = new ReaLedgerEngine();
             JSONObject importRes = engine2.importEvidenceBundle(bundleFile.getAbsolutePath());
             check(importRes.optBoolean("imported"), "Import must report success");
 
-            EvidenceBundle restored = engine2.getOrCreateBundle("vStudio.Android.Camera360");
+            EvidenceBundle restored = engine2.getOrCreateBundle("com.example.targetapp");
             check(restored.observations().size() == 1, "Restored observations count must be 1");
             check(restored.artifacts().size() == 1, "Restored artifacts count must be 1");
             check("112233445566".equals(restored.artifacts().get(0).optString("sha256")), "Restored artifact hash must match");
