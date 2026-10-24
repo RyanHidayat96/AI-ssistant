@@ -121,7 +121,12 @@ Say "   root    : $Root"
 Say "   java    : $Java"
 Say "   sdk     : $Sdk"
 Say "   version : v$Version"
-New-Item -ItemType Directory -Force -Path $Release | Out-Null
+try {
+  New-Item -ItemType Directory -Force -Path $Release -ErrorAction Stop | Out-Null
+} catch {
+  # Select-OutputApkPath will use its writable temp fallback during signing.
+  Say "      release folder unavailable; build will use fallback APK output" "Yellow"
+}
 
 if (-not $NoClean -and (Test-Path $Build)) {
   Get-ChildItem -Force $Build | ForEach-Object {

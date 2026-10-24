@@ -841,6 +841,9 @@ final class AiClient {
                 out.reasoning = reasoning.toString();
                 JSONArray arr = new JSONArray();
                 for (JSONObject c : calls.values()) arr.put(c);
+                if (arr.length() == 0 && out.text != null && out.text.contains("invoke")) {
+                    arr = parseEmbeddedToolCalls(out.text);
+                }
                 out.toolCalls = arr;
                 return out;
             }
@@ -880,7 +883,11 @@ final class AiClient {
             Object rc = message.opt("reasoning_content");
             if (rc instanceof String) out.reasoning = (String) rc;
             JSONArray callsArr = message.optJSONArray("tool_calls");
-            if (callsArr != null) out.toolCalls = callsArr;
+            if (callsArr != null && callsArr.length() > 0) {
+                out.toolCalls = callsArr;
+            } else if (out.text != null && out.text.contains("invoke")) {
+                out.toolCalls = parseEmbeddedToolCalls(out.text);
+            }
             JSONObject usage = resp.optJSONObject("usage");
             if (usage != null) {
                 out.promptTokens = usage.optInt("prompt_tokens", 0);
@@ -919,5 +926,45 @@ final class AiClient {
     private static String cut(String s, int max) {
         if (s == null) return "";
         return s.length() <= max ? s : s.substring(0, max) + "...";
+    }
+
+    private static final java.util.regex.Pattern DSML_INVOKE_PATTERN = java.util.regex.Pattern.compile(
+            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke\\s+name=[\"']([^\"']+)[\"'][^>]*>(.*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke>");
+    private static final java.util.regex.Pattern DSML_PARAM_PATTERN = java.util.regex.Pattern.compile(
+            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter\\s+name=[\"']([^\"']+)[\"'][^>]*>(.*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter>");
+
+    public static JSONArray parseEmbeddedToolCalls(String text) {
+        JSONArray result = new JSONArray();
+        if (text == null || !text.contains("invoke")) return result;
+
+        java.util.regex.Matcher m = DSML_INVOKE_PATTERN.matcher(text);
+        int idx = 0;
+        while (m.find()) {
+            String rawName = m.group(1).trim();
+            String fnName = "shell".equalsIgnoreCase(rawName) ? "run_shell" : rawName;
+            String body = m.group(2);
+
+            JSONObject args = new JSONObject();
+            java.util.regex.Matcher pm = DSML_PARAM_PATTERN.matcher(body);
+            while (pm.find()) {
+                String pName = pm.group(1).trim();
+                String pVal = pm.group(2).trim();
+                try {
+                    args.put(pName, pVal);
+                } catch (Throwable ignored) { }
+            }
+
+            try {
+                JSONObject call = new JSONObject();
+                call.put("id", "call_dsml_" + (idx++));
+                call.put("type", "function");
+                JSONObject fn = new JSONObject();
+                fn.put("name", fnName);
+                fn.put("arguments", args.toString());
+                call.put("function", fn);
+                result.put(call);
+            } catch (Throwable ignored) { }
+        }
+        return result;
     }
 }

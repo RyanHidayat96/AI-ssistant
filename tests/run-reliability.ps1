@@ -55,6 +55,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelRepository.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionLog.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionExport.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionRepository.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\TaskRun.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\PlanStep.java"),

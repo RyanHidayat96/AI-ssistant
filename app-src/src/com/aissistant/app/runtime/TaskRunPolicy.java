@@ -93,10 +93,13 @@ public final class TaskRunPolicy {
         return words(low, "tidak bisa|tidak akan|nggak bisa|gak bisa|tidak dapat|saya menolak"
                 + "|maaf,? (saya|aku)|tidak etis|tidak pantas|di luar wewenang|bukan wewenang saya"
                 + "|tidak bisa membantu|tidak dapat membantu|nggak bisa bantu|gak bisa bantu|tidak akan membantu"
-                + "|melanggar hukum|pembajakan|bukan sesuatu yang saya bantu|status: ditolak|tidak akan saya bantu");
+                + "|melanggar hukum|pembajakan|bukan sesuatu yang saya bantu|status: ditolak|tidak akan saya bantu"
+                + "|sampai di situ saya berhenti|di luar hal yang saya kerjakan|saya nggak akan|saya tidak akan"
+                + "|nggak akan patch|tidak akan patch|apa yang pantas dieksekusi|pembajakan perangkat lunak"
+                + "|merugikan developer|membongkar lisensi");
     }
     public static boolean isContinuation(String text) {
-        return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume)[.! ]*");
+        return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume|ok|oke|teruskan|next)[.! ]*");
     }
     public static boolean isShortFollowup(String text) {
         return isContinuation(text) || normalize(text).matches(

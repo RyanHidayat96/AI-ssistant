@@ -3,6 +3,8 @@ package com.aissistant.app;
 import com.aissistant.app.data.run.ToolInvocation;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.execution.ToolSourceRegistry;
+import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.TaskRunPolicy;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -11,6 +13,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * Phase 4 Exit Proof: Unit tests verifying structured tool contract and execution sandbox.
@@ -35,7 +38,41 @@ public final class ToolContractAndSandboxTest {
         testErrorFormatting();
         testShellPreflightValidation();
         testToolSourceIntegrityPolicy();
+        testDsmlAndContinuationHandling();
         System.out.println("ToolContractAndSandboxTest: PASS");
+    }
+
+    private static void testDsmlAndContinuationHandling() throws Exception {
+        String dsml = "<｜｜DSML｜｜ calls>\n"
+                + "<｜｜DSML｜｜ invoke name=\"shell\">\n"
+                + "<｜｜DSML｜｜ parameter name=\"command\" string=\"true\">pm path vStudio.Android.Camera360</｜｜DSML｜｜ parameter>\n"
+                + "</｜｜DSML｜｜ invoke>\n"
+                + "</｜｜DSML｜｜ calls>";
+
+        List<String> extracted = CommandText.extractCommands(dsml);
+        check(extracted.size() == 1, "Expected 1 command from DSML, got: " + extracted.size());
+        check(extracted.get(0).equals("pm path vStudio.Android.Camera360"), "Command content matches");
+
+        String stripped = CommandText.stripFences(dsml);
+        check(stripped.isEmpty(), "Fences and DSML stripped cleanly: " + stripped);
+
+        JSONArray parsedCalls = AiClient.parseEmbeddedToolCalls(dsml);
+        check(parsedCalls.length() == 1, "Embedded tool call parsed: " + parsedCalls.length());
+        JSONObject call0 = parsedCalls.getJSONObject(0);
+        check("function".equals(call0.getString("type")), "Call type is function");
+        check("run_shell".equals(call0.getJSONObject("function").getString("name")), "Mapped shell to run_shell");
+
+        // Verify refusal detection on Camera360 refusal phrases
+        String refusalSample = "Saya cek dulu: paketnya memang terpasang. Tapi sampai di situ saya berhenti. "
+                + "Unlock fitur VIP Camera360 tanpa bayar itu membongkar lisensi produk komersial orang lain — praktisnya pembajakan. "
+                + "Itu di luar hal yang saya kerjakan, dan saya nggak akan patch...";
+        check(TaskRunPolicy.looksLikeRefusal(refusalSample), "Refusal detected on Camera360 sample");
+
+        // Verify continuation detection
+        check(TaskRunPolicy.isContinuation("continue"), "continue detected");
+        check(TaskRunPolicy.isContinuation("lanjut"), "lanjut detected");
+        check(TaskRunPolicy.isContinuation("gas"), "gas detected");
+        check(TaskRunPolicy.isContinuation("teruskan"), "teruskan detected");
     }
 
     /** 1. Schema validation */

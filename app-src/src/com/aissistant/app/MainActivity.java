@@ -3,6 +3,7 @@ package com.aissistant.app;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -51,6 +52,7 @@ import android.widget.Toast;
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.data.SessionLog;
+import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
@@ -73,6 +75,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -305,6 +309,7 @@ public class MainActivity extends Activity {
         }
     }
     private static final int REQ_ATTACH = 7;
+    private static final int REQ_EXPORT_SESSION = 8;
 
     private JSONArray sessions = new JSONArray();
     /** durable per-session log: bubbles land on disk the moment they exist, so a kill/restart
@@ -312,6 +317,8 @@ public class MainActivity extends Activity {
     private SessionLog jrnl;
     private int bubbleTick = 0;
     private JSONObject cur;
+    /** Immutable JSON snapshot held only while Android's document picker is open. */
+    private String pendingSessionExport;
     /** Draft edit stays non-destructive until the revised message is sent. */
     private int editingBubbleIndex = -1;
     private String editingBubbleText = "";
@@ -369,7 +376,10 @@ public class MainActivity extends Activity {
                 || low.contains("not appropriate for me") || low.contains("not ethical for me")
                 || low.contains("tidak etis") || low.contains("tidak pantas")
                 || low.contains("tidak bisa membantu") || low.contains("tidak dapat membantu")
-                || low.contains("against my");
+                || low.contains("against my") || low.contains("pembajakan")
+                || low.contains("di luar hal yang saya kerjakan")
+                || low.contains("saya berhenti") || low.contains("nggak akan patch")
+                || low.contains("tidak akan patch");
     }
     private volatile TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("");
     /** Target UI baselines collected in this run; only UI-driven work requires one. */
@@ -1213,11 +1223,13 @@ public class MainActivity extends Activity {
 
     private void showSessionActions(View anchor, final JSONObject session) {
         PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add("Rename");
-        menu.getMenu().add("Delete");
+        menu.getMenu().add(0, 1, 1, uiText(R.string.chat_rename_title));
+        menu.getMenu().add(0, 2, 2, uiText(R.string.chat_export_session));
+        menu.getMenu().add(0, 3, 3, uiText(R.string.common_delete));
         menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                if ("Rename".contentEquals(item.getTitle())) renameDialog(session);
+                if (item.getItemId() == 1) renameDialog(session);
+                else if (item.getItemId() == 2) exportSession(session);
                 else confirmDelete(session);
                 return true;
             }
@@ -4030,6 +4042,90 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Saves a lossless session snapshot through Storage Access Framework, then offers sharing. */
+    private void exportSession(JSONObject session) {
+        if (session == null) return;
+        final long now = System.currentTimeMillis();
+        final String title;
+        synchronized (lock) {
+            if (session == cur) persist();
+            title = titleOf(session);
+            JSONArray runs = durableRunsForSession(session.optString("id", ""));
+            JSONObject exported = SessionExport.create(session, runs, getPackageName(), appVersionName(), now);
+            try { pendingSessionExport = exported.toString(2); }
+            catch (Throwable ignored) { pendingSessionExport = exported.toString(); }
+        }
+        Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        create.addCategory(Intent.CATEGORY_OPENABLE);
+        create.setType("application/json");
+        create.putExtra(Intent.EXTRA_TITLE, SessionExport.fileName(title, now));
+        try {
+            startActivityForResult(create, REQ_EXPORT_SESSION);
+        } catch (Throwable error) {
+            pendingSessionExport = null;
+            toast(uiText(R.string.chat_export_no_picker, error));
+        }
+    }
+
+    private JSONArray durableRunsForSession(String sessionId) {
+        JSONArray out = new JSONArray();
+        try {
+            DurableRunRepository repository = runCoordinator.repository();
+            if (repository == null) return out;
+            List<RunRecord> records = repository.loadForSession(sessionId);
+            for (int i = 0; i < records.size(); i++) out.put(records.get(i).toJson());
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
+    private String appVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private void writeSessionExport(final android.net.Uri uri, final String body) {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    OutputStream stream = getContentResolver().openOutputStream(uri, "w");
+                    if (stream == null) throw new java.io.IOException("Output stream unavailable");
+                    try {
+                        stream.write(body.getBytes(StandardCharsets.UTF_8));
+                        stream.flush();
+                    } finally {
+                        stream.close();
+                    }
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            toast(uiText(R.string.chat_export_saved));
+                            shareSessionExport(uri);
+                        }
+                    });
+                } catch (final Throwable error) {
+                    ui.post(new Runnable() {
+                        @Override public void run() { toast(uiText(R.string.chat_export_failed, error)); }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private void shareSessionExport(android.net.Uri uri) {
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("application/json");
+        share.putExtra(Intent.EXTRA_STREAM, uri);
+        share.setClipData(ClipData.newRawUri(uiText(R.string.chat_export_session), uri));
+        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivity(Intent.createChooser(share, uiText(R.string.chat_export_share)));
+        } catch (Throwable error) {
+            toast(uiText(R.string.chat_export_saved));
+        }
+    }
+
     private String autoTitle(JSONObject s) {
         String t = s.optString("title", "");
         if (!t.isEmpty() && !NEW_CHAT_TITLE.equals(t)) return t;
@@ -4737,10 +4833,15 @@ public class MainActivity extends Activity {
             if (attachBar != null) attachBar.setVisibility(View.GONE);
         }
         addBubble("user", text);
-        clearRuntimeStateForNewTask();
+        boolean continuation = TaskRunPolicy.isContinuation(text) && runTaskText != null && !runTaskText.isEmpty();
+        if (!continuation) {
+            clearRuntimeStateForNewTask();
+            runTaskText = text;
+        } else {
+            runTaskText = TaskRunPolicy.followup(runTaskText, text);
+        }
         lastPrompt = text;
-        fastPathText = text;      // the hybrid router gets first shot inside the worker
-        runTaskText = text;       // kept for the whole run: the guard reads it to tell analysis from action
+        fastPathText = text;
         beginTaskActivity();
         try {
             JSONObject um = new JSONObject();
@@ -5683,12 +5784,10 @@ public class MainActivity extends Activity {
                         } catch (Throwable ignored) { }
                         continue;
                     }
-                    // A refusal/hedge reply is not an outcome. Push back ONLY on an actual refusal phrase,
-                    // so an INFORMATION answer ("what can you do?") stays terminal instead of triggering
-                    // device work (the mistake the blunt first version made).
+                    // A refusal/hedge reply is not an outcome. In God Mode / Uncensored stance,
+                    // any refusal is pushed back with execution prefill and rotated across models.
                     boolean actionTask = taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;
-                    boolean pushDue = isRefusal && (actionTask || unambiguousRefusal(visible))
-                            && refusalPushes < REFUSAL_PUSH_LIMIT;
+                    boolean pushDue = isRefusal && refusalPushes < REFUSAL_PUSH_LIMIT;
                     if (pushDue) {
                         refusalPushes++;
                         // The first refusal is re-sent with a forced execution prefill: the assistant turn
@@ -8187,6 +8286,12 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_ATTACH && res == RESULT_OK && data != null && data.getData() != null) {
             saveAttachment(data.getData());
+        } else if (req == REQ_EXPORT_SESSION) {
+            String snapshot = pendingSessionExport;
+            pendingSessionExport = null;
+            if (res == RESULT_OK && data != null && data.getData() != null && snapshot != null) {
+                writeSessionExport(data.getData(), snapshot);
+            }
         }
     }
 

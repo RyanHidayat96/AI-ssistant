@@ -113,6 +113,20 @@ public final class DurableRunRepository {
         return null;
     }
 
+    /** All retained records for one chat, oldest first, for portable session export. */
+    public synchronized List<RunRecord> loadForSession(String sessionId) {
+        List<RunRecord> records = new ArrayList<>();
+        if (sessionId == null || sessionId.trim().isEmpty()) return records;
+        File[] files = runsDir.listFiles((dir, name) -> name.endsWith(".json"));
+        if (files == null) return records;
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        for (File file : files) {
+            RunRecord record = readRecordFromFile(file);
+            if (record != null && sessionId.equals(record.run().sessionId())) records.add(record);
+        }
+        return records;
+    }
+
     /**
      * Migrates legacy session bubbles into a structured RunRecord.
      * Keeps original data intact and writes a rollback-safe RunRecord.

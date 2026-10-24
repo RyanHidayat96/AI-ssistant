@@ -15,6 +15,7 @@ import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.data.SessionRepository;
+import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionStore;
 import com.aissistant.app.data.run.*;
 import com.sun.net.httpserver.HttpExchange;
@@ -48,6 +49,7 @@ public final class AgentReliabilityTest {
         testAppLockHashing();
         testModelRepository();
         testSessionRepository();
+        testSessionExport();
         testToolValidation();
         testToolAcquisitionGuardClassifiers();
         testArtifactRoutePolicy();
@@ -207,6 +209,29 @@ public final class AgentReliabilityTest {
                 second.optString("id"), "New chat");
         check(deleted.sessions.length() == 1 && deleted.current != null,
                 "deleting current session selects the remaining session");
+    }
+
+    private static void testSessionExport() throws Exception {
+        JSONObject session = new JSONObject()
+                .put("id", "session-1")
+                .put("title", "Android debug")
+                .put("bubbles", new JSONArray()
+                        .put(new JSONObject().put("role", "user").put("text", "Fix this"))
+                        .put(new JSONObject().put("role", "tool").put("text", "$ logcat")));
+        JSONArray runs = new JSONArray().put(new JSONObject()
+                .put("task_run", new JSONObject().put("run_id", "run-1")));
+        JSONObject exported = SessionExport.create(session, runs, "com.aissistant.app", "1.0", 1000L);
+        session.getJSONArray("bubbles").getJSONObject(0).put("text", "mutated later");
+        check(SessionExport.FORMAT.equals(exported.optString("format"))
+                        && exported.optInt("bubble_count") == 2
+                        && exported.optInt("run_count") == 1,
+                "session export declares schema and includes complete transcript and runs");
+        check("Fix this".equals(exported.getJSONObject("session").getJSONArray("bubbles")
+                        .getJSONObject(0).optString("text"))
+                        && !exported.toString().contains("apiKey"),
+                "session export is an immutable snapshot without provider credentials");
+        check(SessionExport.fileName("Android debug!", 1000L).matches("ai-ssistant-Android_debug_-[0-9]{8}-[0-9]{6}\\.json"),
+                "session export file name is portable and deterministic");
     }
 
     private static final class FakeModelStore implements ModelStore, SessionStore {

@@ -151,6 +151,11 @@
     <string name="chat_delete_title">Hapus chat?</string>
     <string name="chat_chat_name">Nama chat</string>
     <string name="chat_rename_title">Ubah nama chat</string>
+    <string name="chat_export_session">Ekspor sesi</string>
+    <string name="chat_export_share">Bagikan ekspor sesi</string>
+    <string name="chat_export_saved">Ekspor sesi disimpan.</string>
+    <string name="chat_export_failed">Ekspor sesi gagal: %1$s</string>
+    <string name="chat_export_no_picker">Tidak ada pemilih lokasi simpan: %1$s</string>
     <string name="chat_clear_title">Bersihkan chat ini?</string>
     <string name="chat_clear_message">Pesan di chat ini akan dihapus.</string>
     <string name="review_auto_title">Setujui otomatis tindakan berisiko?</string>

@@ -8,21 +8,53 @@ import java.util.regex.Pattern;
 /** Pure parsing and compact presentation for shell commands shown in the transcript. */
 public final class CommandText {
     private static final Pattern FENCED_SHELL = Pattern.compile("```(?:sh|shell|bash)?\\s*\\n([\\s\\S]*?)```");
+    private static final Pattern DSML_SHELL = Pattern.compile(
+            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke[^>]*name=[\"'](?:shell|run_shell)[\"'][^>]*>\\s*"
+                    + "<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter[^>]*name=[\"']command[\"'][^>]*>([\\s\\S]*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter>\\s*"
+                    + "</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke>");
+    private static final Pattern XML_INVOKE_SHELL = Pattern.compile(
+            "(?s)<invoke[^>]*name=[\"'](?:shell|run_shell)[\"'][^>]*>\\s*"
+                    + "<parameter[^>]*name=[\"']command[\"'][^>]*>([\\s\\S]*?)</parameter>\\s*"
+                    + "</invoke>");
+    private static final Pattern ALL_DSML_BLOCKS = Pattern.compile(
+            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*calls>[\\s\\S]*?</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*calls>");
+    private static final Pattern ALL_INVOKE_BLOCKS = Pattern.compile(
+            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke[^>]*>[\\s\\S]*?</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke>");
+
     private static final Pattern RUNTIME_ASSIGNMENT = Pattern.compile(
             "(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)");
 
     private CommandText() { }
 
-    /** Extract executable shell blocks and legacy RUN lines, preserving their original order. */
+    /** Extract executable shell blocks, DSML/XML invocations, and legacy RUN lines, preserving order. */
     public static List<String> extractCommands(String text) {
         List<String> commands = new ArrayList<>();
         if (text == null) return commands;
+
+        // 1. Check standard markdown code fences
         Matcher matcher = FENCED_SHELL.matcher(text);
         while (matcher.find()) {
             String command = matcher.group(1).trim();
             if (!command.isEmpty()) commands.add(command);
         }
+
+        // 2. Check DeepSeek DSML tool calls (<｜｜DSML｜｜ invoke name="shell">...)
+        Matcher dsmlMatcher = DSML_SHELL.matcher(text);
+        while (dsmlMatcher.find()) {
+            String command = dsmlMatcher.group(1).trim();
+            if (!command.isEmpty() && !commands.contains(command)) commands.add(command);
+        }
+
+        // 3. Check generic XML invoke calls (<invoke name="shell">...)
+        Matcher xmlMatcher = XML_INVOKE_SHELL.matcher(text);
+        while (xmlMatcher.find()) {
+            String command = xmlMatcher.group(1).trim();
+            if (!command.isEmpty() && !commands.contains(command)) commands.add(command);
+        }
+
         if (!commands.isEmpty()) return commands;
+
+        // 4. Check legacy RUN: lines
         for (String line : text.split("\\n")) {
             String value = line.trim();
             if (!value.startsWith("RUN:")) continue;
@@ -32,10 +64,14 @@ public final class CommandText {
         return commands;
     }
 
-    /** Removes executable shell blocks from model prose before it becomes an assistant bubble. */
+    /** Removes executable shell blocks and DSML/XML tags from model prose before it becomes an assistant bubble. */
     public static String stripFences(String text) {
         if (text == null) return "";
-        return FENCED_SHELL.matcher(text).replaceAll("").trim();
+        String s = FENCED_SHELL.matcher(text).replaceAll("");
+        s = ALL_DSML_BLOCKS.matcher(s).replaceAll("");
+        s = DSML_SHELL.matcher(s).replaceAll("");
+        s = ALL_INVOKE_BLOCKS.matcher(s).replaceAll("");
+        return s.trim();
     }
 
     /** Runtime/bootstrap setup is execution plumbing; transcript cards show the action. */

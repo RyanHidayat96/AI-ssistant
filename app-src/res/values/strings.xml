@@ -151,6 +151,11 @@
     <string name="chat_delete_title">Delete chat?</string>
     <string name="chat_chat_name">Chat name</string>
     <string name="chat_rename_title">Rename chat</string>
+    <string name="chat_export_session">Export session</string>
+    <string name="chat_export_share">Share session export</string>
+    <string name="chat_export_saved">Session export saved.</string>
+    <string name="chat_export_failed">Session export failed: %1$s</string>
+    <string name="chat_export_no_picker">No document picker: %1$s</string>
     <string name="chat_clear_title">Clear this chat?</string>
     <string name="chat_clear_message">Messages in this chat will be removed.</string>
     <string name="review_auto_title">Auto-approve risky actions?</string>
