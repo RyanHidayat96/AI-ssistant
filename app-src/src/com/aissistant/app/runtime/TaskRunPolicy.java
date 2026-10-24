@@ -276,6 +276,7 @@ public final class TaskRunPolicy {
         return low.startsWith("[tool error")
                 || low.startsWith("error:") || low.contains("permission denied")
                 || low.contains("command not found") || low.contains("not running visible")
+                || low.matches("(?s).*\\b(?:act_app|scroll_app)\\b.*\\bok=false\\b.*")
                 || Pattern.compile("(?m)^\\[exit [1-9][0-9]*\\]$").matcher(low).find();
     }
 

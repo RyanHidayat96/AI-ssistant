@@ -34,6 +34,7 @@ public final class UntrustedDataBoundary {
     private static final Pattern COOKIE_SECRET = Pattern.compile(
             "(?i)(\\b(?:set-cookie|cookie)\\s*:\\s*)([^\\r\\n]+)");
     private static final Pattern OPENAI_SECRET = Pattern.compile("\\bsk-[A-Za-z0-9_-]{8,}\\b");
+    private static final Pattern STRIPE_SECRET = Pattern.compile("\\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}\\b");
     private static final Pattern JWT_SECRET = Pattern.compile("\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b");
 
     private UntrustedDataBoundary() { }
@@ -74,6 +75,7 @@ public final class UntrustedDataBoundary {
         redacted = AUTH_HEADER_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
         redacted = COOKIE_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
         redacted = OPENAI_SECRET.matcher(redacted).replaceAll("[REDACTED]");
+        redacted = STRIPE_SECRET.matcher(redacted).replaceAll("[REDACTED]");
         return JWT_SECRET.matcher(redacted).replaceAll("[REDACTED]");
     }
 

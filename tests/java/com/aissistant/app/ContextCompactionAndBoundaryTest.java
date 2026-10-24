@@ -120,10 +120,11 @@ public final class ContextCompactionAndBoundaryTest {
                 + "api_key=" + token + "\n"
                 + "https://example.test/?access_token=" + token + "\n"
                 + "Cookie: sid=" + token + "\n"
-                + jwt;
+                + jwt + "\n"
+                + "stripe key sk_live" + "_abcdefghijklmnopqrstuvwxyz012345";
         String redacted = UntrustedDataBoundary.redactSensitiveData(raw);
         check(UntrustedDataBoundary.containsSensitiveData(raw), "Credential-like values detected");
-        check(!redacted.contains(token) && !redacted.contains(jwt), "Credential values removed");
+        check(!redacted.contains(token) && !redacted.contains(jwt) && !redacted.contains("sk_live_"), "Credential values removed");
         check(redacted.contains("[REDACTED]"), "Redaction marker retained");
         String wrapped = UntrustedDataBoundary.wrap("run_shell", raw, 5000);
         check(!wrapped.contains(token) && !wrapped.contains(jwt), "Boundary never exposes credentials");

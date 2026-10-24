@@ -5689,6 +5689,8 @@ public class MainActivity extends Activity {
                         String cmd = toolCallAction(call);
                         String toolName = "tool";
                         String lifecycleAction = cmd;
+                        String idempKey = "";
+                        boolean skippedIdempotent = false;
                         if (i >= plannedCalls.size()) {
                             result = "[deferred: tool batch budget of " + taskSteps.maxToolBatch() + " calls reached for this turn.]";
                         } else if (aborted || stop || loopBroken || reportOnly) {
@@ -5709,9 +5711,11 @@ public class MainActivity extends Activity {
                                 JSONObject args = val.arguments;
                                 cmd = "run_shell".equals(toolName) ? args.optString("command", "") : toolName + " " + args;
                                 lifecycleAction = lifecycleAction(toolName, args, cmd);
-                                String idempKey = "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0);
-                                if (runCoordinator.hasExecutedIdempotentTool(idempKey)) {
-                                    result = "[idempotent action already executed and verified in this run; using verified state]";
+                                idempKey = toolIdempotencyKey(toolName, cmd, args);
+                                if (!idempKey.isEmpty() && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
+                                    skippedIdempotent = true;
+                                    result = "[RUNTIME NOT_EXECUTED: IDEMPOTENT_ACTION_ALREADY_VERIFIED. "
+                                            + "This exact effect already completed in this run; observe current target state before deciding another action.]";
                                 } else if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
                                         && ++evidenceCallsThisTurn > 4) {
                                     loopBroken = true;
@@ -5724,7 +5728,7 @@ public class MainActivity extends Activity {
                                         if (durabilityStop.isEmpty()) {
                                             String effectClass = AgentTools.effectClass(toolName, lifecycleAction);
                                             runCoordinator.recordToolAttempt(new ToolInvocation(callId, toolName, effectClass,
-                                                    "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0),
+                                                    idempKey,
                                                     UntrustedDataBoundary.redactSensitiveData(cmd), "",
                                                     ToolInvocation.STATE_UNVERIFIED, toolStartedAtMs, 0L));
                                             result = dispatchTool(toolName, args);
@@ -5746,11 +5750,15 @@ public class MainActivity extends Activity {
                         }
                         result = recordTaskStep(taskSteps, toolName, lifecycleAction, result);
                         String effectClass = AgentTools.effectClass(toolName, lifecycleAction);
-                        String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED : ToolInvocation.STATE_VERIFIED;
-                        runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
-                                "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0),
-                                UntrustedDataBoundary.redactSensitiveData(cmd), result, verState,
-                                toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs)));
+                        String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED
+                                : TaskRunPolicy.wasNotExecuted(result) ? ToolInvocation.STATE_UNVERIFIED
+                                : ToolInvocation.STATE_VERIFIED;
+                        if (!skippedIdempotent) {
+                            runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
+                                    idempKey,
+                                    UntrustedDataBoundary.redactSensitiveData(cmd), result, verState,
+                                    toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs)));
+                        }
                         try {
                             JSONObject tm = new JSONObject();
                             tm.put("role", "tool");
@@ -6239,7 +6247,10 @@ public class MainActivity extends Activity {
         // Accessibility actions already target another app's node tree and AgentWindowFilter
         // removes this app from diagnostics. Ordinary shell work must never disturb the user's
         // panel. Only global coordinate input or visual capture gets a short exclusive phase.
-        if (rawInput && rawInputWouldHitSelf(cmd)) {
+        if (rawInput && AgentA11y.hasActionableSnapshot()) {
+            raw = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_ACTION_REQUIRED. A fresh target node tree is available. "
+                    + "Use act_app or scroll_app instead of global input; this preserves target state and keeps the AI-ssistant overlay excluded.]";
+        } else if (rawInput && rawInputWouldHitSelf(cmd)) {
             raw = "[RAW INPUT REFUSED: AI-ssistant is the current foreground window. "
                     + "Relaunch or observe the target app first, and use act_app set_text for text entry when an editable node exists.]";
         } else {
@@ -6442,6 +6453,19 @@ public class MainActivity extends Activity {
                 + "target-app task and Accessibility is ready. Shell focus/accessibility probes do not expose "
                 + "actionable target nodes. Call observe_app with the target package (it launches and waits if "
                 + "needed), then use returned node IDs with act_app or scroll_app. Do not repeat a shell UI probe.]";
+    }
+
+    /** State-changing UI tools are only repeatable within the exact observed node snapshot. */
+    private static String toolIdempotencyKey(String toolName, String command, JSONObject args) {
+        String base = command == null ? "" : command;
+        if ("act_app".equals(toolName) || "scroll_app".equals(toolName)) {
+            String pkg = args == null ? "" : args.optString("package", "");
+            String snapshot = AgentA11y.activeSnapshotToken(pkg);
+            // No target tree means the action cannot safely use a snapshot-derived duplicate key.
+            if (snapshot.isEmpty()) return "";
+            base += "|snapshot=" + snapshot;
+        }
+        return AgentTools.idempotencyKey(toolName, base);
     }
 
     /** Staging a named target artifact is source investigation, even before a decoder is invoked. */

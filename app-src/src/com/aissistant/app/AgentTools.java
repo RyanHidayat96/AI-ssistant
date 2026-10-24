@@ -296,6 +296,9 @@ final class AgentTools {
     }
 
     public static String idempotencyKey(String toolName, String action) {
+        // An observation is a snapshot, not an idempotent effect. Replaying the same
+        // observe_app arguments must see the post-action window, never a prior tree.
+        if ("observe_app".equals(toolName)) return "";
         String act = action == null ? "" : action.trim();
         return "idemp_" + (toolName == null ? "tool" : toolName) + "_" + Integer.toHexString(act.hashCode());
     }

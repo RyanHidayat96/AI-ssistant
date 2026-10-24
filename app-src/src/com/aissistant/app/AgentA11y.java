@@ -32,6 +32,7 @@ public class AgentA11y extends AccessibilityService {
     private static final long RECOVERY_WAIT_MS = 3000L;
     private static final long RECOVERY_PAUSE_MS = 120L;
     private static long lastToken;
+    private static String lastPackage = "";
     private static HashMap<String, NodeRef> lastNodes = new HashMap<String, NodeRef>();
 
     static volatile AgentA11y live;
@@ -42,6 +43,7 @@ public class AgentA11y extends AccessibilityService {
             live = this;
             connectedOnce = true;
             lastToken = 0L;
+            lastPackage = "";
             lastNodes = new HashMap<String, NodeRef>();
             LOCK.notifyAll();
         }
@@ -111,6 +113,7 @@ public class AgentA11y extends AccessibilityService {
                     target = waitForTarget(s, packageName, OBSERVE_LAUNCH_WAIT_MS);
                 }
                 if (target == null) {
+                    clearSnapshot(packageName);
                     return "[target app Accessibility window not visible: "
                             + (empty(packageName) ? "foreground app" : packageName)
                             + ". Launch/wait was attempted but no target application window appeared within "
@@ -134,6 +137,7 @@ public class AgentA11y extends AccessibilityService {
             }
             synchronized (LOCK) {
                 lastToken = token;
+                lastPackage = target.packageName;
                 lastNodes = refs;
             }
             return b.toString();
@@ -210,8 +214,12 @@ public class AgentA11y extends AccessibilityService {
                 return "[act_app error: unsupported action " + act
                         + ". Use click, long_click, focus, set_text, scroll_forward, scroll_backward.]";
             }
+            String detail = describe(node, ref.path);
+            // Any successful node action can change hierarchy/focus. Never let a later tool call
+            // reuse this node map; it must observe a current target snapshot first.
+            if (ok) clearSnapshot(ref.packageName);
             return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
-                    + " action=" + act + " ok=" + ok + "\n" + describe(node, ref.path);
+                    + " action=" + act + " ok=" + ok + "\n" + detail;
         } catch (Throwable t) {
             return "act_app failed: " + t;
         }
@@ -297,6 +305,7 @@ public class AgentA11y extends AccessibilityService {
                 if (!pause(Math.min((long) interval, afterActionRemaining))) { stopped = "interrupted"; break; }
             }
             long elapsed = android.os.SystemClock.elapsedRealtime() - started;
+            if (steps > 0) clearSnapshot(ref.packageName);
             return "scroll_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
                     + " direction=" + way + " elapsed_ms=" + elapsed + " steps=" + steps + " stopped=" + stopped
                     + "\nAI-ssistant overlay excluded.";
@@ -324,6 +333,7 @@ public class AgentA11y extends AccessibilityService {
             refs.put("n0", new NodeRef(target.packageName, path, byPath(target.root, path)));
             synchronized (LOCK) {
                 lastToken = token;
+                lastPackage = target.packageName;
                 lastNodes = refs;
             }
             return "[RAW SCROLL NOT EXECUTED: target package " + target.packageName
@@ -361,6 +371,7 @@ public class AgentA11y extends AccessibilityService {
             if (live != service) return; // Never let a stale instance clear a newly rebound one.
             live = null;
             lastToken = 0L;
+            lastPackage = "";
             lastNodes = new HashMap<String, NodeRef>();
             LOCK.notifyAll();
         }
@@ -371,6 +382,30 @@ public class AgentA11y extends AccessibilityService {
         return connectedOnce
                 ? "[accessibility service reconnecting; wait briefly and retry the same target-window action]"
                 : "[accessibility service not enabled]";
+    }
+
+    /** Token for the currently actionable tree. Empty means raw/canvas fallback may be considered. */
+    static String activeSnapshotToken(String packageName) {
+        synchronized (LOCK) {
+            if (lastToken <= 0L || lastNodes.isEmpty()) return "";
+            String wanted = packageName == null ? "" : packageName.trim();
+            if (!wanted.isEmpty() && !wanted.equals(lastPackage)) return "";
+            return String.valueOf(lastToken);
+        }
+    }
+
+    static boolean hasActionableSnapshot() {
+        return !activeSnapshotToken("").isEmpty();
+    }
+
+    private static void clearSnapshot(String packageName) {
+        synchronized (LOCK) {
+            String wanted = packageName == null ? "" : packageName.trim();
+            if (!wanted.isEmpty() && !wanted.equals(lastPackage)) return;
+            lastToken = 0L;
+            lastPackage = "";
+            lastNodes = new HashMap<String, NodeRef>();
+        }
     }
 
     private static boolean pause(long delayMs) {

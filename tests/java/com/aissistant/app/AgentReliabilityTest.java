@@ -592,6 +592,12 @@ public final class AgentReliabilityTest {
         check(main.contains("RAW INPUT REFUSED") && main.contains("rawInputWouldHitSelf")
                         && main.contains("mInputMethodTarget") && !main.contains("grep -m1 -E 'mCurrentFocus|mFocusedApp"),
                 "raw global input checks full focus/IME target state before execution");
+        check(main.contains("toolIdempotencyKey") && main.contains("ACCESSIBILITY_TARGET_ACTION_REQUIRED"),
+                "fresh Accessibility snapshots prevent stale action reuse and raw global input");
+        check(AgentTools.idempotencyKey("observe_app", "observe_app {package=com.example.target}").isEmpty(),
+                "target observations are never cached as idempotent effects");
+        check(TaskRunPolicy.failed("act_app token=1 package=com.example.target node=n0 action=click ok=false"),
+                "an Accessibility action rejected by its target is not verified or cached");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();
