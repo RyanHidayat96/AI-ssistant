@@ -2,7 +2,13 @@ package com.aissistant.app;
 
 import com.aissistant.app.data.run.Plan;
 import com.aissistant.app.data.run.PlanStep;
+import com.aissistant.app.data.run.DurableRunRepository;
+import com.aissistant.app.data.run.Evidence;
+import com.aissistant.app.data.run.RecoveryState;
+import com.aissistant.app.data.run.RunRecord;
 import com.aissistant.app.data.run.TaskRun;
+import com.aissistant.app.data.run.ToolInvocation;
+import com.aissistant.app.runtime.AgentRunCoordinator;
 import com.aissistant.app.runtime.PlanCardRenderer;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
@@ -23,6 +29,8 @@ public final class PlanEngineAndActivityUxTest {
         testPlanInvariantEnforcement();
         testTerminalRunZeroActiveSteps();
         testStepStatusTransitions();
+        testStructuredToolPlanUpdate();
+        testCoordinatorPersistsPlanEvidenceToolAndRecovery();
         testStepDescriptionWordBounding();
         testLiveProgressRendering();
         testFinalReportCardRendering();
@@ -106,6 +114,57 @@ public final class PlanEngineAndActivityUxTest {
 
         Plan p4 = p3.skipStep("s3", 4000L);
         check(PlanStep.STATUS_SKIPPED.equals(p4.steps().get(2).status()), "s3 transitioned to skipped");
+    }
+
+    /** Tool updates must preserve plan invariant and reject malformed execution state. */
+    private static void testStructuredToolPlanUpdate() throws Exception {
+        Plan initial = Plan.empty();
+        JSONArray raw = new JSONArray()
+                .put(new JSONObject().put("id", "inspect").put("text", "Inspect current target state")
+                        .put("status", "completed"))
+                .put(new JSONObject().put("id", "repair").put("text", "Apply smallest verified repair")
+                        .put("status", "in_progress"));
+        Plan updated = initial.applyToolUpdate(raw, 1000L);
+        check(updated.steps().size() == 2, "Tool plan stores all requested steps");
+        check("repair".equals(updated.activeStep().id()), "Tool plan stores active step");
+        check(updated.hasSingleActiveStepInvariant(), "Tool plan preserves one-active invariant");
+
+        JSONArray invalid = new JSONArray()
+                .put(new JSONObject().put("id", "first").put("text", "Inspect target window state")
+                        .put("status", "in_progress"))
+                .put(new JSONObject().put("id", "second").put("text", "Execute verified target action")
+                        .put("status", "in_progress"));
+        boolean rejected = false;
+        try { initial.applyToolUpdate(invalid, 1000L); }
+        catch (IllegalArgumentException expected) { rejected = true; }
+        check(rejected, "Tool plan rejects multiple active steps");
+    }
+
+    /** Coordinator persistence must receive all runtime facts created by a tool turn. */
+    private static void testCoordinatorPersistsPlanEvidenceToolAndRecovery() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("run-coordinator-test").toFile();
+        DurableRunRepository repository = new DurableRunRepository(root);
+        AgentRunCoordinator coordinator = new AgentRunCoordinator();
+        coordinator.attachRepository(repository);
+        coordinator.begin("run_test", "session_test", "Repair target", TaskRun.MODE_REPAIR, 0);
+
+        JSONArray steps = new JSONArray().put(new JSONObject()
+                .put("id", "inspect").put("text", "Inspect current target state").put("status", "in_progress"));
+        coordinator.updatePlan(coordinator.currentRecord().plan().applyToolUpdate(steps, 1000L));
+        coordinator.recordEvidence(new Evidence("ev_test", "run_shell", 1000L, "", Evidence.CONFIDENCE_MEDIUM,
+                0L, Evidence.REL_OBSERVED, "Observed target package", "/tmp/ev_test.txt"));
+        coordinator.recordToolAttempt(new ToolInvocation("call_test", "run_shell", ToolInvocation.EFFECT_READ_ONLY,
+                "idemp_test", "pm path target", "", ToolInvocation.STATE_UNVERIFIED, 1000L, 0L));
+        coordinator.recordToolInvocation(new ToolInvocation("call_test", "run_shell", ToolInvocation.EFFECT_READ_ONLY,
+                "idemp_test", "pm path target", "package:/target.apk", ToolInvocation.STATE_VERIFIED, 1000L, 10L));
+        coordinator.updateRecovery(new RecoveryState(2000L, 0, "", false, false, "network available", "timeout"));
+
+        RunRecord persisted = repository.load("run_test");
+        check(persisted != null, "Coordinator saves active run after runtime updates");
+        check("inspect".equals(persisted.plan().activeStep().id()), "Persisted run includes tool-updated plan");
+        check(persisted.evidenceList().size() == 1, "Persisted run includes captured evidence");
+        check(persisted.toolInvocations().size() == 1, "Persisted run includes tool invocation");
+        check(persisted.recoveryState().providerWaitUntilMs() == 2000L, "Persisted run includes recovery state");
     }
 
     /** 4. Step description word-bounding */

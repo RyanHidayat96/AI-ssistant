@@ -68,6 +68,18 @@ public final class RunRecord {
         if (invocation != null) toolInvocations.add(invocation);
     }
 
+    /** Replaces a pre-effect attempt with its result while keeping one invocation per call id. */
+    public synchronized void upsertToolInvocation(ToolInvocation invocation) {
+        if (invocation == null) return;
+        for (int i = 0; i < toolInvocations.size(); i++) {
+            if (invocation.invocationId().equals(toolInvocations.get(i).invocationId())) {
+                toolInvocations.set(i, invocation);
+                return;
+            }
+        }
+        toolInvocations.add(invocation);
+    }
+
     public synchronized void addEvidence(Evidence evidence) {
         if (evidence != null) evidenceList.add(evidence);
     }

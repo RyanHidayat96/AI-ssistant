@@ -72,6 +72,58 @@ public final class Plan {
         return out;
     }
 
+    /**
+     * Applies a complete {@code update_plan} tool payload.  Tool payloads describe desired
+     * state, while existing timestamps and verification handles remain owned by the durable
+     * record.  Rejecting malformed payloads here keeps every caller on the same plan contract.
+     */
+    public Plan applyToolUpdate(JSONArray rawSteps, long nowMs) {
+        if (rawSteps == null || rawSteps.length() < 1 || rawSteps.length() > 7) {
+            throw new IllegalArgumentException("Plan must contain 1 through 7 steps");
+        }
+        List<PlanStep> next = new ArrayList<>(rawSteps.length());
+        java.util.HashSet<String> ids = new java.util.HashSet<>();
+        boolean hasActive = false;
+        for (int i = 0; i < rawSteps.length(); i++) {
+            JSONObject raw = rawSteps.optJSONObject(i);
+            if (raw == null) throw new IllegalArgumentException("Plan step " + (i + 1) + " must be an object");
+            String id = raw.optString("id", "").trim();
+            String description = raw.optString("text", "").trim();
+            String status = raw.optString("status", "").trim();
+            if (!id.matches("[A-Za-z][A-Za-z0-9_-]{0,63}") || !ids.add(id)) {
+                throw new IllegalArgumentException("Plan step IDs must be unique and use letters, digits, '_' or '-'");
+            }
+            if (description.length() < 3 || description.length() > 140) {
+                throw new IllegalArgumentException("Plan step " + id + " needs a 3..140 character description");
+            }
+            if (!PlanStep.STATUS_PENDING.equals(status) && !PlanStep.STATUS_IN_PROGRESS.equals(status)
+                    && !PlanStep.STATUS_COMPLETED.equals(status) && !PlanStep.STATUS_SKIPPED.equals(status)) {
+                throw new IllegalArgumentException("Plan step " + id + " has an invalid status");
+            }
+            if (PlanStep.STATUS_IN_PROGRESS.equals(status) && hasActive) {
+                throw new IllegalArgumentException("Plan may have at most one in_progress step");
+            }
+            hasActive |= PlanStep.STATUS_IN_PROGRESS.equals(status);
+
+            PlanStep previous = findStep(id);
+            long started = previous == null ? 0L : previous.startedAtMs();
+            long completed = previous == null ? 0L : previous.completedAtMs();
+            String evidenceId = previous == null ? "" : previous.verificationEvidenceId();
+            if (PlanStep.STATUS_IN_PROGRESS.equals(status) && started <= 0L) started = nowMs;
+            if ((PlanStep.STATUS_COMPLETED.equals(status) || PlanStep.STATUS_SKIPPED.equals(status))
+                    && completed <= 0L) completed = nowMs;
+            next.add(new PlanStep(id, description, status, started, completed, evidenceId));
+        }
+        return new Plan(version + 1, next, nowMs);
+    }
+
+    private PlanStep findStep(String id) {
+        for (PlanStep step : steps) {
+            if (step.id().equals(id)) return step;
+        }
+        return null;
+    }
+
     public Plan finalizeTerminal(long nowMs, String outcome) {
         List<PlanStep> next = new ArrayList<>(steps.size());
         boolean completed = TaskRun.OUTCOME_COMPLETED.equals(outcome);

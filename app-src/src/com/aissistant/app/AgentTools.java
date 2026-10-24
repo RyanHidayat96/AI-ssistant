@@ -206,7 +206,7 @@ final class AgentTools {
         tool.put("type", "function");
         JSONObject fn = new JSONObject();
         fn.put("name", "update_plan");
-        fn.put("description", "Update the durable task plan. Maintain a concise 5-7 step plan with at most one active step in_progress.");
+        fn.put("description", "Update the durable task plan. Maintain a concise 1-7 step plan with at most one active step in_progress.");
         JSONObject params = new JSONObject();
         params.put("type", "object");
         JSONObject props = new JSONObject();

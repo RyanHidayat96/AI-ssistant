@@ -3423,22 +3423,26 @@ public class MainActivity extends Activity {
     private AiClient.StatusCb modelStatusCallback(final int step) {
         return new AiClient.StatusCb() {
             @Override public void onRequestStarted() {
+                clearProviderRecovery();
                 setRunStatus(uiText(R.string.busy_working_step, step));
                 ui.post(new Runnable() { @Override public void run() { refreshSendBtn(); } });
             }
             @Override public void onRetry(int retry, int maxRetries, String error, long waitMs) {
+                persistProviderRecovery(waitMs, error);
                 String status = uiText(R.string.runtime_model_reconnecting, retry, maxRetries);
                 setRunStatus(status);
                 addBubble("note", uiText(R.string.runtime_model_reconnecting_detail,
                         retry, maxRetries, classifyModelError(error)));
             }
             @Override public void onCooldownWait(long waitMs) {
+                persistProviderRecovery(waitMs, "provider cooldown");
                 int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
                 setRunStatus(uiText(R.string.runtime_model_rate_limit_wait, seconds, step));
                 addBubble("note", uiText(R.string.runtime_model_cooldown_wait, seconds));
                 ui.post(new Runnable() { @Override public void run() { refreshSendBtn(); } });
             }
             @Override public void onRateLimitWait(int retry, int maxRetries, String error, long waitMs) {
+                persistProviderRecovery(waitMs, error);
                 int seconds = (int) Math.max(1L, (waitMs + 999L) / 1000L);
                 setRunStatus(uiText(R.string.runtime_model_rate_limit_wait, seconds, step));
                 addBubble("note", uiText(R.string.runtime_model_rate_limit_retry,
@@ -3446,6 +3450,27 @@ public class MainActivity extends Activity {
                 ui.post(new Runnable() { @Override public void run() { refreshSendBtn(); } });
             }
         };
+    }
+
+    /** Provider waits belong to the active durable run, so resume never loses why it paused. */
+    private void persistProviderRecovery(long waitMs, String error) {
+        if (!runCoordinator.active()) return;
+        RecoveryState previous = runCoordinator.currentRecord() == null
+                ? RecoveryState.empty() : runCoordinator.currentRecord().recoveryState();
+        long deadline = System.currentTimeMillis() + Math.max(0L, waitMs);
+        runCoordinator.updateRecovery(new RecoveryState(deadline, previous.backgroundJobPid(),
+                previous.backgroundJobPath(), previous.partialToolEffect(), previous.isCancelled(),
+                previous.resumePreconditions(), error));
+    }
+
+    private void clearProviderRecovery() {
+        if (!runCoordinator.active()) return;
+        RecoveryState previous = runCoordinator.currentRecord() == null
+                ? RecoveryState.empty() : runCoordinator.currentRecord().recoveryState();
+        if (previous.providerWaitUntilMs() <= 0L && previous.lastError().isEmpty()) return;
+        runCoordinator.updateRecovery(new RecoveryState(0L, previous.backgroundJobPid(),
+                previous.backgroundJobPath(), previous.partialToolEffect(), previous.isCancelled(),
+                previous.resumePreconditions(), ""));
     }
 
     private String classifyModelError(String error) {
@@ -4001,6 +4026,7 @@ public class MainActivity extends Activity {
     private void doStop() {
         if (stop) return;
         stop = true;
+        persistStoppedRecovery();
         AiClient.cancel();
         ReferenceReader.cancel();
         RootShell.cancel();
@@ -4015,6 +4041,15 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() { renderTranscript(); }
         });
+    }
+
+    private void persistStoppedRecovery() {
+        if (!runCoordinator.active()) return;
+        RecoveryState previous = runCoordinator.currentRecord() == null
+                ? RecoveryState.empty() : runCoordinator.currentRecord().recoveryState();
+        runCoordinator.updateRecovery(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
+                previous.backgroundJobPath(), previous.partialToolEffect(), true,
+                previous.resumePreconditions(), previous.lastError()));
     }
 
     /** foreground service: keeps the loop alive and on the network while other apps are in front */
@@ -4771,6 +4806,7 @@ public class MainActivity extends Activity {
         if ("scroll_app".equals(name))
             return AgentA11y.scrollFor(args.optString("package", ""), args.getString("node"),
                     args.getString("direction"), args.getInt("duration_ms"), args.optInt("interval_ms", 450));
+        if ("update_plan".equals(name)) return applyPlanUpdate(args);
         if ("list_skills".equals(name)) return AgentSkills.list(args.optInt("page", 1));
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
@@ -4788,6 +4824,19 @@ public class MainActivity extends Activity {
         if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
         if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
         throw new IllegalArgumentException("Unknown tool");
+    }
+
+    /** Applies a model plan only through its durable aggregate, never through transcript text. */
+    private String applyPlanUpdate(JSONObject args) throws Exception {
+        RunRecord record = runCoordinator.currentRecord();
+        if (record == null) throw new IllegalStateException("No active task run for plan update");
+        Plan next = record.plan().applyToolUpdate(args.getJSONArray("steps"), System.currentTimeMillis());
+        runCoordinator.updatePlan(next);
+        PlanStep active = next.activeStep();
+        String explanation = args.optString("explanation", "").trim();
+        String summary = "Plan saved: version " + next.version() + ", " + next.steps().size()
+                + " steps" + (active == null ? "." : "; active: " + active.description() + ".");
+        return explanation.isEmpty() ? summary : summary + " " + AgentMemory.excerpt(explanation, 240);
     }
 
     private boolean isToolRuntimeFix(String cmd) {
@@ -5046,6 +5095,7 @@ public class MainActivity extends Activity {
                     int evidenceCallsThisTurn = 0;
                     List<JSONObject> plannedCalls = taskSteps.planToolBatch(reply.toolCalls);
                     for (int i = 0; i < reply.toolCalls.length(); i++) {
+                        long toolStartedAtMs = System.currentTimeMillis();
                         JSONObject call = reply.toolCalls.optJSONObject(i);
                         String callId = call == null ? ("call_" + i) : call.optString("id", "call_" + i);
                         String result;
@@ -5081,7 +5131,16 @@ public class MainActivity extends Activity {
                                 } else {
                                     try {
                                         String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, cmd);
-                                        result = durabilityStop.isEmpty() ? dispatchTool(toolName, args) : durabilityStop;
+                                        if (durabilityStop.isEmpty()) {
+                                            String effectClass = TaskStepController.mayHaveSideEffect(toolName, cmd)
+                                                    ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
+                                            runCoordinator.recordToolAttempt(new ToolInvocation(callId, toolName, effectClass,
+                                                    "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0), cmd, "",
+                                                    ToolInvocation.STATE_UNVERIFIED, toolStartedAtMs, 0L));
+                                            result = dispatchTool(toolName, args);
+                                        } else {
+                                            result = durabilityStop;
+                                        }
                                     } catch (Exception invalid) {
                                         result = "[TOOL ERROR: " + invalid.getMessage()
                                                 + "; no fallback shell execution. Correct the arguments or approach.]";
@@ -5098,7 +5157,8 @@ public class MainActivity extends Activity {
                                 ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
                         String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED : ToolInvocation.STATE_VERIFIED;
                         runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
-                                "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0), cmd, result, verState, System.currentTimeMillis(), 0L));
+                                "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0), cmd, result, verState,
+                                toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs)));
                         try {
                             JSONObject tm = new JSONObject();
                             tm.put("role", "tool");
@@ -5958,6 +6018,9 @@ public class MainActivity extends Activity {
         }
         try {
             String id = taskMemory.evidence(action, out);
+            runCoordinator.recordEvidence(new Evidence(id, action, System.currentTimeMillis(), "",
+                    Evidence.CONFIDENCE_MEDIUM, 0L, Evidence.REL_OBSERVED,
+                    AgentMemory.excerpt(out, 600), taskMemory.evidencePath(id)));
             return InvestigationLedger.modelRecord(action, out, id)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
         } catch (Exception error) {

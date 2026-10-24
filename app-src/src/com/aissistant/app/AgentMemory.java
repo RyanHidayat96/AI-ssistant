@@ -174,6 +174,12 @@ final class AgentMemory {
         return id;
     }
 
+    /** Durable-record reference for evidence created by this session only. */
+    String evidencePath(String id) {
+        if (id == null || !id.matches("e-[0-9]+-[0-9]+\\.txt")) return "";
+        return new File(dir, id).getAbsolutePath();
+    }
+
     /** Retrieval output is historical context and must never become another evidence source. */
     static boolean isEvidenceReadAction(String action) {
         if (action == null) return false;

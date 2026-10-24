@@ -88,8 +88,16 @@ public final class AgentRunCoordinator {
 
     public synchronized void recordToolInvocation(ToolInvocation invocation) {
         if (currentRecord != null && invocation != null) {
-            currentRecord.addToolInvocation(invocation);
+            currentRecord.upsertToolInvocation(invocation);
             recordEvent(RunEvent.TYPE_TOOL_RESULT, "tool", invocation.toolId() + ": " + invocation.resultSummary(), "");
+        }
+    }
+
+    /** Persists intent before an effect can occur; result later replaces this same invocation. */
+    public synchronized void recordToolAttempt(ToolInvocation invocation) {
+        if (currentRecord != null && invocation != null) {
+            currentRecord.upsertToolInvocation(invocation);
+            recordEvent(RunEvent.TYPE_TOOL_ATTEMPT, "tool", invocation.toolId() + ": " + invocation.inputsSummary(), "");
         }
     }
 
