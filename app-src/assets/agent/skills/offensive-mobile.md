@@ -7,10 +7,13 @@ Use for Android/iOS target analysis, app patching, rooting, instrumentation, or 
 - Record: versionName, versionCode, targetSdk, split set, ABI layout, signer (`apksigner verify --print-certs`), installer, lastUpdateTime.
 
 ## Ladder (cheapest reversible step first)
-1. Runtime observation, no modification: `logcat`, `dumpsys`, `am start -n`, accessibility tree, `run-as` when debuggable.
-2. Static read: `unzip -l`, `unzip -p classes.dex | strings`, jadx for Java view, baksmali for bytecode, `aapt2 dump xmltree` for manifest.
-3. Data plane: `/data/data/<pkg>/` via `nsenter -t 1 -m --` when the app namespace hides it; `databases/*.db` with `sqlite3`; `shared_prefs/*.xml` (usually unflushed while the app runs).
-4. Patch and repack: apktool decode -> edit smali/resources -> `apktool b` -> `zipalign` -> `apksigner sign` -> `pm install -r -d`. Keep the untouched base APK for rollback.
+1. Target identity & extraction: `pm path <pkg>` -> pull `<pkg>-base.apk`, `md5sum` it, record metadata.
+2. Fast On-Device REA Analysis (`rea_dispatch`):
+   - `inspect_android_package` for manifest, permissions, and exported components without aapt2.
+   - `search_android_classes` to immediately locate target classes (VIP, billing, auth, entitlement) across multidex.
+   - `inspect_android_class` to view class methods, fields, and bytecode signatures directly in memory.
+3. Dynamic Hooking: `rea_dispatch` with `instrument_with_frida` for runtime bypassing or unpinning.
+4. Static Patch & Repack: apktool decode -> edit smali/resources -> `apktool b` -> `zipalign` -> `apksigner sign` -> `pm install -r -d`. Keep the untouched base APK for rollback.
 5. Instrument: frida-server matching device ABI, `frida -U -f <pkg> -l hook.js`, objection for scripted flows. Kill and delete the server at run end (see stealth-and-cover-tracks).
 6. Kernel/ROM: KernelSU/Magisk/APatch modules, `zygisk-detach`, deny-list entries, property spoofing, mount-namespace scope.
 
