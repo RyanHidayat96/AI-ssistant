@@ -33,19 +33,29 @@ function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
 function Die($m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
 function Select-OutputApkPath {
-  param([string]$Directory, [string]$BaseName)
-  $desired = Join-Path $Directory ($BaseName + ".apk")
-  if (-not (Test-Path -LiteralPath $desired)) { return $desired }
-  try {
-    $probe = [IO.File]::Open($desired, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    $probe.Dispose()
-    return $desired
-  } catch {
-    $suffix = [DateTime]::UtcNow.ToString("yyyyMMddHHmmss")
-    $fallback = Join-Path $Directory ($BaseName + "-" + $suffix + ".apk")
-    Say "      prior APK is locked; writing $([IO.Path]::GetFileName($fallback)) instead" "Yellow"
-    return $fallback
+  param([string]$Directory, [string]$BaseName, [string]$FallbackDirectory)
+  foreach ($root in @($Directory, $FallbackDirectory)) {
+    if ([string]::IsNullOrWhiteSpace($root)) { continue }
+    try { New-Item -ItemType Directory -Force -Path $root -ErrorAction Stop | Out-Null } catch { continue }
+    for ($attempt = 0; $attempt -lt 100; $attempt++) {
+      $suffix = if ($attempt -eq 0) { "" } else { "-" + [DateTime]::UtcNow.ToString("yyyyMMddHHmmss") + "-" + $attempt }
+      $candidate = Join-Path $root ($BaseName + $suffix + ".apk")
+      try {
+        if (Test-Path -LiteralPath $candidate) {
+          $probe = [IO.File]::Open($candidate, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+          $probe.Dispose()
+        } else {
+          $probe = [IO.File]::Open($candidate, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
+          $probe.Dispose()
+          Remove-Item -LiteralPath $candidate -Force -ErrorAction Stop
+        }
+        if ($root -ne $Directory) { Say "      release folder locked; signing fallback APK for deploy" "Yellow" }
+        elseif ($attempt -gt 0) { Say "      prior APK is locked; writing $([IO.Path]::GetFileName($candidate)) instead" "Yellow" }
+        return $candidate
+      } catch { }
+    }
   }
+  Die "no writable APK output path: $Directory or $FallbackDirectory"
 }
 
 function Read-Version {
@@ -216,7 +226,7 @@ if (-not (Test-Path $Ks)) {
   )
   if ($LASTEXITCODE -ne 0) { Die "keytool failed" }
 }
-$outApk = Select-OutputApkPath $Release "AI-ssistant-v$Version"
+$outApk = Select-OutputApkPath $Release "AI-ssistant-v$Version" (Join-Path $env:TEMP "AI-ssistant-artifacts")
 & $Java -jar $signerJar sign --ks $Ks --ks-key-alias $KsAlias `
   --ks-pass "pass:$KsPass" --key-pass "pass:$KsPass" --out $outApk $aligned
 if ($LASTEXITCODE -ne 0) { Die "apksigner failed" }
