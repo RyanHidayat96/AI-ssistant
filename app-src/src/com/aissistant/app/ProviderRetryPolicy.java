@@ -55,11 +55,16 @@ final class ProviderRetryPolicy {
                 || e.contains("tokens per minute") || e.contains("requests per day")
                 || e.contains("quota exceeded")) return Failure.ACCOUNT_LIMIT;
         if ((status >= 500 && status <= 599 && status != 501 && status != 503 && status != 505)
+                || status == 408
                 || e.contains("connection reset") || e.contains("connection refused")
                 || e.contains("broken pipe") || e.contains("socket timeout")
                 || e.contains("timed out") || e.contains("network is unreachable")
                 || e.contains("unable to resolve host") || e.contains("unknownhostexception")
-                || e.contains("unexpected end of stream") || e.contains("eofexception"))
+                || e.contains("sslhandshakeexception") || e.contains("certpathvalidatorexception")
+                || e.contains("ssl exception") || e.contains("tlsexception")
+                || e.contains("unexpected end of stream") || e.contains("eofexception")
+                || e.contains("malformed stream") || e.contains("corrupt stream")
+                || e.contains("stream format error"))
             return Failure.TRANSIENT;
         return e.isEmpty() && status < 400 ? Failure.NONE : Failure.OTHER;
     }
@@ -139,6 +144,35 @@ final class ProviderRetryPolicy {
 
     static boolean persistsCooldown(Failure failure) {
         return failure == Failure.ACCOUNT_LIMIT;
+    }
+
+    static boolean isDnsOrTlsOutage(int status, String message) {
+        String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return e.contains("unable to resolve host") || e.contains("unknownhostexception")
+                || e.contains("sslhandshakeexception") || e.contains("certpathvalidatorexception")
+                || e.contains("ssl exception") || e.contains("tlsexception")
+                || e.contains("network is unreachable") || e.contains("connection refused");
+    }
+
+    static boolean isContextLimit(int status, String message) {
+        String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return status == 413 || e.contains("context_length_exceeded") || e.contains("maximum context")
+                || e.contains("context window") || e.contains("context length")
+                || e.contains("prompt too long");
+    }
+
+    static boolean isOutputLimit(int status, String message) {
+        String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large")))
+                || e.contains("maximum output") || e.contains("output token limit")
+                || e.contains("max output tokens");
+    }
+
+    static boolean isMalformedStream(String message) {
+        String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
+        return e.contains("unexpected end of stream") || e.contains("eofexception")
+                || e.contains("malformed stream") || e.contains("corrupt stream")
+                || e.contains("stream format error") || e.contains("partial stream");
     }
 
     static boolean retriesInTransport(Failure failure) {

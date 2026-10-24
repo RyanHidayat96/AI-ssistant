@@ -1,17 +1,35 @@
 package com.aissistant.app.runtime;
 
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 /**
  * Small, deterministic state machine around one agent run.
  *
- * <p>The model chooses the work. This class only preserves lifecycle facts which must
- * survive a tool result: what phase ran, whether a state-changing step now needs an
- * outcome check, and whether an interrupted effectful step must be observed before it
- * is replayed. It deliberately does not infer product-specific success.</p>
+ * <p>Enforces explicit serial model/tool execution loops, tool-batch budgets,
+ * iteration and wall-time limits, output truncation bounds, and structured tool call validation.</p>
  */
 public final class TaskStepController {
     public enum Phase { START, BASELINE, INSPECT, PREPARE, ACT, VERIFY }
+
+    public enum LoopTransition {
+        CONTINUE,
+        WAIT,
+        BLOCK,
+        CANCEL,
+        FINISH
+    }
+
+    public static final int DEFAULT_MAX_ITERATIONS = 40;
+    public static final int DEFAULT_MAX_TOOL_BATCH = 8;
+    public static final long DEFAULT_MAX_WALL_TIME_MS = 15 * 60 * 1000L; // 15 mins
+    public static final int DEFAULT_MAX_OUTPUT_CHARS = 32_000;
+    public static final int DEFAULT_CONTEXT_CHAR_BUDGET = 95_000;
 
     /** Bounded instruction appended to the tool result that the next model call receives. */
     public static final class Outcome {
@@ -27,6 +45,34 @@ public final class TaskStepController {
         public boolean changedPhase() { return changedPhase; }
     }
 
+    public static final class ToolValidation {
+        public final boolean valid;
+        public final String name;
+        public final JSONObject arguments;
+        public final String error;
+
+        public ToolValidation(boolean valid, String name, JSONObject arguments, String error) {
+            this.valid = valid;
+            this.name = name == null ? "" : name;
+            this.arguments = arguments != null ? arguments : new JSONObject();
+            this.error = error == null ? "" : error;
+        }
+
+        public static ToolValidation success(String name, JSONObject args) {
+            return new ToolValidation(true, name, args, "");
+        }
+
+        public static ToolValidation failure(String error) {
+            return new ToolValidation(false, "", new JSONObject(), error);
+        }
+    }
+
+    private final int maxIterations;
+    private final int maxToolBatch;
+    private final long maxWallTimeMs;
+    private final int maxOutputChars;
+    private final int contextCharBudget;
+
     private int modelTurn;
     private int toolStep;
     private Phase phase = Phase.START;
@@ -35,9 +81,109 @@ public final class TaskStepController {
     private boolean verified;
     private boolean outcomeCheckRequired;
     private boolean effectStateUncertain;
+    private long startedAtMs = -1L;
+
+    public TaskStepController() {
+        this(DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_TOOL_BATCH, DEFAULT_MAX_WALL_TIME_MS,
+                DEFAULT_MAX_OUTPUT_CHARS, DEFAULT_CONTEXT_CHAR_BUDGET);
+    }
+
+    public TaskStepController(int maxIterations, int maxToolBatch, long maxWallTimeMs,
+                              int maxOutputChars, int contextCharBudget) {
+        this.maxIterations = Math.max(1, maxIterations);
+        this.maxToolBatch = Math.max(1, maxToolBatch);
+        this.maxWallTimeMs = Math.max(10_000L, maxWallTimeMs);
+        this.maxOutputChars = Math.max(1024, maxOutputChars);
+        this.contextCharBudget = Math.max(10_000, contextCharBudget);
+    }
 
     public void beginTurn(int turn) {
         modelTurn = Math.max(1, turn);
+        if (startedAtMs <= 0) startedAtMs = System.currentTimeMillis();
+    }
+
+    public int modelTurn() { return modelTurn; }
+    public int toolStep() { return toolStep; }
+    public int maxIterations() { return maxIterations; }
+    public int maxToolBatch() { return maxToolBatch; }
+    public int maxOutputChars() { return maxOutputChars; }
+
+    /**
+     * Validates a model-emitted tool call JSON envelope.
+     */
+    public static ToolValidation validateToolCall(JSONObject call) {
+        if (call == null) return ToolValidation.failure("Null tool call");
+        JSONObject fn = call.optJSONObject("function");
+        if (fn == null) return ToolValidation.failure("Missing 'function' object in tool call");
+        String name = fn.optString("name", "").trim();
+        if (name.isEmpty()) return ToolValidation.failure("Missing function name in tool call");
+
+        JSONObject argsObj;
+        Object rawArgs = fn.opt("arguments");
+        if (rawArgs instanceof JSONObject) {
+            argsObj = (JSONObject) rawArgs;
+        } else if (rawArgs instanceof String) {
+            String str = ((String) rawArgs).trim();
+            if (str.isEmpty()) {
+                argsObj = new JSONObject();
+            } else {
+                try {
+                    argsObj = new JSONObject(str);
+                } catch (JSONException e) {
+                    return ToolValidation.failure("Malformed JSON arguments: " + e.getMessage());
+                }
+            }
+        } else {
+            argsObj = new JSONObject();
+        }
+
+        return ToolValidation.success(name, argsObj);
+    }
+
+    /**
+     * Bounds tool output size to prevent context bloat.
+     */
+    public String boundToolOutput(String output) {
+        if (output == null) return "";
+        if (output.length() <= maxOutputChars) return output;
+
+        int half = maxOutputChars / 2 - 100;
+        String head = output.substring(0, half);
+        String tail = output.substring(output.length() - half);
+        return head + "\n\n[... output truncated: " + output.length() + " chars exceeds limit of "
+                + maxOutputChars + " chars ...]\n\n" + tail;
+    }
+
+    /**
+     * Evaluates budget transitions for the loop.
+     */
+    public LoopTransition checkBudgetTransition(long nowMs, int currentContextChars, boolean userStopped) {
+        if (userStopped) return LoopTransition.CANCEL;
+        if (startedAtMs > 0 && (nowMs - startedAtMs) >= maxWallTimeMs) {
+            return LoopTransition.FINISH; // Triggers final report turn
+        }
+        if (modelTurn >= maxIterations) {
+            return LoopTransition.FINISH; // Iteration budget reached
+        }
+        return LoopTransition.CONTINUE;
+    }
+
+    public boolean isContextCompactionNeeded(int currentContextChars) {
+        return currentContextChars >= contextCharBudget;
+    }
+
+    /**
+     * Filters tool calls to the configured batch limit.
+     */
+    public List<JSONObject> planToolBatch(JSONArray toolCalls) {
+        List<JSONObject> batch = new ArrayList<>();
+        if (toolCalls == null) return batch;
+        int count = Math.min(toolCalls.length(), maxToolBatch);
+        for (int i = 0; i < count; i++) {
+            JSONObject c = toolCalls.optJSONObject(i);
+            if (c != null) batch.add(c);
+        }
+        return batch;
     }
 
     /**
@@ -60,19 +206,14 @@ public final class TaskStepController {
         boolean ran = executed(result);
         boolean failed = TaskRunPolicy.failed(result);
         boolean effectful = mayHaveSideEffect(toolName, action);
-        // A redirect is not a tool step. Keeping it out of the lifecycle prevents a blocked
-        // command from inventing a phase change, target uncertainty, or resume work.
+
         if (ran) toolStep++;
         boolean changed = ran && next != phase;
 
-        // A tool error may occur after a side effect reached the target. Preserve the
-        // conservative recovery marker until a fresh observation reconciles that state.
         if (effectful && failed) effectStateUncertain = true;
 
         if (ran && (next == Phase.BASELINE || next == Phase.INSPECT)) observed = true;
         if (ran && (next == Phase.BASELINE || next == Phase.INSPECT) && effectStateUncertain) {
-            // A fresh target observation reconciles an ambiguous prior effect. It does not
-            // claim the requested outcome; a later VERIFY step still must do that.
             effectStateUncertain = false;
         }
         if (ran && next == Phase.ACT) {
@@ -89,7 +230,6 @@ public final class TaskStepController {
         return new Outcome(noteFor(next, ran, failed, effectful, changed), changed);
     }
 
-    /** Compact recovery state for a resumed process. No commands, output, secrets, or target data. */
     public String stateSummary() {
         return "RUNTIME TASK STATE: model turn " + modelTurn + "; tool step " + toolStep
                 + "; phase " + phase.name() + "; observed=" + observed + "; acted=" + acted
@@ -102,7 +242,6 @@ public final class TaskStepController {
     public boolean recoveryMarkerRequired() { return outcomeCheckRequired || effectStateUncertain; }
     public Phase phase() { return phase; }
 
-    /** Hermes-style conservative default: an unknown tool can have side effects. */
     public static boolean mayHaveSideEffect(String toolName, String action) {
         String name = safeToolName(toolName);
         if ("run_shell".equals(name)) {
@@ -112,7 +251,8 @@ public final class TaskStepController {
         }
         return !("observe_app".equals(name) || "list_skills".equals(name)
                 || "read_skill".equals(name) || "read_reference".equals(name)
-                || "read_evidence".equals(name) || "list_evidence".equals(name) || "read_learnings".equals(name)
+                || "search_reference".equals(name) || "read_evidence".equals(name)
+                || "list_evidence".equals(name) || "read_learnings".equals(name)
                 || "save_checkpoint".equals(name) || "save_learning".equals(name));
     }
 

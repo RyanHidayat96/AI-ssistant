@@ -1,0 +1,208 @@
+package com.aissistant.app.data.run;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/**
+ * Storage repository providing atomic writes, corruption recovery, schema versioning,
+ * legacy migration, and bounded retention for durable task runs.
+ */
+public final class DurableRunRepository {
+
+    public static final int DEFAULT_MAX_RETAINED_RUNS = 60;
+
+    private final File runsDir;
+    private final File backupDir;
+    private final int maxRetainedRuns;
+
+    public DurableRunRepository(File baseDir) {
+        this(baseDir, DEFAULT_MAX_RETAINED_RUNS);
+    }
+
+    public DurableRunRepository(File baseDir, int maxRetainedRuns) {
+        this.runsDir = new File(baseDir, "runs");
+        this.backupDir = new File(baseDir, "runs_backup");
+        this.maxRetainedRuns = Math.max(1, maxRetainedRuns);
+        if (!runsDir.exists()) runsDir.mkdirs();
+        if (!backupDir.exists()) backupDir.mkdirs();
+    }
+
+    public File runsDir() { return runsDir; }
+
+    /**
+     * Atomically saves a RunRecord using write-to-temp and rename, with automatic backup.
+     */
+    public synchronized boolean save(RunRecord record) {
+        if (record == null || record.run().runId().isEmpty()) return false;
+        String runId = record.run().runId();
+        File targetFile = new File(runsDir, runId + ".json");
+        File tempFile = new File(runsDir, runId + ".tmp." + System.currentTimeMillis());
+        File backupFile = new File(backupDir, runId + ".bak");
+
+        try {
+            // Write to temporary file with UTF-8
+            FileOutputStream fos = new FileOutputStream(tempFile);
+            Writer writer = new OutputStreamWriter(fos, StandardCharsets.UTF_8);
+            writer.write(record.toJson().toString(2));
+            writer.flush();
+            fos.getFD().sync();
+            writer.close();
+
+            // Backup existing target file if present
+            if (targetFile.exists() && targetFile.length() > 0) {
+                copyFile(targetFile, backupFile);
+            }
+
+            // Atomic rename
+            boolean renamed = tempFile.renameTo(targetFile);
+            if (!renamed) {
+                // Fallback for filesystems where renameTo fails over existing file
+                targetFile.delete();
+                renamed = tempFile.renameTo(targetFile);
+            }
+
+            if (renamed) {
+                pruneOldRuns();
+            }
+            return renamed;
+        } catch (Exception error) {
+            tempFile.delete();
+            return false;
+        }
+    }
+
+    /**
+     * Loads a RunRecord by ID. Automatically recovers from .bak if the primary file is corrupted.
+     */
+    public synchronized RunRecord load(String runId) {
+        if (runId == null || runId.isEmpty()) return null;
+        File targetFile = new File(runsDir, runId + ".json");
+        File backupFile = new File(backupDir, runId + ".bak");
+
+        RunRecord record = readRecordFromFile(targetFile);
+        if (record != null) return record;
+
+        // Corruption recovery: attempt reading backup
+        if (backupFile.exists()) {
+            record = readRecordFromFile(backupFile);
+            if (record != null) {
+                // Restore backup to primary
+                save(record);
+                return record;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Migrates legacy session bubbles into a structured RunRecord.
+     * Keeps original data intact and writes a rollback-safe RunRecord.
+     */
+    public synchronized RunRecord migrateFromLegacySession(String sessionId, String parentMessage,
+                                                           List<JSONObject> legacyBubbles) {
+        if (sessionId == null || sessionId.isEmpty()) return null;
+        String runId = "migrated_" + sessionId;
+
+        long startedAt = System.currentTimeMillis();
+        long endedAt = 0L;
+        String outcome = TaskRun.OUTCOME_COMPLETED;
+        List<RunEvent> events = new ArrayList<>();
+        List<ToolInvocation> tools = new ArrayList<>();
+        List<PlanStep> planSteps = new ArrayList<>();
+        long seq = 1;
+
+        if (legacyBubbles != null) {
+            for (int i = 0; i < legacyBubbles.size(); i++) {
+                JSONObject b = legacyBubbles.get(i);
+                if (b == null) continue;
+                String role = b.optString("role", "");
+                String text = b.optString("text", "");
+                long t = b.optLong("t", startedAt);
+                if (i == 0 && t > 0) startedAt = t;
+                endedAt = Math.max(endedAt, t);
+
+                if ("user".equals(role)) {
+                    events.add(new RunEvent(seq++, t, RunEvent.TYPE_RUN_STARTED, "user", text, "", RunEvent.REDACTION_CLEAN));
+                } else if ("agent_progress".equals(role)) {
+                    events.add(new RunEvent(seq++, t, RunEvent.TYPE_STEP_STARTED, "agent", text, "", RunEvent.REDACTION_CLEAN));
+                    planSteps.add(new PlanStep("step_" + seq, text, PlanStep.STATUS_COMPLETED, t, t, ""));
+                } else if ("tool".equals(role)) {
+                    events.add(new RunEvent(seq++, t, RunEvent.TYPE_TOOL_RESULT, "tool", text, "", RunEvent.REDACTION_CLEAN));
+                    tools.add(new ToolInvocation("tool_" + seq, "shell_legacy", ToolInvocation.EFFECT_SYSTEM_MUTATION,
+                            "idemp_" + text.hashCode(), text, text, ToolInvocation.STATE_VERIFIED, t, 0L));
+                } else if ("assistant".equals(role)) {
+                    events.add(new RunEvent(seq++, t, RunEvent.TYPE_RUN_COMPLETED, "assistant", text, "", RunEvent.REDACTION_CLEAN));
+                }
+            }
+        }
+
+        TaskRun run = new TaskRun(runId, sessionId, parentMessage, TaskRun.MODE_REPAIR, startedAt, endedAt, outcome);
+        Plan plan = new Plan(1, planSteps, endedAt);
+        RunRecord record = new RunRecord(RunRecord.CURRENT_SCHEMA_VERSION, run, plan, events, tools,
+                Collections.emptyList(), RecoveryState.empty());
+
+        save(record);
+        return record;
+    }
+
+    /**
+     * Bounded retention: deletes older run files when run count exceeds threshold.
+     */
+    public synchronized void pruneOldRuns() {
+        File[] files = runsDir.listFiles((dir, name) -> name.endsWith(".json"));
+        if (files == null || files.length <= maxRetainedRuns) return;
+
+        Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+        int excess = files.length - maxRetainedRuns;
+        for (int i = 0; i < excess; i++) {
+            String name = files[i].getName();
+            files[i].delete();
+            File bak = new File(backupDir, name.replace(".json", ".bak"));
+            if (bak.exists()) bak.delete();
+        }
+    }
+
+    private RunRecord readRecordFromFile(File file) {
+        if (!file.exists() || file.length() == 0) return null;
+        try {
+            FileInputStream fis = new FileInputStream(file);
+            BufferedReader reader = new BufferedReader(new InputStreamReader(fis, StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) {
+                sb.append(line).append('\n');
+            }
+            reader.close();
+            JSONObject json = new JSONObject(sb.toString());
+            return RunRecord.fromJson(json);
+        } catch (Exception error) {
+            return null; // Signals corruption
+        }
+    }
+
+    private static void copyFile(File src, File dst) {
+        try (FileInputStream in = new FileInputStream(src);
+             FileOutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[8192];
+            int len;
+            while ((len = in.read(buf)) > 0) {
+                out.write(buf, 0, len);
+            }
+            out.flush();
+        } catch (Exception ignored) { }
+    }
+}

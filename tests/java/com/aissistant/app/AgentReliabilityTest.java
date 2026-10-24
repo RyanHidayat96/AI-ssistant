@@ -16,13 +16,16 @@ import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.SessionStore;
+import com.aissistant.app.data.run.*;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.io.IOException;
+import java.util.*;
 import java.io.PipedReader;
 import java.io.PipedWriter;
 import java.io.StringWriter;
@@ -69,8 +72,16 @@ public final class AgentReliabilityTest {
         testResearchAndSetupPath();
         testGuardRouteAllowance();
         testCodexIntelligenceIntegration();
+        testDurableRunModelAndMigration();
         testStreamingResponses();
         ProviderRecoveryTest.run();
+        DeterministicModelLoopTest.run();
+        ToolContractAndSandboxTest.run();
+        EvidenceDisciplineTest.run();
+        ContextCompactionAndBoundaryTest.run();
+        InspectionAndReviewWorkflowsTest.run();
+        PlanEngineAndActivityUxTest.run();
+        CapabilityAdaptersTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -214,7 +225,9 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 13, "all registered tools exposed");
+        check(tools.length() == 14, "all registered tools exposed");
+        JSONObject updatePlan = call("update_plan", "{\"steps\":[{\"id\":\"s1\",\"text\":\"Step one\",\"status\":\"in_progress\"}]}");
+        check(AgentTools.arguments(updatePlan).getJSONArray("steps").length() == 1, "update_plan arguments accepted");
         JSONObject valid = call("run_shell", "{\"command\":\"id\"}");
         check("id".equals(AgentTools.arguments(valid).getString("command")), "valid shell arguments accepted");
         rejects(call("run_shell", "id"), "non-JSON shell arguments rejected");
@@ -1376,6 +1389,137 @@ public final class AgentReliabilityTest {
         check(AgentSkills.read("deep-research").contains("Scope contract")
                         && AgentSkills.read("deep-research").contains("Two-pass discovery method"),
                 "deep-research skill is available and carries multi-pass research discipline");
+    }
+
+    /** Phase 1: Test durable run model schemas, atomic persistence, corruption recovery, and migration. */
+    private static void testDurableRunModelAndMigration() throws Exception {
+        Path tempDir = Files.createTempDirectory("aissistant-run-model-test");
+        try {
+            File baseDir = tempDir.toFile();
+            DurableRunRepository repo = new DurableRunRepository(baseDir, 5);
+
+            // 1. Domain schema serialization and deserialization roundtrip
+            long now = System.currentTimeMillis();
+            TaskRun run = new TaskRun("run_101", "sess_202", "Fix crash in Camera360", TaskRun.MODE_REPAIR, now, 0L, TaskRun.OUTCOME_RUNNING);
+            check("run_101".equals(run.runId()) && !run.isTerminal(), "TaskRun properties valid");
+
+            PlanStep step1 = new PlanStep("step_1", "Inspect logcat stack trace", PlanStep.STATUS_IN_PROGRESS, now, 0L, "");
+            PlanStep step2 = new PlanStep("step_2", "Patch null check in Java", PlanStep.STATUS_PENDING, 0L, 0L, "");
+            List<PlanStep> initialSteps = new ArrayList<>();
+            initialSteps.add(step1);
+            initialSteps.add(step2);
+
+            Plan plan = new Plan(1, initialSteps, now);
+            check(plan.activeStep() != null && "step_1".equals(plan.activeStep().id()), "Plan has step_1 in_progress");
+            check(!plan.isTerminal(), "Plan is not terminal while steps are pending/in_progress");
+
+            // Plan invariant: starting step2 must demote step1 from in_progress
+            Plan plan2 = plan.startStep("step_2", now + 100);
+            check("step_2".equals(plan2.activeStep().id()), "Step 2 is now in_progress");
+            check(PlanStep.STATUS_PENDING.equals(plan2.steps().get(0).status()), "Step 1 demoted to pending to maintain single-active invariant");
+
+            // Complete step 2
+            Plan plan3 = plan2.completeStep("step_2", "ev_999", now + 200);
+            check(PlanStep.STATUS_COMPLETED.equals(plan3.steps().get(1).status()), "Step 2 is completed");
+            check("ev_999".equals(plan3.steps().get(1).verificationEvidenceId()), "Evidence id attached to completed step");
+
+            // Events, Invocations, and Evidence
+            RunEvent event1 = new RunEvent(1L, now, RunEvent.TYPE_RUN_STARTED, "user", "Fix crash in Camera360", "", RunEvent.REDACTION_CLEAN);
+            RunEvent event2 = new RunEvent(2L, now + 50, RunEvent.TYPE_STEP_STARTED, "agent", "Inspect logcat stack trace", "", RunEvent.REDACTION_CLEAN);
+
+            ToolInvocation tool1 = new ToolInvocation("inv_1", "run_shell", ToolInvocation.EFFECT_SYSTEM_MUTATION,
+                    "idemp_logcat_dump", "logcat -d", "NullPointerException at VipManager.java:42",
+                    ToolInvocation.STATE_VERIFIED, now + 60, 150L);
+
+            Evidence ev1 = new Evidence("ev_999", "logcat", now + 70, "sha256_mock_hash",
+                    Evidence.CONFIDENCE_HIGH, now + 86400000L, Evidence.REL_OBSERVED,
+                    "NullPointerException at VipManager", "/data/local/tmp/trace.log");
+
+            RecoveryState recovery = new RecoveryState(now + 60000L, 12345, "/data/local/tmp/jadx.log", false, false, "network_online", "");
+            check(recovery.hasPendingWait(now), "Recovery wait is recognized");
+            check(recovery.hasTrackedBackgroundJob(), "Tracked background job PID recognized");
+
+            RunRecord record = new RunRecord(1, run, plan3,
+                    Arrays.asList(event1, event2), Collections.singletonList(tool1),
+                    Collections.singletonList(ev1), recovery);
+
+            // Verify idempotency check
+            check(record.hasExecutedIdempotentTool("idemp_logcat_dump"), "Idempotency prevents duplicate tool execution");
+            check(!record.hasExecutedIdempotentTool("idemp_other"), "Unexecuted tool key returns false");
+
+            // 2. Atomic persistence and reload
+            boolean saved = repo.save(record);
+            check(saved, "RunRecord saved atomically");
+
+            File runFile = new File(repo.runsDir(), "run_101.json");
+            check(runFile.exists() && runFile.length() > 0, "Primary run file exists on disk");
+
+            RunRecord loaded = repo.load("run_101");
+            check(loaded != null, "RunRecord loaded from disk");
+            check("run_101".equals(loaded.run().runId()), "Loaded run ID matches");
+            check(loaded.plan().steps().size() == 2, "Loaded plan steps match");
+            check(loaded.events().size() == 2, "Loaded events count matches");
+            check(loaded.toolInvocations().size() == 1, "Loaded tool invocations match");
+            check(loaded.evidenceList().size() == 1, "Loaded evidence matches");
+            check(loaded.recoveryState().backgroundJobPid() == 12345, "Loaded recovery PID matches");
+
+            // 3. Backup creation and corruption recovery
+            // Modify record and save again to trigger backup creation
+            record.setRun(record.run().withOutcome(TaskRun.OUTCOME_COMPLETED, now + 500));
+            repo.save(record);
+
+            File bakFile = new File(baseDir, "runs_backup/run_101.bak");
+            check(bakFile.exists() && bakFile.length() > 0, "Backup copy .bak created on update");
+
+            // Intentionally corrupt primary file
+            Files.write(runFile.toPath(), "CORRUPTED_JSON_DATA{{{".getBytes(StandardCharsets.UTF_8));
+
+            // Load should transparently fall back to .bak and restore primary!
+            RunRecord recovered = repo.load("run_101");
+            check(recovered != null, "Corruption recovered transparently from backup");
+            check("run_101".equals(recovered.run().runId()), "Recovered run ID valid");
+
+            // Verify that primary file is restored
+            String restoredContent = Files.readString(runFile.toPath());
+            check(!restoredContent.contains("CORRUPTED_JSON_DATA"), "Primary file repaired from backup");
+
+            // 4. Migration from legacy session bubbles
+            List<JSONObject> legacyBubbles = new ArrayList<>();
+            legacyBubbles.add(new JSONObject().put("role", "user").put("text", "Fix crash").put("t", now));
+            legacyBubbles.add(new JSONObject().put("role", "agent_progress").put("text", "Inspecting logs").put("t", now + 10));
+            legacyBubbles.add(new JSONObject().put("role", "tool").put("text", "log output").put("t", now + 20));
+            legacyBubbles.add(new JSONObject().put("role", "assistant").put("text", "Crash fixed").put("t", now + 30));
+
+            RunRecord migrated = repo.migrateFromLegacySession("sess_legacy_001", "Fix crash", legacyBubbles);
+            check(migrated != null, "Legacy session migrated to RunRecord");
+            check("migrated_sess_legacy_001".equals(migrated.run().runId()), "Migrated runId valid");
+            check(migrated.events().size() == 4, "Migrated all 4 bubbles into structured events");
+            check(migrated.plan().steps().size() == 1, "Migrated progress bubble into plan step");
+            check(migrated.toolInvocations().size() == 1, "Migrated tool bubble into ToolInvocation with idempotency key");
+
+            // 5. Bounded retention pruning
+            for (int i = 0; i < 10; i++) {
+                RunRecord r = RunRecord.createNew("retention_run_" + i, "sess", "prompt", TaskRun.MODE_INFO);
+                repo.save(r);
+                Thread.sleep(10); // Ensure timestamp divergence
+            }
+            repo.pruneOldRuns();
+            File[] remainingFiles = repo.runsDir().listFiles((d, n) -> n.endsWith(".json"));
+            check(remainingFiles != null && remainingFiles.length <= 5, "Bounded retention pruned excess run files to max 5");
+        } finally {
+            deleteRecursively(tempDir.toFile());
+        }
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        file.delete();
     }
 
     private static void check(boolean condition, String message) {

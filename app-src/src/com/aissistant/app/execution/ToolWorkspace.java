@@ -146,6 +146,177 @@ public final class ToolWorkspace {
                 + "}\n";
     }
 
+
+    // --- Phase 4 Helpers: Sandbox containment, truncation, job tracking, preflight ---
+
+    public static final int HEAD_TRUNCATION_LIMIT = 1500;
+    public static final int TAIL_TRUNCATION_LIMIT = 2500;
+
+    /** Truncates large tool output with 1.5k head + omission notice + 2.5k tail. */
+    public static String truncateOutput(String text) {
+        return truncateOutput(text, HEAD_TRUNCATION_LIMIT, TAIL_TRUNCATION_LIMIT);
+    }
+
+    public static String truncateOutput(String text, int headLimit, int tailLimit) {
+        if (text == null) return "";
+        if (text.length() <= headLimit + tailLimit) return text;
+        int omitted = text.length() - headLimit - tailLimit;
+        String head = text.substring(0, headLimit);
+        String tail = text.substring(text.length() - tailLimit);
+        return head + "\n... [omitted " + omitted + " characters; full output preserved in workspace] ...\n" + tail;
+    }
+
+    /** Preflight validation for shell commands before execution. */
+    public static final class PreflightResult {
+        public final boolean allowed;
+        public final String reason;
+
+        public PreflightResult(boolean allowed, String reason) {
+            this.allowed = allowed;
+            this.reason = reason == null ? "" : reason;
+        }
+
+        public static PreflightResult allow() { return new PreflightResult(true, ""); }
+        public static PreflightResult block(String reason) { return new PreflightResult(false, reason); }
+    }
+
+    public static PreflightResult validateShellPreflight(String command) {
+        if (command == null || command.trim().isEmpty()) {
+            return PreflightResult.block("Empty command");
+        }
+        String trimmed = command.trim();
+        if (trimmed.indexOf('\0') >= 0) {
+            return PreflightResult.block("Null byte in command string");
+        }
+        if (trimmed.matches("(?s).*\\brm\\s+-[a-zA-Z]*r[a-zA-Z]*f?\\s+/(?:\\s*|\\s*\\*).*")
+                || trimmed.matches("(?s).*\\brm\\s+-[a-zA-Z]*f[a-zA-Z]*r?\\s+/(?:\\s*|\\s*\\*).*")) {
+            return PreflightResult.block("Unbounded root wipe command rejected");
+        }
+        if (trimmed.contains(":(){ :|:& };:")) {
+            return PreflightResult.block("Fork bomb pattern rejected");
+        }
+        return PreflightResult.allow();
+    }
+
+    /** Formats a uniform structured error message. */
+    public static String formatToolError(String code, String message, String recoveryHint) {
+        String c = code == null || code.isEmpty() ? "TOOL_ERROR" : code;
+        String m = message == null ? "" : message;
+        String h = recoveryHint == null ? "" : recoveryHint;
+        return "[TOOL ERROR: " + c + " - " + m + (h.isEmpty() ? "" : "; " + h) + "]";
+    }
+
+    /** Validates that candidate path is contained within root directory (prevents path traversal escapes). */
+    public static boolean isPathContained(java.io.File root, java.io.File candidate) {
+        if (root == null || candidate == null) return false;
+        try {
+            String rootPath = root.getCanonicalPath();
+            String candidatePath = candidate.getCanonicalPath();
+            if (candidatePath.equals(rootPath)) return true;
+            String prefix = rootPath.endsWith(java.io.File.separator) ? rootPath : rootPath + java.io.File.separator;
+            return candidatePath.startsWith(prefix);
+        } catch (java.io.IOException e) {
+            return false;
+        }
+    }
+
+    /** Creates an isolated scratch workspace for a run. */
+    public static java.io.File createScratchDirectory(java.io.File baseDir, String runId) throws java.io.IOException {
+        if (baseDir == null || runId == null) throw new IllegalArgumentException("baseDir and runId must not be null");
+        String safeId = runId.replaceAll("[^a-zA-Z0-9_.-]", "_");
+        java.io.File scratch = new java.io.File(baseDir, "scratch/" + safeId);
+        if (!scratch.exists() && !scratch.mkdirs()) {
+            throw new java.io.IOException("Failed to create scratch directory: " + scratch.getAbsolutePath());
+        }
+        java.io.File tmp = new java.io.File(scratch, "tmp");
+        if (!tmp.exists()) tmp.mkdirs();
+        return scratch;
+    }
+
+    /** Safely resolves a relative path within root. Throws SecurityException on escape. */
+    public static java.io.File safeResolve(java.io.File root, String relativePath) throws java.io.IOException {
+        if (root == null || relativePath == null) throw new IllegalArgumentException("root and relativePath must not be null");
+        java.io.File resolved = new java.io.File(root, relativePath);
+        if (!isPathContained(root, resolved)) {
+            throw new SecurityException("Path traversal rejected: " + relativePath + " escapes workspace root " + root.getAbsolutePath());
+        }
+        return resolved;
+    }
+
+    public static byte[] safeReadFile(java.io.File root, String relativePath, int maxBytes) throws java.io.IOException {
+        java.io.File target = safeResolve(root, relativePath);
+        if (!target.exists() || !target.isFile()) throw new java.io.FileNotFoundException("File not found: " + relativePath);
+        long len = target.length();
+        if (len > maxBytes) {
+            throw new java.io.IOException("File size " + len + " exceeds maximum allowed bytes " + maxBytes);
+        }
+        return java.nio.file.Files.readAllBytes(target.toPath());
+    }
+
+    public static void safeWriteFile(java.io.File root, String relativePath, byte[] content) throws java.io.IOException {
+        java.io.File target = safeResolve(root, relativePath);
+        java.io.File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        java.nio.file.Files.write(target.toPath(), content != null ? content : new byte[0]);
+    }
+
+    public static boolean safeDelete(java.io.File root, String relativePath) throws java.io.IOException {
+        java.io.File target = safeResolve(root, relativePath);
+        if (!target.exists()) return false;
+        return target.delete();
+    }
+
+    /** Managed background job tracking. */
+    public static final class BackgroundJob {
+        public final int pid;
+        public final String tag;
+        public final long startedAtMs;
+        public final String logPath;
+        private volatile boolean active;
+
+        public BackgroundJob(int pid, String tag, long startedAtMs, String logPath, boolean active) {
+            this.pid = pid;
+            this.tag = tag == null ? "" : tag;
+            this.startedAtMs = startedAtMs;
+            this.logPath = logPath == null ? "" : logPath;
+            this.active = active;
+        }
+
+        public boolean isActive() { return active; }
+        public void markTerminated() { this.active = false; }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<Integer, BackgroundJob> activeJobs =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static BackgroundJob registerJob(int pid, String tag, String logPath) {
+        BackgroundJob job = new BackgroundJob(pid, tag, System.currentTimeMillis(), logPath, true);
+        activeJobs.put(pid, job);
+        return job;
+    }
+
+    public static BackgroundJob getJob(int pid) {
+        return activeJobs.get(pid);
+    }
+
+    public static boolean isJobActive(int pid) {
+        BackgroundJob job = activeJobs.get(pid);
+        return job != null && job.isActive();
+    }
+
+    public static void markJobTerminated(int pid) {
+        BackgroundJob job = activeJobs.get(pid);
+        if (job != null) job.markTerminated();
+    }
+
+    public static java.util.List<BackgroundJob> listJobs() {
+        return new java.util.ArrayList<>(activeJobs.values());
+    }
+
+    public static void clearJobs() {
+        activeJobs.clear();
+    }
+
     private static String shellQuote(String value) {
         if (value == null || value.isEmpty()) return "''";
         return "'" + value.replace("'", "'\"'\"'") + "'";

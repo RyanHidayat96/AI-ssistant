@@ -1,24 +1,63 @@
 package com.aissistant.app.runtime;
 
+import com.aissistant.app.data.run.DurableRunRepository;
+import com.aissistant.app.data.run.Evidence;
+import com.aissistant.app.data.run.Plan;
+import com.aissistant.app.data.run.RecoveryState;
+import com.aissistant.app.data.run.RunEvent;
+import com.aissistant.app.data.run.RunRecord;
+import com.aissistant.app.data.run.TaskRun;
+import com.aissistant.app.data.run.ToolInvocation;
 import org.json.JSONArray;
 
 /**
  * Owns lifecycle state shared by an agent run and its continuation.
  *
- * <p>Android/UI code decides how a run starts and executes tools. This class owns only
- * durable-in-memory lifecycle facts: the transient transcript span and the ordered task-step
- * controller. A continuation keeps both objects; a new task replaces both.</p>
+ * <p>Coordinates the transient transcript span, ordered task-step controller, and the
+ * durable RunRecord (plan, events, tool invocations, and recovery state).</p>
  */
 public final class AgentRunCoordinator {
     private final RunActivityTracker activity = new RunActivityTracker();
     private TaskStepController steps = new TaskStepController();
     private boolean active;
+    private DurableRunRepository repository;
+    private RunRecord currentRecord;
+    private long eventSequence = 1;
+
+    public synchronized void attachRepository(DurableRunRepository repo) {
+        this.repository = repo;
+    }
+
+    public synchronized DurableRunRepository repository() {
+        return repository;
+    }
+
+    public synchronized RunRecord currentRecord() {
+        return currentRecord;
+    }
 
     /** Starts a new logical task. It must be called after its user bubble is appended. */
     public synchronized void begin(int bubbleCount) {
+        begin("run_" + System.currentTimeMillis(), "", "", TaskRun.MODE_INFO, bubbleCount);
+    }
+
+    public synchronized void begin(String runId, String sessionId, String prompt, String mode, int bubbleCount) {
         activity.begin(bubbleCount);
         steps = new TaskStepController();
         active = true;
+        eventSequence = 1;
+        currentRecord = RunRecord.createNew(runId, sessionId, prompt, mode);
+        recordEvent(RunEvent.TYPE_RUN_STARTED, "user", prompt, "");
+    }
+
+    /** Restores an existing run record after process restart or activity recreation. */
+    public synchronized void restore(RunRecord record, int bubbleCount) {
+        if (record == null) return;
+        this.currentRecord = record;
+        activity.begin(bubbleCount);
+        steps = new TaskStepController();
+        active = !record.run().isTerminal();
+        eventSequence = record.events().size() + 1;
     }
 
     /** Reuses one logical task across a short in-run user steering continuation. */
@@ -32,13 +71,72 @@ public final class AgentRunCoordinator {
         return steps;
     }
 
+    public synchronized void updatePlan(Plan plan) {
+        if (currentRecord != null && plan != null) {
+            currentRecord.setPlan(plan);
+            recordEvent(RunEvent.TYPE_PLAN_UPDATED, "agent", "Plan updated to version " + plan.version(), "");
+        }
+    }
+
+    public synchronized void recordEvent(String type, String source, String payload, String evidenceHandle) {
+        if (currentRecord != null) {
+            RunEvent event = new RunEvent(eventSequence++, System.currentTimeMillis(), type, source, payload, evidenceHandle, RunEvent.REDACTION_CLEAN);
+            currentRecord.addEvent(event);
+            persistCurrent();
+        }
+    }
+
+    public synchronized void recordToolInvocation(ToolInvocation invocation) {
+        if (currentRecord != null && invocation != null) {
+            currentRecord.addToolInvocation(invocation);
+            recordEvent(RunEvent.TYPE_TOOL_RESULT, "tool", invocation.toolId() + ": " + invocation.resultSummary(), "");
+        }
+    }
+
+    public synchronized boolean hasExecutedIdempotentTool(String idempotencyKey) {
+        return currentRecord != null && currentRecord.hasExecutedIdempotentTool(idempotencyKey);
+    }
+
+    public synchronized void recordEvidence(Evidence evidence) {
+        if (currentRecord != null && evidence != null) {
+            currentRecord.addEvidence(evidence);
+            recordEvent(RunEvent.TYPE_EVIDENCE_CAPTURED, "runtime", evidence.source() + ": " + evidence.contentSnippet(), evidence.evidenceId());
+        }
+    }
+
+    public synchronized void updateRecovery(RecoveryState recovery) {
+        if (currentRecord != null && recovery != null) {
+            currentRecord.setRecoveryState(recovery);
+            if (recovery.hasPendingWait(System.currentTimeMillis())) {
+                recordEvent(RunEvent.TYPE_RECOVERY_SCHEDULED, "runtime", "Wait until " + recovery.providerWaitUntilMs(), "");
+            } else {
+                persistCurrent();
+            }
+        }
+    }
+
+    private void persistCurrent() {
+        if (repository != null && currentRecord != null) {
+            repository.save(currentRecord);
+        }
+    }
+
     public synchronized TaskStepController steps() { return steps; }
     public synchronized boolean active() { return active; }
     public synchronized int activityStart() { return active ? activity.start() : -1; }
 
     /** Ends once; the returned range lets the renderer hide only transient activity. */
     public synchronized RunActivityTracker.CompletedActivity finish(JSONArray bubbles) {
+        return finish(bubbles, TaskRun.OUTCOME_COMPLETED);
+    }
+
+    public synchronized RunActivityTracker.CompletedActivity finish(JSONArray bubbles, String outcome) {
         active = false;
+        if (currentRecord != null) {
+            currentRecord.setRun(currentRecord.run().withOutcome(outcome, System.currentTimeMillis()));
+            recordEvent(TaskRun.OUTCOME_STOPPED.equals(outcome) ? RunEvent.TYPE_RUN_STOPPED : RunEvent.TYPE_RUN_COMPLETED,
+                    "runtime", "Run finished with outcome: " + outcome, "");
+        }
         return activity.finish(bubbles);
     }
 
@@ -47,5 +145,7 @@ public final class AgentRunCoordinator {
         activity.reset();
         steps = new TaskStepController();
         active = false;
+        currentRecord = null;
+        eventSequence = 1;
     }
 }

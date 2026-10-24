@@ -87,10 +87,36 @@ final class AgentMemory {
     }
 
     /** Durable facts belong beside session folders so a later task can reuse a verified route. */
+    public static void validateLearningCandidate(String text) {
+        if (text == null) throw new IllegalArgumentException("Learning cannot be null");
+        String lower = text.toLowerCase(java.util.Locale.US);
+
+        // 1. Filter out speculative notes
+        if (lower.contains("maybe ") || lower.contains("perhaps ") || lower.contains("might be ")
+                || lower.contains("i think ") || lower.contains("speculating ") || lower.contains("speculation ")
+                || lower.contains("hypothesize") || lower.contains("guessing ")) {
+            throw new IllegalArgumentException("Speculative notes rejected from long-term memory: must be verified fact");
+        }
+
+        // 2. Filter out transient turn logs
+        if (lower.contains("turn 1") || lower.contains("turn 2") || lower.contains("calling tool")
+                || lower.contains("tool returned") || lower.contains("dispatched shell")) {
+            throw new IllegalArgumentException("Transient turn logs rejected from long-term memory");
+        }
+
+        // 3. Filter out private data / credentials
+        if (lower.contains("bearer ") || lower.contains("api_key") || lower.contains("apikey")
+                || lower.contains("sk-") || lower.contains("password=") || lower.contains("password:")
+                || lower.contains("token=") || lower.contains("access_token")) {
+            throw new IllegalArgumentException("Private credentials rejected from long-term memory");
+        }
+    }
+
     String saveLearning(String summary) throws Exception {
         String text = summary == null ? "" : summary.trim();
         if (text.length() < 20 || text.length() > 2000)
             throw new IllegalArgumentException("Learning must contain 20..2000 characters");
+        validateLearningCandidate(text);
         File root = memoryRoot();
         if (!root.isDirectory() && !root.mkdirs()) throw new java.io.IOException("Cannot create agent memory");
         JSONObject row = new JSONObject();

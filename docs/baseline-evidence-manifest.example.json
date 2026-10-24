@@ -1,0 +1,30 @@
+﻿{
+  "schema_version": "1.0.0",
+  "capture_utc": "<ISO-8601 UTC>",
+  "app": {
+    "package": "com.aissistant.app",
+    "version_name": "<version>",
+    "apk_sha256": "<sha256>"
+  },
+  "device": {
+    "profile_id": "<non-identifying-device-profile>",
+    "api_level": 0,
+    "root_capability": "none|available|verified"
+  },
+  "provider": {
+    "identifier": "<redacted-provider-id>",
+    "credential_fingerprint": "<non-secret-fingerprint>"
+  },
+  "scenario": {
+    "id": "<scenario-id>",
+    "acceptance_criteria": ["<observable criterion>"]
+  },
+  "artifacts": [
+    {
+      "relative_path": "runs/<run-id>.jsonl",
+      "sha256": "<sha256>",
+      "redaction": "secrets and personal data removed",
+      "collector": "<command or tool version>"
+    }
+  ]
+}

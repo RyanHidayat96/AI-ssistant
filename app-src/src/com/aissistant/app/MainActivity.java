@@ -50,6 +50,7 @@ import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.data.SessionLog;
 import com.aissistant.app.data.SessionRepository;
+import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.runtime.CommandText;
@@ -441,6 +442,7 @@ public class MainActivity extends Activity {
         appUnlocked = retainedLanguageSession || !store.appLockEnabled();
         jrnl = new SessionLog(getFilesDir());
         sessionRepository = new SessionRepository(store, jrnl);
+        runCoordinator.attachRepository(new DurableRunRepository(getFilesDir()));
         instance = this;
         startupHygiene();          // a killed run / reboot must not leave the phone flagged
         ui.postDelayed(new Runnable() { @Override public void run() { seedOverlay(); } }, 900);
@@ -3817,9 +3819,12 @@ public class MainActivity extends Activity {
 
     /** New task starts immediately after its user bubble, so the prompt and final answer stay visible. */
     private void beginTaskActivity() {
-        runCoordinator.begin(bubbleCount());
+        String sessId = cur == null ? "" : cur.optString("id", "");
+        String prompt = runTaskText == null ? "" : runTaskText;
+        String mode = TaskRunPolicy.modeOf(prompt).name();
+        runCoordinator.begin("run_" + System.currentTimeMillis(), sessId, prompt, mode, bubbleCount());
         liveProgressBubbleIndex = -1;
-        liveProgressSessionId = cur == null ? "" : cur.optString("id", "");
+        liveProgressSessionId = sessId;
     }
 
     /** A new user task must not inherit an unresolved effect marker from an older task. */
@@ -3836,7 +3841,7 @@ public class MainActivity extends Activity {
     private void finishTaskActivity(String outcome) {
         RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
-            completed = runCoordinator.finish(bubblesOf(cur));
+            completed = runCoordinator.finish(bubblesOf(cur), outcome != null ? outcome : TaskRun.OUTCOME_COMPLETED);
         }
         if (completed == null) return;
         try {
@@ -5039,42 +5044,61 @@ public class MainActivity extends Activity {
                     // "An assistant message with 'tool_calls' must be followed by tool messages".
                     boolean aborted = false;
                     int evidenceCallsThisTurn = 0;
+                    List<JSONObject> plannedCalls = taskSteps.planToolBatch(reply.toolCalls);
                     for (int i = 0; i < reply.toolCalls.length(); i++) {
                         JSONObject call = reply.toolCalls.optJSONObject(i);
                         String callId = call == null ? ("call_" + i) : call.optString("id", "call_" + i);
                         String result;
                         String cmd = toolCallAction(call);
                         String toolName = "tool";
-                        if (aborted || stop || loopBroken || reportOnly) {
+                        if (i >= plannedCalls.size()) {
+                            result = "[deferred: tool batch budget of " + taskSteps.maxToolBatch() + " calls reached for this turn.]";
+                        } else if (aborted || stop || loopBroken || reportOnly) {
                             aborted = true;
                             result = "[not executed: the app stopped this run before this call. Do not retry it; "
                                     + "report what you already have or take a different approach.]";
                             android.util.Log.e("AIssistant", "closed dangling tool_call " + callId);
                         } else {
-                            try {
-                                JSONObject args = AgentTools.arguments(call);
-                                toolName = call.getJSONObject("function").getString("name");
-                                cmd = "run_shell".equals(toolName) ? args.getString("command") : toolName + " " + args;
-                                if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
+                            TaskStepController.ToolValidation val = TaskStepController.validateToolCall(call);
+                            if (!val.valid) {
+                                result = "[TOOL ERROR: " + val.error + "; correct tool call format before continuing.]";
+                                toolName = val.name.isEmpty() ? "tool" : val.name;
+                                cmd = toolName;
+                                addBubble("tool", result);
+                            } else {
+                                toolName = val.name;
+                                JSONObject args = val.arguments;
+                                cmd = "run_shell".equals(toolName) ? args.optString("command", "") : toolName + " " + args;
+                                String idempKey = "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0);
+                                if (runCoordinator.hasExecutedIdempotentTool(idempKey)) {
+                                    result = "[idempotent action already executed and verified in this run; using verified state]";
+                                } else if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
                                         && ++evidenceCallsThisTurn > 4) {
                                     loopBroken = true;
                                     reportOnly = true;
                                     result = "[EVIDENCE LOOP STOPPED: too many historical-evidence reads in one turn. "
                                             + "No more evidence retrievals this run; synthesize current facts and choose one concrete next action.]";
                                 } else {
-                                    String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, cmd);
-                                    result = durabilityStop.isEmpty() ? dispatchTool(toolName, args) : durabilityStop;
+                                    try {
+                                        String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, cmd);
+                                        result = durabilityStop.isEmpty() ? dispatchTool(toolName, args) : durabilityStop;
+                                    } catch (Exception invalid) {
+                                        result = "[TOOL ERROR: " + invalid.getMessage()
+                                                + "; no fallback shell execution. Correct the arguments or approach.]";
+                                    }
                                 }
                                 if (!"run_shell".equals(toolName)) addBubble("tool", result);
-                            } catch (Exception invalid) {
-                                result = "[TOOL ERROR: " + invalid.getMessage()
-                                        + "; no fallback shell execution. Correct the arguments or approach.]";
-                                addBubble("tool", result);
                             }
+                            result = taskSteps.boundToolOutput(result);
                             result += progressNudge(cmd, result);
                             if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                         }
                         result = recordTaskStep(taskSteps, toolName, cmd, result);
+                        String effectClass = TaskStepController.mayHaveSideEffect(toolName, cmd)
+                                ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
+                        String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED : ToolInvocation.STATE_VERIFIED;
+                        runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
+                                "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0), cmd, result, verState, System.currentTimeMillis(), 0L));
                         try {
                             JSONObject tm = new JSONObject();
                             tm.put("role", "tool");

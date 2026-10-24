@@ -1,0 +1,207 @@
+package com.aissistant.app;
+
+import com.aissistant.app.data.run.ToolInvocation;
+import com.aissistant.app.execution.ToolWorkspace;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+/**
+ * Phase 4 Exit Proof: Unit tests verifying structured tool contract and execution sandbox.
+ *
+ * Covers:
+ * 1. Schema validation
+ * 2. Sandbox boundary checks
+ * 3. Background job lifecycle
+ * 4. Output truncation (1.5k head + omission notice + 2.5k tail)
+ * 5. Idempotency deduplication & effect classes
+ * 6. Error formatting
+ * 7. Shell preflight validation
+ */
+public final class ToolContractAndSandboxTest {
+
+    public static void run() throws Exception {
+        testSchemaValidation();
+        testSandboxBoundaryChecks();
+        testBackgroundJobLifecycle();
+        testOutputTruncation();
+        testIdempotencyDeduplication();
+        testErrorFormatting();
+        testShellPreflightValidation();
+        System.out.println("ToolContractAndSandboxTest: PASS");
+    }
+
+    /** 1. Schema validation */
+    private static void testSchemaValidation() throws Exception {
+        JSONArray tools = AgentTools.definitions();
+        check(tools.length() >= 14, "All tools exposed in definitions");
+
+        // Validate update_plan schema
+        JSONObject updatePlanCall = new JSONObject().put("type", "function")
+                .put("function", new JSONObject()
+                        .put("name", "update_plan")
+                        .put("arguments", "{\"steps\":[{\"id\":\"step_1\",\"text\":\"Extract APK\",\"status\":\"completed\"},"
+                                + "{\"id\":\"step_2\",\"text\":\"Decompile bytecode\",\"status\":\"in_progress\"}]}"));
+        JSONObject args = AgentTools.arguments(updatePlanCall);
+        JSONArray steps = args.getJSONArray("steps");
+        check(steps.length() == 2, "Parsed update_plan steps array");
+        check("step_2".equals(steps.getJSONObject(1).getString("id")), "Step ID preserved");
+
+        // Reject invalid tool call
+        try {
+            AgentTools.arguments(new JSONObject().put("type", "function").put("function", new JSONObject().put("name", "update_plan").put("arguments", "{\"steps\":\"not_an_array\"}")));
+            throw new AssertionError("Should reject invalid steps type");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage().contains("Invalid array argument"), "Catches invalid array argument");
+        }
+    }
+
+    /** 2. Sandbox boundary checks */
+    private static void testSandboxBoundaryChecks() throws Exception {
+        Path tempDir = Files.createTempDirectory("aissistant-sandbox-test");
+        try {
+            File root = tempDir.toFile();
+            File safeChild = new File(root, "subdir/data.txt");
+            File escapingChild = new File(root, "../escaping.txt");
+
+            check(ToolWorkspace.isPathContained(root, safeChild), "Child within root is contained");
+            check(!ToolWorkspace.isPathContained(root, escapingChild), "Escaping path is rejected");
+
+            // safeResolve boundary enforcement
+            File resolved = ToolWorkspace.safeResolve(root, "subdir/test.txt");
+            check(resolved != null, "Resolves safe child");
+
+            try {
+                ToolWorkspace.safeResolve(root, "../../etc/passwd");
+                throw new AssertionError("Traversal escape must throw SecurityException");
+            } catch (SecurityException expected) {
+                check(expected.getMessage().contains("Path traversal rejected"), "Correct security message");
+            }
+
+            // Safe read/write/delete
+            String content = "SANDBOX_VERIFIED_DATA";
+            ToolWorkspace.safeWriteFile(root, "logs/out.txt", content.getBytes(StandardCharsets.UTF_8));
+            byte[] read = ToolWorkspace.safeReadFile(root, "logs/out.txt", 1024);
+            check(content.equals(new String(read, StandardCharsets.UTF_8)), "Safe write/read roundtrip");
+
+            check(ToolWorkspace.safeDelete(root, "logs/out.txt"), "Safe file delete");
+            check(!ToolWorkspace.safeDelete(root, "logs/out.txt"), "Delete nonexistent returns false");
+
+            // Scratch directory setup
+            File scratch = ToolWorkspace.createScratchDirectory(root, "run_test_123");
+            check(scratch.exists() && scratch.isDirectory(), "Scratch directory created");
+            check(new File(scratch, "tmp").exists(), "Scratch tmp directory created");
+        } finally {
+            deleteRecursively(tempDir.toFile());
+        }
+    }
+
+    /** 3. Background job lifecycle */
+    private static void testBackgroundJobLifecycle() throws Exception {
+        ToolWorkspace.clearJobs();
+        check(ToolWorkspace.listJobs().isEmpty(), "Jobs registry initially empty");
+
+        ToolWorkspace.BackgroundJob job = ToolWorkspace.registerJob(98765, "background_decompile", "/data/local/tmp/decompile.log");
+        check(job != null && job.pid == 98765, "Job registered with correct PID");
+        check(ToolWorkspace.isJobActive(98765), "Job is active after registration");
+        check("background_decompile".equals(ToolWorkspace.getJob(98765).tag), "Job tag matched");
+        check(ToolWorkspace.listJobs().size() == 1, "One active job in registry");
+
+        // Mark terminated
+        ToolWorkspace.markJobTerminated(98765);
+        check(!ToolWorkspace.isJobActive(98765), "Job is inactive after termination");
+        check(!ToolWorkspace.getJob(98765).isActive(), "Job object reflects terminated state");
+
+        ToolWorkspace.clearJobs();
+        check(ToolWorkspace.listJobs().isEmpty(), "Jobs cleared successfully");
+    }
+
+    /** 4. Output truncation (1.5k head + omission notice + 2.5k tail) */
+    private static void testOutputTruncation() throws Exception {
+        // Under limit: untouched
+        String shortText = "Brief output";
+        check(shortText.equals(ToolWorkspace.truncateOutput(shortText)), "Short output unmodified");
+
+        // Exact boundary (4000 chars): untouched
+        String exact = new String(new char[4000]).replace('\0', 'x');
+        check(exact.equals(ToolWorkspace.truncateOutput(exact)), "Exact limit output unmodified");
+
+        // Over limit (10,000 chars): truncated
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 1500; i++) sb.append('H'); // Head
+        for (int i = 0; i < 6000; i++) sb.append('M'); // Middle (to be omitted)
+        for (int i = 0; i < 2500; i++) sb.append('T'); // Tail
+        String large = sb.toString();
+
+        String truncated = ToolWorkspace.truncateOutput(large);
+        check(truncated.startsWith(new String(new char[1500]).replace('\0', 'H')), "Head of 1500 chars preserved");
+        check(truncated.endsWith(new String(new char[2500]).replace('\0', 'T')), "Tail of 2500 chars preserved");
+        check(truncated.contains("... [omitted 6000 characters; full output preserved in workspace] ..."),
+                "Omission notice states exact omitted count");
+    }
+
+    /** 5. Idempotency deduplication & effect classes */
+    private static void testIdempotencyDeduplication() throws Exception {
+        String key1 = AgentTools.idempotencyKey("run_shell", "cat /proc/version");
+        String key2 = AgentTools.idempotencyKey("run_shell", "cat /proc/version");
+        String key3 = AgentTools.idempotencyKey("run_shell", "uname -a");
+
+        check(key1.equals(key2), "Identical calls yield identical idempotency key");
+        check(!key1.equals(key3), "Different calls yield distinct idempotency keys");
+
+        // Effect class mappings
+        check(ToolInvocation.EFFECT_READ_ONLY.equals(AgentTools.effectClass("run_shell", "cat /proc/cpuinfo")),
+                "Read-only shell is EFFECT_READ_ONLY");
+        check(ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(AgentTools.effectClass("run_shell", "rm -f /data/local/tmp/a")),
+                "Mutating shell is EFFECT_SYSTEM_MUTATION");
+        check(ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(AgentTools.effectClass("act_app", "click")),
+                "UI act is EFFECT_SYSTEM_MUTATION");
+        check(ToolInvocation.EFFECT_NETWORK_EGRESS.equals(AgentTools.effectClass("read_reference", "https://example.com")),
+                "Reference fetch is EFFECT_NETWORK_EGRESS");
+        check(ToolInvocation.EFFECT_WORKSPACE_MUTATION.equals(AgentTools.effectClass("update_plan", "steps")),
+                "Plan update is EFFECT_WORKSPACE_MUTATION");
+    }
+
+    /** 6. Error formatting */
+    private static void testErrorFormatting() throws Exception {
+        String err = ToolWorkspace.formatToolError("SANDBOX_VIOLATION", "Directory traversal blocked", "Keep files in workspace");
+        check(err.equals("[TOOL ERROR: SANDBOX_VIOLATION - Directory traversal blocked; Keep files in workspace]"),
+                "Uniform structured error formatted correctly");
+
+        String basicErr = ToolWorkspace.formatToolError(null, "Command failed", null);
+        check(basicErr.equals("[TOOL ERROR: TOOL_ERROR - Command failed]"), "Handles null code and hint gracefully");
+    }
+
+    /** 7. Shell preflight validation */
+    private static void testShellPreflightValidation() throws Exception {
+        check(ToolWorkspace.validateShellPreflight("ls -la /sdcard").allowed, "Normal ls command allowed");
+        check(ToolWorkspace.validateShellPreflight("pm list packages").allowed, "Package list allowed");
+
+        check(!ToolWorkspace.validateShellPreflight("").allowed, "Empty command blocked");
+        check(!ToolWorkspace.validateShellPreflight("   ").allowed, "Whitespace command blocked");
+        check(!ToolWorkspace.validateShellPreflight("echo hello\0evil").allowed, "Null byte blocked");
+        check(!ToolWorkspace.validateShellPreflight("rm -rf /").allowed, "rm -rf / blocked");
+        check(!ToolWorkspace.validateShellPreflight("rm -rf /*").allowed, "rm -rf /* blocked");
+        check(!ToolWorkspace.validateShellPreflight(":(){ :|:& };:").allowed, "Fork bomb blocked");
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+
+    private static void deleteRecursively(File file) {
+        if (file == null || !file.exists()) return;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) deleteRecursively(child);
+            }
+        }
+        file.delete();
+    }
+}

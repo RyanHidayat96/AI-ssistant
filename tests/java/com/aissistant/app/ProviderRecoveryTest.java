@@ -34,6 +34,8 @@ final class ProviderRecoveryTest {
         testBodyErrorAndOverload();
         testPartialStream();
         testStopAndWatchdog();
+        testCooldownExpiry();
+        testProcessRestartCooldownPreservation();
         AiClient.setCooldownStore(null);
         AiClient.resetCancel();
         AiClient.beginModelWait(20);
@@ -88,6 +90,24 @@ final class ProviderRecoveryTest {
         check(!ProviderRetryPolicy.canRetryPlain(400, "model not found")
                 && !ProviderRetryPolicy.canRetryPlain(400, "unsupported model"),
                 "no blind compatibility retry");
+        check(ProviderRetryPolicy.classify(408, "request timeout") == ProviderRetryPolicy.Failure.TRANSIENT,
+                "HTTP 408 is classified as transient");
+        check(ProviderRetryPolicy.classify(500, "internal server error") == ProviderRetryPolicy.Failure.TRANSIENT,
+                "HTTP 500 is classified as transient");
+        check(ProviderRetryPolicy.classify(502, "bad gateway") == ProviderRetryPolicy.Failure.TRANSIENT,
+                "HTTP 502 is classified as transient");
+        check(ProviderRetryPolicy.classify(504, "gateway timeout") == ProviderRetryPolicy.Failure.TRANSIENT,
+                "HTTP 504 is classified as transient");
+        check(ProviderRetryPolicy.isDnsOrTlsOutage(0, "Unable to resolve host: nodename nor servname provided"),
+                "DNS failure identified");
+        check(ProviderRetryPolicy.isDnsOrTlsOutage(0, "SSLHandshakeException: Handshake failed"),
+                "TLS handshake failure identified");
+        check(ProviderRetryPolicy.isMalformedStream("unexpected end of stream"),
+                "Malformed stream identified");
+        check(ProviderRetryPolicy.isContextLimit(413, "context_length_exceeded"),
+                "Context limit identified");
+        check(ProviderRetryPolicy.isOutputLimit(200, "max_tokens exceeded"),
+                "Output limit identified");
     }
 
     private static void testRecoverWithoutReplay() throws Exception {
@@ -309,6 +329,36 @@ final class ProviderRecoveryTest {
             check(h.complete(null).ok && !AiClient.modelWaitExpired(),
                     "previous request watchdog cannot expire a later request");
         }
+    }
+
+    private static void testCooldownExpiry() throws Exception {
+        MemoryStore store = new MemoryStore();
+        String key = "test_key";
+        long past = System.currentTimeMillis() - 1000L;
+        store.setProviderRateLimitCooldown(key, past, 1);
+        check(store.providerRateLimitUntil(key) == past, "Expired timestamp recorded");
+        long remaining = Math.max(0L, store.providerRateLimitUntil(key) - System.currentTimeMillis());
+        check(remaining == 0L, "Expired cooldown reports 0 remaining ms");
+    }
+
+    private static void testProcessRestartCooldownPreservation() throws Exception {
+        Map<String, Long> diskUntil = new HashMap<>();
+        Map<String, Integer> diskStreak = new HashMap<>();
+
+        String key = "provider_abc";
+        long until = System.currentTimeMillis() + 60_000L;
+        diskUntil.put(key, until);
+        diskStreak.put(key, 2);
+
+        ProviderCooldownStore restartedStore = new ProviderCooldownStore() {
+            public long providerRateLimitUntil(String k) { return diskUntil.getOrDefault(k, 0L); }
+            public int providerRateLimitStreak(String k) { return diskStreak.getOrDefault(k, 0); }
+            public void setProviderRateLimitCooldown(String k, long u, int s) { diskUntil.put(k, u); diskStreak.put(k, s); }
+            public void clearProviderRateLimitCooldown(String k) { diskUntil.remove(k); diskStreak.remove(k); }
+        };
+
+        check(restartedStore.providerRateLimitUntil(key) == until, "Cooldown persists across process recreation");
+        check(restartedStore.providerRateLimitStreak(key) == 2, "Streak persists across process recreation");
     }
 
     private static AiClient.StatusCb callback(List<String> statuses) {

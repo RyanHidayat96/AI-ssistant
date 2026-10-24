@@ -3,7 +3,7 @@
 Use whenever a task must get past a login, signup, 2FA, consent, or session gate.
 
 ## Build the flow map first
-- Identify the auth stack from the client: OAuth/OIDC (`authorize`, `token`, `refresh`), SAML, magic link, device code, password + TOTP, SMS OTP, passkey. The stack decides the bypass route.
+- Identify the auth stack from the client: OAuth/OIDC (`auth`, `token`, `refresh`), SAML, magic link, device code, password + TOTP, SMS OTP, passkey. The stack decides the bypass route.
 - One request at a time: submit once, classify the response (200/302/401/403/429, error code, cookie set), then choose the next step.
 
 ## Bypass classes (cheapest first)

@@ -33,3 +33,4 @@ Thumbs.db
 # Python bytecode from helper scripts
 __pycache__/
 *.py[cod]
+/codex-brain/

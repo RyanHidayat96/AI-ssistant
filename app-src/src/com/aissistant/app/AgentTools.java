@@ -16,6 +16,7 @@ final class AgentTools {
         addActApp(result);
         addScrollApp(result);
         addListSkills(result);
+        addUpdatePlan(result);
         add(result, "read_skill", "Load one task guide by its exact name from list_skills.",
                 "name", "Skill name.");
         add(result, "read_reference", "Fetch a public HTTPS documentation URL as bounded text with HTTP status "
@@ -187,10 +188,94 @@ final class AgentTools {
                     throw new IllegalArgumentException("Integer below minimum: " + key);
                 if (property.has("maximum") && n > property.getInt("maximum"))
                     throw new IllegalArgumentException("Integer above maximum: " + key);
+            } else if ("array".equals(type)) {
+                if (!(value instanceof JSONArray))
+                    throw new IllegalArgumentException("Invalid array argument: " + key);
+            } else if ("object".equals(type)) {
+                if (!(value instanceof JSONObject))
+                    throw new IllegalArgumentException("Invalid object argument: " + key);
             } else if (!(value instanceof String)) {
                 throw new IllegalArgumentException("Invalid string argument: " + key);
             }
         }
         return args;
+    }
+
+    private static void addUpdatePlan(JSONArray list) throws Exception {
+        JSONObject tool = new JSONObject();
+        tool.put("type", "function");
+        JSONObject fn = new JSONObject();
+        fn.put("name", "update_plan");
+        fn.put("description", "Update the durable task plan. Maintain a concise 5-7 step plan with at most one active step in_progress.");
+        JSONObject params = new JSONObject();
+        params.put("type", "object");
+        JSONObject props = new JSONObject();
+
+        JSONObject steps = new JSONObject();
+        steps.put("type", "array");
+        steps.put("description", "Ordered list of plan steps.");
+        JSONObject item = new JSONObject();
+        item.put("type", "object");
+        JSONObject itemProps = new JSONObject();
+        JSONObject idProp = new JSONObject();
+        idProp.put("type", "string");
+        idProp.put("description", "Step ID, e.g. 'step_1'");
+        itemProps.put("id", idProp);
+        JSONObject textProp = new JSONObject();
+        textProp.put("type", "string");
+        textProp.put("description", "Brief 5-7 word action description");
+        itemProps.put("text", textProp);
+        JSONObject statusProp = new JSONObject();
+        statusProp.put("type", "string");
+        statusProp.put("enum", new JSONArray(java.util.Arrays.asList("pending", "in_progress", "completed", "skipped")));
+        itemProps.put("status", statusProp);
+        item.put("properties", itemProps);
+        item.put("required", new JSONArray(java.util.Arrays.asList("id", "text", "status")));
+        steps.put("items", item);
+        props.put("steps", steps);
+
+        JSONObject explanation = new JSONObject();
+        explanation.put("type", "string");
+        explanation.put("description", "Optional brief explanation of what changed in the plan.");
+        props.put("explanation", explanation);
+
+        params.put("properties", props);
+        params.put("required", new JSONArray(java.util.Collections.singletonList("steps")));
+        fn.put("parameters", params);
+        tool.put("function", fn);
+        list.put(tool);
+    }
+
+    public static String effectClass(String toolName, String action) {
+        if (toolName == null) return com.aissistant.app.data.run.ToolInvocation.EFFECT_READ_ONLY;
+        switch (toolName) {
+            case "run_shell":
+                return com.aissistant.app.runtime.TaskStepController.mayHaveSideEffect(toolName, action)
+                        ? com.aissistant.app.data.run.ToolInvocation.EFFECT_SYSTEM_MUTATION
+                        : com.aissistant.app.data.run.ToolInvocation.EFFECT_READ_ONLY;
+            case "act_app":
+            case "scroll_app":
+                return com.aissistant.app.data.run.ToolInvocation.EFFECT_SYSTEM_MUTATION;
+            case "read_reference":
+            case "search_reference":
+                return com.aissistant.app.data.run.ToolInvocation.EFFECT_NETWORK_EGRESS;
+            case "save_checkpoint":
+            case "save_learning":
+            case "update_plan":
+                return com.aissistant.app.data.run.ToolInvocation.EFFECT_WORKSPACE_MUTATION;
+            case "observe_app":
+            case "list_skills":
+            case "read_skill":
+            case "read_learnings":
+            case "read_evidence":
+            case "list_evidence":
+            default:
+                return com.aissistant.app.data.run.ToolInvocation.EFFECT_READ_ONLY;
+        }
+    }
+
+    public static String idempotencyKey(String toolName, String action) {
+        String act = action == null ? "" : action.trim();
+        return "idemp_" + (toolName == null ? "tool" : toolName) + "_" + Integer.toHexString(act.hashCode());
     }
 }
