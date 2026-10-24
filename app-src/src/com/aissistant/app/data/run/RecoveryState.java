@@ -15,10 +15,18 @@ public final class RecoveryState {
     private final boolean isCancelled;
     private final String resumePreconditions;
     private final String lastError;
+    private final String controllerState;
 
     public RecoveryState(long providerWaitUntilMs, int backgroundJobPid, String backgroundJobPath,
                          boolean partialToolEffect, boolean isCancelled,
                          String resumePreconditions, String lastError) {
+        this(providerWaitUntilMs, backgroundJobPid, backgroundJobPath, partialToolEffect, isCancelled,
+                resumePreconditions, lastError, "");
+    }
+
+    public RecoveryState(long providerWaitUntilMs, int backgroundJobPid, String backgroundJobPath,
+                         boolean partialToolEffect, boolean isCancelled,
+                         String resumePreconditions, String lastError, String controllerState) {
         this.providerWaitUntilMs = providerWaitUntilMs;
         this.backgroundJobPid = backgroundJobPid;
         this.backgroundJobPath = backgroundJobPath == null ? "" : backgroundJobPath;
@@ -26,6 +34,7 @@ public final class RecoveryState {
         this.isCancelled = isCancelled;
         this.resumePreconditions = resumePreconditions == null ? "" : resumePreconditions;
         this.lastError = lastError == null ? "" : lastError;
+        this.controllerState = controllerState == null ? "" : controllerState;
     }
 
     public static RecoveryState empty() {
@@ -39,6 +48,7 @@ public final class RecoveryState {
     public boolean isCancelled() { return isCancelled; }
     public String resumePreconditions() { return resumePreconditions; }
     public String lastError() { return lastError; }
+    public String controllerState() { return controllerState; }
 
     public boolean hasPendingWait(long nowMs) {
         return providerWaitUntilMs > nowMs;
@@ -58,6 +68,7 @@ public final class RecoveryState {
             json.put("is_cancelled", isCancelled);
             json.put("resume_preconditions", resumePreconditions);
             json.put("last_error", lastError);
+            json.put("controller_state", controllerState);
         } catch (JSONException ignored) { }
         return json;
     }
@@ -71,7 +82,8 @@ public final class RecoveryState {
                 json.optBoolean("partial_tool_effect", false),
                 json.optBoolean("is_cancelled", false),
                 json.optString("resume_preconditions", ""),
-                json.optString("last_error", "")
+                json.optString("last_error", ""),
+                json.optString("controller_state", "")
         );
     }
 }

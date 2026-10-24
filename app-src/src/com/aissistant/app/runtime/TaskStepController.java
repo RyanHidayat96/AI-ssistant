@@ -108,6 +108,40 @@ public final class TaskStepController {
     public int maxToolBatch() { return maxToolBatch; }
     public int maxOutputChars() { return maxOutputChars; }
 
+    /** Compact durable snapshot; this is execution state, never model reasoning or tool output. */
+    public JSONObject toJson() {
+        JSONObject json = new JSONObject();
+        try {
+            json.put("model_turn", modelTurn);
+            json.put("tool_step", toolStep);
+            json.put("phase", phase.name());
+            json.put("observed", observed);
+            json.put("acted", acted);
+            json.put("verified", verified);
+            json.put("outcome_check_required", outcomeCheckRequired);
+            json.put("effect_state_uncertain", effectStateUncertain);
+            json.put("started_at_ms", startedAtMs);
+        } catch (JSONException ignored) { }
+        return json;
+    }
+
+    /** Restores only bounded state produced by {@link #toJson()}; malformed fields use safe defaults. */
+    public static TaskStepController fromJson(JSONObject json) {
+        TaskStepController restored = new TaskStepController();
+        if (json == null) return restored;
+        restored.modelTurn = Math.max(0, Math.min(restored.maxIterations, json.optInt("model_turn", 0)));
+        restored.toolStep = Math.max(0, json.optInt("tool_step", 0));
+        try { restored.phase = Phase.valueOf(json.optString("phase", Phase.START.name())); }
+        catch (IllegalArgumentException ignored) { restored.phase = Phase.START; }
+        restored.observed = json.optBoolean("observed", false);
+        restored.acted = json.optBoolean("acted", false);
+        restored.verified = json.optBoolean("verified", false);
+        restored.outcomeCheckRequired = json.optBoolean("outcome_check_required", false);
+        restored.effectStateUncertain = json.optBoolean("effect_state_uncertain", false);
+        restored.startedAtMs = Math.max(-1L, json.optLong("started_at_ms", -1L));
+        return restored;
+    }
+
     /**
      * Validates a model-emitted tool call JSON envelope.
      */

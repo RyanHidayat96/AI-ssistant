@@ -480,6 +480,7 @@ public class MainActivity extends Activity {
         buildChatScreen();
         migrateEndpoints();
         loadSessions();
+        restoreActiveRunForCurrentSession();
         screen = 0;
         if (store.appLockEnabled()) showAppLockScreen(); else showChat();
         refreshStatus();
@@ -2117,6 +2118,7 @@ public class MainActivity extends Activity {
             }
         }
         if (busy) { busyView = busyRow(); chatLog.addView(busyView); }
+        else if (hasRestorableRunForCurrentSession()) addContinueCard();
         if (!snap.isEmpty()) scrollToBottom(forceBottom);
         int total = snap.size();                       // how many persisted transcript entries this session has now
         if (chatAtBottom || total < jumpTotal) {
@@ -2796,7 +2798,8 @@ public class MainActivity extends Activity {
         c.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) {
                 if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
-                send("continue");
+                if (hasRestorableRunForCurrentSession()) continueRun();
+                else send("continue");
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
@@ -3557,6 +3560,25 @@ public class MainActivity extends Activity {
         rebuildModelMessages();
     }
 
+    /** Restore interrupted work as paused state; user explicitly resumes it to avoid replaying effects. */
+    private void restoreActiveRunForCurrentSession() {
+        if (cur == null || runCoordinator.repository() == null) return;
+        String sessionId = cur.optString("id", "");
+        RunRecord record = runCoordinator.repository().loadActiveForSession(sessionId);
+        if (record == null) return;
+        runCoordinator.restore(record, bubbleCount());
+        runTaskText = record.run().parentMessage();
+        lastPrompt = runTaskText;
+        taskMemory = new AgentMemory(getFilesDir(), sessionId);
+        resetTaskRunPolicy(runTaskText);
+    }
+
+    private boolean hasRestorableRunForCurrentSession() {
+        RunRecord record = runCoordinator.currentRecord();
+        return !busy && runCoordinator.active() && record != null && cur != null
+                && cur.optString("id", "").equals(record.run().sessionId());
+    }
+
     private JSONObject newSessionObj() {
         return SessionRepository.newSession(NEW_CHAT_TITLE);
     }
@@ -4169,7 +4191,7 @@ public class MainActivity extends Activity {
         if (busy) return;
         // A normal continuation retains its original activity span and step controller. If an
         // interrupted lifecycle was reset externally, recover as a fresh visible span instead.
-        if (!runCoordinator.resume()) beginTaskActivity();
+        if (!hasRestorableRunForCurrentSession()) beginTaskActivity();
         busy = true;
         stop = false;
         runCounts.clear();
@@ -4748,6 +4770,7 @@ public class MainActivity extends Activity {
         if (!TaskStepController.mayHaveSideEffect(toolName, action)) return "";
         try {
             taskMemory.saveRuntimeState(steps.pendingEffectState(toolName, action));
+            runCoordinator.markEffectPending();
             return "";
         } catch (Exception error) {
             return "[RUNTIME DURABILITY STOP: task state could not be stored before a potentially state-changing "
@@ -4758,6 +4781,7 @@ public class MainActivity extends Activity {
     /** Adds compact lifecycle facts to the next model-visible result without changing tool output shown to user. */
     private String recordTaskStep(TaskStepController steps, String toolName, String action, String result) {
         TaskStepController.Outcome outcome = steps.record(toolName, action, result);
+        runCoordinator.completeEffectAttempt();
         return appendRuntimeNote(result, outcome.note());
     }
 
@@ -4872,7 +4896,7 @@ public class MainActivity extends Activity {
             final TaskStepController taskSteps = runCoordinator.steps();
             final String recoveredRuntimeState = taskMemory.runtimeState();
             // The full raw output is archived. Every new observation is executed fresh.
-            for (int step = 1; !stop; step++) {
+            for (int step = Math.max(1, taskSteps.modelTurn() + 1); !stop; step++) {
                 if (step > maxAgentTurns) {
                     loopBroken = true;
                     reportOnly = true;

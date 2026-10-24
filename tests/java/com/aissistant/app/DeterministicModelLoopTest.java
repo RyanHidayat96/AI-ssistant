@@ -56,6 +56,7 @@ public final class DeterministicModelLoopTest {
         testRepeatProbes();
         testCancellation();
         testPartialSideEffects();
+        testInterruptedRunRestore();
         testContextCompaction();
         testTerminalReports();
         System.out.println("DeterministicModelLoopTest: PASS");
@@ -202,6 +203,37 @@ public final class DeterministicModelLoopTest {
             check(saved.recoveryState().partialToolEffect(), "Partial tool effect is recorded in RecoveryState");
             check(saved.hasExecutedIdempotentTool("idemp_mkdir"), "Succeeded tool 1 remains verified in idempotency index");
             check(!saved.hasExecutedIdempotentTool("idemp_patch"), "Failed tool 2 is not verified in idempotency index");
+        } finally {
+            deleteRecursively(tempDir.toFile());
+        }
+    }
+
+    /** Process recreation restores active run, plan, controller state, and idempotency history. */
+    private static void testInterruptedRunRestore() throws Exception {
+        Path tempDir = Files.createTempDirectory("aissistant-restore-test");
+        try {
+            DurableRunRepository repo = new DurableRunRepository(tempDir.toFile());
+            AgentRunCoordinator original = new AgentRunCoordinator();
+            original.attachRepository(repo);
+            original.begin("run_restore", "sess_restore", "Repair target", TaskRun.MODE_REPAIR, 0);
+            original.beginTurn(3);
+            original.steps().record("observe_app", "target", "TARGET WINDOW com.example.target");
+            original.persistStepState();
+            original.recordToolInvocation(new ToolInvocation("call_restore", "observe_app", ToolInvocation.EFFECT_READ_ONLY,
+                    "idemp_observe", "observe target", "TARGET WINDOW", ToolInvocation.STATE_VERIFIED, 1000L, 10L));
+
+            RunRecord stored = repo.loadActiveForSession("sess_restore");
+            check(stored != null, "Interrupted active run is discoverable by session");
+            AgentRunCoordinator restored = new AgentRunCoordinator();
+            restored.attachRepository(repo);
+            restored.restore(stored, 0);
+            check(restored.active(), "Restored run remains resumable");
+            check(restored.steps().modelTurn() == 3, "Restored controller preserves model turn");
+            check(restored.steps().toolStep() == 1, "Restored controller preserves tool step");
+            check(restored.hasExecutedIdempotentTool("idemp_observe"), "Restored run preserves idempotency history");
+
+            restored.finish(new JSONArray(), TaskRun.OUTCOME_STOPPED);
+            check(repo.loadActiveForSession("sess_restore") == null, "Terminal run is not offered for automatic resume");
         } finally {
             deleteRecursively(tempDir.toFile());
         }

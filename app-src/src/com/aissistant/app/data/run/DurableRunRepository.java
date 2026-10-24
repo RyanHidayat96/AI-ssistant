@@ -108,6 +108,20 @@ public final class DurableRunRepository {
         return null;
     }
 
+    /** Finds latest unfinished run for one session. Terminal records remain available by id. */
+    public synchronized RunRecord loadActiveForSession(String sessionId) {
+        if (sessionId == null || sessionId.trim().isEmpty()) return null;
+        File[] files = runsDir.listFiles((dir, name) -> name.endsWith(".json"));
+        if (files == null || files.length == 0) return null;
+        Arrays.sort(files, (left, right) -> Long.compare(right.lastModified(), left.lastModified()));
+        for (File file : files) {
+            RunRecord candidate = readRecordFromFile(file);
+            if (candidate != null && !candidate.run().isTerminal()
+                    && sessionId.equals(candidate.run().sessionId())) return candidate;
+        }
+        return null;
+    }
+
     /**
      * Migrates legacy session bubbles into a structured RunRecord.
      * Keeps original data intact and writes a rollback-safe RunRecord.

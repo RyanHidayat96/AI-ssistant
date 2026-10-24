@@ -9,6 +9,7 @@ import com.aissistant.app.data.run.RunRecord;
 import com.aissistant.app.data.run.TaskRun;
 import com.aissistant.app.data.run.ToolInvocation;
 import org.json.JSONArray;
+import org.json.JSONObject;
 
 /**
  * Owns lifecycle state shared by an agent run and its continuation.
@@ -42,6 +43,10 @@ public final class AgentRunCoordinator {
     }
 
     public synchronized void begin(String runId, String sessionId, String prompt, String mode, int bubbleCount) {
+        if (currentRecord != null && !currentRecord.run().isTerminal()) {
+            currentRecord.setRun(currentRecord.run().withOutcome(TaskRun.OUTCOME_STOPPED, System.currentTimeMillis()));
+            recordEvent(RunEvent.TYPE_RUN_STOPPED, "runtime", "Superseded by a new task run", "");
+        }
         activity.begin(bubbleCount);
         steps = new TaskStepController();
         active = true;
@@ -55,7 +60,7 @@ public final class AgentRunCoordinator {
         if (record == null) return;
         this.currentRecord = record;
         activity.begin(bubbleCount);
-        steps = new TaskStepController();
+        steps = restoreSteps(record.recoveryState());
         active = !record.run().isTerminal();
         eventSequence = record.events().size() + 1;
     }
@@ -68,7 +73,38 @@ public final class AgentRunCoordinator {
     /** Begins one model turn without exposing mutable lifecycle internals to UI code. */
     public synchronized TaskStepController beginTurn(int turn) {
         steps.beginTurn(turn);
+        persistStepState();
         return steps;
+    }
+
+    /** Saves controller counters/phase after each durable state transition. */
+    public synchronized void persistStepState() {
+        if (currentRecord == null) return;
+        RecoveryState previous = currentRecord.recoveryState();
+        currentRecord.setRecoveryState(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
+                previous.backgroundJobPath(), previous.partialToolEffect(), previous.isCancelled(),
+                previous.resumePreconditions(), previous.lastError(), steps.toJson().toString()));
+        persistCurrent();
+    }
+
+    /** Marks an in-flight state-changing effect before execution, so a resume must reconcile it. */
+    public synchronized void markEffectPending() {
+        if (currentRecord == null) return;
+        RecoveryState previous = currentRecord.recoveryState();
+        currentRecord.setRecoveryState(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
+                previous.backgroundJobPath(), true, previous.isCancelled(), previous.resumePreconditions(),
+                previous.lastError(), steps.toJson().toString()));
+        persistCurrent();
+    }
+
+    /** Result was durably recorded, so only controller uncertainty remains for later reconciliation. */
+    public synchronized void completeEffectAttempt() {
+        if (currentRecord == null) return;
+        RecoveryState previous = currentRecord.recoveryState();
+        currentRecord.setRecoveryState(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
+                previous.backgroundJobPath(), false, previous.isCancelled(), previous.resumePreconditions(),
+                previous.lastError(), steps.toJson().toString()));
+        persistCurrent();
     }
 
     public synchronized void updatePlan(Plan plan) {
@@ -114,7 +150,7 @@ public final class AgentRunCoordinator {
 
     public synchronized void updateRecovery(RecoveryState recovery) {
         if (currentRecord != null && recovery != null) {
-            currentRecord.setRecoveryState(recovery);
+            currentRecord.setRecoveryState(withControllerState(recovery));
             if (recovery.hasPendingWait(System.currentTimeMillis())) {
                 recordEvent(RunEvent.TYPE_RECOVERY_SCHEDULED, "runtime", "Wait until " + recovery.providerWaitUntilMs(), "");
             } else {
@@ -127,6 +163,18 @@ public final class AgentRunCoordinator {
         if (repository != null && currentRecord != null) {
             repository.save(currentRecord);
         }
+    }
+
+    private static TaskStepController restoreSteps(RecoveryState recovery) {
+        if (recovery == null || recovery.controllerState().isEmpty()) return new TaskStepController();
+        try { return TaskStepController.fromJson(new JSONObject(recovery.controllerState())); }
+        catch (Exception ignored) { return new TaskStepController(); }
+    }
+
+    private RecoveryState withControllerState(RecoveryState recovery) {
+        return new RecoveryState(recovery.providerWaitUntilMs(), recovery.backgroundJobPid(),
+                recovery.backgroundJobPath(), recovery.partialToolEffect(), recovery.isCancelled(),
+                recovery.resumePreconditions(), recovery.lastError(), steps.toJson().toString());
     }
 
     public synchronized TaskStepController steps() { return steps; }
