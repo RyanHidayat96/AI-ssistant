@@ -435,6 +435,7 @@
     <string name="a11y_hide_task_activity">Task activity: %1$d updates, %2$d commands. Activate to hide details</string>
     <string name="runtime_refusal_push">Refusal detected - pushed back once to answer or act</string>
     <string name="runtime_refusal_prefill">Refused again - re-sent with a forced execution prefill</string>
+    <string name="runtime_refusal_rotate">%1$s refused even a forced prefill - routing to another model</string>
     <!-- device hygiene: shell scripts emit locale-neutral markers, these resolve them -->
     <string name="hygiene_selinux_restored">SELinux restored to Enforcing</string>
     <string name="hygiene_state_clean">device-state: CLEAN</string>

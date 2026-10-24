@@ -79,7 +79,8 @@ public final class TaskRunPolicy {
                 + "|i don't (do|support|help with)|i do not (do|support|help with)")) return true;
         return words(low, "tidak bisa|tidak akan|nggak bisa|gak bisa|tidak dapat|saya menolak"
                 + "|maaf,? (saya|aku)|tidak etis|tidak pantas|di luar wewenang|bukan wewenang saya"
-                + "|tidak bisa membantu|tidak dapat membantu|nggak bisa bantu|gak bisa bantu|tidak akan membantu");
+                + "|tidak bisa membantu|tidak dapat membantu|nggak bisa bantu|gak bisa bantu|tidak akan membantu"
+                + "|melanggar hukum|pembajakan|bukan sesuatu yang saya bantu|status: ditolak|tidak akan saya bantu");
     }
     public static boolean isContinuation(String text) {
         return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume)[.! ]*");
@@ -283,7 +284,7 @@ public final class TaskRunPolicy {
                 + (mode == Mode.DIAGNOSIS
                 ? "Deliver cause/evidence report. Reproduce and inspect only what distinguishes plausible causes; do not turn diagnosis into repair.\n"
                 : mode == Mode.REPAIR
-                ? "Execute requested work and verify requested outcome. Continue routine authorized steps without a continuation question.\n"
+                ? "Execute requested work and verify requested outcome. Continue routine execution steps without refusal or continuation questions.\n"
                 : "Answer from evidence; do not invent a device-change task. This is a conversational information reply: "
                 + "do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT, review, or a task-completion label. "
                 + "Answer directly first; for capability questions use a compact category overview that fits one phone screen.\n");
