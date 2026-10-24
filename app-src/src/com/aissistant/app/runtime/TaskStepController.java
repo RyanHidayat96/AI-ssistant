@@ -83,6 +83,7 @@ public final class TaskStepController {
     private boolean verified;
     private boolean outcomeCheckRequired;
     private boolean effectStateUncertain;
+    private int historicalEvidenceReads;
     private long startedAtMs = -1L;
 
     public TaskStepController() {
@@ -122,6 +123,7 @@ public final class TaskStepController {
             json.put("verified", verified);
             json.put("outcome_check_required", outcomeCheckRequired);
             json.put("effect_state_uncertain", effectStateUncertain);
+            json.put("historical_evidence_reads", historicalEvidenceReads);
             json.put("started_at_ms", startedAtMs);
         } catch (JSONException ignored) { }
         return json;
@@ -140,6 +142,7 @@ public final class TaskStepController {
         restored.verified = json.optBoolean("verified", false);
         restored.outcomeCheckRequired = json.optBoolean("outcome_check_required", false);
         restored.effectStateUncertain = json.optBoolean("effect_state_uncertain", false);
+        restored.historicalEvidenceReads = Math.max(0, json.optInt("historical_evidence_reads", 0));
         restored.startedAtMs = Math.max(-1L, json.optLong("started_at_ms", -1L));
         return restored;
     }
@@ -277,6 +280,22 @@ public final class TaskStepController {
     public boolean effectStateUncertain() { return effectStateUncertain; }
     public boolean recoveryMarkerRequired() { return outcomeCheckRequired || effectStateUncertain; }
     public Phase phase() { return phase; }
+
+    /** Historical output is for a decision, never an unbounded substitute for a new action. */
+    public boolean consumeHistoricalEvidence(String toolName) {
+        if (!"read_evidence".equals(toolName) && !"list_evidence".equals(toolName)) return true;
+        return ++historicalEvidenceReads <= 12;
+    }
+
+    /** Called only by a runtime outcome matcher backed by a fresh post-effect observation. */
+    public Outcome confirmOutcomeVerified() {
+        observed = true;
+        verified = true;
+        outcomeCheckRequired = false;
+        effectStateUncertain = false;
+        phase = Phase.VERIFY;
+        return new Outcome("[RUNTIME STEP: outcome verified from fresh target evidence. Do not repeat the effect; deliver final result.]", true);
+    }
 
     public static boolean mayHaveSideEffect(String toolName, String action) {
         String name = safeToolName(toolName);

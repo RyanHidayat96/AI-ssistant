@@ -8,6 +8,7 @@ import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskRunPolicy;
+import com.aissistant.app.runtime.OutcomeEffectLedger;
 
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
@@ -63,6 +64,7 @@ public final class AgentReliabilityTest {
         testRunActivityTracker();
         testAgentRunCoordinator();
         testTaskStepController();
+        testOutcomeEffectLedger();
         testInvestigationLedger();
         testCommandText();
         testToolWorkspace();
@@ -477,6 +479,36 @@ public final class AgentReliabilityTest {
         check(failed.effectStateUncertain(), "failed effect marks target state uncertain");
         failed.record("observe_app", "observe_app", "TARGET WINDOW");
         check(!failed.effectStateUncertain(), "fresh observation reconciles uncertain effect");
+
+        TaskStepController evidenceBudget = new TaskStepController();
+        for (int i = 0; i < 12; i++) check(evidenceBudget.consumeHistoricalEvidence("read_evidence"),
+                "bounded historical evidence remains available before cap");
+        check(!evidenceBudget.consumeHistoricalEvidence("list_evidence"),
+                "historical evidence cap prevents a cross-turn replay loop");
+    }
+
+    private static void testOutcomeEffectLedger() throws Exception {
+        OutcomeEffectLedger ledger = new OutcomeEffectLedger(
+                "Open target contact then send message \"hello target\".");
+        JSONObject text = new JSONObject().put("package", "com.example.target")
+                .put("action", "set_text").put("text", "hello target");
+        ledger.record("act_app", text, "act_app action=set_text ok=true");
+        JSONObject submit = new JSONObject().put("package", "com.example.target")
+                .put("action", "click");
+        ledger.record("act_app", submit, "act_app action=click ok=true desc=\"Send\"");
+        OutcomeEffectLedger.Outcome done = ledger.record("observe_app",
+                new JSONObject().put("package", "com.example.target"),
+                "TARGET WINDOW text=\"hello target\" desc=\"Delivered\"");
+        check(done.verified(), "fresh post-submit target state verifies requested visible outcome");
+        check(!ledger.blockDuplicate("act_app", text).isEmpty(),
+                "verified external payload cannot be typed and submitted again");
+
+        OutcomeEffectLedger noFalsePositive = new OutcomeEffectLedger("send hello target");
+        noFalsePositive.record("act_app", text, "act_app action=set_text ok=true");
+        noFalsePositive.record("act_app", submit, "act_app action=click ok=true desc=\"Send\"");
+        check(!noFalsePositive.record("observe_app", new JSONObject().put("package", "com.example.target"),
+                "TARGET WINDOW text=\"hello target\" desc=\"Pending\"").verified(),
+                "payload without a success state never completes task");
     }
 
     private static void testInvestigationLedger() {

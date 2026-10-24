@@ -66,6 +66,7 @@ import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
+import com.aissistant.app.runtime.OutcomeEffectLedger;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.render.AndroidBubbleRenderer;
 import com.aissistant.app.ui.drawer.SessionItem;
@@ -5435,6 +5436,9 @@ public class MainActivity extends Activity {
             int silentTurns = 0;
             final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
             final TaskStepController taskSteps = runCoordinator.steps();
+            final OutcomeEffectLedger outcomeEffects = new OutcomeEffectLedger(runTaskText);
+            boolean outcomeVerified = false;
+            String outcomeSummary = "";
             final String recoveredRuntimeState = taskMemory.runtimeState();
             // The full raw output is archived. Every new observation is executed fresh.
             for (int step = Math.max(1, taskSteps.modelTurn() + 1); !stop; step++) {
@@ -5448,7 +5452,8 @@ public class MainActivity extends Activity {
                 runCoordinator.beginTurn(step);
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
-                final boolean finalTurn = reportOnly || loopBroken;
+                outcomeEffects.setGoal(runTaskText);
+                final boolean finalTurn = reportOnly || loopBroken || outcomeVerified;
                 stepNow = step;
                 final int thinkNow = thinkBase == 3 ? ((escalate || stuckRun) ? 2 : autoThinking(lastPrompt)) : thinkBase;
                 ui.post(new Runnable() {
@@ -5503,14 +5508,18 @@ public class MainActivity extends Activity {
                 synchronized (messages) {
                     for (JSONObject m : messages) msgs.put(m);
                 }
-                if (finalTurn) msgs.put(new JSONObject().put("role", "user").put("content",
-                        "[RUNTIME: execution stopped. Give one final report from recorded evidence. Do not emit tools, RUN commands, or claim unverified success. "
+                if (finalTurn) {
+                    String finalDirective = outcomeVerified
+                            ? "[RUNTIME OUTCOME VERIFIED: " + outcomeSummary + " Give final result now. Do not emit tools, RUN commands, or repeat any effect. State target outcome and verification evidence concisely. "
+                            : "[RUNTIME: execution stopped. Give one final report from recorded evidence. Do not emit tools, RUN commands, or claim unverified success. ";
+                    msgs.put(new JSONObject().put("role", "user").put("content", finalDirective
                         + "Never ask the user whether to continue, never end with a continuation question, and never write 'kalau mau', 'mau lanjut', or equivalent. "
                         + "If a next action remains, state it as the next executable step without implying it already happened. "
                         + "If evidence identifies a likely cause but requested work was not completed, state the current partial status, not that task is complete. "
                         + "Use BLOCKED only when an unmet requirement is proven. "
                         + "For BLOCKED, start exactly with BLOCKED then list: requested outcome; missing required capability; observed evidence; meaningful approaches attempted and why they failed; what you prepared or can still prepare; minimum compatible item/spec/action required from user; and exact resume/verification step. "
                         + "Budget exhaustion alone is never a blocker.]"));
+                }
                 AgentBorder.handoffToSessionIfLongThinking();
                 android.util.Log.i("AIssistant", "req step=" + stepNow + " msgs=" + msgs.length()
                         + " payloadChars=" + msgs.toString().length());
@@ -5689,6 +5698,7 @@ public class MainActivity extends Activity {
                         String cmd = toolCallAction(call);
                         String toolName = "tool";
                         String lifecycleAction = cmd;
+                        JSONObject toolArgs = null;
                         String idempKey = "";
                         boolean skippedIdempotent = false;
                         if (i >= plannedCalls.size()) {
@@ -5709,19 +5719,23 @@ public class MainActivity extends Activity {
                             } else {
                                 toolName = val.name;
                                 JSONObject args = val.arguments;
+                                toolArgs = args;
                                 cmd = "run_shell".equals(toolName) ? args.optString("command", "") : toolName + " " + args;
                                 lifecycleAction = lifecycleAction(toolName, args, cmd);
                                 idempKey = toolIdempotencyKey(toolName, cmd, args);
-                                if (!idempKey.isEmpty() && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
+                                String duplicateOutcome = outcomeEffects.blockDuplicate(toolName, args);
+                                if (!duplicateOutcome.isEmpty()) {
+                                    result = duplicateOutcome;
+                                } else if (!idempKey.isEmpty() && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
                                     skippedIdempotent = true;
                                     result = "[RUNTIME NOT_EXECUTED: IDEMPOTENT_ACTION_ALREADY_VERIFIED. "
                                             + "This exact effect already completed in this run; observe current target state before deciding another action.]";
                                 } else if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
-                                        && ++evidenceCallsThisTurn > 4) {
+                                        && (++evidenceCallsThisTurn > 4 || !taskSteps.consumeHistoricalEvidence(toolName))) {
                                     loopBroken = true;
                                     reportOnly = true;
-                                    result = "[EVIDENCE LOOP STOPPED: too many historical-evidence reads in one turn. "
-                                            + "No more evidence retrievals this run; synthesize current facts and choose one concrete next action.]";
+                                    result = "[EVIDENCE LOOP STOPPED: historical evidence budget exhausted. "
+                                            + "No more history reads this run; synthesize current facts and choose one concrete next action.]";
                                 } else {
                                     try {
                                         String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, lifecycleAction);
@@ -5749,6 +5763,14 @@ public class MainActivity extends Activity {
                             if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                         }
                         result = recordTaskStep(taskSteps, toolName, lifecycleAction, result);
+                        OutcomeEffectLedger.Outcome outcome = outcomeEffects.record(toolName,
+                                toolArgs, result);
+                        if (outcome.verified()) {
+                            outcomeVerified = true;
+                            outcomeSummary = outcome.summary();
+                            result = appendRuntimeNote(result, taskSteps.confirmOutcomeVerified().note());
+                            aborted = true;
+                        }
                         String effectClass = AgentTools.effectClass(toolName, lifecycleAction);
                         String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED
                                 : TaskRunPolicy.wasNotExecuted(result) ? ToolInvocation.STATE_UNVERIFIED
