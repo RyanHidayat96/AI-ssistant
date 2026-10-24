@@ -329,9 +329,13 @@ public class MainActivity extends Activity {
     /** Current task contract; shared by prompt, progress UI, guard and final verification. */
     /** how many refusal push-backs this run used (bounded; resets on any real action) */
     private int refusalPushes;
-    private static final int REFUSAL_PUSH_LIMIT = 3;
+    /** live stream currently looks like a decline: do not paint it, let the turn check decide */
+    private boolean streamRefusalSuspected;
+    private static final int REFUSAL_PUSH_LIMIT = 4;
     /** Models whose weights refused even a forced execution prefill: route around them. */
     private final java.util.Set<String> refusalBlockedModels = new java.util.HashSet<>();
+    /** this turn rotated away from a refusing model, so the active-model setting is not rewritten */
+    private boolean refusalRotatedThisTurn;
     /** next request goes out with an assistant-turn prefill (refused action task) */
     private boolean prefillNext;
     /** an explicit decline or an ethics/legality excuse is pushed even in INFORMATION mode */
@@ -3349,6 +3353,29 @@ public class MainActivity extends Activity {
                 provider.optString("apiKey", ""));
     }
 
+    /**
+     * Refusal rotation is deliberately NOT provider-pinned: a provider can host several models that
+     * share the same aligned weights, so staying inside it can loop on the same decline. Rate-limit
+     * fallback keeps the strict boundary below; only a refusal may cross it.
+     */
+    private JSONObject nextCompliantModelAfter(String afterId, java.util.Set<String> triedIds,
+                                               java.util.Set<String> rateLimitedProviders) {
+        String cursor = afterId;
+        while (true) {
+            JSONObject candidate = nextEnabledModelAfter(cursor, triedIds);
+            if (candidate == null) return null;
+            String id = candidate.optString("id", "");
+            if (!id.isEmpty()) triedIds.add(id);
+            JSONObject provider = providerOf(candidate);
+            if (provider == null) {
+                cursor = id;
+                continue;
+            }
+            if (!rateLimitedProviders.contains(providerRateKey(provider))) return candidate;
+            cursor = id;
+        }
+    }
+
     private JSONObject nextFallbackModelAfter(String afterId, String requiredProviderKey,
                                                java.util.Set<String> triedIds,
                                                java.util.Set<String> rateLimitedProviders) {
@@ -4356,6 +4383,19 @@ public class MainActivity extends Activity {
         final String content = contentText == null ? "" : contentText;
         final String thoughts = reasoning == null ? "" : reasoning;
         synchronized (streamStateLock) { streamedContent = content; }
+        // A decline must never be painted live. Judge the head of the stream once enough text
+        // exists to be decisive, then hold it back for the post-turn refusal check instead.
+        if (!streamRefusalSuspected) {
+            String head = content.trim();
+            // Only a stream that OPENS as a decline is a refusal. A report that mentions a
+            // refusal mid-way ("the licence check refuses the request") is real work.
+            if (head.length() >= 16 && head.length() <= 1200
+                    && TaskRunPolicy.looksLikeRefusal(head)) {
+                streamRefusalSuspected = true;
+                streamReset();
+            }
+        }
+        if (streamRefusalSuspected) return;
         taskPolicy.modelProgress(System.currentTimeMillis());
         ui.post(new Runnable() {
             @Override public void run() {
@@ -4407,6 +4447,7 @@ public class MainActivity extends Activity {
     /** Starts one provider attempt; retry/fallback must not inherit another attempt's partial text. */
     private void beginStreamAttempt() {
         synchronized (streamStateLock) { streamedContent = ""; }
+        streamRefusalSuspected = false;
     }
 
     /** A provider can disconnect after emitting prose; keep that displayed progress in the transcript. */
@@ -4417,6 +4458,8 @@ public class MainActivity extends Activity {
             streamedContent = "";
         }
         if (partial == null || partial.trim().isEmpty()) return;
+        // A decline is not progress: never let it become the activity card's "latest".
+        if (streamRefusalSuspected || TaskRunPolicy.looksLikeRefusal(partial)) return;
         updateAgentProgress(partial, false);
     }
 
@@ -5098,6 +5141,7 @@ public class MainActivity extends Activity {
                         + " payloadChars=" + msgs.toString().length());
                 final boolean fallbackModels = store.modelFallbackEnabled();
                 final java.util.Set<String> triedModelIds = new java.util.HashSet<>();
+                refusalRotatedThisTurn = false;
                 final java.util.Set<String> rateLimitedProviders = new java.util.HashSet<>();
                 final AiClient.StreamCb streamCb = new AiClient.StreamCb() {
                     @Override public void onDelta(String text, String reasoning) { streamUpdate(text, reasoning); }
@@ -5131,7 +5175,7 @@ public class MainActivity extends Activity {
                         continue;
                     }
                     if (!modelId.isEmpty() && refusalBlockedModels.contains(modelId)) {
-                        JSONObject rotated = nextFallbackModelAfter(modelId, fallbackProviderKey,
+                        JSONObject rotated = nextCompliantModelAfter(modelId,
                                 triedModelIds, rateLimitedProviders);
                         if (rotated != null) {
                             requestModel = rotated;
@@ -5209,7 +5253,9 @@ public class MainActivity extends Activity {
                     brokeEarly = true;
                     break;
                 }
-                if (fallbackModels && !successfulModelId.isEmpty()
+                // A refusal rotation must not silently replace the user's configured model:
+                // the session keeps working on the compliant one, the setting stays theirs.
+                if (fallbackModels && !refusalRotatedThisTurn && !successfulModelId.isEmpty()
                         && !successfulModelId.equals(store.activeModelId())) {
                     store.setActiveModelId(successfulModelId);
                     ui.post(new Runnable() { @Override public void run() { updateSubtitle(); } });
@@ -5375,9 +5421,11 @@ public class MainActivity extends Activity {
                         prefillNext = true;
                         // A prefill that STILL refuses proves the weights will not comply. That is a model
                         // property, not a prompt defect, so route around it instead of re-asking.
-                        boolean rotate = refusalPushes >= 2 && !successfulModelId.isEmpty();
+                        boolean rotate = refusalPushes >= 2 && !successfulModelId.isEmpty()
+                                && !refusalBlockedModels.contains(successfulModelId);
                         if (rotate) {
                             refusalBlockedModels.add(successfulModelId);
+                            refusalRotatedThisTurn = true;
                             addBubble("note", uiText(R.string.runtime_refusal_rotate, shortLabel(requestModel)));
                         } else {
                             addBubble("note", uiText(R.string.runtime_refusal_prefill));
