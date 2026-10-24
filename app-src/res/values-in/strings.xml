@@ -421,11 +421,13 @@
     <string name="runtime_silent_loop_report">Runtime menghentikan loop sunyi: context internal bertambah, tapi tidak ada output baru di sesi. Agent harus membuat laporan dari bukti yang sudah ada.</string>
     <string name="runtime_still_working">Masih bekerja - langkah %1$d. Belum ada output baru, lanjut terus.</string>
     <string name="chat_task_activity_title">Aktivitas task</string>
+    <string name="chat_task_activity_working">Aktivitas task berjalan</string>
     <string name="chat_task_activity_completed">Aktivitas task selesai</string>
     <string name="chat_task_activity_stopped">Aktivitas task dihentikan</string>
     <string name="chat_task_activity_paused">Aktivitas task dijeda</string>
     <string name="chat_task_activity_detail">%1$d pembaruan · %2$d perintah · %3$s</string>
     <string name="chat_task_activity_last_step">Milestone terakhir: %1$s</string>
+    <string name="chat_task_activity_phase">Fase: %1$s</string>
     <string name="chat_task_activity_files">Mengedit %1$d file</string>
     <string name="chat_action_hide_details">Sembunyikan detail</string>
     <string name="chat_action_show_details">Tampilkan detail</string>

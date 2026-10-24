@@ -687,6 +687,8 @@ public final class AgentReliabilityTest {
         check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "completed")
                         && !RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
                 "completed work yields to final answer while stopped work retains progress bubbles");
+        check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "running"),
+                "one live card projects active progress without deleting raw history");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
                 "collapsed activity retains its latest user-facing milestone");
         check(RunActivitySummary.finalResponseIndex(bubbles, 1, bubbles.length()) == 4,
@@ -880,6 +882,11 @@ public final class AgentReliabilityTest {
                         && main.contains("RunActivitySummary.lastProgressText")
                         && main.contains("RunActivitySummary.changedFiles"),
                 "completed task activity collapses below final answer with verified file evidence");
+        check(main.contains("ensureLiveTaskActivityCard()")
+                        && main.contains("refreshLiveTaskActivityCard()")
+                        && main.contains("copyActivityMetadata")
+                        && main.contains("liveActivityCardBeforeWindow"),
+                "one durable live card updates in place and stays visible across a long transcript");
         check(main.contains("chat_task_activity_stopped") && main.contains("chat_task_activity_paused")
                         && main.contains("finishTaskActivity(outcome)"),
                 "terminal activity reports whether the user stopped it, the model paused, or work completed");

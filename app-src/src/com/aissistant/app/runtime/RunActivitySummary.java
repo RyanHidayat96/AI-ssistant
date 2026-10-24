@@ -146,7 +146,7 @@ public final class RunActivitySummary {
 
     /** A completed task yields to its final answer; stopped or paused work keeps milestones readable. */
     public static boolean isCollapsedActivityRole(String role, String outcome) {
-        if ("completed".equals(outcome)) return isActivityRole(role);
+        if ("running".equals(outcome) || "completed".equals(outcome)) return isActivityRole(role);
         return isCollapsibleActivityRole(role);
     }
 

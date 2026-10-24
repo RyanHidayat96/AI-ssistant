@@ -421,11 +421,13 @@
     <string name="runtime_silent_loop_report">Runtime stopped the silent loop: internal context kept growing with no new session output. The agent must report from the existing evidence.</string>
     <string name="runtime_still_working">Working - step %1$d. No new output yet, still going.</string>
     <string name="chat_task_activity_title">Task activity</string>
+    <string name="chat_task_activity_working">Task activity working</string>
     <string name="chat_task_activity_completed">Task activity complete</string>
     <string name="chat_task_activity_stopped">Task activity stopped</string>
     <string name="chat_task_activity_paused">Task activity paused</string>
     <string name="chat_task_activity_detail">%1$d updates · %2$d commands · %3$s</string>
     <string name="chat_task_activity_last_step">Last milestone: %1$s</string>
+    <string name="chat_task_activity_phase">Phase: %1$s</string>
     <string name="chat_task_activity_files">Edited %1$d files</string>
     <string name="chat_action_hide_details">Hide details</string>
     <string name="chat_action_show_details">Show details</string>

@@ -2058,8 +2058,15 @@ public class MainActivity extends Activity {
                 movedCompletionCards.add((Integer) card[3]);
             }
             String prev = null;
+            Object[] pinnedLiveCard = liveActivityCardBeforeWindow(snap, renderFrom);
+            if (pinnedLiveCard != null) {
+                int cardIndex = addRunActivityCard((JSONObject) pinnedLiveCard[4],
+                        ((Integer) pinnedLiveCard[3]).intValue());
+                tagTranscriptRow(cardIndex, ((Integer) pinnedLiveCard[3]).intValue());
+                prev = ROLE_RUN_ACTIVITY;
+            }
             // The tail page may move past early milestones while a long run keeps adding tool records.
-            // Replay only user-facing progress rows here; raw commands remain paged and expandable.
+            // A live card is pinned instead of replaying its raw progress rows.
             for (Object[] pinned : pinnedProgressRows(snap, renderFrom)) {
                 int pinnedIndex = ((Integer) pinned[3]).intValue();
                 addBubbleView((String) pinned[0], (String) pinned[1], (Long) pinned[2], prev, pinnedIndex);
@@ -2263,6 +2270,7 @@ public class MainActivity extends Activity {
     private ArrayList<Object[]> pinnedProgressRows(ArrayList<Object[]> snap, int renderStart) {
         ArrayList<Object[]> retained = new ArrayList<>();
         if (snap == null || renderStart <= 0) return retained;
+        if (liveActivityCardBeforeWindow(snap, renderStart) != null) return retained;
         int from = activeOrLatestActivityStart(snap);
         if (from < 0 || from >= renderStart) return retained;
         int end = Math.min(renderStart, snap.size());
@@ -2272,6 +2280,22 @@ public class MainActivity extends Activity {
             retained.add(item);
         }
         return retained;
+    }
+
+    /** Keep a single active task card visible when its original transcript index left the tail page. */
+    private Object[] liveActivityCardBeforeWindow(ArrayList<Object[]> snap, int renderStart) {
+        if (snap == null || renderStart <= 0) return null;
+        String runId = activeRunId();
+        if (runId.isEmpty()) return null;
+        for (Object[] item : snap) {
+            if (item == null || !ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
+            int index = ((Integer) item[3]).intValue();
+            if (index >= renderStart) continue;
+            JSONObject summary = (JSONObject) item[4];
+            if (summary.optBoolean("live", false) && "running".equals(summary.optString("outcome", ""))
+                    && runId.equals(summary.optString("run_id", ""))) return item;
+        }
+        return null;
     }
 
     private int activeOrLatestActivityStart(ArrayList<Object[]> snap) {
@@ -2298,17 +2322,14 @@ public class MainActivity extends Activity {
     /** Hide command activity behind its terminal card; progress bubbles remain readable in place. */
     private java.util.Set<Integer> collapsedActivityIndexes(ArrayList<Object[]> snap, int from, int to) {
         java.util.Set<Integer> hidden = new java.util.HashSet<>();
-        for (int i = from; i < to && i < snap.size(); i++) {
-            Object[] item = snap.get(i);
+        for (Object[] item : snap) {
             if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
-            int summaryIndex = ((Integer) item[3]).intValue();
             JSONObject summary = (JSONObject) item[4];
             int start = Math.max(0, summary.optInt("from", -1));
             int end = Math.max(start, summary.optInt("to", start));
             String outcome = summary.optString("outcome", "completed");
-            for (Object[] candidate : snap) {
-                int index = ((Integer) candidate[3]).intValue();
-                if (index < start || index >= end) continue;
+            for (int index = Math.max(from, start); index < Math.min(to, end) && index < snap.size(); index++) {
+                Object[] candidate = snap.get(index);
                 if (RunActivitySummary.isCollapsedActivityRole((String) candidate[0], outcome))
                     hidden.add(Integer.valueOf(index));
             }
@@ -2321,8 +2342,7 @@ public class MainActivity extends Activity {
                                                                           int from, int to) {
         java.util.Map<Integer, Object[]> cards = new java.util.HashMap<>();
         if (snap == null) return cards;
-        for (int i = Math.max(0, from); i < to && i < snap.size(); i++) {
-            Object[] item = snap.get(i);
+        for (Object[] item : snap) {
             if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
             JSONObject summary = (JSONObject) item[4];
             if (!"completed".equals(summary.optString("outcome", "completed"))) continue;
@@ -2352,11 +2372,21 @@ public class MainActivity extends Activity {
 
         TextView title = tv(13, FG, Typeface.BOLD);
         String outcome = summary.optString("outcome", "completed");
-        int titleRes = "stopped".equals(outcome) ? R.string.chat_task_activity_stopped
+        int titleRes = "running".equals(outcome) ? R.string.chat_task_activity_working
+                : "stopped".equals(outcome) ? R.string.chat_task_activity_stopped
                 : "paused".equals(outcome) ? R.string.chat_task_activity_paused
                 : R.string.chat_task_activity_completed;
         title.setText(uiText(titleRes));
         card.addView(title);
+
+        String phase = summary.optString("phase", "").trim();
+        if (!phase.isEmpty() && !"START".equals(phase)) {
+            TextView phaseView = tv(11, MUTED, Typeface.BOLD);
+            phaseView.setText(uiText(R.string.chat_task_activity_phase, phase));
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
+            plp.setMargins(0, dp(3), 0, 0);
+            card.addView(phaseView, plp);
+        }
 
         String latest = summary.optString("latest", "").trim();
         if (!latest.isEmpty()) {
@@ -3572,6 +3602,7 @@ public class MainActivity extends Activity {
         lastPrompt = runTaskText;
         taskMemory = new AgentMemory(getFilesDir(), sessionId);
         resetTaskRunPolicy(runTaskText);
+        ensureLiveTaskActivityCard();
     }
 
     private boolean hasRestorableRunForCurrentSession() {
@@ -3861,6 +3892,11 @@ public class MainActivity extends Activity {
         bubbleTick++;
         if (bubbleTick >= 10) { bubbleTick = 0; autosave = true; }
         if (autosave) persist();          // keep the saved session minutes behind, not a whole run
+        // Raw activity remains durable, but one live card is the only active-run projection.
+        if (!ROLE_RUN_ACTIVITY.equals(role) && runCoordinator.active()
+                && (ROLE_AGENT_PROGRESS.equals(role) || "tool".equals(role))) {
+            refreshLiveTaskActivityCard();
+        }
         ui.post(new Runnable() {
             @Override public void run() { renderTranscript(); }
         });
@@ -3874,6 +3910,7 @@ public class MainActivity extends Activity {
         runCoordinator.begin("run_" + System.currentTimeMillis(), sessId, prompt, mode, bubbleCount());
         liveProgressBubbleIndex = -1;
         liveProgressSessionId = sessId;
+        ensureLiveTaskActivityCard();
     }
 
     /** A new user task must not inherit an unresolved effect marker from an older task. */
@@ -3886,7 +3923,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    /** Persist a compact card only after the run becomes terminal; no evidence is deleted or altered. */
+    /** One durable card projects raw activity while active, then becomes terminal in place. */
     private void finishTaskActivity(String outcome) {
         RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
@@ -3894,20 +3931,101 @@ public class MainActivity extends Activity {
         }
         if (completed == null) return;
         try {
-            JSONObject metadata = new JSONObject();
-            metadata.put("from", completed.from);
-            metadata.put("to", completed.to);
-            metadata.put("updates", completed.counts.updates);
-            metadata.put("commands", completed.counts.commands);
-            metadata.put("outcome", outcome == null ? "completed" : outcome);
-            metadata.put("latest", RunActivitySummary.lastProgressText(bubblesOf(cur),
-                    completed.from, completed.to));
-            JSONArray files = new JSONArray();
-            for (String file : RunActivitySummary.changedFiles(bubblesOf(cur), completed.from, completed.to, 12)) {
-                files.put(file);
+            JSONObject metadata;
+            boolean replaced = false;
+            synchronized (lock) {
+                JSONArray bubbles = bubblesOf(cur);
+                metadata = taskActivityMetadata(bubbles, completed.from, completed.to,
+                        outcome == null ? "completed" : outcome, false);
+                int liveIndex = findLiveTaskActivityIndex(bubbles);
+                if (liveIndex >= 0) {
+                    copyActivityMetadata(bubbles.optJSONObject(liveIndex), metadata);
+                    replaced = true;
+                }
             }
+            if (replaced) {
+                persist();
+                ui.post(new Runnable() { @Override public void run() { renderTranscript(); } });
+            } else {
+                addBubble(ROLE_RUN_ACTIVITY, "", metadata);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private String activeRunId() {
+        RunRecord record = runCoordinator.currentRecord();
+        return record == null ? "" : record.run().runId();
+    }
+
+    /** Creates one card per logical run; raw rows remain append-only behind it. */
+    private void ensureLiveTaskActivityCard() {
+        JSONObject metadata = null;
+        synchronized (lock) {
+            JSONArray bubbles = bubblesOf(cur);
+            if (findLiveTaskActivityIndex(bubbles) >= 0) return;
+            int from = Math.max(0, runCoordinator.activityStart());
+            metadata = taskActivityMetadata(bubbles, from, bubbles.length(), "running", true);
+        }
+        if (metadata != null) addBubble(ROLE_RUN_ACTIVITY, "", metadata);
+    }
+
+    /** Update the existing projection only; never replace or delete raw transcript rows. */
+    private void refreshLiveTaskActivityCard() {
+        boolean updated = false;
+        synchronized (lock) {
+            JSONArray bubbles = bubblesOf(cur);
+            int liveIndex = findLiveTaskActivityIndex(bubbles);
+            if (liveIndex < 0) return;
+            int from = Math.max(0, runCoordinator.activityStart());
+            copyActivityMetadata(bubbles.optJSONObject(liveIndex),
+                    taskActivityMetadata(bubbles, from, bubbles.length(), "running", true));
+            updated = true;
+        }
+        if (updated) persist();
+    }
+
+    private int findLiveTaskActivityIndex(JSONArray bubbles) {
+        if (bubbles == null) return -1;
+        String runId = activeRunId();
+        if (runId.isEmpty()) return -1;
+        for (int i = bubbles.length() - 1; i >= 0; i--) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_RUN_ACTIVITY.equals(bubble.optString("role", ""))) continue;
+            if (bubble.optBoolean("live", false) && runId.equals(bubble.optString("run_id", ""))) return i;
+        }
+        return -1;
+    }
+
+    private JSONObject taskActivityMetadata(JSONArray bubbles, int from, int to, String outcome, boolean live) {
+        int start = Math.max(0, from);
+        int end = Math.max(start, Math.min(to, bubbles == null ? start : bubbles.length()));
+        RunActivitySummary.Counts counts = RunActivitySummary.count(bubbles, start, end);
+        JSONObject metadata = new JSONObject();
+        try {
+            metadata.put("run_id", activeRunId());
+            metadata.put("live", live);
+            metadata.put("from", start);
+            metadata.put("to", end);
+            metadata.put("updates", counts.updates);
+            metadata.put("commands", counts.commands);
+            metadata.put("outcome", outcome == null ? "completed" : outcome);
+            metadata.put("phase", runCoordinator.steps().phase().name());
+            metadata.put("latest", RunActivitySummary.lastProgressText(bubbles, start, end));
+            JSONArray files = new JSONArray();
+            for (String file : RunActivitySummary.changedFiles(bubbles, start, end, 12)) files.put(file);
             metadata.put("files", files);
-            addBubble(ROLE_RUN_ACTIVITY, "", metadata);
+        } catch (Throwable ignored) { }
+        return metadata;
+    }
+
+    private static void copyActivityMetadata(JSONObject target, JSONObject metadata) {
+        if (target == null || metadata == null) return;
+        try {
+            java.util.Iterator<String> keys = metadata.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                target.put(key, metadata.opt(key));
+            }
         } catch (Throwable ignored) { }
     }
     /** Persist only milestones that improve the next user decision; raw commands remain expandable. */
@@ -4004,6 +4122,7 @@ public class MainActivity extends Activity {
             try { OverlayHub.line(mirrorLine(ROLE_AGENT_PROGRESS, shown)); } catch (Throwable ignored) { }
             bubbleTick++;
             if (bubbleTick >= 10) { bubbleTick = 0; persist(); }
+            refreshLiveTaskActivityCard();
         }
         ui.post(new Runnable() {
             @Override public void run() { renderTranscript(); }
