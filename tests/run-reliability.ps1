@@ -81,7 +81,9 @@ $sources = @(
   (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/ProcedureInfo.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/ReconstructionLedger.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/EvidenceBundle.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/rea/engine/ReaLedgerEngine.java"),
   (Join-Path $Root "tests/java/com/aissistant/app/ReaRegistryAndModelTest.java"),
+  (Join-Path $Root "tests/java/com/aissistant/app/ReaLedgerTest.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RootShell.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\AgentReliabilityTest.java")
