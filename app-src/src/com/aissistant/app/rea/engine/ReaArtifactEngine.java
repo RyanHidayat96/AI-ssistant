@@ -284,11 +284,16 @@ public final class ReaArtifactEngine {
 
     private static int extractZip(File zipFile, File outDir) throws IOException {
         int count = 0;
+        File canonicalRoot = outDir.getCanonicalFile();
+        String rootPath = canonicalRoot.getPath() + File.separator;
         try (ZipFile zf = new ZipFile(zipFile)) {
             Enumeration<? extends ZipEntry> entries = zf.entries();
             while (entries.hasMoreElements()) {
                 ZipEntry ze = entries.nextElement();
-                File out = new File(outDir, ze.getName());
+                File out = new File(canonicalRoot, ze.getName()).getCanonicalFile();
+                if (!out.getPath().startsWith(rootPath)) {
+                    throw new IOException("Archive entry escapes destination: " + ze.getName());
+                }
                 if (ze.isDirectory()) {
                     out.mkdirs();
                 } else {

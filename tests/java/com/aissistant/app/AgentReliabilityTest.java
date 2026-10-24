@@ -560,6 +560,10 @@ public final class AgentReliabilityTest {
                         && main.contains("AgentBorder.supportsImmediateTargetFollowup(cmd)")
                         && main.contains("if (!targetScreenCommand && !retainTargetForFollowup)"),
                 "short supporting checks retain target context while independent work returns to session");
+        check(main.contains("reaLaunchesTargetApp(args)")
+                        && main.contains("AgentBorder.beginOperation(this, \"am start\")")
+                        && main.contains("AgentBorder.endOperationAfterCommand(\"am start\")"),
+                "REA target launches share normal target-app border ownership and handoff");
         check(main.contains("RAW INPUT REFUSED") && main.contains("rawInputWouldHitSelf")
                         && main.contains("mInputMethodTarget") && !main.contains("grep -m1 -E 'mCurrentFocus|mFocusedApp"),
                 "raw global input checks full focus/IME target state before execution");

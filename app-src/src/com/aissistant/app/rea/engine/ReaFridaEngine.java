@@ -116,7 +116,9 @@ public final class ReaFridaEngine {
             try {
                 this.serverPid = Integer.parseInt(pidOut.split("\\s+")[0]);
             } catch (NumberFormatException ignored) {
-                this.serverPid = 12345; // fallback test PID
+                res.put("status", "FAILED");
+                res.put("error", "Frida server did not return a process id");
+                return res;
             }
 
             res.put("status", "STARTED");
@@ -203,6 +205,14 @@ public final class ReaFridaEngine {
      */
     public JSONObject startSession(String targetAppOrPid, JSONObject options) {
         String target = targetAppOrPid == null ? "unknown" : targetAppOrPid.trim();
+        if (!ReaAndroidEngine.isValidProcessTarget(target)) {
+            JSONObject error = new JSONObject();
+            try {
+                error.put("status", "INVALID_ARGUMENT");
+                error.put("error", "Target must be a package name or numeric process id");
+            } catch (JSONException ignored) { }
+            return error;
+        }
         int pid = 0;
         try {
             pid = Integer.parseInt(target);

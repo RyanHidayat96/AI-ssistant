@@ -214,7 +214,15 @@ public class MainActivity extends Activity {
     private final RunGuard runGuard = new RunGuard();
     /** Persistent factual task state and full evidence for the active session. */
     private AgentMemory taskMemory;
-    private final com.aissistant.app.rea.adapter.ReaToolAdapter reaAdapter = new com.aissistant.app.rea.adapter.ReaToolAdapter();
+    /** REA shell work goes through same verified root door as every other device operation. */
+    private final com.aissistant.app.rea.adapter.ReaToolAdapter reaAdapter =
+            new com.aissistant.app.rea.adapter.ReaToolAdapter(
+                    new com.aissistant.app.rea.engine.ReaAndroidEngine.CommandExecutor() {
+                        @Override public String execute(String command) {
+                            if (!Boolean.TRUE.equals(RootShell.state())) return RootShell.NO_ROOT_HINT;
+                            return RootShell.run(command, 30);
+                        }
+                    });
 
     /** how many times each exact command ran during the current run (anti-repeat-loop guard) */
     private final java.util.Map<String, Integer> runCounts = new java.util.HashMap<>();
@@ -5203,6 +5211,27 @@ public class MainActivity extends Activity {
             return "tool_call " + call.toString();
         }
     }
+
+    /** Runtime policy needs underlying REA operation, while transcript keeps full dispatch input. */
+    private static String lifecycleAction(String toolName, JSONObject args, String fallback) {
+        if ("rea_dispatch".equals(toolName) && args != null) {
+            String reaTool = args.optString("tool", "").trim();
+            if (!reaTool.isEmpty()) return reaTool;
+        }
+        return fallback == null ? "" : fallback;
+    }
+
+    private com.aissistant.app.runtime.adapter.DeviceCapabilities reaCapabilities() {
+        return com.aissistant.app.runtime.adapter.DeviceCapabilities.probe(
+                Boolean.TRUE.equals(RootShell.state()), AgentA11y.ready(), false, false);
+    }
+
+    /** REA target launches share the same visible ownership lifecycle as ordinary shell launches. */
+    private static boolean reaLaunchesTargetApp(JSONObject args) {
+        return args != null && com.aissistant.app.rea.adapter.ReaToolAdapter.launchesTargetApp(
+                args.optString("tool", args.optString("name", "")));
+    }
+
     private String dispatchTool(String name, JSONObject args) throws Exception {
         if (stop || reportOnly) return "[not executed: run stopped]";
         String observationGate = taskPolicy.observationRedirect(name);
@@ -5241,7 +5270,16 @@ public class MainActivity extends Activity {
         if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
         if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
         if ("rea_dispatch".equals(name) || name.startsWith("rea_")) {
-            return reaAdapter.execute(args, com.aissistant.app.runtime.adapter.DeviceCapabilities.probe(true, false, false, false));
+            // REA launches used to call RootShell through the adapter without telling the UI that
+            // target-app ownership had moved.  Use the identical lifecycle as `am start`; stop
+            // and analysis-only REA operations deliberately do not claim target-screen control.
+            boolean borderOperation = reaLaunchesTargetApp(args) && Boolean.TRUE.equals(RootShell.state());
+            if (borderOperation) AgentBorder.beginOperation(this, "am start");
+            try {
+                return reaAdapter.execute(args, reaCapabilities());
+            } finally {
+                if (borderOperation) AgentBorder.endOperationAfterCommand("am start");
+            }
         }
         throw new IllegalArgumentException("Unknown tool");
     }
@@ -5543,6 +5581,7 @@ public class MainActivity extends Activity {
                         String result;
                         String cmd = toolCallAction(call);
                         String toolName = "tool";
+                        String lifecycleAction = cmd;
                         if (i >= plannedCalls.size()) {
                             result = "[deferred: tool batch budget of " + taskSteps.maxToolBatch() + " calls reached for this turn.]";
                         } else if (aborted || stop || loopBroken || reportOnly) {
@@ -5556,11 +5595,13 @@ public class MainActivity extends Activity {
                                 result = "[TOOL ERROR: " + val.error + "; correct tool call format before continuing.]";
                                 toolName = val.name.isEmpty() ? "tool" : val.name;
                                 cmd = toolName;
+                                lifecycleAction = cmd;
                                 addBubble("tool", result);
                             } else {
                                 toolName = val.name;
                                 JSONObject args = val.arguments;
                                 cmd = "run_shell".equals(toolName) ? args.optString("command", "") : toolName + " " + args;
+                                lifecycleAction = lifecycleAction(toolName, args, cmd);
                                 String idempKey = "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0);
                                 if (runCoordinator.hasExecutedIdempotentTool(idempKey)) {
                                     result = "[idempotent action already executed and verified in this run; using verified state]";
@@ -5572,10 +5613,9 @@ public class MainActivity extends Activity {
                                             + "No more evidence retrievals this run; synthesize current facts and choose one concrete next action.]";
                                 } else {
                                     try {
-                                        String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, cmd);
+                                        String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, lifecycleAction);
                                         if (durabilityStop.isEmpty()) {
-                                            String effectClass = TaskStepController.mayHaveSideEffect(toolName, cmd)
-                                                    ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
+                                            String effectClass = AgentTools.effectClass(toolName, lifecycleAction);
                                             runCoordinator.recordToolAttempt(new ToolInvocation(callId, toolName, effectClass,
                                                     "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0),
                                                     UntrustedDataBoundary.redactSensitiveData(cmd), "",
@@ -5597,9 +5637,8 @@ public class MainActivity extends Activity {
                             result = UntrustedDataBoundary.redactSensitiveData(result);
                             if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                         }
-                        result = recordTaskStep(taskSteps, toolName, cmd, result);
-                        String effectClass = TaskStepController.mayHaveSideEffect(toolName, cmd)
-                                ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
+                        result = recordTaskStep(taskSteps, toolName, lifecycleAction, result);
+                        String effectClass = AgentTools.effectClass(toolName, lifecycleAction);
                         String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED : ToolInvocation.STATE_VERIFIED;
                         runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
                                 "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0),

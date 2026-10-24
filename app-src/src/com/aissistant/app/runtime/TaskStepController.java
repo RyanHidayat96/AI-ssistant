@@ -1,5 +1,7 @@
 package com.aissistant.app.runtime;
 
+import com.aissistant.app.data.run.ToolInvocation;
+import com.aissistant.app.rea.ReaToolRegistry;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -278,6 +280,10 @@ public final class TaskStepController {
 
     public static boolean mayHaveSideEffect(String toolName, String action) {
         String name = safeToolName(toolName);
+        if ("rea_dispatch".equals(name)) {
+            return ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(
+                    ReaToolRegistry.effectClassFor(action));
+        }
         if ("run_shell".equals(name)) {
             String phase = TaskRunPolicy.shellPhase(action);
             return !("observe".equals(phase) || "inspect".equals(phase)

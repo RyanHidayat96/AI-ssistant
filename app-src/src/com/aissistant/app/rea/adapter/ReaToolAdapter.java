@@ -19,7 +19,10 @@ import java.util.Collections;
 import java.util.Set;
 
 /**
- * Tool adapter exposing the complete 209-tool REA system into the AI-ssistant agent loop.
+ * Bridges the REA catalog into Android execution.
+ *
+ * The catalog is intentionally broader than the Android implementation.  A catalog entry must
+ * never be reported as executed unless this adapter has a concrete executor for it.
  */
 public final class ReaToolAdapter implements ToolAdapter {
 
@@ -39,6 +42,21 @@ public final class ReaToolAdapter implements ToolAdapter {
         this.managedEngine = new ReaManagedEngine();
         this.artifactEngine = new ReaArtifactEngine();
         this.networkEngine = new ReaNetworkEngine();
+    }
+
+    /**
+     * Binds shell-backed engines to the application's verified command door.  The caller still
+     * supplies runtime capabilities on every invocation; constructing this adapter never grants
+     * root by itself.
+     */
+    public ReaToolAdapter(ReaAndroidEngine.CommandExecutor commandExecutor) {
+        this.ledgerEngine = new ReaLedgerEngine();
+        this.androidEngine = new ReaAndroidEngine(commandExecutor);
+        this.binaryEngine = new ReaBinaryEngine();
+        this.fridaEngine = new ReaFridaEngine(commandExecutor);
+        this.managedEngine = new ReaManagedEngine();
+        this.artifactEngine = new ReaArtifactEngine();
+        this.networkEngine = new ReaNetworkEngine(commandExecutor);
     }
 
     public ReaToolAdapter(ReaLedgerEngine ledgerEngine, ReaAndroidEngine androidEngine,
@@ -72,6 +90,14 @@ public final class ReaToolAdapter implements ToolAdapter {
     @Override
     public boolean isOperational() {
         return true;
+    }
+
+    /**
+     * True only for the REA operation that moves Android to a target activity.  UI ownership is
+     * handled by the host; keeping this classification here lets headless callers share it.
+     */
+    public static boolean launchesTargetApp(String rawTool) {
+        return "start_adb_activity".equals(ReaToolRegistry.normalizeToolName(rawTool));
     }
 
     @Override
@@ -113,14 +139,62 @@ public final class ReaToolAdapter implements ToolAdapter {
         if (options == null) options = new JSONObject();
 
         String cluster = ReaToolRegistry.clusterFor(tool);
+        JSONObject prerequisite = prerequisiteFailure(tool, cluster, target, capabilities);
+        if (prerequisite != null) return prerequisite.toString(2);
         JSONObject result = executeCluster(tool, cluster, target, options);
-        return result != null ? result.toString(2) : "{\"status\": \"EXECUTED\", \"tool\": \"" + tool + "\"}";
+        return result != null ? result.toString(2) : unavailable(tool, cluster,
+                "No Android executor is bound for this REA operation").toString(2);
     }
 
+    /**
+     * Legacy entry point retained for binary compatibility.  It deliberately never bypasses the
+     * per-invocation capability check in {@link #execute(JSONObject, DeviceCapabilities)}.
+     */
     public JSONObject executeDirect(String rawTool, String target, JSONObject options) {
         String tool = ReaToolRegistry.normalizeToolName(rawTool);
+        if (tool.isEmpty() || !ReaToolRegistry.hasTool(tool)) {
+            return unavailable(tool, "", "Tool is not recognized in REA catalog");
+        }
         String cluster = ReaToolRegistry.clusterFor(tool);
-        return executeCluster(tool, cluster, target, options != null ? options : new JSONObject());
+        return unavailable(tool, cluster, "Use capability-checked REA dispatch");
+    }
+
+    private static JSONObject prerequisiteFailure(String tool, String cluster, String target,
+                                                   DeviceCapabilities capabilities) {
+        if (ReaToolRegistry.CLUSTER_DYNAMIC_FRIDA.equals(cluster)) {
+            return unavailable(tool, cluster,
+                    "Dynamic Frida execution is not bound to a verified Android runtime");
+        }
+        if (requiresRootShell(tool, target)
+                && (capabilities == null || !capabilities.has(DeviceCapabilities.CAP_ROOT_SHELL))) {
+            return unavailable(tool, cluster, "Required capability missing: root_shell");
+        }
+        return null;
+    }
+
+    /** Device-manager commands need a verified root command door. Static file analysis does not. */
+    private static boolean requiresRootShell(String tool, String target) {
+        if ("inspect_android_package".equals(tool) || "inspect_adb_package".equals(tool)) {
+            return target == null || target.trim().isEmpty() || !new File(target).isFile();
+        }
+        return "list_adb_packages".equals(tool)
+                || "resolve_adb_packages".equals(tool)
+                || "inspect_adb_device".equals(tool)
+                || "inspect_adb_display".equals(tool)
+                || "inspect_adb_window".equals(tool)
+                || "start_adb_activity".equals(tool)
+                || "stop_adb_app".equals(tool);
+    }
+
+    private static JSONObject unavailable(String tool, String cluster, String reason) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("status", "UNAVAILABLE");
+            out.put("tool", tool == null ? "" : tool);
+            out.put("cluster", cluster == null ? "" : cluster);
+            out.put("reason", reason == null ? "" : reason);
+        } catch (JSONException ignored) { }
+        return out;
     }
 
     private JSONObject executeCluster(String tool, String cluster, String target, JSONObject options) {
@@ -255,14 +329,6 @@ public final class ReaToolAdapter implements ToolAdapter {
             }
         }
 
-        // Generic executed payload for any other REA tool
-        JSONObject generic = new JSONObject();
-        try {
-            generic.put("tool", tool);
-            generic.put("cluster", cluster);
-            generic.put("target", target);
-            generic.put("status", "EXECUTED");
-        } catch (JSONException ignored) { }
-        return generic;
+        return unavailable(tool, cluster, "Tool is cataloged but not implemented on Android runtime");
     }
 }

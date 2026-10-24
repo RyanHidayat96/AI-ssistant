@@ -3,6 +3,7 @@ package com.aissistant.app;
 import com.aissistant.app.data.run.ToolInvocation;
 import com.aissistant.app.rea.adapter.ReaToolAdapter;
 import com.aissistant.app.runtime.PlanCardRenderer;
+import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.adapter.DeviceCapabilities;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -69,6 +70,11 @@ public final class ReaToolLoopIntegrationTest {
 
             String mutateEffect = AgentTools.effectClass("rea_dispatch", "install_adb_package");
             check(ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(mutateEffect), "install_adb_package must be SYSTEM_MUTATION");
+
+            check(!TaskStepController.mayHaveSideEffect("rea_dispatch", "open_binary"),
+                    "Read-only REA operation must not be tracked as an effect");
+            check(TaskStepController.mayHaveSideEffect("rea_dispatch", "install_adb_package"),
+                    "Effectful REA operation must be tracked as an effect");
         } catch (Exception e) {
             throw new RuntimeException("Tool validation test failed", e);
         }
@@ -79,6 +85,12 @@ public final class ReaToolLoopIntegrationTest {
             ReaToolAdapter adapter = new ReaToolAdapter();
             check(adapter.isOperational(), "ReaToolAdapter must be operational");
             check("rea_dispatch".equals(adapter.name()), "Adapter name must be rea_dispatch");
+            check(ReaToolAdapter.launchesTargetApp("start_adb_activity"),
+                    "REA target launch is classified for host UI ownership");
+            check(ReaToolAdapter.launchesTargetApp("rea_start_adb_activity"),
+                    "REA target launch aliases share host UI ownership");
+            check(!ReaToolAdapter.launchesTargetApp("stop_adb_app"),
+                    "Stopping an app does not claim target-screen ownership");
 
             DeviceCapabilities caps = DeviceCapabilities.probe(true, false, false, false);
 
@@ -96,12 +108,29 @@ public final class ReaToolLoopIntegrationTest {
             String demangleOut = adapter.execute(demangleArgs, caps);
             check(demangleOut.contains("checkLicense()"), "Demangler dispatch must contain checkLicense()");
 
-            // Test dispatch to frida session status
+            // Dynamic Frida calls must never pretend an in-memory mock session is live.
             JSONObject fridaArgs = new JSONObject();
             fridaArgs.put("tool", "frida_session_status");
             fridaArgs.put("target", "non_existent_sess");
             String fridaOut = adapter.execute(fridaArgs, caps);
-            check(fridaOut.contains("NOT_FOUND"), "Frida status dispatch handled");
+            check(fridaOut.contains("UNAVAILABLE"), "Unbound Frida runtime must be unavailable");
+
+            JSONObject catalogOnlyArgs = new JSONObject();
+            catalogOnlyArgs.put("tool", "analyze_web_bundle");
+            catalogOnlyArgs.put("target", "/tmp/app.js");
+            String catalogOnlyOut = adapter.execute(catalogOnlyArgs, caps);
+            check(catalogOnlyOut.contains("UNAVAILABLE") && !catalogOnlyOut.contains("\"EXECUTED\""),
+                    "Catalog-only tool must not claim execution");
+
+            DeviceCapabilities noRoot = DeviceCapabilities.probe(false, false, false, false);
+            JSONObject deviceArgs = new JSONObject();
+            deviceArgs.put("tool", "list_adb_packages");
+            String deviceOut = adapter.execute(deviceArgs, noRoot);
+            check(deviceOut.contains("root_shell"), "Device manager REA action must require verified root");
+
+            JSONObject directOut = adapter.executeDirect("start_adb_activity", "com.test/.MainActivity", new JSONObject());
+            check("UNAVAILABLE".equals(directOut.optString("status")),
+                    "Legacy direct dispatch must not bypass capability checks");
         } catch (Exception e) {
             throw new RuntimeException("Adapter tool execution test failed", e);
         }

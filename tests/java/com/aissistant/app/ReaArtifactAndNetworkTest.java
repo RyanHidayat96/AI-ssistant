@@ -32,6 +32,7 @@ public final class ReaArtifactAndNetworkTest {
         testArtifactInspection();
         testAsarInspection();
         testBundleComparison();
+        testArchiveTraversalRejected();
         testFirmwareRegionScan();
         testPcapInspectionAndDissection();
         System.out.println("ReaArtifactAndNetworkTest: PASS");
@@ -141,6 +142,33 @@ public final class ReaArtifactAndNetworkTest {
             tmpDir.delete();
         } catch (Exception e) {
             throw new RuntimeException("Bundle comparison test failed", e);
+        }
+    }
+
+    private static void testArchiveTraversalRejected() {
+        try {
+            File tmpDir = new File(System.getProperty("java.io.tmpdir"), "rea_zip_slip_" + System.currentTimeMillis());
+            tmpDir.mkdirs();
+            File zipFile = new File(tmpDir, "unsafe.zip");
+            File output = new File(tmpDir, "output");
+            File escaped = new File(tmpDir, "escaped.txt");
+
+            try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(zipFile))) {
+                zos.putNextEntry(new ZipEntry("../escaped.txt"));
+                zos.write("must not escape".getBytes(StandardCharsets.UTF_8));
+                zos.closeEntry();
+            }
+
+            JSONObject result = new ReaArtifactEngine().extractArtifact(zipFile, output);
+            check(!result.optBoolean("success"), "Traversal archive must fail extraction");
+            check(result.optString("error").contains("escapes destination"), "Traversal failure must be explicit");
+            check(!escaped.exists(), "Traversal archive must not write outside destination");
+
+            zipFile.delete();
+            output.delete();
+            tmpDir.delete();
+        } catch (Exception e) {
+            throw new RuntimeException("Archive traversal test failed", e);
         }
     }
 

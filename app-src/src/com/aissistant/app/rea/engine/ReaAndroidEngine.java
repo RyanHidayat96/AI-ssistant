@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
@@ -27,6 +28,13 @@ import java.util.zip.ZipFile;
  * DEX bytecode inspection, dumpsys, and root shell environment.
  */
 public final class ReaAndroidEngine {
+
+    private static final Pattern PACKAGE_NAME = Pattern.compile(
+            "[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+");
+    private static final Pattern CLASS_NAME = Pattern.compile(
+            "\\.?[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*");
+    private static final Pattern SETTING_NAMESPACE = Pattern.compile("(?:system|secure|global)");
+    private static final Pattern SETTING_KEY = Pattern.compile("[A-Za-z0-9_.-]+");
 
     public interface CommandExecutor {
         String execute(String command);
@@ -61,6 +69,40 @@ public final class ReaAndroidEngine {
         } : executor;
     }
 
+    public static boolean isValidPackageName(String value) {
+        return value != null && PACKAGE_NAME.matcher(value.trim()).matches();
+    }
+
+    public static boolean isValidProcessTarget(String value) {
+        if (value == null) return false;
+        String target = value.trim();
+        return target.matches("[0-9]+") || isValidPackageName(target);
+    }
+
+    public static boolean isValidActivityComponent(String value) {
+        if (value == null) return false;
+        String component = value.trim();
+        int slash = component.indexOf('/');
+        if (slash <= 0 || slash != component.lastIndexOf('/') || slash >= component.length() - 1) return false;
+        return isValidPackageName(component.substring(0, slash))
+                && CLASS_NAME.matcher(component.substring(slash + 1)).matches();
+    }
+
+    /** RootShell appends these markers when command delivery or execution fails. */
+    public static boolean commandFailed(String output) {
+        String value = output == null ? "" : output.toLowerCase(Locale.US);
+        return value.contains("[exit ") || value.contains("[timeout") || value.contains("[stopped")
+                || value.contains("[uncertain delivery") || value.contains("root not granted")
+                || value.contains("permission denied");
+    }
+
+    private static void invalid(JSONObject out, String field) {
+        try {
+            out.put("success", false);
+            out.put("error", "INVALID_ARGUMENT: " + field);
+        } catch (JSONException ignored) { }
+    }
+
     /**
      * Inspects an Android package on the device or from an APK file.
      */
@@ -68,6 +110,11 @@ public final class ReaAndroidEngine {
         JSONObject res = new JSONObject();
         try {
             res.put("package_name", packageName == null ? "" : packageName);
+            if ((apkFile == null || !apkFile.exists()) && packageName != null && !packageName.trim().isEmpty()
+                    && !isValidPackageName(packageName)) {
+                invalid(res, "package");
+                return res;
+            }
             if (apkFile != null && apkFile.exists()) {
                 ApkInspector.ApkReport report = ApkInspector.inspect(apkFile);
                 res.put("apk_path", apkFile.getAbsolutePath());
@@ -94,6 +141,12 @@ public final class ReaAndroidEngine {
                 String verOut = executor.execute("dumpsys package " + packageName + " | grep -E 'versionName|versionCode'").trim();
                 res.put("pm_path_output", pathOut);
                 res.put("dumpsys_version", verOut);
+                if (commandFailed(pathOut) || commandFailed(verOut)) {
+                    res.put("success", false);
+                    res.put("error", "PACKAGE_INSPECTION_FAILED");
+                } else {
+                    res.put("success", true);
+                }
             }
         } catch (Throwable ignored) { }
         return res;
@@ -105,12 +158,12 @@ public final class ReaAndroidEngine {
     public JSONArray listPackages(String filter) {
         JSONArray arr = new JSONArray();
         String cmd = "pm list packages";
-        if (filter != null && filter.startsWith("-")) {
+        if (isSupportedPackageFlag(filter)) {
             cmd += " " + filter;
         }
         String out = executor.execute(cmd);
         String[] lines = out.split("\\r?\\n");
-        String q = (filter != null && !filter.startsWith("-")) ? filter.toLowerCase(Locale.ENGLISH) : "";
+        String q = (filter != null && !isSupportedPackageFlag(filter)) ? filter.toLowerCase(Locale.ENGLISH) : "";
         for (String line : lines) {
             String clean = line.replace("package:", "").trim();
             if (clean.isEmpty()) continue;
@@ -236,7 +289,7 @@ public final class ReaAndroidEngine {
      */
     public String readSetting(String namespace, String key) {
         String ns = namespace == null || namespace.isEmpty() ? "system" : namespace.trim();
-        if (key == null || key.isEmpty()) return "";
+        if (!SETTING_NAMESPACE.matcher(ns).matches() || key == null || !SETTING_KEY.matcher(key).matches()) return "";
         return executor.execute("settings get " + ns + " " + key).trim();
     }
 
@@ -335,9 +388,13 @@ public final class ReaAndroidEngine {
     public JSONObject startActivity(String componentOrIntent) {
         JSONObject o = new JSONObject();
         try {
+            if (!isValidActivityComponent(componentOrIntent)) {
+                invalid(o, "component");
+                return o;
+            }
             String out = executor.execute("am start -n " + componentOrIntent);
             o.put("output", out.trim());
-            o.put("success", !out.contains("Error") && !out.contains("Exception"));
+            o.put("success", !commandFailed(out) && !out.contains("Error") && !out.contains("Exception"));
         } catch (JSONException ignored) { }
         return o;
     }
@@ -348,10 +405,14 @@ public final class ReaAndroidEngine {
     public JSONObject stopApp(String packageName) {
         JSONObject o = new JSONObject();
         try {
+            if (!isValidPackageName(packageName)) {
+                invalid(o, "package");
+                return o;
+            }
             String out = executor.execute("am force-stop " + packageName);
             o.put("output", out.trim());
             o.put("package", packageName);
-            o.put("success", true);
+            o.put("success", !commandFailed(out));
         } catch (JSONException ignored) { }
         return o;
     }
@@ -362,6 +423,10 @@ public final class ReaAndroidEngine {
     public JSONObject pullPackage(String packageName, File destDir) {
         JSONObject o = new JSONObject();
         try {
+            if (!isValidPackageName(packageName) || destDir == null) {
+                invalid(o, "package_or_destination");
+                return o;
+            }
             String pathLine = executor.execute("pm path " + packageName).trim();
             if (pathLine.startsWith("package:")) {
                 String sourceApk = pathLine.substring(8).trim();
@@ -381,6 +446,14 @@ public final class ReaAndroidEngine {
 
     private static String shellQuote(String s) {
         return "'" + s.replace("'", "'\\''") + "'";
+    }
+
+    private static boolean isSupportedPackageFlag(String filter) {
+        if (filter == null) return false;
+        String value = filter.trim();
+        return "-3".equals(value) || "-s".equals(value) || "-d".equals(value)
+                || "-e".equals(value) || "-f".equals(value) || "-i".equals(value)
+                || "-u".equals(value);
     }
 
     /**

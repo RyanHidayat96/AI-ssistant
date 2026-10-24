@@ -33,6 +33,7 @@ public final class ReaAndroidEngineTest {
         testDisplayAndWindow();
         testLogcatAndSettings();
         testActivityAndProcessControl();
+        testUnsafeDeviceInputRejected();
         testDexClassExtraction();
         System.out.println("ReaAndroidEngineTest: PASS");
     }
@@ -139,6 +140,29 @@ public final class ReaAndroidEngineTest {
         JSONArray procs = engine.listProcesses("target");
         check(procs.length() == 1, "Processes count must be 1");
         check(procs.optString(0).contains("com.target.app"), "Process output preserved");
+    }
+
+    private static void testUnsafeDeviceInputRejected() {
+        final int[] calls = new int[]{0};
+        ReaAndroidEngine engine = new ReaAndroidEngine(new ReaAndroidEngine.CommandExecutor() {
+            @Override public String execute(String cmd) {
+                calls[0]++;
+                return "";
+            }
+        });
+
+        JSONObject inspect = engine.inspectPackage("com.target.app; id", null);
+        check("INVALID_ARGUMENT: package".equals(inspect.optString("error")),
+                "Package input must be validated before shell execution");
+
+        JSONObject start = engine.startActivity("com.target/.MainActivity; id");
+        check("INVALID_ARGUMENT: component".equals(start.optString("error")),
+                "Activity component must be validated before shell execution");
+
+        JSONObject stop = engine.stopApp("com.target.app && id");
+        check("INVALID_ARGUMENT: package".equals(stop.optString("error")),
+                "Stop target must be validated before shell execution");
+        check(calls[0] == 0, "Rejected input must never reach command executor");
     }
 
     private static void testDexClassExtraction() {
