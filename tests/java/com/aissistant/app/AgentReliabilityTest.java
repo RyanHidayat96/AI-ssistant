@@ -82,6 +82,7 @@ public final class AgentReliabilityTest {
         InspectionAndReviewWorkflowsTest.run();
         PlanEngineAndActivityUxTest.run();
         CapabilityAdaptersTest.run();
+        ReaRegistryAndModelTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }

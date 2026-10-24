@@ -76,6 +76,12 @@ $sources = @(
   (Join-Path $Root "tests/java/com/aissistant/app/InspectionAndReviewWorkflowsTest.java"),
   (Join-Path $Root "tests/java/com/aissistant/app/PlanEngineAndActivityUxTest.java"),
   (Join-Path $Root "tests/java/com/aissistant/app/CapabilityAdaptersTest.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/BinaryMetadata.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/ProcedureInfo.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/ReconstructionLedger.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/rea/model/EvidenceBundle.java"),
+  (Join-Path $Root "tests/java/com/aissistant/app/ReaRegistryAndModelTest.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\RootShell.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\AgentReliabilityTest.java")
