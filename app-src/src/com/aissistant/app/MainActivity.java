@@ -61,6 +61,7 @@ import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -3834,15 +3835,16 @@ public class MainActivity extends Activity {
     }
 
     private void addBubble(String role, String text, JSONObject metadata) {
+        String safeText = UntrustedDataBoundary.redactSensitiveData(text);
         try {
-            OverlayHub.line(mirrorLine(role, text));
+            OverlayHub.line(mirrorLine(role, safeText));
             OverlayHub.setBusy(busy);
         } catch (Throwable ignored) { }
         synchronized (lock) {
             try {
                 JSONObject o = new JSONObject();
                 o.put("role", role);
-                o.put("text", text == null ? "" : text);
+                o.put("text", safeText);
                 o.put("t", System.currentTimeMillis());
                 if (metadata != null) {
                     java.util.Iterator<String> keys = metadata.keys();
@@ -3954,7 +3956,7 @@ public class MainActivity extends Activity {
     }
 
     private void addToolCommandBubble(String cmd) {
-        addBubble("tool", "$ " + CommandText.display(cmd));
+        addBubble("tool", "$ " + UntrustedDataBoundary.redactSensitiveData(CommandText.display(cmd)));
     }
 
     private void updateAgentProgress(final String text) {
@@ -5159,7 +5161,8 @@ public class MainActivity extends Activity {
                                             String effectClass = TaskStepController.mayHaveSideEffect(toolName, cmd)
                                                     ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
                                             runCoordinator.recordToolAttempt(new ToolInvocation(callId, toolName, effectClass,
-                                                    "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0), cmd, "",
+                                                    "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0),
+                                                    UntrustedDataBoundary.redactSensitiveData(cmd), "",
                                                     ToolInvocation.STATE_UNVERIFIED, toolStartedAtMs, 0L));
                                             result = dispatchTool(toolName, args);
                                         } else {
@@ -5173,7 +5176,9 @@ public class MainActivity extends Activity {
                                 if (!"run_shell".equals(toolName)) addBubble("tool", result);
                             }
                             result = taskSteps.boundToolOutput(result);
+                            result = UntrustedDataBoundary.redactSensitiveData(result);
                             result += progressNudge(cmd, result);
+                            result = UntrustedDataBoundary.redactSensitiveData(result);
                             if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                         }
                         result = recordTaskStep(taskSteps, toolName, cmd, result);
@@ -5181,7 +5186,8 @@ public class MainActivity extends Activity {
                                 ? ToolInvocation.EFFECT_SYSTEM_MUTATION : ToolInvocation.EFFECT_READ_ONLY;
                         String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED : ToolInvocation.STATE_VERIFIED;
                         runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
-                                "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0), cmd, result, verState,
+                                "idemp_" + toolName + "_" + (cmd != null ? cmd.hashCode() : 0),
+                                UntrustedDataBoundary.redactSensitiveData(cmd), result, verState,
                                 toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs)));
                         try {
                             JSONObject tm = new JSONObject();
@@ -5257,6 +5263,7 @@ public class MainActivity extends Activity {
                     String durabilityStop = persistTaskStepBeforeEffect(taskSteps, "run_shell", cmd);
                     String result = durabilityStop.isEmpty() ? runCommand(cmd) : durabilityStop;
                     result += progressNudge(cmd, result);
+                    result = UntrustedDataBoundary.redactSensitiveData(result);
                     result = recordTaskStep(taskSteps, "run_shell", cmd, result);
                     if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                     try {
@@ -5671,7 +5678,8 @@ public class MainActivity extends Activity {
                 }
             }
         }
-        String out = withRecovery(foldLong(AgentWindowFilter.hideSelfOverlays(raw, getPackageName())), cmd);
+        String out = UntrustedDataBoundary.redactSensitiveData(
+                withRecovery(foldLong(AgentWindowFilter.hideSelfOverlays(raw, getPackageName())), cmd));
         learnTargetUiAnchors(out);
         if (isTargetSourceRead(cmd) && usesTargetUiAnchor(cmd)) {
             targetSourceAnchorAttempts++;
@@ -6036,20 +6044,24 @@ public class MainActivity extends Activity {
 
     /** Keep full evidence off-context; send a bounded head and tail with a retrieval handle. */
     private String modelOut(String action, String output) {
-        String out = output == null || output.isEmpty() ? "(no output)" : output;
+        String safeAction = UntrustedDataBoundary.redactSensitiveData(action);
+        String out = UntrustedDataBoundary.redactSensitiveData(
+                output == null || output.isEmpty() ? "(no output)" : output);
         if (AgentMemory.isEvidenceReadAction(action)) {
-            return InvestigationLedger.historicalRecord(out);
+            return UntrustedDataBoundary.wrap("historical evidence", InvestigationLedger.historicalRecord(out), 2800);
         }
         try {
-            String id = taskMemory.evidence(action, out);
-            runCoordinator.recordEvidence(new Evidence(id, action, System.currentTimeMillis(), "",
+            String id = taskMemory.evidence(safeAction, out);
+            runCoordinator.recordEvidence(new Evidence(id, safeAction, System.currentTimeMillis(), "",
                     Evidence.CONFIDENCE_MEDIUM, 0L, Evidence.REL_OBSERVED,
                     AgentMemory.excerpt(out, 600), taskMemory.evidencePath(id)));
-            return InvestigationLedger.modelRecord(action, out, id)
+            String record = InvestigationLedger.modelRecord(safeAction, out, id)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
+            return UntrustedDataBoundary.wrap(safeAction, record, 3200);
         } catch (Exception error) {
-            return AgentMemory.excerpt(out, 2400)
+            String record = AgentMemory.excerpt(out, 2400)
                     + "\n[Evidence archive unavailable: " + error.getClass().getSimpleName() + "]";
+            return UntrustedDataBoundary.wrap(safeAction, record, 2600);
         }
     }
     /** Keep model context bounded without altering the durable transcript or saved evidence. */

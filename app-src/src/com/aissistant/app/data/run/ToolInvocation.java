@@ -1,5 +1,6 @@
 package com.aissistant.app.data.run;
 
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -35,8 +36,8 @@ public final class ToolInvocation {
         this.toolId = toolId == null ? "" : toolId;
         this.effectClass = effectClass == null ? EFFECT_READ_ONLY : effectClass;
         this.idempotencyKey = idempotencyKey == null ? "" : idempotencyKey;
-        this.inputsSummary = inputsSummary == null ? "" : inputsSummary;
-        this.resultSummary = resultSummary == null ? "" : resultSummary;
+        this.inputsSummary = UntrustedDataBoundary.redactSensitiveData(inputsSummary);
+        this.resultSummary = UntrustedDataBoundary.redactSensitiveData(resultSummary);
         this.verificationState = verificationState == null ? STATE_UNVERIFIED : verificationState;
         this.executedAtMs = executedAtMs > 0 ? executedAtMs : System.currentTimeMillis();
         this.durationMs = Math.max(0, durationMs);

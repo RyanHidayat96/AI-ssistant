@@ -1,5 +1,6 @@
 package com.aissistant.app.data.run;
 
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -32,7 +33,7 @@ public final class TaskRun {
                    long startedAtMs, long endedAtMs, String outcome) {
         this.runId = runId == null ? "" : runId;
         this.sessionId = sessionId == null ? "" : sessionId;
-        this.parentMessage = parentMessage == null ? "" : parentMessage;
+        this.parentMessage = UntrustedDataBoundary.redactSensitiveData(parentMessage);
         this.taskMode = taskMode == null ? MODE_INFO : taskMode;
         this.startedAtMs = startedAtMs > 0 ? startedAtMs : System.currentTimeMillis();
         this.endedAtMs = endedAtMs;

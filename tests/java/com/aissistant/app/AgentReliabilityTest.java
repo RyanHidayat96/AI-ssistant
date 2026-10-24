@@ -324,6 +324,9 @@ public final class AgentReliabilityTest {
         check(memory.checkpoint().isEmpty(), "new memory starts blank");
         memory.saveCheckpoint("GOAL\nrepair\nVERIFIED\nnone yet");
         check(memory.checkpoint().contains("repair"), "checkpoint round-trip");
+        memory.saveCheckpoint("api_key=private-test-token-123456");
+        check(!memory.checkpoint().contains("private-test-token-123456"),
+                "checkpoint redacts credential-like values");
         memory.saveRuntimeState("RUNTIME TASK STATE\nphase=ACT");
         check(memory.runtimeState().contains("phase=ACT"), "runtime state round-trip");
         memory.clearRuntimeState();
@@ -331,6 +334,10 @@ public final class AgentReliabilityTest {
         String id = memory.evidence("inspect", "first\n" + repeat('x', 7000) + "\nlast");
         String page = memory.readEvidence(id, 0);
         check(page.contains("ACTION: inspect") && page.contains("HISTORICAL EVIDENCE"), "evidence round-trip");
+        String secretEvidence = memory.evidence("inspect api_key=private-test-token-123456",
+                "Authorization: Bearer private-test-token-123456");
+        check(!memory.readEvidence(secretEvidence, 0).contains("private-test-token-123456"),
+                "evidence redacts credential-like values");
         String index = memory.listEvidence(1);
         check(index.contains(id) && index.contains("OBSERVATION") && index.contains("run_shell"),
                 "evidence index exposes compact provenance without raw output");

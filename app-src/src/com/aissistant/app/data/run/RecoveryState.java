@@ -1,5 +1,6 @@
 package com.aissistant.app.data.run;
 
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -29,12 +30,12 @@ public final class RecoveryState {
                          String resumePreconditions, String lastError, String controllerState) {
         this.providerWaitUntilMs = providerWaitUntilMs;
         this.backgroundJobPid = backgroundJobPid;
-        this.backgroundJobPath = backgroundJobPath == null ? "" : backgroundJobPath;
+        this.backgroundJobPath = UntrustedDataBoundary.redactSensitiveData(backgroundJobPath);
         this.partialToolEffect = partialToolEffect;
         this.isCancelled = isCancelled;
-        this.resumePreconditions = resumePreconditions == null ? "" : resumePreconditions;
-        this.lastError = lastError == null ? "" : lastError;
-        this.controllerState = controllerState == null ? "" : controllerState;
+        this.resumePreconditions = UntrustedDataBoundary.redactSensitiveData(resumePreconditions);
+        this.lastError = UntrustedDataBoundary.redactSensitiveData(lastError);
+        this.controllerState = UntrustedDataBoundary.redactSensitiveData(controllerState);
     }
 
     public static RecoveryState empty() {

@@ -1,5 +1,6 @@
 package com.aissistant.app.data.run;
 
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -31,13 +32,13 @@ public final class Evidence {
                     String confidence, long expiryMs, String relation,
                     String contentSnippet, String rawPath) {
         this.evidenceId = evidenceId == null ? "" : evidenceId;
-        this.source = source == null ? "unknown" : source;
+        this.source = source == null ? "unknown" : UntrustedDataBoundary.redactSensitiveData(source);
         this.captureTimeMs = captureTimeMs > 0 ? captureTimeMs : System.currentTimeMillis();
         this.sha256 = sha256 == null ? "" : sha256;
         this.confidence = confidence == null ? CONFIDENCE_MEDIUM : confidence;
         this.expiryMs = expiryMs;
         this.relation = relation == null ? REL_OBSERVED : relation;
-        this.contentSnippet = contentSnippet == null ? "" : contentSnippet;
+        this.contentSnippet = UntrustedDataBoundary.redactSensitiveData(contentSnippet);
         this.rawPath = rawPath == null ? "" : rawPath;
     }
 

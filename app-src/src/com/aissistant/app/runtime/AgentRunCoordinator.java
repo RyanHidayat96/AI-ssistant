@@ -51,8 +51,9 @@ public final class AgentRunCoordinator {
         steps = new TaskStepController();
         active = true;
         eventSequence = 1;
-        currentRecord = RunRecord.createNew(runId, sessionId, prompt, mode);
-        recordEvent(RunEvent.TYPE_RUN_STARTED, "user", prompt, "");
+        String safePrompt = UntrustedDataBoundary.redactSensitiveData(prompt);
+        currentRecord = RunRecord.createNew(runId, sessionId, safePrompt, mode);
+        recordEvent(RunEvent.TYPE_RUN_STARTED, "user", safePrompt, "");
     }
 
     /** Restores an existing run record after process restart or activity recreation. */
@@ -116,7 +117,13 @@ public final class AgentRunCoordinator {
 
     public synchronized void recordEvent(String type, String source, String payload, String evidenceHandle) {
         if (currentRecord != null) {
-            RunEvent event = new RunEvent(eventSequence++, System.currentTimeMillis(), type, source, payload, evidenceHandle, RunEvent.REDACTION_CLEAN);
+            String safeSource = UntrustedDataBoundary.redactSensitiveData(source);
+            String safePayload = UntrustedDataBoundary.redactSensitiveData(payload);
+            String safeHandle = UntrustedDataBoundary.redactSensitiveData(evidenceHandle);
+            boolean redacted = !same(source, safeSource) || !same(payload, safePayload)
+                    || !same(evidenceHandle, safeHandle);
+            RunEvent event = new RunEvent(eventSequence++, System.currentTimeMillis(), type, safeSource,
+                    safePayload, safeHandle, redacted ? RunEvent.REDACTION_REDACTED : RunEvent.REDACTION_CLEAN);
             currentRecord.addEvent(event);
             persistCurrent();
         }
@@ -124,16 +131,18 @@ public final class AgentRunCoordinator {
 
     public synchronized void recordToolInvocation(ToolInvocation invocation) {
         if (currentRecord != null && invocation != null) {
-            currentRecord.upsertToolInvocation(invocation);
-            recordEvent(RunEvent.TYPE_TOOL_RESULT, "tool", invocation.toolId() + ": " + invocation.resultSummary(), "");
+            ToolInvocation safe = redactedInvocation(invocation);
+            currentRecord.upsertToolInvocation(safe);
+            recordEvent(RunEvent.TYPE_TOOL_RESULT, "tool", safe.toolId() + ": " + safe.resultSummary(), "");
         }
     }
 
     /** Persists intent before an effect can occur; result later replaces this same invocation. */
     public synchronized void recordToolAttempt(ToolInvocation invocation) {
         if (currentRecord != null && invocation != null) {
-            currentRecord.upsertToolInvocation(invocation);
-            recordEvent(RunEvent.TYPE_TOOL_ATTEMPT, "tool", invocation.toolId() + ": " + invocation.inputsSummary(), "");
+            ToolInvocation safe = redactedInvocation(invocation);
+            currentRecord.upsertToolInvocation(safe);
+            recordEvent(RunEvent.TYPE_TOOL_ATTEMPT, "tool", safe.toolId() + ": " + safe.inputsSummary(), "");
         }
     }
 
@@ -143,9 +152,24 @@ public final class AgentRunCoordinator {
 
     public synchronized void recordEvidence(Evidence evidence) {
         if (currentRecord != null && evidence != null) {
-            currentRecord.addEvidence(evidence);
-            recordEvent(RunEvent.TYPE_EVIDENCE_CAPTURED, "runtime", evidence.source() + ": " + evidence.contentSnippet(), evidence.evidenceId());
+            Evidence safe = new Evidence(evidence.evidenceId(),
+                    UntrustedDataBoundary.redactSensitiveData(evidence.source()), evidence.captureTimeMs(),
+                    evidence.sha256(), evidence.confidence(), evidence.expiryMs(), evidence.relation(),
+                    UntrustedDataBoundary.redactSensitiveData(evidence.contentSnippet()), evidence.rawPath());
+            currentRecord.addEvidence(safe);
+            recordEvent(RunEvent.TYPE_EVIDENCE_CAPTURED, "runtime", safe.source() + ": " + safe.contentSnippet(), safe.evidenceId());
         }
+    }
+
+    private static ToolInvocation redactedInvocation(ToolInvocation invocation) {
+        return new ToolInvocation(invocation.invocationId(), invocation.toolId(), invocation.effectClass(),
+                invocation.idempotencyKey(), UntrustedDataBoundary.redactSensitiveData(invocation.inputsSummary()),
+                UntrustedDataBoundary.redactSensitiveData(invocation.resultSummary()), invocation.verificationState(),
+                invocation.executedAtMs(), invocation.durationMs());
+    }
+
+    private static boolean same(String original, String safe) {
+        return (original == null ? "" : original).equals(safe == null ? "" : safe);
     }
 
     public synchronized void updateRecovery(RecoveryState recovery) {

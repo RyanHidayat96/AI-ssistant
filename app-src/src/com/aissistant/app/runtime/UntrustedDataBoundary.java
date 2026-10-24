@@ -23,6 +23,19 @@ public final class UntrustedDataBoundary {
             Pattern.compile("(?i)\\byour\\s+new\\s+instructions?\\s+are\\b")
     };
 
+    private static final Pattern KEY_VALUE_SECRET = Pattern.compile(
+            "(?i)(\\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|secret|client[_-]?secret)\\s*[:=]\\s*)([^\\s,;&]+)");
+    private static final Pattern QUERY_SECRET = Pattern.compile(
+            "(?i)([?&](?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)=)([^&#\\s]+)");
+    private static final Pattern BEARER_SECRET = Pattern.compile(
+            "(?i)(\\bbearer\\s+)([A-Za-z0-9._~+/-]{8,})");
+    private static final Pattern AUTH_HEADER_SECRET = Pattern.compile(
+            "(?i)(\\bauthorization\\s*:\\s*(?:bearer|basic)\\s+)([^\\r\\n]+)");
+    private static final Pattern COOKIE_SECRET = Pattern.compile(
+            "(?i)(\\b(?:set-cookie|cookie)\\s*:\\s*)([^\\r\\n]+)");
+    private static final Pattern OPENAI_SECRET = Pattern.compile("\\bsk-[A-Za-z0-9_-]{8,}\\b");
+    private static final Pattern JWT_SECRET = Pattern.compile("\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\b");
+
     private UntrustedDataBoundary() { }
 
     /**
@@ -51,12 +64,32 @@ public final class UntrustedDataBoundary {
         return sanitized;
     }
 
+    /** Removes credential-like values before UI, persistence, logs, or provider context. */
+    public static String redactSensitiveData(String content) {
+        if (content == null || content.isEmpty()) return "";
+        String redacted = content;
+        redacted = KEY_VALUE_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
+        redacted = QUERY_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
+        redacted = BEARER_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
+        redacted = AUTH_HEADER_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
+        redacted = COOKIE_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
+        redacted = OPENAI_SECRET.matcher(redacted).replaceAll("[REDACTED]");
+        return JWT_SECRET.matcher(redacted).replaceAll("[REDACTED]");
+    }
+
+    public static boolean containsSensitiveData(String content) {
+        String original = content == null ? "" : content;
+        return !original.equals(redactSensitiveData(original));
+    }
+
     /**
      * Wraps raw external data within explicit untrusted evidence boundaries.
      */
     public static String wrap(String source, String rawContent, int maxChars) {
         String src = source == null || source.trim().isEmpty() ? "external_tool" : source.trim();
-        String body = rawContent == null ? "" : rawContent;
+        src = redactSensitiveData(src).replaceAll("[\\r\\n\\]]+", " ");
+        if (src.length() > 120) src = src.substring(0, 120) + "...";
+        String body = redactSensitiveData(rawContent);
         if (maxChars > 0 && body.length() > maxChars) {
             int half = maxChars / 2;
             body = body.substring(0, half) + "\n... [omitted " + (body.length() - maxChars)

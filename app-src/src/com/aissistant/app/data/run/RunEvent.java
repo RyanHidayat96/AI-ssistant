@@ -1,5 +1,6 @@
 package com.aissistant.app.data.run;
 
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -35,9 +36,9 @@ public final class RunEvent {
         this.sequence = sequence;
         this.timestampMs = timestampMs > 0 ? timestampMs : System.currentTimeMillis();
         this.eventType = eventType == null ? "EVENT" : eventType;
-        this.source = source == null ? "runtime" : source;
-        this.payloadSummary = payloadSummary == null ? "" : payloadSummary;
-        this.evidenceHandle = evidenceHandle == null ? "" : evidenceHandle;
+        this.source = source == null ? "runtime" : UntrustedDataBoundary.redactSensitiveData(source);
+        this.payloadSummary = UntrustedDataBoundary.redactSensitiveData(payloadSummary);
+        this.evidenceHandle = UntrustedDataBoundary.redactSensitiveData(evidenceHandle);
         this.redactionStatus = redactionStatus == null ? REDACTION_CLEAN : redactionStatus;
     }
 

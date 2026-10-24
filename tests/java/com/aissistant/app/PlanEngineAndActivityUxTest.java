@@ -165,6 +165,15 @@ public final class PlanEngineAndActivityUxTest {
         check(persisted.evidenceList().size() == 1, "Persisted run includes captured evidence");
         check(persisted.toolInvocations().size() == 1, "Persisted run includes tool invocation");
         check(persisted.recoveryState().providerWaitUntilMs() == 2000L, "Persisted run includes recovery state");
+
+        coordinator.recordToolInvocation(new ToolInvocation("call_secret", "run_shell",
+                ToolInvocation.EFFECT_READ_ONLY, "idemp_secret", "api_key=private-token-123456",
+                "Authorization: Bearer private-token-123456", ToolInvocation.STATE_VERIFIED, 2000L, 1L));
+        RunRecord redacted = repository.load("run_test");
+        ToolInvocation secret = redacted.toolInvocations().get(1);
+        check(!secret.inputsSummary().contains("private-token-123456")
+                        && !secret.resultSummary().contains("private-token-123456"),
+                "Durable tool record redacts credential-like values");
     }
 
     /** 4. Step description word-bounding */

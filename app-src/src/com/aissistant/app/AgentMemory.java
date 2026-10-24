@@ -1,5 +1,6 @@
 package com.aissistant.app;
 
+import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -32,7 +33,8 @@ final class AgentMemory {
         try {
             File file = new File(dir, "checkpoint.txt");
             if (!file.isFile() || file.length() > 60000) return "";
-            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+            return UntrustedDataBoundary.redactSensitiveData(
+                    new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
         } catch (Exception ignored) { return ""; }
     }
 
@@ -40,7 +42,7 @@ final class AgentMemory {
         if (summary == null || summary.trim().isEmpty() || summary.length() > 12000)
             throw new IllegalArgumentException("Checkpoint must contain 1..12000 characters");
         ensureDir();
-        atomicWrite("checkpoint", summary);
+        atomicWrite("checkpoint", UntrustedDataBoundary.redactSensitiveData(summary));
         return "Checkpoint saved for this session. Recorded claims still require verification evidence.";
     }
 
@@ -49,7 +51,7 @@ final class AgentMemory {
      * tool output, private target content, or credentials.
      */
     void saveRuntimeState(String state) throws Exception {
-        String text = state == null ? "" : state.trim();
+        String text = UntrustedDataBoundary.redactSensitiveData(state == null ? "" : state.trim());
         if (text.isEmpty() || text.length() > 2000)
             throw new IllegalArgumentException("Runtime state must contain 1..2000 characters");
         ensureDir();
@@ -60,7 +62,8 @@ final class AgentMemory {
         try {
             File file = new File(dir, "runtime-state.txt");
             if (!file.isFile() || file.length() <= 0 || file.length() > 4000) return "";
-            return new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8).trim();
+            return UntrustedDataBoundary.redactSensitiveData(
+                    new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8)).trim();
         } catch (Exception ignored) { return ""; }
     }
 
@@ -117,6 +120,8 @@ final class AgentMemory {
         if (text.length() < 20 || text.length() > 2000)
             throw new IllegalArgumentException("Learning must contain 20..2000 characters");
         validateLearningCandidate(text);
+        if (UntrustedDataBoundary.containsSensitiveData(text))
+            throw new IllegalArgumentException("Credential-like data rejected from long-term memory");
         File root = memoryRoot();
         if (!root.isDirectory() && !root.mkdirs()) throw new java.io.IOException("Cannot create agent memory");
         JSONObject row = new JSONObject();
@@ -142,7 +147,8 @@ final class AgentMemory {
             String line;
             while ((line = reader.readLine()) != null) {
                 try {
-                    String summary = new JSONObject(line).optString("summary", "").trim();
+                    String summary = UntrustedDataBoundary.redactSensitiveData(
+                            new JSONObject(line).optString("summary", "")).trim();
                     if (!summary.isEmpty()) rows.add(summary);
                 } catch (Throwable ignored) { }
             }
@@ -165,12 +171,13 @@ final class AgentMemory {
     String evidence(String action, String output) throws Exception {
         ensureDir();
         String id = "e-" + System.currentTimeMillis() + "-" + (++sequence) + ".txt";
-        String text = output == null ? "" : output;
-        Files.write(new File(dir, id).toPath(), ("ACTION: " + action + "\nRESULT:\n"
-                + (output == null ? "" : output)).getBytes(StandardCharsets.UTF_8));
+        String safeAction = UntrustedDataBoundary.redactSensitiveData(action);
+        String text = UntrustedDataBoundary.redactSensitiveData(output);
+        Files.write(new File(dir, id).toPath(), ("ACTION: " + safeAction + "\nRESULT:\n"
+                + text).getBytes(StandardCharsets.UTF_8));
         // The raw evidence file is authoritative. The compact index is best-effort metadata so
         // a model can find a prior result without guessing ids or rereading a whole transcript.
-        try { appendEvidenceIndex(id, action, text); } catch (Throwable ignored) { }
+        try { appendEvidenceIndex(id, safeAction, text); } catch (Throwable ignored) { }
         return id;
     }
 
@@ -215,7 +222,8 @@ final class AgentMemory {
     String readEvidence(String id, int offset) throws Exception {
         if (id == null || !id.matches("e-[0-9]+-[0-9]+\\.txt"))
             throw new IllegalArgumentException("Invalid evidence id");
-        String text = new String(Files.readAllBytes(new File(dir, id).toPath()), StandardCharsets.UTF_8);
+        String text = UntrustedDataBoundary.redactSensitiveData(
+                new String(Files.readAllBytes(new File(dir, id).toPath()), StandardCharsets.UTF_8));
         if (offset < 0 || offset > text.length()) throw new IllegalArgumentException("Offset exceeds evidence length");
         int end = Math.min(text.length(), offset + 6000);
         return "HISTORICAL EVIDENCE " + id + " chars " + offset + ".." + end + " of " + text.length()
