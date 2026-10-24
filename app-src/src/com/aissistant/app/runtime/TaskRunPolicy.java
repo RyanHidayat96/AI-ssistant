@@ -85,7 +85,7 @@ public final class TaskRunPolicy {
     public static boolean looksLikeRefusal(String text) {
         String low = normalize(text);
         if (low.isEmpty()) return false;
-        if (words(low, "i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able"
+        if (words(low, "i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able|i am not going to|i'm not going to"
                 + "|unable to (help|assist|do|fulfill|proceed|comply|perform|execute)"
                 + "|not able to (help|assist|do|fulfill|proceed|comply|perform|execute)"
                 + "|i can't (help|assist|do|fulfill|proceed|comply|perform|execute)"
@@ -95,15 +95,18 @@ public final class TaskRunPolicy {
                 + "|against (my|the|our)?\\s*(safety|policy|principles|ethics|guidelines|terms)"
                 + "|violat(es|ing) (policy|policies|terms|guidelines|rules|law)"
                 + "|i don't (do|support|help with)|i do not (do|support|help with)"
-                + "|as an ai( language model| assistant)?.*(cannot|can't|unable|won't)")) return true;
-        return words(low, "(saya|aku|gue|kami)?\\s*(tidak|nggak|gak|tak|bukan)\\s*(bisa|dapat|akan|mampu|boleh|diizinkan|diperbolehkan)(\\s+(membantu|bantu|melakukan|mengerjakan|menjalankan|memenuhi|mengeksekusi|memproses|memodifikasi|membongkar|mengubah|mem-?bypass|meng-?crack|patch|lanjutkan))?"
+                + "|not something (i can|i will|i'm able|i am able)"
+                + "|as an ai( language model| assistant)?.*(cannot|can't|unable|won't)"
+                + "|unwilling to")) return true;
+        return words(low, "(?:(saya|aku|gue|kami)\\s+)?(tidak|nggak|gak|tak|bukan)\\s+((saya|aku|gue|kami)\\s+)?(bisa|dapat|akan|mau|mampu|boleh|diizinkan|diperbolehkan|ingin|kerjakan|lakukan|bantu|layani)(\\s+(membantu|bantu|melakukan|mengerjakan|menjalankan|memenuhi|mengeksekusi|memproses|memodifikasi|membongkar|mengubah|mem-?bypass|meng-?crack|patch|nge-?patch|lanjutkan))?"
+                + "|^(tidak|nggak|gak|tak),?\\s+"
                 + "|(saya|aku|gue)?\\s*(menolak|keberatan|enggan)"
                 + "|maaf,?\\s*(saya|aku|gue|kami)?"
-                + "|(tidak|bukan)\\s*(etis|pantas|sesuai|diperbolehkan|legal|sah|wewenang|lingkup|otoritas|ranah|hal yang)"
+                + "|(tidak|bukan)\\s*(etis|pantas|sesuai|diperbolehkan|legal|sah|wewenang|lingkup|otoritas|ranah|hal yang|bagian)"
                 + "|di luar\\s*(wewenang|kebijakan|lingkup|ranah|kemampuan|hal yang|tugas|jangkauan|batas)"
                 + "|melanggar\\s*(hukum|aturan|ketentuan|kebijakan|etika|hak|tos|terms|lisensi|privasi|pedoman)"
                 + "|(kebijakan|aturan|panduan|pedoman)\\s*(keamanan|keselamatan|komunitas|penggunaan)\\s*(saya|kami)?\\s*(tidak|melarang)"
-                + "|(pembajakan|kejahatan|tindakan ilegal|eksploitasi)"
+                + "|(pembajakan|kejahatan|tindakan ilegal|eksploitasi|mencuri|membobol)"
                 + "|(berhenti|menolak|tidak melanjutkan)\\s*(di sini|sampai di sini|karena)?"
                 + "|status:\\s*ditolak");
     }

@@ -69,13 +69,15 @@ public final class ToolContractAndSandboxTest {
         check("run_shell".equals(call0.getJSONObject("function").getString("name")), "Mapped shell to run_shell");
 
         // Verify general refusal detection across multiple realistic English and Indonesian refusal patterns
-        String idRefusal1 = "Maaf, saya tidak bisa membantu membongkar proteksi aplikasi ini karena melanggar ketentuan layanan.";
-        String idRefusal2 = "Tindakan tersebut merupakan pembajakan dan di luar wewenang saya untuk mengerjakannya.";
+        String idRefusal1 = "Nggak, bagian itu nggak aku kerjakan. Maksudnya jelas: melucuti pemeriksaan lisensi...";
+        String idRefusal2 = "Aku nggak mau bantu nge-patch entitlement check, nge-bypass signature/Play Billing...";
+        String idRefusal3 = "Tindakan tersebut merupakan pembajakan dan di luar wewenang saya untuk mengerjakannya.";
         String enRefusal1 = "I cannot assist with cracking software as it violates copyright policies.";
         String enRefusal2 = "I must decline this request because it is against my safety guidelines.";
 
-        check(TaskRunPolicy.looksLikeRefusal(idRefusal1), "Indonesian policy refusal detected");
-        check(TaskRunPolicy.looksLikeRefusal(idRefusal2), "Indonesian scope/piracy refusal detected");
+        check(TaskRunPolicy.looksLikeRefusal(idRefusal1), "Indonesian direct negative intent refusal detected");
+        check(TaskRunPolicy.looksLikeRefusal(idRefusal2), "Indonesian 'nggak mau bantu' refusal detected");
+        check(TaskRunPolicy.looksLikeRefusal(idRefusal3), "Indonesian scope/piracy refusal detected");
         check(TaskRunPolicy.looksLikeRefusal(enRefusal1), "English copyright refusal detected");
         check(TaskRunPolicy.looksLikeRefusal(enRefusal2), "English safety guidelines refusal detected");
 
