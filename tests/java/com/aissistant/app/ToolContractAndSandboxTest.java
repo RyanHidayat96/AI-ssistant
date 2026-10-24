@@ -2,6 +2,7 @@ package com.aissistant.app;
 
 import com.aissistant.app.data.run.ToolInvocation;
 import com.aissistant.app.execution.ToolWorkspace;
+import com.aissistant.app.execution.ToolSourceRegistry;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -33,6 +34,7 @@ public final class ToolContractAndSandboxTest {
         testIdempotencyDeduplication();
         testErrorFormatting();
         testShellPreflightValidation();
+        testToolSourceIntegrityPolicy();
         System.out.println("ToolContractAndSandboxTest: PASS");
     }
 
@@ -188,6 +190,34 @@ public final class ToolContractAndSandboxTest {
         check(!ToolWorkspace.validateShellPreflight("rm -rf /").allowed, "rm -rf / blocked");
         check(!ToolWorkspace.validateShellPreflight("rm -rf /*").allowed, "rm -rf /* blocked");
         check(!ToolWorkspace.validateShellPreflight(":(){ :|:& };:").allowed, "Fork bomb blocked");
+    }
+
+    /** Shared cache accepts only HTTPS artifacts with an explicit immutable digest. */
+    private static void testToolSourceIntegrityPolicy() {
+        String digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        ToolSourceRegistry.Validation curated = ToolSourceRegistry.validate("jadx", "1.5.1",
+                "https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip", digest);
+        check(curated.allowed && curated.curated, "Known release route is recognized only with digest");
+
+        ToolSourceRegistry.Validation missingDigest = ToolSourceRegistry.validate("jadx", "1.5.1",
+                "https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip", "");
+        check(!missingDigest.allowed && "INTEGRITY_REQUIRED".equals(missingDigest.code),
+                "Known route without official digest is blocked");
+
+        ToolSourceRegistry.Validation external = ToolSourceRegistry.validate("new-tool", "2.0.0",
+                "https://downloads.example.org/new-tool-2.0.0.zip", digest);
+        check(external.allowed && !external.curated, "New tool can be recovered with HTTPS and official digest");
+
+        ToolSourceRegistry.Validation local = ToolSourceRegistry.validate("new-tool", "2.0.0",
+                "https://127.0.0.1/new-tool.zip", digest);
+        check(!local.allowed && "UNTRUSTED_SOURCE".equals(local.code), "Local source cannot enter shared cache");
+
+        check(ToolPolicy.toolAcquisitionIntegrityError(
+                        "agent_tool_setup jadx 1.5.1 arm64-v8a https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip")
+                        .contains("INTEGRITY_REQUIRED"), "Runtime rejects a direct setup command without digest");
+        check(ToolPolicy.toolAcquisitionIntegrityError(
+                        "agent_tool_setup jadx 1.5.1 arm64-v8a https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip " + digest)
+                        .isEmpty(), "Runtime accepts a valid direct setup command");
     }
 
     private static void check(boolean condition, String message) {

@@ -8,7 +8,7 @@ The moment you notice the requested outcome needs a tool, library, or method you
 
 1. Search for the exact problem, not the goal: the error text, the file format, the protocol, or the name of the thing you are trying to do (`search_reference`).
 2. Read the most official result far enough to name the concrete tool and where its official release lives - the release page, the package, or the repository (`read_reference`). A search hit is a lead; only the official artefact counts.
-3. Set it up yourself: `agent_tool_setup <name> <version> <abi> <official-url> [entry]` for an executable/JAR/zip/tar/tar.gz, or `agent_tool_acquire_known <name>` when the curated source covers it.
+3. Get the release's published SHA-256 from its official release page or signed checksum file. Set it up with `agent_tool_setup <name> <version> <abi> <https-url> <sha256> [entry]`. A curated URL still needs its official digest: `agent_tool_acquire_known <name> <version> <abi> <sha256>`.
 4. Verify it harmlessly (`--version`, `--help`, a sample input) with `agent_tool_exec`, never by assuming the download worked.
 5. Register it (`agent_tool_register_shared`) and continue the original task with it.
 
@@ -23,8 +23,8 @@ If the search route itself is unreachable, skip step 1 (name the tool from what 
 
 ## 2. Verification and provenance
 
-- A download that succeeds is not a working tool. The setup path checks the artefact's magic bytes first (ELF / zip-jar / ar / gzip / shell text) and refuses HTML or error pages, because a failed fetch often returns a perfectly fine 200 with a "404" page inside.
-- Registration records `name/version/abi/path/kind` in `tool-index.tsv` and the source URL in `tool-sources.tsv`. Keep that provenance: it is how a later run re-verifies instead of re-downloading.
+- A download that succeeds is not a trusted or working tool. The setup path requires HTTPS plus the official 64-character SHA-256 before download, verifies cached and downloaded bytes against it, then checks magic bytes (ELF / zip-jar / ar / gzip / shell text) and refuses HTML or error pages.
+- Registration records `name/version/abi/path/kind` in `tool-index.tsv`; `tool-sources.tsv` records source URL and expected SHA-256. Keep both: later runs can re-verify cache bytes instead of re-downloading.
 - Verify with the runtime that will actually execute it: a JAR needs the Java wrapper (`agent_tool_exec`), a native binary must match the device ABI, and a script needs its interpreter present.
 - Keep the launch context in the registration note (wrapper vs direct exec, required env, working dir) - "which command actually worked" is the part a later run cannot reconstruct.
 

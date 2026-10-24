@@ -5595,6 +5595,12 @@ public class MainActivity extends Activity {
             addBubble("tool", blocked);
             return blocked;
         }
+        String integrityError = ToolPolicy.toolAcquisitionIntegrityError(cmd);
+        if (!integrityError.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", integrityError);
+            return integrityError;
+        }
         if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
         if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {
             String blocked = "[TOOL CACHE CHECK REQUIRED: this command appears to acquire/install tooling. "

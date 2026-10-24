@@ -1,6 +1,7 @@
 package com.aissistant.app;
 
 import com.aissistant.app.execution.ShellCommandShape;
+import com.aissistant.app.execution.ToolSourceRegistry;
 
 import java.util.Locale;
 import java.util.regex.Matcher;
@@ -53,6 +54,37 @@ final class ToolPolicy {
         if (!installer && !downloader) return false;
         if (installer) return true;
         return c.matches("(?s).*\\b(jdk|java|python|node|apktool|jadx|smali|baksmali|frida|apksigner|zipalign|android-sdk|gradle|nmap|tcpdump)\\b.*");
+    }
+
+    /**
+     * Rejects plainly malformed helper invocations before a shell runs. Quoted or computed values
+     * remain checked by the helper itself, which is the authoritative boundary at download time.
+     */
+    static String toolAcquisitionIntegrityError(String cmd) {
+        if (cmd == null) return "";
+        Matcher setup = Pattern.compile("(?:^|[;&\\n]\\s*)agent_tool_setup\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)(?:\\s+(\\S+))?")
+                .matcher(cmd);
+        if (setup.find()) {
+            if (setup.group(5) == null) return ToolWorkspaceError.integrityRequired();
+            ToolSourceRegistry.Validation result = ToolSourceRegistry.validate(
+                    setup.group(1), setup.group(2), setup.group(4), setup.group(5));
+            return result.allowed ? "" : ToolWorkspaceError.from(result);
+        }
+        Matcher known = Pattern.compile("(?:^|[;&\\n]\\s*)agent_tool_acquire_known\\s+(\\S+)(?:\\s+(\\S+))?(?:\\s+(\\S+))?(?:\\s+(\\S+))?")
+                .matcher(cmd);
+        if (known.find() && known.group(4) == null) return ToolWorkspaceError.integrityRequired();
+        return "";
+    }
+
+    /** Small bridge keeps policy package-local while source registry stays Android-free. */
+    private static final class ToolWorkspaceError {
+        static String integrityRequired() {
+            return "[TOOL ERROR: INTEGRITY_REQUIRED - obtain official SHA-256, then use verified tool setup]";
+        }
+
+        static String from(ToolSourceRegistry.Validation result) {
+            return "[TOOL ERROR: " + result.code + " - " + result.message + "]";
+        }
     }
 
     /** Extract only a simple executable name from a shell diagnostic; paths and prose are never commands. */

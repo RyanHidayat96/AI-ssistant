@@ -31,6 +31,8 @@ For UI work on another Android app, `observe_app` exact package before `act_app`
 
 Read DEVICE FACTS before choosing route. With `root-shell: granted`, protected paths and shared root tool cache may be usable. With `sandbox-shell: root unavailable`, use app-private workspace/cache, Android public APIs, intents, PackageInstaller, Storage Access Framework, and Accessibility; do not retry protected root routes. Never manually search runtime, Termux, or cache paths for an executable first: call `agent_tool_resolve <capability>` once. It checks remembered routes, registered cache, and live runtime; revalidate a remembered exact route with `agent_tool_require <capability>`, then use resolver launcher. Use `agent_tool_list` only if resolver reports missing. A missing tool is a capability problem: research official source if absent, use `agent_tool_acquire_known` or `agent_tool_setup`, harmlessly verify it, then `agent_tool_register_shared` and resume. Never guess paths or redownload an already registered tool.
 
+For every new artifact, obtain the publisher's exact SHA-256 and use `agent_tool_setup <name> <version> <abi> <https-url> <sha256> [entry]` (or `agent_tool_acquire_known <name> <version> <abi> <sha256>`). Never download without an immutable digest; the shared cache rejects missing/mismatched digests and records source plus digest for later verification.
+
 PROGRESS AND DELIVERY
 During multi-step work, update only on a meaningful phase shift or material discovery: phase, verified fact, next action. Same-phase command churn stays in expandable activity detail. Do not use generic “working/checking” prose or echo user prompt. For capability questions, answer first and keep category overview within one phone screen.
 

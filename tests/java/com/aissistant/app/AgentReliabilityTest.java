@@ -773,8 +773,11 @@ public final class AgentReliabilityTest {
                         && ToolWorkspace.resolverOverrides().contains("tool_index_route")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_acquire_known()")
                         && ToolWorkspace.resolverOverrides().contains("repo1.maven.org/maven2/org/smali")
+                        && ToolWorkspace.resolverOverrides().contains("INTEGRITY_REQUIRED")
+                        && ToolWorkspace.resolverOverrides().contains("INTEGRITY_MISMATCH")
+                        && ToolWorkspace.resolverOverrides().contains("sha256")
                         && ToolWorkspace.normalizeKnownToolInvocation("jadx classes.dex").contains("jadx"),
-                "workspace resolver avoids recursive wrappers and normalizes known tool entry points");
+                "workspace resolver avoids recursive wrappers, requires verified artifacts, and normalizes known tool entry points");
         check(ToolPolicy.manualToolRouteDiscovery("ls /data_mirror/data_ce/null/0/com.termux/files/usr/bin/java")
                         && ToolPolicy.manualToolRouteDiscovery("find /data/adb/ai-ssistant/tools/shared -name '*.jar'")
                         && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve java")
@@ -1292,7 +1295,8 @@ public final class AgentReliabilityTest {
 
         // 3. the contract tells the run to research + self-setup instead of stopping
         check(agents.contains("MISSING CAPABILITY is a research problem")
-                        && agents.contains("agent_tool_setup <name> <version> <abi> <official-url> [entry]")
+                        && agents.contains("Tool acquisition requires immutable integrity evidence")
+                        && agents.contains("agent_tool_setup <name> <version> <abi> <https-url> <sha256> [entry]")
                         && agents.contains("Never end a run at \"I do not have tool X\"")
                         && agents.contains("search_reference"),
                 "the operating contract routes a missing capability to search + official source + self-setup");
@@ -1306,8 +1310,9 @@ public final class AgentReliabilityTest {
         check(workspace.contains("unregistered_artifact=")
                         && workspace.matches("(?s).*agent_tool_find.*unregistered_artifact.*rt_find.*"),
                 "agent_tool_find reports an on-disk artifact that was never registered");
-        check(workspace.contains("next step is a single setup call, not a manual download"),
-                "a missing tool resolves to the setup call, not an open-ended acquisition instruction");
+        check(workspace.contains("research official release plus published SHA-256")
+                        && workspace.contains("Never download without a digest"),
+                "a missing tool resolves to a verified setup route, not an open-ended acquisition instruction");
 
         // 4. the guide a stuck run loads carries the same loop
         String guide = AgentSkills.read("tool-recovery");
