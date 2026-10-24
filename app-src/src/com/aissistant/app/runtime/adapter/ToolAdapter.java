@@ -32,6 +32,20 @@ public interface ToolAdapter {
     }
 
     /**
+     * A schema is not an implementation. Adapters stay hidden until an Android executor has been
+     * bound and independently verified on this device class.
+     */
+    default boolean isOperational() {
+        return false;
+    }
+
+    /** Bounded machine-readable failure for a capability with no real executor. */
+    static String unavailableResult(String adapterId) {
+        return "[TOOL ERROR: ADAPTER_UNAVAILABLE - " + (adapterId == null ? "adapter" : adapterId)
+                + " has no verified Android executor. It is not exposed as a working tool.]";
+    }
+
+    /**
      * JSON Schema tool definition for OpenAI function calling.
      */
     JSONObject toolDefinition() throws Exception;

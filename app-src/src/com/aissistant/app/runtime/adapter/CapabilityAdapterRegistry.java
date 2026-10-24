@@ -61,7 +61,7 @@ public final class CapabilityAdapterRegistry {
     public List<ToolAdapter> supportedAdapters(DeviceCapabilities capabilities) {
         List<ToolAdapter> list = new ArrayList<>();
         for (ToolAdapter adapter : adapters.values()) {
-            if (adapter.isSupported(capabilities)) {
+            if (adapter.isOperational() && adapter.isSupported(capabilities)) {
                 list.add(adapter);
             }
         }
@@ -91,6 +91,7 @@ public final class CapabilityAdapterRegistry {
             return "[TOOL ERROR: PREREQUISITE_MISSING - Required device capabilities missing for adapter: "
                     + adapter.id() + "; required: " + adapter.requiredCapabilities() + "]";
         }
+        if (!adapter.isOperational()) return ToolAdapter.unavailableResult(adapter.id());
         return adapter.execute(arguments, capabilities);
     }
 }

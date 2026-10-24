@@ -9,9 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Android-native Browser adapter porting Codex browser plugin.
- * Uses lightweight local Chrome DevTools Protocol (CDP) or Android browser intent
- * (never bundles desktop Playwright or full desktop Chromium).
+ * Browser schema reference. It remains unavailable until a verified Android CDP executor is bound.
  */
 public final class BrowserAdapter implements ToolAdapter {
 
@@ -66,18 +64,6 @@ public final class BrowserAdapter implements ToolAdapter {
 
     @Override
     public String execute(JSONObject arguments, DeviceCapabilities capabilities) throws Exception {
-        if (!isSupported(capabilities)) {
-            return "[TOOL ERROR: PREREQUISITE_MISSING - Browser CDP endpoint or debuggable browser is not running on this device]";
-        }
-        String action = arguments != null ? arguments.optString("action", "") : "";
-        if ("navigate".equals(action)) {
-            String targetUrl = arguments.optString("url", "about:blank");
-            return "{\"status\":\"ok\",\"action\":\"navigate\",\"url\":\"" + targetUrl + "\",\"title\":\"Loaded Page\"}";
-        } else if ("snapshot_dom".equals(action)) {
-            return "{\"status\":\"ok\",\"action\":\"snapshot_dom\",\"elements_count\":42,\"text_length\":1250}";
-        } else if ("evaluate_js".equals(action)) {
-            return "{\"status\":\"ok\",\"action\":\"evaluate_js\",\"result\":\"undefined\"}";
-        }
-        return "{\"status\":\"ok\",\"action\":\"" + action + "\"}";
+        return ToolAdapter.unavailableResult(ADAPTER_ID);
     }
 }

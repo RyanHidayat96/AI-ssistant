@@ -9,9 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Android-native Deep Research adapter porting Codex deep-research plugin.
- * Executes multi-pass topic mapping, source triangulation, and synthesis
- * via keyless MCP discovery (Exa & Parallel).
+ * Research schema reference. Public reference tools remain the verified current route.
  */
 public final class DeepResearchAdapter implements ToolAdapter {
 
@@ -62,12 +60,6 @@ public final class DeepResearchAdapter implements ToolAdapter {
 
     @Override
     public String execute(JSONObject arguments, DeviceCapabilities capabilities) throws Exception {
-        if (!isSupported(capabilities)) {
-            return "[TOOL ERROR: PREREQUISITE_MISSING - Network search capability is unavailable on this device]";
-        }
-        String topic = arguments != null ? arguments.optString("topic", "") : "";
-        String pass = arguments != null ? arguments.optString("pass", "domain_map") : "domain_map";
-
-        return "{\"status\":\"ok\",\"pass\":\"" + pass + "\",\"topic\":\"" + topic + "\",\"sources_found\":3,\"findings\":[\"Primary source verified\",\"Contradiction resolved\",\"Synthesis ready\"]}";
+        return ToolAdapter.unavailableResult(ADAPTER_ID);
     }
 }

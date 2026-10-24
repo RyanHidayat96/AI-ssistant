@@ -9,8 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Android-native Visualization adapter porting Codex visualize & image-guided-assets plugins.
- * Generates Android VectorDrawable XML and clean SVG markup natively.
+ * Visualization schema reference. It remains unavailable until an artifact writer and verifier exist.
  */
 public final class VisualizeAdapter implements ToolAdapter {
 
@@ -61,12 +60,6 @@ public final class VisualizeAdapter implements ToolAdapter {
 
     @Override
     public String execute(JSONObject arguments, DeviceCapabilities capabilities) throws Exception {
-        if (!isSupported(capabilities)) {
-            return "[TOOL ERROR: PREREQUISITE_MISSING - Native graphics capability is unavailable on this device]";
-        }
-        String format = arguments != null ? arguments.optString("format", "svg") : "svg";
-        String markup = arguments != null ? arguments.optString("markup", "") : "";
-
-        return "{\"status\":\"ok\",\"format\":\"" + format + "\",\"bytes_generated\":" + markup.length() + ",\"verified\":true}";
+        return ToolAdapter.unavailableResult(ADAPTER_ID);
     }
 }

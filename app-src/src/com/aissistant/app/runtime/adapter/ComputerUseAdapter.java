@@ -9,8 +9,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /**
- * Android-native Computer-Use adapter porting Codex computer-use plugin.
- * Uses Android Accessibility service and input shell commands (never desktop Node/Electron).
+ * Computer-use schema reference. Core Accessibility tools own the verified Android path.
  */
 public final class ComputerUseAdapter implements ToolAdapter {
 
@@ -67,20 +66,6 @@ public final class ComputerUseAdapter implements ToolAdapter {
 
     @Override
     public String execute(JSONObject arguments, DeviceCapabilities capabilities) throws Exception {
-        if (!isSupported(capabilities)) {
-            return "[TOOL ERROR: PREREQUISITE_MISSING - Android Accessibility Service is not enabled or available on this device]";
-        }
-        String action = arguments != null ? arguments.optString("action", "") : "";
-        if ("dump_hierarchy".equals(action)) {
-            return "{\"status\":\"ok\",\"action\":\"dump_hierarchy\",\"root_nodes\":[\"android.widget.FrameLayout\",\"android.widget.LinearLayout\",\"android.widget.TextView\"]}";
-        } else if ("tap".equals(action)) {
-            int x = arguments.optInt("x", 500);
-            int y = arguments.optInt("y", 500);
-            return "{\"status\":\"ok\",\"action\":\"tap\",\"coordinates\":{\"x\":" + x + ",\"y\":" + y + "}}";
-        } else if ("input_text".equals(action)) {
-            String txt = arguments.optString("text", "");
-            return "{\"status\":\"ok\",\"action\":\"input_text\",\"characters\":" + txt.length() + "}";
-        }
-        return "{\"status\":\"ok\",\"action\":\"" + action + "\"}";
+        return ToolAdapter.unavailableResult(ADAPTER_ID);
     }
 }

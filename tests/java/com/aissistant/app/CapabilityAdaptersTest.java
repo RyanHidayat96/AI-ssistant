@@ -13,8 +13,7 @@ import org.json.JSONObject;
 import java.util.List;
 
 /**
- * Phase 9 Exit Proof: Unit tests verifying capability probe, dynamic adapter registration/unregistration,
- * missing prerequisite rejection, and Android-native execution.
+ * Phase 9 Exit Proof: schema references are hidden until a verified Android executor is bound.
  */
 public final class CapabilityAdaptersTest {
 
@@ -23,7 +22,7 @@ public final class CapabilityAdaptersTest {
         testDynamicAdapterRegistration();
         testPrerequisiteFiltering();
         testMissingPrerequisiteRejection();
-        testAndroidNativeExecution();
+        testUnimplementedAdaptersNeverReportSuccess();
         System.out.println("CapabilityAdaptersTest: PASS");
     }
 
@@ -73,23 +72,23 @@ public final class CapabilityAdaptersTest {
     private static void testPrerequisiteFiltering() throws Exception {
         CapabilityAdapterRegistry registry = CapabilityAdapterRegistry.defaultRegistry();
 
-        // Minimal capabilities (no accessibility, no CDP)
+        // Capability flags alone must not expose schema-only adapters.
         DeviceCapabilities minimal = DeviceCapabilities.probe(false, false, true, false);
         List<ToolAdapter> supportedMinimal = registry.supportedAdapters(minimal);
-        check(supportedMinimal.size() == 2, "Only 2 adapters supported on minimal device (deep_research, visualize)");
+        check(supportedMinimal.isEmpty(), "No adapter exposed without a verified executor");
 
         JSONArray toolDefs = registry.buildToolDefinitions(minimal);
-        check(toolDefs.length() == 2, "Only supported adapters exposed in OpenAI tools schema");
+        check(toolDefs.length() == 0, "Schema-only adapters absent from OpenAI tools");
         String defsStr = toolDefs.toString();
         check(!defsStr.contains("android_computer_use"), "computer-use tool excluded when accessibility missing");
         check(!defsStr.contains("android_browser_action"), "browser tool excluded when CDP missing");
-        check(defsStr.contains("deep_research_query"), "deep-research tool included");
-        check(defsStr.contains("render_vector_graphic"), "visualize tool included");
+        check(!defsStr.contains("deep_research_query"), "research schema excluded without executor");
+        check(!defsStr.contains("render_vector_graphic"), "visualize schema excluded without executor");
 
-        // Full capabilities
+        // Even full capability flags cannot turn a stub into a working tool.
         DeviceCapabilities full = DeviceCapabilities.probe(true, true, true, true);
         JSONArray fullDefs = registry.buildToolDefinitions(full);
-        check(fullDefs.length() == 4, "All 4 adapters exposed when all capabilities are met");
+        check(fullDefs.length() == 0, "Full capability flags still do not expose stubs");
     }
 
     /** 4. Missing prerequisite rejection */
@@ -114,30 +113,30 @@ public final class CapabilityAdaptersTest {
         check(unregResult.contains("UNREGISTERED_TOOL"), "Unregistered tool rejected cleanly");
     }
 
-    /** 5. Android-native execution */
-    private static void testAndroidNativeExecution() throws Exception {
+    /** 5. A placeholder never claims it drove Android, browsed, researched, or wrote an artifact. */
+    private static void testUnimplementedAdaptersNeverReportSuccess() throws Exception {
         CapabilityAdapterRegistry registry = CapabilityAdapterRegistry.defaultRegistry();
         DeviceCapabilities full = DeviceCapabilities.probe(true, true, true, true);
 
-        // 1. Computer use (Accessibility native)
         JSONObject cuArgs = new JSONObject().put("action", "tap").put("x", 250).put("y", 600);
         String cuOut = registry.dispatch("android_computer_use", cuArgs, full);
-        check(cuOut.contains("\"status\":\"ok\"") && cuOut.contains("\"x\":250"), "Computer use executed natively");
+        check(cuOut.contains("ADAPTER_UNAVAILABLE") && !cuOut.contains("\"status\":\"ok\""),
+                "Computer-use stub cannot report a tap");
 
-        // 2. Browser action (CDP native)
         JSONObject brArgs = new JSONObject().put("action", "navigate").put("url", "https://developer.android.com");
         String brOut = registry.dispatch("android_browser_action", brArgs, full);
-        check(brOut.contains("\"status\":\"ok\"") && brOut.contains("developer.android.com"), "Browser navigation executed natively");
+        check(brOut.contains("ADAPTER_UNAVAILABLE") && !brOut.contains("\"status\":\"ok\""),
+                "Browser stub cannot report a page load");
 
-        // 3. Deep research (MCP native)
         JSONObject drArgs = new JSONObject().put("topic", "Android 15 KernelSU").put("pass", "domain_map");
         String drOut = registry.dispatch("deep_research_query", drArgs, full);
-        check(drOut.contains("\"status\":\"ok\"") && drOut.contains("domain_map"), "Deep research executed natively");
+        check(drOut.contains("ADAPTER_UNAVAILABLE") && !drOut.contains("\"status\":\"ok\""),
+                "Research stub cannot report fabricated sources");
 
-        // 4. Visualize (VectorDrawable / SVG native)
         JSONObject vzArgs = new JSONObject().put("format", "svg").put("markup", "<svg width='100' height='100'></svg>");
         String vzOut = registry.dispatch("render_vector_graphic", vzArgs, full);
-        check(vzOut.contains("\"status\":\"ok\"") && vzOut.contains("\"verified\":true"), "Vector graphic executed natively");
+        check(vzOut.contains("ADAPTER_UNAVAILABLE") && !vzOut.contains("\"status\":\"ok\""),
+                "Visualization stub cannot report a verified artifact");
     }
 
     private static void check(boolean condition, String message) {
