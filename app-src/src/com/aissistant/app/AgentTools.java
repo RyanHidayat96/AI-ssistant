@@ -46,7 +46,26 @@ final class AgentTools {
         props.put("offset", new JSONObject().put("type", "integer").put("minimum", 0)
                 .put("description", "Character offset; defaults to zero. Returns up to 6000 characters."));
         addListEvidence(result);
+        addReaDispatch(result);
         return result;
+    }
+
+    private static void addReaDispatch(JSONArray tools) throws Exception {
+        JSONObject props = new JSONObject();
+        props.put("tool", new JSONObject().put("type", "string")
+                .put("description", "REA tool name (e.g. inspect_android_package, open_binary, start_frida_session, inspect_wasm_artifact, inspect_pcap_capture, build_reconstruction_obligation_ledger)"));
+        props.put("target", new JSONObject().put("type", "string")
+                .put("description", "Target path, package name, symbol, or identifier"));
+        props.put("options", new JSONObject().put("type", "object")
+                .put("description", "Structured parameters for the tool"));
+        JSONArray req = new JSONArray();
+        req.put("tool");
+        JSONObject params = new JSONObject().put("type", "object").put("properties", props)
+                .put("required", req).put("additionalProperties", false);
+        tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
+                .put("name", "rea_dispatch")
+                .put("description", "Execute on-device REA reverse engineering tools: Android package audit, ELF/DEX disassembly, Frida dynamic hooks, Flutter/Go/WASM analysis, PCAP packet dissection, and reconstruction ledger.")
+                .put("parameters", params)));
     }
 
     private static void add(JSONArray tools, String name, String description, String key, String detail) throws Exception {
@@ -263,6 +282,8 @@ final class AgentTools {
             case "save_learning":
             case "update_plan":
                 return com.aissistant.app.data.run.ToolInvocation.EFFECT_WORKSPACE_MUTATION;
+            case "rea_dispatch":
+                return com.aissistant.app.rea.ReaToolRegistry.effectClassFor(action);
             case "observe_app":
             case "list_skills":
             case "read_skill":

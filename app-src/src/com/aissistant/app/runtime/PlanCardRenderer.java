@@ -115,4 +115,20 @@ public final class PlanCardRenderer {
 
         return sb.toString().trim();
     }
+
+    /**
+     * Renders a mobile card for REA reverse engineering findings.
+     */
+    public static String renderReaCard(String toolName, String target, String summary) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("🔬 **REA [").append(toolName != null ? toolName.toUpperCase() : "TOOL").append("]**");
+        if (target != null && !target.isEmpty()) {
+            sb.append(" `").append(target).append("`");
+        }
+        sb.append("\n");
+        if (summary != null && !summary.isEmpty()) {
+            sb.append("> ").append(summary.replace("\n", "\n> "));
+        }
+        return sb.toString().trim();
+    }
 }

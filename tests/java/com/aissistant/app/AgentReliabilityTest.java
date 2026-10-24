@@ -84,6 +84,12 @@ public final class AgentReliabilityTest {
         CapabilityAdaptersTest.run();
         ReaRegistryAndModelTest.run();
         ReaLedgerTest.run();
+        ReaAndroidEngineTest.run();
+        ReaBinaryEngineTest.run();
+        ReaFridaEngineTest.run();
+        ReaManagedEngineTest.run();
+        ReaArtifactAndNetworkTest.run();
+        ReaToolLoopIntegrationTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -227,7 +233,7 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 14, "all registered tools exposed");
+        check(tools.length() == 15, "all registered tools exposed");
         JSONObject updatePlan = call("update_plan", "{\"steps\":[{\"id\":\"s1\",\"text\":\"Step one\",\"status\":\"in_progress\"}]}");
         check(AgentTools.arguments(updatePlan).getJSONArray("steps").length() == 1, "update_plan arguments accepted");
         JSONObject valid = call("run_shell", "{\"command\":\"id\"}");

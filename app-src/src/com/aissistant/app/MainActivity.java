@@ -205,6 +205,7 @@ public class MainActivity extends Activity {
     private final RunGuard runGuard = new RunGuard();
     /** Persistent factual task state and full evidence for the active session. */
     private AgentMemory taskMemory;
+    private final com.aissistant.app.rea.adapter.ReaToolAdapter reaAdapter = new com.aissistant.app.rea.adapter.ReaToolAdapter();
 
     /** how many times each exact command ran during the current run (anti-repeat-loop guard) */
     private final java.util.Map<String, Integer> runCounts = new java.util.HashMap<>();
@@ -5013,6 +5014,9 @@ public class MainActivity extends Activity {
         if ("read_learnings".equals(name)) return taskMemory.readLearnings();
         if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
         if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
+        if ("rea_dispatch".equals(name) || name.startsWith("rea_")) {
+            return reaAdapter.execute(args, com.aissistant.app.runtime.adapter.DeviceCapabilities.probe(true, false, false, false));
+        }
         throw new IllegalArgumentException("Unknown tool");
     }
 
