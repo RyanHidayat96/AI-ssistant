@@ -882,6 +882,19 @@ public final class AgentReliabilityTest {
                         && TaskRunPolicy.requiresUiBaselineForTask(
                         "open @com.example.target, click Login, and verify the screen"),
                 "UI baseline gate distinguishes artifact-only work from UI operation");
+        check(TaskRunPolicy.shouldRouteUiProbeToAccessibility(
+                        "open a target app, click its Login button, and verify the screen", true,
+                        "dumpsys window windows")
+                        && TaskRunPolicy.shouldRouteUiProbeToAccessibility(
+                        "open a target app and type text", true, "dumpsys accessibility")
+                        && !TaskRunPolicy.shouldRouteUiProbeToAccessibility(
+                        "open a target app and type text", true, "am start -n com.example/.Main")
+                        && !TaskRunPolicy.shouldRouteUiProbeToAccessibility(
+                        "open a target app and type text", false, "dumpsys window windows"),
+                "interactive target tasks route shell UI probes to ready Accessibility observation only");
+        check(main.contains("Looper.myLooper() != Looper.getMainLooper()")
+                        && main.contains("ui.post(new Runnable() { @Override public void run() { updateSubtitle(); } })"),
+                "status rendering is main-thread owned even when an agent run ends on its worker");
         String rootShell = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "RootShell.java"));
         check(rootShell.contains("runUnprivileged") && rootShell.contains("/system/bin/sh")
                         && rootShell.contains("isRootUnavailable"),

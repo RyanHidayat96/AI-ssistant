@@ -68,6 +68,19 @@ public final class TaskRunPolicy {
                 + "putar|jeda|operasikan|uji.*app|test.*app)\\b.*");
     }
 
+    /**
+     * A shell focus dump cannot expose actionable target nodes.  Once Accessibility is ready,
+     * route UI-task probes through the observation tool that can both launch and inspect target UI.
+     */
+    public static boolean shouldRouteUiProbeToAccessibility(String task, boolean accessibilityReady,
+                                                            String action) {
+        if (!accessibilityReady || !requiresUiBaselineForTask(task)) return false;
+        String low = normalize(action);
+        return low.matches("(?s).*\\bdumpsys\\s+(?:window|activity|accessibility)\\b.*")
+                || low.contains("mcurrentfocus") || low.contains("mfocusedapp")
+                || low.contains("maccessibilityinteractionconnection");
+    }
+
     /** Explicit refusal/hedge phrasing in the model's own words: the only case a push-back is due. */
     public static boolean looksLikeRefusal(String text) {
         String low = normalize(text);

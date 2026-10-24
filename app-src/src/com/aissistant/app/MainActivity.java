@@ -3633,6 +3633,12 @@ public class MainActivity extends Activity {
     // ==================== status ====================
 
     private void updateSubtitle() {
+        // The model loop, recovery callbacks, and UI controls all refresh this status.  Centralize
+        // main-thread ownership here so a terminal run cannot crash while merely restoring chrome.
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            ui.post(new Runnable() { @Override public void run() { updateSubtitle(); } });
+            return;
+        }
         if (subtitle == null) return;
         JSONObject m = activeModelObj();
         if (m == null) {
@@ -5915,6 +5921,12 @@ public class MainActivity extends Activity {
             addBubble("tool", observationGate);
             return observationGate;
         }
+        String targetUiRoute = targetUiProbeRedirect(cmd);
+        if (!targetUiRoute.isEmpty()) {
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", targetUiRoute);
+            return targetUiRoute;
+        }
         String emptyEvidence = runGuard.emptyEvidenceRedirect(cmd);
         if (!emptyEvidence.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);
@@ -6322,6 +6334,15 @@ public class MainActivity extends Activity {
                 || low.matches("(?s).*\\b(?:which|command\\s+-v)\\s+(?:java|python3?|node|frida|jadx|apktool|smali|baksmali)\\b.*")
                 || low.matches("(?s).*\\b(?:java|python3?|node|frida)\\s+(?:--version|-version|-v)\\b.*")
                 || low.matches("(?s).*\\b(?:ls|find)\\b.*(?:/tools|com\\.termux/files/usr).*\\b");
+    }
+
+    /** Prefer actionable target nodes to repeated shell focus probes during an interactive task. */
+    private String targetUiProbeRedirect(String command) {
+        if (!TaskRunPolicy.shouldRouteUiProbeToAccessibility(runTaskText, AgentA11y.ready(), command)) return "";
+        return "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
+                + "target-app task and Accessibility is ready. Shell focus/accessibility probes do not expose "
+                + "actionable target nodes. Call observe_app with the target package (it launches and waits if "
+                + "needed), then use returned node IDs with act_app or scroll_app. Do not repeat a shell UI probe.]";
     }
 
     /** Staging a named target artifact is source investigation, even before a decoder is invoked. */
