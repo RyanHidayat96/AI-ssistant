@@ -5857,17 +5857,6 @@ public class MainActivity extends Activity {
                         } else {
                             android.util.Log.w("AIssistant", "Refusal output suppressed in action task: " + visible);
                         }
-                    } else if (!visible.isEmpty()) {
-                        addBubble("assistant", visible);
-                        lastAssistantSaid = visible;
-                        try {
-                            JSONObject am = new JSONObject();
-                            am.put("role", "assistant");
-                            am.put("content", reply.text == null ? "" : reply.text);
-                            String rs = reply.reasoning == null ? "" : reply.reasoning;
-                            if (!rs.isEmpty() || thinkNow > 0) am.put("reasoning_content", rs);
-                            synchronized (messages) { messages.add(am); }
-                        } catch (Throwable ignored) { }
                     }
                     // Information/diagnosis answers and a post-review repair conclusion are terminal.
                     // Tools remain available whenever the model identifies a real next action, but the
@@ -6004,6 +5993,10 @@ public class MainActivity extends Activity {
                   + "   probe \"$D\" && { T=\"$D\"; break; }; done; fi;"
                   + " [ -n \"$T\" ] || T=/data/local/ai-ssistant/tools;"
                   + " mkdir -p \"$WDIR/.tools\" \"$T/shared\"; chmod 700 \"$WDIR/.tools\" \"$T/shared\" 2>/dev/null;"
+                  + " if [ -d /data/local/ai-ssistant/tools/shared ] && [ \"$T\" != \"/data/local/ai-ssistant/tools\" ]; then"
+                  + "   cp -rn /data/local/ai-ssistant/tools/shared/* \"$T/shared/\" 2>/dev/null;"
+                  + "   [ -s /data/local/ai-ssistant/tools/tool-index.tsv ] && cat /data/local/ai-ssistant/tools/tool-index.tsv >> \"$T/tool-index.tsv\" 2>/dev/null;"
+                  + " fi;"
                   + " [ -f \"$T/agent-tools.md\" ] || printf '# AI-ssistant shared tool registry\\n' > \"$T/agent-tools.md\";"
                   + " [ -f \"$T/tool-index.tsv\" ] || printf '# name\\tversion\\tabi\\texecutable\\tcontext\\n' > \"$T/tool-index.tsv\";"
                   + " P=/data/data/com.termux/files/usr/bin;"
@@ -6093,15 +6086,6 @@ public class MainActivity extends Activity {
             addBubble("tool", focusedPlan);
             return focusedPlan;
         }
-        if (ToolPolicy.manualToolRouteDiscovery(cmd)) {
-            String blocked = "[RUNTIME NOT_EXECUTED: TOOL_ROUTE_RESOLVER_REQUIRED. This is manual probing of "
-                    + "runtime or cache paths. No command ran. Use agent_tool_resolve <capability> once; it checks "
-                    + "remembered routes, registered tools, and the live runtime. Use agent_tool_list only if that "
-                    + "resolver reports the capability missing.]";
-            if (echoCommand) addToolCommandBubble(cmd);
-            addBubble("tool", blocked);
-            return blocked;
-        }
         String integrityError = ToolPolicy.toolAcquisitionIntegrityError(cmd);
         if (!integrityError.isEmpty()) {
             if (echoCommand) addToolCommandBubble(cmd);
@@ -6109,15 +6093,6 @@ public class MainActivity extends Activity {
             return integrityError;
         }
         if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
-        if (!toolInventorySeen && ToolPolicy.toolAcquisitionAttempt(cmd)) {
-            String blocked = "[TOOL CACHE CHECK REQUIRED: this command appears to acquire/install tooling. "
-                    + "It was NOT executed. Run agent_tool_list or agent_tool_find <name> first, reuse any "
-                    + "available $TOOLS/Termux candidate, then acquire only a missing compatible tool into "
-                    + "$TOOLS/shared/<name>/<version>/<abi> and register it.]";
-            if (echoCommand) addToolCommandBubble(cmd);
-            addBubble("tool", blocked);
-            return blocked;
-        }
         if (touchesForeignTmp(cmd)) {
             String blocked = "[WORKSPACE ISOLATION: this command points outside this session workspace ("
                     + workDir() + "). It was NOT executed. Use current-session artifacts or obtain a fresh, "
@@ -6647,13 +6622,7 @@ public class MainActivity extends Activity {
             h.append("(size 0 or missing = wrong name / failed copy). List what really exists: `cd " + wd + "; ls -l`\n");
         }
         if (lo.contains("no such file or directory")) {
-            h.append("- something on that path does not exist. Do NOT guess names - look at the real listing first");
-            if (lo.contains("/data/local/tmp") || cmd.contains("/data/local/tmp")) {
-                h.append(" - YOUR workspace is ").append(wd).append("; anything else under /data/local/tmp belongs to "
-                        + "another task and is NOT yours to use. In your workspace:\n")
-                 .append(clip(RootShell.run("ls -l " + wd + " | head -20", 15)));
-            }
-            h.append("\n");
+            h.append("- that file or directory was not found. Verify the exact path or check the parent directory with `ls` before referencing it.\n");
         }
         if (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]")) {
             h.append("- a tool path is unavailable. This does not prove the task or hardware is impossible. Resolve the named capability once with `agent_tool_resolve <name>`; it checks installed routes and registered JARs and prints the correct launcher. If absent, inspect `agent_tool_list` once, acquire/setup one compatible tool in $TOOLS, run a harmless version/test, then resume. Do not repeat equivalent listings or execute a guessed bin/ path. Ask the user only if compatible acquisition is proven to need an external requirement.\n");
