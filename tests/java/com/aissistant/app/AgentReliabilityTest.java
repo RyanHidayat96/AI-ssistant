@@ -1482,6 +1482,13 @@ public final class AgentReliabilityTest {
             // Verify that primary file is restored
             String restoredContent = Files.readString(runFile.toPath());
             check(!restoredContent.contains("CORRUPTED_JSON_DATA"), "Primary file repaired from backup");
+            check(!Files.readString(bakFile.toPath()).contains("CORRUPTED_JSON_DATA"),
+                    "Corrupt primary never overwrites last good backup");
+
+            // Run IDs are storage keys; traversal must never escape the private runs directory.
+            RunRecord traversal = RunRecord.createNew("../outside", "sess", "prompt", TaskRun.MODE_INFO);
+            check(!repo.save(traversal), "Unsafe run ID is rejected before persistence");
+            check(!new File(baseDir, "outside.json").exists(), "Unsafe run ID cannot create a parent file");
 
             // 4. Migration from legacy session bubbles
             List<JSONObject> legacyBubbles = new ArrayList<>();

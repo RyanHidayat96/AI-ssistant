@@ -8,9 +8,10 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
-import java.io.OutputStreamWriter;
-import java.io.Writer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -47,41 +48,30 @@ public final class DurableRunRepository {
      * Atomically saves a RunRecord using write-to-temp and rename, with automatic backup.
      */
     public synchronized boolean save(RunRecord record) {
-        if (record == null || record.run().runId().isEmpty()) return false;
+        if (record == null || !validRunId(record.run().runId()) || !ensureDirectories()) return false;
         String runId = record.run().runId();
-        File targetFile = new File(runsDir, runId + ".json");
-        File tempFile = new File(runsDir, runId + ".tmp." + System.currentTimeMillis());
-        File backupFile = new File(backupDir, runId + ".bak");
+        File targetFile = fileFor(runsDir, runId, ".json");
+        File backupFile = fileFor(backupDir, runId, ".bak");
+        File tempFile = null;
+        if (targetFile == null || backupFile == null) return false;
 
         try {
-            // Write to temporary file with UTF-8
-            FileOutputStream fos = new FileOutputStream(tempFile);
-            Writer writer = new OutputStreamWriter(fos, StandardCharsets.UTF_8);
-            writer.write(record.toJson().toString(2));
-            writer.flush();
-            fos.getFD().sync();
-            writer.close();
+            tempFile = File.createTempFile("run-" + runId + "-", ".tmp", runsDir);
+            writeAndSync(tempFile, record.toJson().toString(2).getBytes(StandardCharsets.UTF_8));
 
-            // Backup existing target file if present
+            // A failed backup must leave the current primary untouched.
             if (targetFile.exists() && targetFile.length() > 0) {
-                copyFile(targetFile, backupFile);
+                if (!backupExisting(targetFile, backupFile)) return false;
             }
 
-            // Atomic rename
-            boolean renamed = tempFile.renameTo(targetFile);
-            if (!renamed) {
-                // Fallback for filesystems where renameTo fails over existing file
-                targetFile.delete();
-                renamed = tempFile.renameTo(targetFile);
-            }
-
-            if (renamed) {
-                pruneOldRuns();
-            }
-            return renamed;
+            moveReplacing(tempFile, targetFile);
+            tempFile = null;
+            pruneOldRuns();
+            return true;
         } catch (Exception error) {
-            tempFile.delete();
             return false;
+        } finally {
+            if (tempFile != null && tempFile.exists()) tempFile.delete();
         }
     }
 
@@ -89,9 +79,10 @@ public final class DurableRunRepository {
      * Loads a RunRecord by ID. Automatically recovers from .bak if the primary file is corrupted.
      */
     public synchronized RunRecord load(String runId) {
-        if (runId == null || runId.isEmpty()) return null;
-        File targetFile = new File(runsDir, runId + ".json");
-        File backupFile = new File(backupDir, runId + ".bak");
+        if (!validRunId(runId) || !ensureDirectories()) return null;
+        File targetFile = fileFor(runsDir, runId, ".json");
+        File backupFile = fileFor(backupDir, runId, ".bak");
+        if (targetFile == null || backupFile == null) return null;
 
         RunRecord record = readRecordFromFile(targetFile);
         if (record != null) return record;
@@ -100,8 +91,8 @@ public final class DurableRunRepository {
         if (backupFile.exists()) {
             record = readRecordFromFile(backupFile);
             if (record != null) {
-                // Restore backup to primary
-                save(record);
+                // Restore the known-good bytes directly. Do not overwrite the backup with corrupt primary bytes.
+                restoreBackup(backupFile, targetFile);
                 return record;
             }
         }
@@ -169,8 +160,7 @@ public final class DurableRunRepository {
         RunRecord record = new RunRecord(RunRecord.CURRENT_SCHEMA_VERSION, run, plan, events, tools,
                 Collections.emptyList(), RecoveryState.empty());
 
-        save(record);
-        return record;
+        return save(record) ? record : null;
     }
 
     /**
@@ -208,7 +198,57 @@ public final class DurableRunRepository {
         }
     }
 
-    private static void copyFile(File src, File dst) {
+    private boolean ensureDirectories() {
+        return (runsDir.exists() || runsDir.mkdirs()) && (backupDir.exists() || backupDir.mkdirs());
+    }
+
+    private static boolean validRunId(String runId) {
+        return runId != null && runId.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
+    }
+
+    private static File fileFor(File parent, String runId, String suffix) {
+        if (!validRunId(runId)) return null;
+        return new File(parent, runId + suffix);
+    }
+
+    private boolean backupExisting(File src, File backup) {
+        File temp = null;
+        try {
+            temp = File.createTempFile("backup-", ".tmp", backupDir);
+            copyAndSync(src, temp);
+            moveReplacing(temp, backup);
+            temp = null;
+            return true;
+        } catch (Exception ignored) {
+            return false;
+        } finally {
+            if (temp != null && temp.exists()) temp.delete();
+        }
+    }
+
+    private void restoreBackup(File backup, File target) {
+        File temp = null;
+        try {
+            temp = File.createTempFile("restore-", ".tmp", runsDir);
+            copyAndSync(backup, temp);
+            moveReplacing(temp, target);
+            temp = null;
+        } catch (Exception ignored) {
+            // Caller can still use the valid in-memory backup record; next load retries restoration.
+        } finally {
+            if (temp != null && temp.exists()) temp.delete();
+        }
+    }
+
+    private static void writeAndSync(File destination, byte[] bytes) throws Exception {
+        try (FileOutputStream out = new FileOutputStream(destination)) {
+            out.write(bytes);
+            out.flush();
+            out.getFD().sync();
+        }
+    }
+
+    private static void copyAndSync(File src, File dst) throws Exception {
         try (FileInputStream in = new FileInputStream(src);
              FileOutputStream out = new FileOutputStream(dst)) {
             byte[] buf = new byte[8192];
@@ -217,6 +257,19 @@ public final class DurableRunRepository {
                 out.write(buf, 0, len);
             }
             out.flush();
-        } catch (Exception ignored) { }
+            out.getFD().sync();
+        }
+    }
+
+    private static void moveReplacing(File source, File target) throws Exception {
+        try {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException ignored) {
+            // Fallback never deletes target first: replace either succeeds or previous file stays intact.
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        } catch (UnsupportedOperationException ignored) {
+            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
     }
 }
