@@ -56,6 +56,12 @@ public final class ToolContractAndSandboxTest {
         String stripped = CommandText.stripFences(dsml);
         check(stripped.isEmpty(), "Fences and DSML stripped cleanly: " + stripped);
 
+        // Verify lone residual tags are thoroughly stripped
+        check(CommandText.stripFences("</｜｜DSML｜｜ calls>").isEmpty(), "Lone DSML closing tag stripped");
+        check(CommandText.stripFences("<｜｜DSML｜｜ calls>").isEmpty(), "Lone DSML opening tag stripped");
+        check(CommandText.stripFences("</invoke>").isEmpty(), "Lone invoke closing tag stripped");
+        check(CommandText.stripFences("</parameter>").isEmpty(), "Lone parameter closing tag stripped");
+
         JSONArray parsedCalls = AiClient.parseEmbeddedToolCalls(dsml);
         check(parsedCalls.length() == 1, "Embedded tool call parsed: " + parsedCalls.length());
         JSONObject call0 = parsedCalls.getJSONObject(0);

@@ -20,6 +20,8 @@ public final class CommandText {
             "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*calls>[\\s\\S]*?</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*calls>");
     private static final Pattern ALL_INVOKE_BLOCKS = Pattern.compile(
             "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke[^>]*>[\\s\\S]*?</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke>");
+    private static final Pattern RESIDUAL_DSML_TAGS = Pattern.compile(
+            "(?s)</?(?:[\\uFF5C|]{2})?(?:DSML(?:[\\uFF5C|]{2})?)?\\s*(?:calls|invoke|parameter)[^>]*>");
 
     private static final Pattern RUNTIME_ASSIGNMENT = Pattern.compile(
             "(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)");
@@ -71,6 +73,7 @@ public final class CommandText {
         s = ALL_DSML_BLOCKS.matcher(s).replaceAll("");
         s = DSML_SHELL.matcher(s).replaceAll("");
         s = ALL_INVOKE_BLOCKS.matcher(s).replaceAll("");
+        s = RESIDUAL_DSML_TAGS.matcher(s).replaceAll("");
         return s.trim();
     }
 
