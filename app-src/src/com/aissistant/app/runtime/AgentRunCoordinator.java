@@ -27,6 +27,9 @@ public final class AgentRunCoordinator {
     private long eventEpoch = 1;
     private long terminalRevision;
     private String currentTurnId = "turn_0";
+    private RunStreamCursor streamCursor = new RunStreamCursor(1L, 0L);
+    private String lifecycleState = RecoveryState.RUN_STATE_RUNNING;
+    private String checkpoint = "";
 
     public synchronized void attachRepository(DurableRunRepository repo) {
         this.repository = repo;
@@ -57,6 +60,9 @@ public final class AgentRunCoordinator {
         eventEpoch = 1;
         terminalRevision = 0L;
         currentTurnId = "turn_0";
+        streamCursor = new RunStreamCursor(eventEpoch, 0L);
+        lifecycleState = RecoveryState.RUN_STATE_RUNNING;
+        checkpoint = "run_started";
         String safePrompt = UntrustedDataBoundary.redactSensitiveData(prompt);
         currentRecord = RunRecord.createNew(runId, sessionId, safePrompt, mode);
         recordEvent(RunEvent.TYPE_RUN_STARTED, "user", safePrompt, "");
@@ -77,6 +83,13 @@ public final class AgentRunCoordinator {
             terminalRevision = Math.max(terminalRevision, event.terminalRevision());
             if (!event.turnId().isEmpty()) currentTurnId = event.turnId();
         }
+        long restoredEpoch = Math.max(eventEpoch, record.recoveryState().streamEpoch());
+        long restoredAcknowledged = record.recoveryState().streamEpoch() == restoredEpoch
+                ? Math.max(record.highestSequenceForEpoch(restoredEpoch), record.recoveryState().lastAcknowledgedSequence())
+                : record.highestSequenceForEpoch(restoredEpoch);
+        streamCursor = new RunStreamCursor(restoredEpoch, restoredAcknowledged);
+        lifecycleState = record.recoveryState().runState();
+        checkpoint = record.recoveryState().checkpoint();
     }
 
     /** Reuses one logical task across a short in-run user steering continuation. */
@@ -96,9 +109,7 @@ public final class AgentRunCoordinator {
     public synchronized void persistStepState() {
         if (currentRecord == null) return;
         RecoveryState previous = currentRecord.recoveryState();
-        currentRecord.setRecoveryState(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
-                previous.backgroundJobPath(), previous.partialToolEffect(), previous.isCancelled(),
-                previous.resumePreconditions(), previous.lastError(), steps.toJson().toString()));
+        currentRecord.setRecoveryState(withControllerState(previous));
         persistCurrent();
     }
 
@@ -106,9 +117,8 @@ public final class AgentRunCoordinator {
     public synchronized void markEffectPending() {
         if (currentRecord == null) return;
         RecoveryState previous = currentRecord.recoveryState();
-        currentRecord.setRecoveryState(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
-                previous.backgroundJobPath(), true, previous.isCancelled(), previous.resumePreconditions(),
-                previous.lastError(), steps.toJson().toString()));
+        checkpoint = "before_effect";
+        currentRecord.setRecoveryState(withControllerState(previous.withPartialToolEffect(true)));
         persistCurrent();
     }
 
@@ -116,9 +126,8 @@ public final class AgentRunCoordinator {
     public synchronized void completeEffectAttempt() {
         if (currentRecord == null) return;
         RecoveryState previous = currentRecord.recoveryState();
-        currentRecord.setRecoveryState(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
-                previous.backgroundJobPath(), false, previous.isCancelled(), previous.resumePreconditions(),
-                previous.lastError(), steps.toJson().toString()));
+        checkpoint = "after_effect";
+        currentRecord.setRecoveryState(withControllerState(previous.withPartialToolEffect(false)));
         persistCurrent();
     }
 
@@ -147,6 +156,9 @@ public final class AgentRunCoordinator {
                     redacted ? RunEvent.REDACTION_REDACTED : RunEvent.REDACTION_CLEAN);
             if (currentRecord.addEvent(event)) {
                 terminalRevision = nextTerminalRevision;
+                streamCursor.commitLocal(eventEpoch, sequence);
+                checkpoint = event.isTerminal() ? "terminal" : "after_event";
+                currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()));
                 persistCurrent();
             }
         }
@@ -202,6 +214,10 @@ public final class AgentRunCoordinator {
 
     public synchronized void updateRecovery(RecoveryState recovery) {
         if (currentRecord != null && recovery != null) {
+            lifecycleState = recovery.runState();
+            if (recovery.hasPendingWait(System.currentTimeMillis())) lifecycleState = RecoveryState.RUN_STATE_WAITING_PROVIDER;
+            if (recovery.isCancelled()) lifecycleState = RecoveryState.RUN_STATE_STOPPED;
+            if (!recovery.checkpoint().isEmpty()) checkpoint = recovery.checkpoint();
             currentRecord.setRecoveryState(withControllerState(recovery));
             if (recovery.hasPendingWait(System.currentTimeMillis())) {
                 recordEvent(RunEvent.TYPE_RECOVERY_SCHEDULED, "runtime", "Wait until " + recovery.providerWaitUntilMs(), "");
@@ -209,6 +225,33 @@ public final class AgentRunCoordinator {
                 persistCurrent();
             }
         }
+    }
+
+    /**
+     * Ingests a reconnecting provider/runtime event. Gaps move the run into RECOVERING instead
+     * of silently applying a later state; callers can then fetch/replay from expected sequence.
+     */
+    public synchronized RunStreamCursor.Disposition ingestStreamEvent(RunEvent event) {
+        if (currentRecord == null || event == null) return RunStreamCursor.Disposition.STALE_EPOCH;
+        if (!event.runId().isEmpty() && !event.runId().equals(currentRecord.run().runId())) {
+            return RunStreamCursor.Disposition.STALE_EPOCH;
+        }
+        RunStreamCursor.Disposition disposition = streamCursor.observe(event.epoch(), event.sequence());
+        if (disposition == RunStreamCursor.Disposition.GAP) {
+            lifecycleState = RecoveryState.RUN_STATE_RECOVERING;
+            checkpoint = "stream_gap_expected_" + streamCursor.expectedSequence();
+            currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()));
+            persistCurrent();
+            return disposition;
+        }
+        if (disposition != RunStreamCursor.Disposition.ACCEPTED) return disposition;
+        if (currentRecord.addEvent(event)) {
+            lifecycleState = RecoveryState.RUN_STATE_RUNNING;
+            checkpoint = "after_stream_event";
+            currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()));
+            persistCurrent();
+        }
+        return disposition;
     }
 
     private void persistCurrent() {
@@ -224,13 +267,16 @@ public final class AgentRunCoordinator {
     }
 
     private RecoveryState withControllerState(RecoveryState recovery) {
-        return new RecoveryState(recovery.providerWaitUntilMs(), recovery.backgroundJobPid(),
-                recovery.backgroundJobPath(), recovery.partialToolEffect(), recovery.isCancelled(),
-                recovery.resumePreconditions(), recovery.lastError(), steps.toJson().toString());
+        String providerState = RecoveryState.RUN_STATE_WAITING_PROVIDER.equals(lifecycleState)
+                ? RecoveryState.PROVIDER_WAITING : recovery.providerState();
+        return recovery.withControllerState(steps.toJson().toString()).withRuntime(lifecycleState,
+                providerState, streamCursor.epoch(), streamCursor.acknowledgedSequence(), checkpoint);
     }
 
     public synchronized TaskStepController steps() { return steps; }
     public synchronized boolean active() { return active; }
+    public synchronized String lifecycleState() { return lifecycleState; }
+    public synchronized long expectedStreamSequence() { return streamCursor.expectedSequence(); }
     public synchronized int activityStart() { return active ? activity.start() : -1; }
 
     /** Ends once; the returned range lets the renderer hide only transient activity. */
@@ -241,6 +287,10 @@ public final class AgentRunCoordinator {
     public synchronized RunActivityTracker.CompletedActivity finish(JSONArray bubbles, String outcome) {
         active = false;
         if (currentRecord != null) {
+            lifecycleState = TaskRun.OUTCOME_COMPLETED.equals(outcome) ? RecoveryState.RUN_STATE_COMPLETED
+                    : TaskRun.OUTCOME_STOPPED.equals(outcome) ? RecoveryState.RUN_STATE_STOPPED
+                    : RecoveryState.RUN_STATE_FAILED;
+            checkpoint = "terminal";
             currentRecord.setRun(currentRecord.run().withOutcome(outcome, System.currentTimeMillis()));
             recordEvent(TaskRun.OUTCOME_STOPPED.equals(outcome) ? RunEvent.TYPE_RUN_STOPPED : RunEvent.TYPE_RUN_COMPLETED,
                     "runtime", "Run finished with outcome: " + outcome, "");
@@ -258,5 +308,8 @@ public final class AgentRunCoordinator {
         eventEpoch = 1;
         terminalRevision = 0L;
         currentTurnId = "turn_0";
+        streamCursor = new RunStreamCursor(1L, 0L);
+        lifecycleState = RecoveryState.RUN_STATE_RUNNING;
+        checkpoint = "";
     }
 }

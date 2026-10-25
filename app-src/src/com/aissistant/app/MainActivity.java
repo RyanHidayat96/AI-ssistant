@@ -3757,9 +3757,7 @@ public class MainActivity extends Activity {
         RecoveryState previous = runCoordinator.currentRecord() == null
                 ? RecoveryState.empty() : runCoordinator.currentRecord().recoveryState();
         long deadline = System.currentTimeMillis() + Math.max(0L, waitMs);
-        runCoordinator.updateRecovery(new RecoveryState(deadline, previous.backgroundJobPid(),
-                previous.backgroundJobPath(), previous.partialToolEffect(), previous.isCancelled(),
-                previous.resumePreconditions(), error));
+        runCoordinator.updateRecovery(previous.withProviderWait(deadline, error));
     }
 
     private void clearProviderRecovery() {
@@ -3767,9 +3765,7 @@ public class MainActivity extends Activity {
         RecoveryState previous = runCoordinator.currentRecord() == null
                 ? RecoveryState.empty() : runCoordinator.currentRecord().recoveryState();
         if (previous.providerWaitUntilMs() <= 0L && previous.lastError().isEmpty()) return;
-        runCoordinator.updateRecovery(new RecoveryState(0L, previous.backgroundJobPid(),
-                previous.backgroundJobPath(), previous.partialToolEffect(), previous.isCancelled(),
-                previous.resumePreconditions(), ""));
+        runCoordinator.updateRecovery(previous.withProviderWait(0L, ""));
     }
 
     private String classifyModelError(String error) {
@@ -4544,9 +4540,7 @@ public class MainActivity extends Activity {
         if (!runCoordinator.active()) return;
         RecoveryState previous = runCoordinator.currentRecord() == null
                 ? RecoveryState.empty() : runCoordinator.currentRecord().recoveryState();
-        runCoordinator.updateRecovery(new RecoveryState(previous.providerWaitUntilMs(), previous.backgroundJobPid(),
-                previous.backgroundJobPath(), previous.partialToolEffect(), true,
-                previous.resumePreconditions(), previous.lastError()));
+        runCoordinator.updateRecovery(previous.withCancelled(true));
     }
 
     /** foreground service: keeps the loop alive and on the network while other apps are in front */
