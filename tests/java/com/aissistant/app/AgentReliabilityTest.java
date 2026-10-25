@@ -85,6 +85,9 @@ public final class AgentReliabilityTest {
         ToolContractAndSandboxTest.run();
         EvidenceDisciplineTest.run();
         ContextCompactionAndBoundaryTest.run();
+        MemoryLifecycleAndStorageTest.run();
+        TargetOperationLeaseTest.run();
+        ReleaseRolloutAndDiagnosticsTest.run();
         InspectionAndReviewWorkflowsTest.run();
         PlanEngineAndActivityUxTest.run();
         RunEventLedgerTest.run();

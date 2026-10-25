@@ -72,6 +72,9 @@ import com.aissistant.app.runtime.OutcomeEffectLedger;
 import com.aissistant.app.runtime.ComposerIntent;
 import com.aissistant.app.runtime.ComposerIntentQueue;
 import com.aissistant.app.runtime.TurnSnapshot;
+import com.aissistant.app.runtime.ContextCompactor;
+import com.aissistant.app.runtime.RuntimeDiagnostics;
+import com.aissistant.app.runtime.RunActivityShadow;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.render.AndroidBubbleRenderer;
 import com.aissistant.app.ui.drawer.SessionItem;
@@ -462,6 +465,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         initializeAgentDocuments();
         store = new Store(this);
+        store.migrateReleaseState();
         AiClient.setCooldownStore(store);
         modelRepository = new ModelRepository(store);
         boolean retainedLanguageSession = unlockAfterLanguageChange;
@@ -470,6 +474,9 @@ public class MainActivity extends Activity {
         jrnl = new SessionLog(getFilesDir());
         sessionRepository = new SessionRepository(store, jrnl);
         runCoordinator.attachRepository(new DurableRunRepository(getFilesDir()));
+        if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+            RuntimeDiagnostics.gauge("storage.managed_bytes", StorageMaintenance.managedBytes(getFilesDir()));
+        }
         instance = this;
         startupHygiene();          // a killed run / reboot must not leave the phone flagged
         ui.postDelayed(new Runnable() { @Override public void run() { seedOverlay(); } }, 900);
@@ -1639,6 +1646,12 @@ public class MainActivity extends Activity {
         TextView storageHelp = tv(12, MUTED, Typeface.NORMAL);
         storageHelp.setText(uiText(R.string.settings_storage_help));
         panel.addView(storageHelp, new LinearLayout.LayoutParams(-1, -2));
+        TextView storageUsage = tv(12, MUTED, Typeface.NORMAL);
+        storageUsage.setText(uiText(R.string.settings_storage_usage,
+                StorageMaintenance.human(StorageMaintenance.managedBytes(getFilesDir()))));
+        LinearLayout.LayoutParams storageUsageLp = new LinearLayout.LayoutParams(-1, -2);
+        storageUsageLp.setMargins(0, dp(4), 0, 0);
+        panel.addView(storageUsage, storageUsageLp);
         Button cleanStorage = new Button(this);
         cleanStorage.setText(uiText(R.string.settings_clean_storage));
         cleanStorage.setAllCaps(false);
@@ -1687,10 +1700,12 @@ public class MainActivity extends Activity {
                 uiText(R.string.storage_cleanup_old_workspaces),
                 uiText(R.string.storage_cleanup_current_workspace),
                 uiText(R.string.storage_cleanup_memory),
+                uiText(R.string.storage_cleanup_cache),
                 uiText(R.string.storage_cleanup_attachments),
+                uiText(R.string.storage_cleanup_exports),
                 uiText(R.string.storage_cleanup_tools)
         };
-        final boolean[] checked = { true, false, false, false, false };
+        final boolean[] checked = { true, false, false, false, false, false, false };
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(uiText(R.string.storage_cleanup_title))
                 .setMessage(uiText(R.string.storage_cleanup_message))
@@ -1760,10 +1775,15 @@ public class MainActivity extends Activity {
             appendCleaned(cleaned, labels[1]);
         }
         if (checked[2]) {
-            deleteTree(new java.io.File(getFilesDir(), "agent-memory"));
+            StorageMaintenance.clearHistoricalEvidence(getFilesDir(),
+                    cur == null ? "default" : cur.optString("id", "default"));
             appendCleaned(cleaned, labels[2]);
         }
         if (checked[3]) {
+            StorageMaintenance.clearCache(getFilesDir());
+            appendCleaned(cleaned, labels[3]);
+        }
+        if (checked[4]) {
             java.io.File external = getExternalFilesDir(null);
             if (external != null) deleteTree(new java.io.File(external, "attachments"));
             deleteTree(new java.io.File(getFilesDir(), "attachments"));
@@ -1772,9 +1792,13 @@ public class MainActivity extends Activity {
             ui.post(new Runnable() {
                 @Override public void run() { if (attachBar != null) attachBar.removeAllViews(); }
             });
-            appendCleaned(cleaned, labels[3]);
+            appendCleaned(cleaned, labels[4]);
         }
-        if (checked[4]) {
+        if (checked[5]) {
+            StorageMaintenance.clearSessionExports(getFilesDir());
+            appendCleaned(cleaned, labels[5]);
+        }
+        if (checked[6]) {
             if (Boolean.TRUE.equals(RootShell.state())) {
                 RootShell.run("rm -rf /data/adb/ai-ssistant/tools "
                         + "/data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; true", 90);
@@ -1784,7 +1808,7 @@ public class MainActivity extends Activity {
             toolsCache = "";
             store.setToolProbe("");
             ToolMemory.clear(getFilesDir());
-            appendCleaned(cleaned, labels[4]);
+            appendCleaned(cleaned, labels[6]);
         }
         return cleaned.toString();
     }
@@ -2280,7 +2304,8 @@ public class MainActivity extends Activity {
         } else {
             int total = snap.size();
             // Keep a small tail window while current. Reading history may retain at most two pages.
-            if (total <= WINDOW_PAGE) {
+            boolean progressiveHistory = store == null || store.releaseFlagEnabled(ReleaseRollout.PROGRESSIVE_HISTORY);
+            if (!progressiveHistory || total <= WINDOW_PAGE) {
                 renderFrom = 0;
                 renderTo = total;
             } else if (chatAtBottom || forceBottom) {
@@ -2394,6 +2419,9 @@ public class MainActivity extends Activity {
             android.util.Log.i("AIssistant", "transcript: total=" + snap.size() + " rendered="
                     + chatLog.getChildCount() + " from=" + renderFrom + " to=" + renderTo + " in "
                     + (System.currentTimeMillis() - t0) + "ms");
+        }
+        if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+            RuntimeDiagnostics.duration("ui.render_transcript", System.currentTimeMillis() - t0);
         }
         chatLog.post(new Runnable() { @Override public void run() { updateGroupChip(); updateThumb(); } });
         if (keepFocus && input != null) {
@@ -3940,6 +3968,12 @@ public class MainActivity extends Activity {
         taskMemory = new AgentMemory(getFilesDir(), sessionId);
         resetTaskRunPolicy(runTaskText);
         ensureLiveTaskActivityCard();
+        try {
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE)) {
+                AgentBorder.restoreTargetLease(this, record.recoveryState().targetOperationLease());
+            }
+        }
+        catch (Throwable ignored) { }
     }
 
     private boolean hasRestorableRunForCurrentSession() {
@@ -4364,7 +4398,7 @@ public class MainActivity extends Activity {
         runCoordinator.begin("run_" + System.currentTimeMillis(), sessId, prompt, mode, bubbleCount());
         liveProgressBubbleIndex = -1;
         liveProgressSessionId = sessId;
-        ensureLiveTaskActivityCard();
+        if (activityUiEnabled()) ensureLiveTaskActivityCard();
     }
 
     /** A new user task must not inherit an unresolved effect marker from an older task. */
@@ -4384,7 +4418,12 @@ public class MainActivity extends Activity {
         synchronized (lock) {
             completed = runCoordinator.finish(bubblesOf(cur), outcome != null ? outcome : TaskRun.OUTCOME_COMPLETED);
         }
-        if (completed == null) return;
+        if (completed == null || !activityUiEnabled()) return;
+        if (store.releaseFlagEnabled(ReleaseRollout.ACTIVITY_UI)) {
+            synchronized (lock) {
+                RunActivityShadow.compare(bubblesOf(cur), completed.from, completed.to, completed.counts);
+            }
+        }
         try {
             JSONObject metadata;
             boolean replaced = false;
@@ -4414,6 +4453,7 @@ public class MainActivity extends Activity {
 
     /** Creates one card per logical run; raw rows remain append-only behind it. */
     private void ensureLiveTaskActivityCard() {
+        if (!activityUiEnabled()) return;
         JSONObject metadata = null;
         synchronized (lock) {
             JSONArray bubbles = bubblesOf(cur);
@@ -4426,6 +4466,7 @@ public class MainActivity extends Activity {
 
     /** Update the existing projection only; never replace or delete raw transcript rows. */
     private void refreshLiveTaskActivityCard() {
+        if (!activityUiEnabled()) return;
         boolean updated = false;
         synchronized (lock) {
             JSONArray bubbles = bubblesOf(cur);
@@ -4449,6 +4490,10 @@ public class MainActivity extends Activity {
             if (bubble.optBoolean("live", false) && runId.equals(bubble.optString("run_id", ""))) return i;
         }
         return -1;
+    }
+
+    private boolean activityUiEnabled() {
+        return store == null || store.releaseFlagEnabled(ReleaseRollout.ACTIVITY_UI);
     }
 
     private JSONObject taskActivityMetadata(JSONArray bubbles, int from, int to, String outcome, boolean live) {
@@ -5543,12 +5588,29 @@ public class MainActivity extends Activity {
                 observedTargetUi.add(pkg);
                 collectTargetUiAnchors(result);
             }
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE)) {
+                updateTargetOperationLease(requestedPkg, result, "observe");
+            }
             return result;
-        }        if ("act_app".equals(name))
-            return AgentA11y.act(args.optString("package", ""), args.getString("node"), args.getString("action"), args.optString("text", ""));
-        if ("scroll_app".equals(name))
-            return AgentA11y.scrollFor(args.optString("package", ""), args.getString("node"),
+        }
+        if ("act_app".equals(name)) {
+            String requestedPkg = args.optString("package", "");
+            String result = AgentA11y.act(requestedPkg, args.getString("node"), args.getString("action"), args.optString("text", ""));
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains(" ok=true")) {
+                updateTargetOperationLease(requestedPkg, result, "act:" + args.optString("action", ""));
+            }
+            return result;
+        }
+        if ("scroll_app".equals(name)) {
+            String requestedPkg = args.optString("package", "");
+            String result = AgentA11y.scrollFor(requestedPkg, args.getString("node"),
                     args.getString("direction"), args.getInt("duration_ms"), args.optInt("interval_ms", 450));
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE)
+                    && result.contains(" steps=") && !result.contains(" steps=0 ")) {
+                updateTargetOperationLease(requestedPkg, result, "scroll:" + args.optString("direction", ""));
+            }
+            return result;
+        }
         if ("update_plan".equals(name)) return applyPlanUpdate(args);
         if ("list_skills".equals(name)) return AgentSkills.list(args.optInt("page", 1));
         if ("list_capabilities".equals(name)) return CapabilityCatalog.list(args.optString("category", "overview"),
@@ -5581,6 +5643,28 @@ public class MainActivity extends Activity {
             }
         }
         throw new IllegalArgumentException("Unknown tool");
+    }
+
+    /** Durable target reservation is metadata, never a substitute for a fresh Accessibility tree. */
+    private void updateTargetOperationLease(String requestedPackage, String result, String action) {
+        RunRecord record = runCoordinator.currentRecord();
+        if (record == null || result == null || result.startsWith("[") || result.contains(" ok=false")) return;
+        String packageName = requestedPackage == null ? "" : requestedPackage.trim();
+        int windowId = -1;
+        java.util.regex.Matcher observed = java.util.regex.Pattern.compile(
+                "TARGET WINDOW token=[^\\s]+ package=([^\\s]+) window=(-?\\d+)").matcher(result);
+        if (observed.find()) {
+            packageName = observed.group(1);
+            try { windowId = Integer.parseInt(observed.group(2)); } catch (Throwable ignored) { }
+        } else {
+            java.util.regex.Matcher acted = java.util.regex.Pattern.compile("\\bpackage=([^\\s]+)").matcher(result);
+            if (acted.find()) packageName = acted.group(1);
+            TargetOperationLease prior = record.recoveryState().targetOperationLease();
+            if (packageName.equals(prior.packageName())) windowId = prior.windowId();
+        }
+        if (packageName.equals(getPackageName()) || !packageName.matches("[A-Za-z0-9_.-]{3,255}")) return;
+        runCoordinator.updateTargetOperationLease(TargetOperationLease.reserve(packageName, windowId, action,
+                System.currentTimeMillis()));
     }
 
     /** Applies a model plan only through its durable aggregate, never through transcript text. */
@@ -5932,9 +6016,15 @@ public class MainActivity extends Activity {
                                 idempKey = toolIdempotencyKey(toolName, cmd, args);
                                 String duplicateOutcome = outcomeEffects.blockDuplicate(toolName, args);
                                 if (!duplicateOutcome.isEmpty()) {
+                                    if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                                        RuntimeDiagnostics.count("action.duplicate_prevented");
+                                    }
                                     result = duplicateOutcome;
                                 } else if (!idempKey.isEmpty() && TaskStepController.mayHaveSideEffect(toolName, lifecycleAction) && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
                                     skippedIdempotent = true;
+                                    if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                                        RuntimeDiagnostics.count("action.idempotency_prevented");
+                                    }
                                     result = "[RUNTIME NOT_EXECUTED: IDEMPOTENT_ACTION_ALREADY_VERIFIED. "
                                             + "This exact effect already completed in this run; observe current target state before deciding another action.]";
                                 } else if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
@@ -6464,6 +6554,7 @@ public class MainActivity extends Activity {
                 && AgentBorder.supportsImmediateTargetFollowup(cmd);
         if (!targetScreenCommand && !retainTargetForFollowup) AgentBorder.handoffToSessionIfIdle();
         if (rawInput || rawVisual) OverlayView.releaseFocus();
+        long commandStartedAt = System.currentTimeMillis();
         String raw;
         // Accessibility actions already target another app's node tree and AgentWindowFilter
         // removes this app from diagnostics. Ordinary shell work must never disturb the user's
@@ -6515,6 +6606,12 @@ public class MainActivity extends Activity {
             }
         }
         if (!runOutputs.containsKey(cmd)) runOutputs.put(cmd, out);
+        if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+            RuntimeDiagnostics.duration("tool.command", System.currentTimeMillis() - commandStartedAt);
+            if (out.contains("[output truncated]") || out.contains("[truncated]")) {
+                RuntimeDiagnostics.count("payload.truncated");
+            }
+        }
         addBubble("tool", out);
         return out;
     }
@@ -6920,6 +7017,21 @@ public class MainActivity extends Activity {
         synchronized (messages) {
             int total = messagePayloadChars();
             if (total <= budget) return;
+            RunRecord record = runCoordinator.currentRecord();
+            if (record != null && (store == null || store.releaseFlagEnabled(ReleaseRollout.CONTEXT))) {
+                ContextCompactor.CompactionResult packed = ContextCompactor.compact(messages, budget,
+                        runTaskText, record.plan(), record.evidenceList(), record.toolInvocations(),
+                        taskMemory == null ? "" : taskMemory.runtimeState());
+                if (packed.compacted && packed.compactedCharCount < total) {
+                    messages.clear();
+                    messages.addAll(packed.compactedMessages);
+                    if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                        RuntimeDiagnostics.count("context.compacted");
+                        RuntimeDiagnostics.count("payload.truncated");
+                    }
+                    return;
+                }
+            }
             int firstUser = -1, lastUser = -1;
             for (int i = 0; i < messages.size(); i++) {
                 JSONObject m = messages.get(i);
@@ -7350,6 +7462,10 @@ public class MainActivity extends Activity {
             facts = "Live device probes deferred: this is an information request, not a device-operation task.";
         }
         String learnings = taskMemory == null ? "" : taskMemory.readLearnings();
+        String rememberedDeviceFacts = taskMemory == null ? "" : taskMemory.readDeviceFacts();
+        if (liveFacts && rememberedDeviceFacts != null && !rememberedDeviceFacts.isEmpty()) {
+            facts += "\n" + rememberedDeviceFacts;
+        }
         String selectedSkills = AgentSkills.contextForTask(runTaskText);
         String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
         String prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),

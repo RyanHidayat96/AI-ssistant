@@ -85,6 +85,7 @@ public final class TaskStepController {
     private boolean effectStateUncertain;
     private int historicalEvidenceReads;
     private long startedAtMs = -1L;
+    private long phaseStartedAtMs = -1L;
 
     public TaskStepController() {
         this(DEFAULT_MAX_ITERATIONS, DEFAULT_MAX_TOOL_BATCH, DEFAULT_MAX_WALL_TIME_MS,
@@ -103,6 +104,7 @@ public final class TaskStepController {
     public void beginTurn(int turn) {
         modelTurn = Math.max(1, turn);
         if (startedAtMs <= 0) startedAtMs = System.currentTimeMillis();
+        if (phaseStartedAtMs <= 0) phaseStartedAtMs = startedAtMs;
     }
 
     public int modelTurn() { return modelTurn; }
@@ -264,7 +266,14 @@ public final class TaskStepController {
             outcomeCheckRequired = false;
             effectStateUncertain = false;
         }
-        if (ran) phase = next;
+        if (ran) {
+            if (changed && phaseStartedAtMs > 0L) {
+                RuntimeDiagnostics.duration("task.phase." + phase.name().toLowerCase(Locale.ROOT),
+                        System.currentTimeMillis() - phaseStartedAtMs);
+                phaseStartedAtMs = System.currentTimeMillis();
+            }
+            phase = next;
+        }
 
         return new Outcome(noteFor(next, ran, failed, effectful, changed), changed);
     }

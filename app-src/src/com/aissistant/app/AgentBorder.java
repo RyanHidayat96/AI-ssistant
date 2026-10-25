@@ -20,6 +20,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowInsets;
 
+import com.aissistant.app.data.run.TargetOperationLease;
+
 /**
  * Animated edge while the agent drives another app.
  *
@@ -89,6 +91,21 @@ public final class AgentBorder {
     /** Recreate edge only if target-app action still runs after UI isolation ends. */
     public static void restoreForActiveOperation(Context ctx) {
         showForBackgroundOperation(ctx);
+    }
+
+    /** Rehydrate only dim ownership after process recovery; never foreground an app or replay action. */
+    public static void restoreTargetLease(Context ctx, TargetOperationLease lease) {
+        if (ctx == null || lease == null || !lease.isUsable(System.currentTimeMillis())) return;
+        final Context ac = ctx.getApplicationContext();
+        lastContext = ac;
+        H.post(new Runnable() { @Override public void run() {
+            if (MainActivity.appVisible) return;
+            cancelQueuedReturnToMain();
+            activeOperations = 0;
+            targetAppSession = true;
+            targetOperationCompleted = true;
+            showReserved(ac);
+        } });
     }
 
     /** User returned to AI-ssistant; keep run state but remove duplicate visual chrome. */

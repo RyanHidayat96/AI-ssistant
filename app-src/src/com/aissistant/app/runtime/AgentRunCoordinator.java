@@ -8,6 +8,7 @@ import com.aissistant.app.data.run.RunEvent;
 import com.aissistant.app.data.run.RunRecord;
 import com.aissistant.app.data.run.TaskRun;
 import com.aissistant.app.data.run.ToolInvocation;
+import com.aissistant.app.data.run.TargetOperationLease;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -289,6 +290,14 @@ public final class AgentRunCoordinator {
         }
     }
 
+    /** Persist target ownership independently from transient border rendering. */
+    public synchronized void updateTargetOperationLease(TargetOperationLease lease) {
+        if (currentRecord == null) return;
+        RecoveryState next = currentRecord.recoveryState().withTargetOperationLease(lease);
+        currentRecord.setRecoveryState(withControllerState(next));
+        persistCurrent();
+    }
+
     /**
      * Ingests a reconnecting provider/runtime event. Gaps move the run into RECOVERING instead
      * of silently applying a later state; callers can then fetch/replay from expected sequence.
@@ -300,13 +309,18 @@ public final class AgentRunCoordinator {
         }
         RunStreamCursor.Disposition disposition = streamCursor.observe(event.epoch(), event.sequence());
         if (disposition == RunStreamCursor.Disposition.GAP) {
+            RuntimeDiagnostics.count("stream.gap_recovery");
             lifecycleState = RecoveryState.RUN_STATE_RECOVERING;
             checkpoint = "stream_gap_expected_" + streamCursor.expectedSequence();
             currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()));
             persistCurrent();
             return disposition;
         }
-        if (disposition != RunStreamCursor.Disposition.ACCEPTED) return disposition;
+        if (disposition != RunStreamCursor.Disposition.ACCEPTED) {
+            RuntimeDiagnostics.count(disposition == RunStreamCursor.Disposition.DUPLICATE
+                    ? "stream.duplicate" : "stream.stale_epoch");
+            return disposition;
+        }
         if (currentRecord.addEvent(event)) {
             lifecycleState = RecoveryState.RUN_STATE_RUNNING;
             checkpoint = "after_stream_event";
@@ -354,6 +368,9 @@ public final class AgentRunCoordinator {
                     : RecoveryState.RUN_STATE_FAILED;
             checkpoint = "terminal";
             currentRecord.setRun(currentRecord.run().withOutcome(outcome, System.currentTimeMillis()));
+            currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()
+                    .withTargetOperationLease(currentRecord.recoveryState().targetOperationLease()
+                            .release(System.currentTimeMillis()))));
             recordEvent(TaskRun.OUTCOME_STOPPED.equals(outcome) ? RunEvent.TYPE_RUN_STOPPED : RunEvent.TYPE_RUN_COMPLETED,
                     "runtime", "Run finished with outcome: " + outcome, "");
         }

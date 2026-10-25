@@ -3,6 +3,8 @@ package com.aissistant.app.data;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import com.aissistant.app.ReleaseRollout;
+
 /**
  * Endpoint configuration + all chat sessions, kept in the app's PRIVATE SharedPreferences so the
  * API key never lands in a world-readable file. Nothing here is ever sent anywhere except the
@@ -27,6 +29,30 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
 
     public Store(Context ctx) {
         this.sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+    }
+
+    // ---- release rollout and forward-only preference migration --------------------------
+
+    /** Unknown flags cannot be persisted or accidentally turn on an unreviewed code path. */
+    public boolean releaseFlagEnabled(String flag) {
+        if (!ReleaseRollout.isKnown(flag)) return false;
+        return sp.getBoolean("releaseFlag." + flag, ReleaseRollout.defaultEnabled(flag));
+    }
+
+    public void setReleaseFlagEnabled(String flag, boolean enabled) {
+        if (!ReleaseRollout.isKnown(flag)) return;
+        sp.edit().putBoolean("releaseFlag." + flag, enabled).apply();
+    }
+
+    public int releaseMigrationVersion() {
+        return Math.max(0, sp.getInt("releaseMigrationVersion", 0));
+    }
+
+    /** Version marker only: individual repositories retain their own backward-compatible readers. */
+    public ReleaseRollout.Migration migrateReleaseState() {
+        ReleaseRollout.Migration migration = ReleaseRollout.migrationFrom(releaseMigrationVersion());
+        if (migration.changed) sp.edit().putInt("releaseMigrationVersion", migration.toVersion).apply();
+        return migration;
     }
 
     // ---- agent parameters ---------------------------------------------------------------

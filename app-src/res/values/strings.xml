@@ -93,13 +93,16 @@
     <string name="settings_fingerprint_unready">Fingerprint is not ready. Enroll one in device Settings first.</string>
     <string name="settings_section_storage">STORAGE</string>
     <string name="settings_storage_help">Clean task data without touching providers, API keys, models, password, or chat text.</string>
+    <string name="settings_storage_usage">Managed local storage: %1$s. Historical cleanup keeps active task and shared tools.</string>
     <string name="settings_clean_storage">Clean storage…</string>
     <string name="storage_cleanup_title">Clean storage</string>
     <string name="storage_cleanup_message">Select data to remove. Running tasks must be stopped first.</string>
     <string name="storage_cleanup_old_workspaces">Old task workspaces</string>
     <string name="storage_cleanup_current_workspace">Current chat workspace</string>
     <string name="storage_cleanup_memory">Agent checkpoints and saved evidence</string>
+    <string name="storage_cleanup_cache">Local runtime cache</string>
     <string name="storage_cleanup_attachments">Local attachments</string>
+    <string name="storage_cleanup_exports">Staged session exports</string>
     <string name="storage_cleanup_tools">Shared downloaded tools cache</string>
     <string name="storage_cleanup_none">Select at least one item</string>
     <string name="storage_cleanup_running">Stop the current task before cleaning storage</string>

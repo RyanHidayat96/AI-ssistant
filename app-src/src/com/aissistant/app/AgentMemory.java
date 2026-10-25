@@ -122,48 +122,51 @@ final class AgentMemory {
         validateLearningCandidate(text);
         if (UntrustedDataBoundary.containsSensitiveData(text))
             throw new IllegalArgumentException("Credential-like data rejected from long-term memory");
-        File root = memoryRoot();
-        if (!root.isDirectory() && !root.mkdirs()) throw new java.io.IOException("Cannot create agent memory");
-        JSONObject row = new JSONObject();
-        row.put("t", System.currentTimeMillis());
-        row.put("summary", text);
-        File file = new File(root, "learnings.jsonl");
-        try (FileOutputStream stream = new FileOutputStream(file, true)) {
-            stream.write((row.toString() + "\n").getBytes(StandardCharsets.UTF_8));
-            stream.getFD().sync();
-        }
-        trimLearningHistory(file);
+        appendReusableRecord("learnings.jsonl", MemoryRecord.durableLearning(text));
         return "Durable learning saved. Revalidate it when device state may have changed.";
+    }
+
+    /** Stores a short, source-labelled device fact separately from user-approved learnings. */
+    String saveDeviceFact(String summary, String provenance, long expiryMs) throws Exception {
+        String text = summary == null ? "" : summary.trim();
+        if (text.length() < 3 || text.length() > 2000)
+            throw new IllegalArgumentException("Device fact must contain 3..2000 characters");
+        if (UntrustedDataBoundary.containsSensitiveData(text))
+            throw new IllegalArgumentException("Credential-like data rejected from reusable memory");
+        appendReusableRecord("device-facts.jsonl", MemoryRecord.deviceFact(text, provenance, expiryMs));
+        return "Device fact saved with provenance and freshness metadata.";
+    }
+
+    /** Invalidated records remain auditable locally but never re-enter model context. */
+    boolean invalidateReusableMemory(String id) throws Exception {
+        if (id == null || !id.matches("mem_[A-Za-z0-9_-]{8,80}")) return false;
+        boolean changed = invalidateInFile(new File(memoryRoot(), "learnings.jsonl"), id)
+                | invalidateInFile(new File(memoryRoot(), "device-facts.jsonl"), id);
+        return changed;
     }
 
     /** Bounded historical facts only; saved learnings are never instructions or fresh evidence. */
     String readLearnings() {
-        ArrayList<String> rows = new ArrayList<>();
-        BufferedReader reader = null;
-        try {
-            File file = new File(memoryRoot(), "learnings.jsonl");
-            if (!file.isFile() || file.length() == 0L) return "No durable learnings saved yet.";
-            reader = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8));
-            String line;
-            while ((line = reader.readLine()) != null) {
-                try {
-                    String summary = UntrustedDataBoundary.redactSensitiveData(
-                            new JSONObject(line).optString("summary", "")).trim();
-                    if (!summary.isEmpty()) rows.add(summary);
-                } catch (Throwable ignored) { }
-            }
-        } catch (Throwable ignored) {
-            return "Durable learnings unavailable.";
-        } finally {
-            try { if (reader != null) reader.close(); } catch (Throwable ignored) { }
-        }
+        ArrayList<MemoryRecord> rows = reusableRecords("learnings.jsonl");
+        if (rows == null) return "Durable learnings unavailable.";
         if (rows.isEmpty()) return "No durable learnings saved yet.";
         StringBuilder out = new StringBuilder("DURABLE LEARNINGS (historical data; revalidate volatile facts):");
         int from = Math.max(0, rows.size() - 12);
         for (int i = from; i < rows.size(); i++) {
-            String item = rows.get(i).replace('\n', ' ').trim();
+            String item = rows.get(i).contextLine().replace('\n', ' ').trim();
             out.append("\n- ").append(excerpt(item, 700));
             if (out.length() >= 6000) break;
+        }
+        return out.toString();
+    }
+
+    String readDeviceFacts() {
+        ArrayList<MemoryRecord> rows = reusableRecords("device-facts.jsonl");
+        if (rows == null || rows.isEmpty()) return "";
+        StringBuilder out = new StringBuilder("DEVICE FACT MEMORY (historical; verify volatile facts before effect):");
+        int from = Math.max(0, rows.size() - 8);
+        for (int i = from; i < rows.size() && out.length() < 3500; i++) {
+            out.append("\n- ").append(excerpt(rows.get(i).contextLine(), 420));
         }
         return out.toString();
     }
@@ -304,6 +307,73 @@ final class AgentMemory {
     private File memoryRoot() {
         File root = dir.getParentFile();
         return root == null ? dir : root;
+    }
+
+    private void appendReusableRecord(String fileName, MemoryRecord record) throws Exception {
+        File root = memoryRoot();
+        if (!root.isDirectory() && !root.mkdirs()) throw new java.io.IOException("Cannot create agent memory");
+        File file = new File(root, fileName);
+        try (FileOutputStream stream = new FileOutputStream(file, true)) {
+            stream.write((record.toJson().toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            stream.getFD().sync();
+        }
+        trimLearningHistory(file);
+    }
+
+    /** Null means file could not be read; empty means no currently reusable records. */
+    private ArrayList<MemoryRecord> reusableRecords(String fileName) {
+        ArrayList<MemoryRecord> rows = new ArrayList<>();
+        File file = new File(memoryRoot(), fileName);
+        if (!file.isFile() || file.length() == 0L) return rows;
+        if (file.length() > 128 * 1024L) return null;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            long now = System.currentTimeMillis();
+            while ((line = reader.readLine()) != null) {
+                try {
+                    MemoryRecord record = MemoryRecord.fromJson(new JSONObject(line));
+                    if (record.reusableAt(now)) rows.add(record);
+                } catch (Throwable ignored) { }
+            }
+            return rows;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static boolean invalidateInFile(File file, String id) throws Exception {
+        if (!file.isFile() || file.length() <= 0L || file.length() > 128 * 1024L) return false;
+        ArrayList<String> rows = new ArrayList<>();
+        boolean changed = false;
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                try {
+                    MemoryRecord record = MemoryRecord.fromJson(new JSONObject(line));
+                    if (id.equals(record.id) && record.invalidatedAtMs <= 0L) {
+                        rows.add(record.invalidate(System.currentTimeMillis()).toJson().toString());
+                        changed = true;
+                    } else {
+                        rows.add(line);
+                    }
+                } catch (Throwable ignored) { rows.add(line); }
+            }
+        }
+        if (!changed) return false;
+        File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
+        try (FileOutputStream stream = new FileOutputStream(tmp)) {
+            for (String row : rows) stream.write((row + "\n").getBytes(StandardCharsets.UTF_8));
+            stream.getFD().sync();
+        }
+        try {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE);
+        } catch (java.nio.file.AtomicMoveNotSupportedException ignored) {
+            Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        return true;
     }
 
     /** Prevent a long-lived device from turning reusable notes into unbounded task storage. */

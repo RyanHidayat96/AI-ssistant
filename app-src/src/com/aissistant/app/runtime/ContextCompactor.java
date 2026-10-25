@@ -3,9 +3,12 @@ package com.aissistant.app.runtime;
 import com.aissistant.app.data.run.Evidence;
 import com.aissistant.app.data.run.Plan;
 import com.aissistant.app.data.run.PlanStep;
+import com.aissistant.app.data.run.ToolInvocation;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -50,6 +53,17 @@ public final class ContextCompactor {
      */
     public static CompactionResult compact(List<JSONObject> messages, int budgetChars, String activeGoal,
                                            Plan currentPlan, List<Evidence> evidenceHandles, String currentBlocker) {
+        return compact(messages, budgetChars, activeGoal, currentPlan, evidenceHandles,
+                Collections.<ToolInvocation>emptyList(), currentBlocker);
+    }
+
+    /**
+     * Builds a bounded context pack from durable state. Raw outputs stay addressable through the
+     * event/evidence stores; this packet carries only decision-changing state into next model turn.
+     */
+    public static CompactionResult compact(List<JSONObject> messages, int budgetChars, String activeGoal,
+                                           Plan currentPlan, List<Evidence> evidenceHandles,
+                                           List<ToolInvocation> recentToolInvocations, String currentBlocker) {
         int originalChars = calculateCharCount(messages);
         if (originalChars <= budgetChars || messages == null || messages.size() <= 4) {
             return new CompactionResult(messages != null ? new ArrayList<>(messages) : new ArrayList<>(), originalChars, originalChars, false);
@@ -59,30 +73,36 @@ public final class ContextCompactor {
         StringBuilder checkpoint = new StringBuilder();
         checkpoint.append("[CONTEXT COMPACTION CHECKPOINT]\n");
         if (activeGoal != null && !activeGoal.trim().isEmpty()) {
-            checkpoint.append("ACTIVE GOAL: ").append(activeGoal.trim()).append("\n");
+            checkpoint.append("ACTIVE GOAL: ").append(bound(activeGoal.trim(), 900)).append("\n");
         }
         if (currentPlan != null && !currentPlan.steps().isEmpty()) {
             checkpoint.append("CURRENT PLAN (version ").append(currentPlan.version()).append("):\n");
+            int count = 0;
             for (PlanStep s : currentPlan.steps()) {
-                checkpoint.append("  - [").append(s.status()).append("] ").append(s.id()).append(": ").append(s.description()).append("\n");
+                checkpoint.append("  - [").append(s.status()).append("] ").append(s.id()).append(": ")
+                        .append(bound(s.description(), 180)).append("\n");
+                if (++count >= 7) break;
             }
         }
+        appendToolContracts(checkpoint, recentToolInvocations);
         if (evidenceHandles != null && !evidenceHandles.isEmpty()) {
             checkpoint.append("DECISIVE EVIDENCE HANDLES:\n");
             int count = 0;
             for (Evidence ev : evidenceHandles) {
-                if (ev.isVerified()) {
+                if (ev.isVerified() && !ev.isExpired(System.currentTimeMillis())) {
                     checkpoint.append("  * ").append(ev.evidenceId()).append(" (").append(ev.relation()).append("): ")
-                            .append(ev.contentSnippet().isEmpty() ? ev.source() : Evidence.boundedSnippet(ev.contentSnippet(), 100))
+                            .append(ev.contentSnippet().isEmpty() ? ev.source() : Evidence.boundedSnippet(ev.contentSnippet(), 140))
                             .append("\n");
-                    if (++count >= 10) break;
+                    if (++count >= 8) break;
                 }
             }
         }
         if (currentBlocker != null && !currentBlocker.trim().isEmpty()) {
-            checkpoint.append("CURRENT BLOCKER: ").append(currentBlocker.trim()).append("\n");
+            checkpoint.append("CURRENT BLOCKER: ").append(bound(currentBlocker.trim(), 480)).append("\n");
         }
         checkpoint.append("NOTE: Intermediate sub-turn chatter was dropped to stay within context budget. Use saved evidence IDs to retrieve prior details.");
+        int checkpointCap = Math.max(1200, Math.min(6000, Math.max(1200, budgetChars / 2)));
+        String checkpointText = bound(checkpoint.toString(), checkpointCap);
 
         List<JSONObject> compacted = new ArrayList<>();
 
@@ -102,13 +122,13 @@ public final class ContextCompactor {
         try {
             JSONObject cpMsg = new JSONObject();
             cpMsg.put("role", "user");
-            cpMsg.put("content", checkpoint.toString());
+            cpMsg.put("content", checkpointText);
             compacted.add(cpMsg);
         } catch (Exception ignored) { }
 
-        // 3. Keep recent turn messages (last 4 messages)
-        int keepRecentCount = Math.min(4, messages.size());
-        int startIndex = messages.size() - keepRecentCount;
+        // 3. Keep a protocol-complete suffix. A retained tool result always carries its matching
+        // assistant tool-call message; this avoids invalid provider history after compaction.
+        int startIndex = recentProtocolStart(messages);
         for (int i = startIndex; i < messages.size(); i++) {
             JSONObject m = messages.get(i);
             if (m != firstUserMsg) {
@@ -118,5 +138,53 @@ public final class ContextCompactor {
 
         int compactedChars = calculateCharCount(compacted);
         return new CompactionResult(compacted, originalChars, compactedChars, true);
+    }
+
+    private static void appendToolContracts(StringBuilder checkpoint, List<ToolInvocation> invocations) {
+        if (invocations == null || invocations.isEmpty()) return;
+        ArrayList<ToolInvocation> rows = new ArrayList<>(invocations);
+        Collections.sort(rows, new Comparator<ToolInvocation>() {
+            @Override public int compare(ToolInvocation a, ToolInvocation b) {
+                return Long.compare(b.executedAtMs(), a.executedAtMs());
+            }
+        });
+        checkpoint.append("CURRENT TOOL CONTRACTS (revalidate availability before reuse):\n");
+        int count = 0;
+        for (ToolInvocation invocation : rows) {
+            if (invocation == null) continue;
+            com.aissistant.app.data.run.ToolContract contract = invocation.contract();
+            checkpoint.append("  * ").append(bound(invocation.toolId(), 80)).append(" [")
+                    .append(invocation.effectClass()).append(", ").append(invocation.verificationState())
+                    .append("] input=").append(bound(contract.inputSchemaRef(), 80))
+                    .append(" output=").append(bound(contract.outputSchemaRef(), 80))
+                    .append(contract.evidenceRequired() ? " evidence-required" : "")
+                    .append(contract.remediation().isEmpty() ? "" : " remediation=" + bound(contract.remediation(), 180))
+                    .append("\n");
+            if (++count >= 4) break;
+        }
+    }
+
+    private static int recentProtocolStart(List<JSONObject> messages) {
+        int size = messages.size();
+        int fallback = Math.max(0, size - 4);
+        // If tail has tool results, retain assistant that declared them and all following tools.
+        for (int i = size - 1; i >= 0; i--) {
+            JSONObject candidate = messages.get(i);
+            if (candidate != null && "assistant".equals(candidate.optString("role"))
+                    && candidate.optJSONArray("tool_calls") != null) {
+                boolean hasFollowingTool = i + 1 < size
+                        && "tool".equals(messages.get(i + 1).optString("role"));
+                if (hasFollowingTool) return i;
+                break;
+            }
+        }
+        return fallback;
+    }
+
+    private static String bound(String value, int cap) {
+        if (value == null) return "";
+        if (value.length() <= cap) return value;
+        return value.substring(0, Math.max(0, cap - 48))
+                + "\n[... compacted; original remains in local event/evidence history ...]";
     }
 }

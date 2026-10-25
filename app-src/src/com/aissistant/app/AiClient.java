@@ -1,6 +1,7 @@
 package com.aissistant.app;
 
 import com.aissistant.app.data.ProviderCooldownStore;
+import com.aissistant.app.runtime.RuntimeDiagnostics;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -425,6 +426,7 @@ final class AiClient {
         boolean waitedForAccountLimit = false;
         long manualProbeCooldownDeadline = 0L;
         for (int attempt = 0; attempt <= maxRetries; attempt++) {
+            if (attempt > 0) RuntimeDiagnostics.count("provider.retry");
             long pendingWait = Math.max(0L, pendingUntil - System.currentTimeMillis());
             long cooldownDeadlineBeforeProbe = pendingUntil;
             boolean manualCooldownProbe = false;
@@ -463,11 +465,13 @@ final class AiClient {
                 requestInFlight = true;
                 armModelWaitWatchdog(++requestGeneration);
             }
+            long attemptStartedAt = System.currentTimeMillis();
             try {
                 last = completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking,
                         timeoutSec, maxTokens, cb, plainRequest, usePrefill);
             } finally {
                 synchronized (modelStateLock) { requestInFlight = false; }
+                RuntimeDiagnostics.duration("provider.attempt", System.currentTimeMillis() - attemptStartedAt);
             }
             last.retries = attempt;
             last.imagePartsStripped = imagePartsStripped;
@@ -909,6 +913,7 @@ final class AiClient {
             out.error = String.valueOf(t);
             return out;
         } finally {
+            RuntimeDiagnostics.count(out.ok ? "provider.success" : "provider.failure");
             if (active == conn) active = null;
             if (conn != null) conn.disconnect();
         }

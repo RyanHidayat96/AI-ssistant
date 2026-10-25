@@ -33,6 +33,7 @@ public final class RecoveryState {
     private final long streamEpoch;
     private final long lastAcknowledgedSequence;
     private final String checkpoint;
+    private final TargetOperationLease targetOperationLease;
 
     public RecoveryState(long providerWaitUntilMs, int backgroundJobPid, String backgroundJobPath,
                          boolean partialToolEffect, boolean isCancelled,
@@ -44,19 +45,9 @@ public final class RecoveryState {
     public RecoveryState(long providerWaitUntilMs, int backgroundJobPid, String backgroundJobPath,
                          boolean partialToolEffect, boolean isCancelled,
                          String resumePreconditions, String lastError, String controllerState) {
-        this.providerWaitUntilMs = providerWaitUntilMs;
-        this.backgroundJobPid = backgroundJobPid;
-        this.backgroundJobPath = UntrustedDataBoundary.redactSensitiveData(backgroundJobPath);
-        this.partialToolEffect = partialToolEffect;
-        this.isCancelled = isCancelled;
-        this.resumePreconditions = UntrustedDataBoundary.redactSensitiveData(resumePreconditions);
-        this.lastError = UntrustedDataBoundary.redactSensitiveData(lastError);
-        this.controllerState = UntrustedDataBoundary.redactSensitiveData(controllerState);
-        this.runState = RUN_STATE_RUNNING;
-        this.providerState = PROVIDER_READY;
-        this.streamEpoch = 0L;
-        this.lastAcknowledgedSequence = 0L;
-        this.checkpoint = "";
+        this(providerWaitUntilMs, backgroundJobPid, backgroundJobPath, partialToolEffect, isCancelled,
+                resumePreconditions, lastError, controllerState, RUN_STATE_RUNNING, PROVIDER_READY,
+                0L, 0L, "", TargetOperationLease.empty());
     }
 
     public RecoveryState(long providerWaitUntilMs, int backgroundJobPid, String backgroundJobPath,
@@ -64,6 +55,17 @@ public final class RecoveryState {
                          String resumePreconditions, String lastError, String controllerState,
                          String runState, String providerState, long streamEpoch,
                          long lastAcknowledgedSequence, String checkpoint) {
+        this(providerWaitUntilMs, backgroundJobPid, backgroundJobPath, partialToolEffect, isCancelled,
+                resumePreconditions, lastError, controllerState, runState, providerState, streamEpoch,
+                lastAcknowledgedSequence, checkpoint, TargetOperationLease.empty());
+    }
+
+    public RecoveryState(long providerWaitUntilMs, int backgroundJobPid, String backgroundJobPath,
+                         boolean partialToolEffect, boolean isCancelled,
+                         String resumePreconditions, String lastError, String controllerState,
+                         String runState, String providerState, long streamEpoch,
+                         long lastAcknowledgedSequence, String checkpoint,
+                         TargetOperationLease targetOperationLease) {
         this.providerWaitUntilMs = providerWaitUntilMs;
         this.backgroundJobPid = backgroundJobPid;
         this.backgroundJobPath = UntrustedDataBoundary.redactSensitiveData(backgroundJobPath);
@@ -77,6 +79,7 @@ public final class RecoveryState {
         this.streamEpoch = Math.max(0L, streamEpoch);
         this.lastAcknowledgedSequence = Math.max(0L, lastAcknowledgedSequence);
         this.checkpoint = UntrustedDataBoundary.redactSensitiveData(checkpoint);
+        this.targetOperationLease = targetOperationLease == null ? TargetOperationLease.empty() : targetOperationLease;
     }
 
     public static RecoveryState empty() {
@@ -96,6 +99,7 @@ public final class RecoveryState {
     public long streamEpoch() { return streamEpoch; }
     public long lastAcknowledgedSequence() { return lastAcknowledgedSequence; }
     public String checkpoint() { return checkpoint; }
+    public TargetOperationLease targetOperationLease() { return targetOperationLease; }
 
     public boolean hasPendingWait(long nowMs) {
         return providerWaitUntilMs > nowMs;
@@ -139,11 +143,25 @@ public final class RecoveryState {
                 nextEpoch, nextAcknowledgedSequence, nextCheckpoint);
     }
 
+    public RecoveryState withTargetOperationLease(TargetOperationLease lease) {
+        return copy(providerWaitUntilMs, backgroundJobPid, backgroundJobPath, partialToolEffect, isCancelled,
+                resumePreconditions, lastError, controllerState, runState, providerState,
+                streamEpoch, lastAcknowledgedSequence, checkpoint, lease);
+    }
+
     private RecoveryState copy(long wait, int pid, String path, boolean partial, boolean cancelled,
                                String preconditions, String error, String controller, String state,
                                String provider, long epoch, long acknowledged, String checkpoint) {
+        return copy(wait, pid, path, partial, cancelled, preconditions, error, controller, state,
+                provider, epoch, acknowledged, checkpoint, targetOperationLease);
+    }
+
+    private RecoveryState copy(long wait, int pid, String path, boolean partial, boolean cancelled,
+                               String preconditions, String error, String controller, String state,
+                               String provider, long epoch, long acknowledged, String checkpoint,
+                               TargetOperationLease lease) {
         return new RecoveryState(wait, pid, path, partial, cancelled, preconditions, error,
-                controller, state, provider, epoch, acknowledged, checkpoint);
+                controller, state, provider, epoch, acknowledged, checkpoint, lease);
     }
 
     public JSONObject toJson() {
@@ -162,6 +180,7 @@ public final class RecoveryState {
             json.put("stream_epoch", streamEpoch);
             json.put("last_acknowledged_sequence", lastAcknowledgedSequence);
             json.put("checkpoint", checkpoint);
+            json.put("target_operation_lease", targetOperationLease.toJson());
         } catch (JSONException ignored) { }
         return json;
     }
@@ -181,7 +200,8 @@ public final class RecoveryState {
                 json.optString("provider_state", PROVIDER_READY),
                 json.optLong("stream_epoch", 0L),
                 json.optLong("last_acknowledged_sequence", 0L),
-                json.optString("checkpoint", "")
+                json.optString("checkpoint", ""),
+                TargetOperationLease.fromJson(json.optJSONObject("target_operation_lease"))
         );
     }
 

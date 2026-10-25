@@ -243,6 +243,15 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 - Context budget test proves large history does not increase every provider request indefinitely.
 - Cleanup test proves shared tool registry and active task state survive selected cleanup.
 
+### Delivery record — 2026-10-25
+
+- Complete: reusable memory now has explicit tiers for device facts and user-approved learnings; tool/path capability memory remains separately owned by `ToolMemory`, while checkpoints, evidence, and transcript remain session/durable-run records.
+- Complete: reusable records carry stable ID, provenance, scope, confidence, freshness, expiry, and durable invalidation. Expired or invalidated records never re-enter model context; raw local rows remain auditable.
+- Complete: skill catalog stays paged and task routing keeps only a bounded catalog summary plus at most two selected guides. Full documents remain explicit `read_skill` retrieval.
+- Complete: context compaction now builds a bounded packet from active objective, plan, current tool contracts, fresh evidence handles, runtime checkpoint, and protocol-safe recent turns. Original transcript/events/evidence remain addressable and exportable.
+- Complete: Settings show managed storage size and split cleanup into old workspaces, current workspace, historical evidence/checkpoints, cache, attachments, staged exports, and shared tools. Historical cleanup preserves active session, reusable learnings, and tool registry.
+- Verified: `MemoryLifecycleAndStorageTest` proves record lifecycle, expiry/invalidation, context non-growth, contract/evidence packing, and selective cleanup preservation. Full reliability suite and signed Android build pass.
+
 ## Phase 9 — Android target operation and visual border lifecycle
 
 ### Work
@@ -261,6 +270,15 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 - Accessibility fixtures prove own overlay/border is absent from model-visible tree and cannot be action target.
 - Manual Android matrix covers root/non-root, WhatsApp-like action sequence, user home/app switch, target launch, short reasoning, long reasoning, stop, and recovery.
 
+### Delivery record — 2026-10-25
+
+- Complete: `AgentA11y` accepts only non-AI-ssistant `TYPE_APPLICATION` target windows and rejects self-owned node packages before action. Shell diagnostics continue through `AgentWindowFilter`, which removes self window blocks before model context.
+- Complete: border remains non-focusable, non-touchable, secure, and Accessibility-hidden. Bright state covers actual target action; short follow-up reasoning uses dim reservation; long or unrelated work hands back only after no target action remains.
+- Complete: `TargetOperationLease` persists target package, window, action, state, acquisition, and expiry inside `RecoveryState`. Recovery restores only passive dim ownership and never launches target, replays input, or brings AI-ssistant foreground.
+- Complete: observe, action, and scroll update lease only after non-failed target results; terminal runs release it durably.
+- Added: `docs/target-operation-manual-matrix.md` covers root/non-root, overlay exclusion, target action, home switch, stop, reconnect, and recovery.
+- Verified: `TargetOperationLeaseTest`, existing overlay/window/handoff regression checks, full reliability suite, and signed Android build pass.
+
 ## Phase 10 — provider resilience, observability, release, and migration completion
 
 ### Work
@@ -276,6 +294,15 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 - Reliability suite, migration/replay suite, UI rendering suite, and APK build all pass.
 - Telemetry/diagnostic snapshot shows no duplicate side effect, no lost active activity card, and bounded storage/context under long-run fixture.
 - Release notes state behavior changes, migration path, storage impact, and rollback flag.
+
+### Delivery record — 2026-10-25
+
+- Complete: `AiClient` remains one serial retry owner. It classifies failures, honors server retry hints, bounds jittered retry, persists provider rate-limit state, prevents partial-stream replay, and retains manual early-probe semantics.
+- Complete: `RuntimeDiagnostics` is a bounded in-memory local metric ledger. It records only approved metric names and numeric aggregates for provider/tool/phase/render latency, stream recovery, duplicate-action prevention, truncation, activity projection parity, and managed storage size. It never captures raw private content.
+- Complete: `ReleaseRollout` and `Store` provide a forward-only, idempotent migration marker plus independent per-device flags for ledger, progressive history, activity UI, queue, context, tool registry, target lease, export, and diagnostics. Current migration is marker-only and destructive migration remains prohibited.
+- Complete: target lease, activity-card shadow projection, diagnostics, progressive-history projection, and context packing are independently gated. Disabling them preserves durable source records and uses the compatible local path.
+- Added: `docs/runtime-diagnostics-and-rollout.md` and updated `docs/release-migration-and-provenance.md` define observability privacy, recovery, migration, release, and rollback contracts.
+- Verified: `ReleaseRolloutAndDiagnosticsTest`, provider recovery tests, full reliability suite, and signed Android build pass.
 
 ## Coverage checklist
 

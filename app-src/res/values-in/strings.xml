@@ -93,13 +93,16 @@
     <string name="settings_fingerprint_unready">Fingerprint belum siap. Daftarkan sidik jari di pengaturan perangkat terlebih dahulu.</string>
     <string name="settings_section_storage">PENYIMPANAN</string>
     <string name="settings_storage_help">Bersihkan data task tanpa menyentuh provider, API key, model, password, atau isi chat.</string>
+    <string name="settings_storage_usage">Storage lokal terkelola: %1$s. Pembersihan histori menjaga task aktif dan tools bersama.</string>
     <string name="settings_clean_storage">Bersihkan storage…</string>
     <string name="storage_cleanup_title">Bersihkan storage</string>
     <string name="storage_cleanup_message">Pilih data yang akan dihapus. Task berjalan harus dihentikan dulu.</string>
     <string name="storage_cleanup_old_workspaces">Workspace task lama</string>
     <string name="storage_cleanup_current_workspace">Workspace chat saat ini</string>
     <string name="storage_cleanup_memory">Checkpoint dan bukti tersimpan agent</string>
+    <string name="storage_cleanup_cache">Cache runtime lokal</string>
     <string name="storage_cleanup_attachments">Lampiran lokal</string>
+    <string name="storage_cleanup_exports">Export sesi tersimpan sementara</string>
     <string name="storage_cleanup_tools">Cache tools download bersama</string>
     <string name="storage_cleanup_none">Pilih minimal satu item</string>
     <string name="storage_cleanup_running">Hentikan task berjalan sebelum membersihkan storage</string>
