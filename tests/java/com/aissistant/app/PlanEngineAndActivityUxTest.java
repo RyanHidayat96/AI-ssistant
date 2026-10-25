@@ -30,6 +30,7 @@ public final class PlanEngineAndActivityUxTest {
         testTerminalRunZeroActiveSteps();
         testStepStatusTransitions();
         testStructuredToolPlanUpdate();
+        testActionContractPlanStep();
         testCoordinatorPersistsPlanEvidenceToolAndRecovery();
         testStepDescriptionWordBounding();
         testLiveProgressRendering();
@@ -138,6 +139,24 @@ public final class PlanEngineAndActivityUxTest {
         try { initial.applyToolUpdate(invalid, 1000L); }
         catch (IllegalArgumentException expected) { rejected = true; }
         check(rejected, "Tool plan rejects multiple active steps");
+    }
+
+    private static void testActionContractPlanStep() throws Exception {
+        JSONArray raw = new JSONArray().put(new JSONObject()
+                .put("id", "submit").put("text", "Submit verified target change")
+                .put("status", "in_progress").put("success_predicate", "Fresh target shows saved state")
+                .put("effect_class", "SYSTEM_MUTATION").put("fallback_boundary", "Stop after one failed verification"));
+        Plan active = Plan.empty().applyToolUpdate(raw, 1000L);
+        PlanStep step = active.activeStep();
+        check("Fresh target shows saved state".equals(step.successPredicate()),
+                "Plan stores success predicate");
+        check("SYSTEM_MUTATION".equals(step.effectClass()), "Plan stores effect class");
+        check(!active.hasVerifiedSuccess(), "Active predicate is not verified");
+        Plan complete = active.completeStep("submit", "ev_saved", 2000L);
+        check(complete.hasVerifiedSuccess(), "Completed predicate with evidence verifies success");
+        Plan restored = Plan.fromJson(complete.toJson());
+        check(restored.hasVerifiedSuccess() && "Stop after one failed verification".equals(
+                restored.steps().get(0).fallbackBoundary()), "Action contract survives JSON");
     }
 
     /** Coordinator persistence must receive all runtime facts created by a tool turn. */

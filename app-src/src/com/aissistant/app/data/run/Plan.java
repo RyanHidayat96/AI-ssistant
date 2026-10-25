@@ -109,10 +109,20 @@ public final class Plan {
             long started = previous == null ? 0L : previous.startedAtMs();
             long completed = previous == null ? 0L : previous.completedAtMs();
             String evidenceId = previous == null ? "" : previous.verificationEvidenceId();
+            String successPredicate = raw.optString("success_predicate",
+                    previous == null ? "" : previous.successPredicate()).trim();
+            String effectClass = raw.optString("effect_class",
+                    previous == null ? RunEvent.EFFECT_NONE : previous.effectClass()).trim();
+            String fallbackBoundary = raw.optString("fallback_boundary",
+                    previous == null ? "" : previous.fallbackBoundary()).trim();
+            if (successPredicate.length() > 240 || fallbackBoundary.length() > 240) {
+                throw new IllegalArgumentException("Plan step " + id + " has oversized action contract");
+            }
             if (PlanStep.STATUS_IN_PROGRESS.equals(status) && started <= 0L) started = nowMs;
             if ((PlanStep.STATUS_COMPLETED.equals(status) || PlanStep.STATUS_SKIPPED.equals(status))
                     && completed <= 0L) completed = nowMs;
-            next.add(new PlanStep(id, description, status, started, completed, evidenceId));
+            next.add(new PlanStep(id, description, status, started, completed, evidenceId,
+                    successPredicate, effectClass, fallbackBoundary));
         }
         return new Plan(version + 1, next, nowMs);
     }
@@ -145,6 +155,18 @@ public final class Plan {
             }
         }
         return true;
+    }
+
+    /** True only when every declared success predicate has a completed step and evidence. */
+    public boolean hasVerifiedSuccess() {
+        boolean declared = false;
+        for (PlanStep step : steps) {
+            if (step.successPredicate().isEmpty()) continue;
+            declared = true;
+            if (!PlanStep.STATUS_COMPLETED.equals(step.status())
+                    || step.verificationEvidenceId().isEmpty()) return false;
+        }
+        return declared;
     }
 
     /**

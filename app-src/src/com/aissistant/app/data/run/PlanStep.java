@@ -20,15 +20,29 @@ public final class PlanStep {
     private final long startedAtMs;
     private final long completedAtMs;
     private final String verificationEvidenceId;
+    private final String successPredicate;
+    private final String effectClass;
+    private final String fallbackBoundary;
 
     public PlanStep(String id, String description, String status, long startedAtMs,
                     long completedAtMs, String verificationEvidenceId) {
+        this(id, description, status, startedAtMs, completedAtMs, verificationEvidenceId,
+                "", RunEvent.EFFECT_NONE, "");
+    }
+
+    public PlanStep(String id, String description, String status, long startedAtMs,
+                    long completedAtMs, String verificationEvidenceId, String successPredicate,
+                    String effectClass, String fallbackBoundary) {
         this.id = id == null ? "" : id;
         this.description = description == null ? "" : description.trim();
         this.status = status == null ? STATUS_PENDING : status;
         this.startedAtMs = startedAtMs;
         this.completedAtMs = completedAtMs;
         this.verificationEvidenceId = verificationEvidenceId == null ? "" : verificationEvidenceId;
+        this.successPredicate = successPredicate == null ? "" : successPredicate.trim();
+        this.effectClass = effectClass == null || effectClass.trim().isEmpty()
+                ? RunEvent.EFFECT_NONE : effectClass.trim();
+        this.fallbackBoundary = fallbackBoundary == null ? "" : fallbackBoundary.trim();
     }
 
     public String id() { return id; }
@@ -37,13 +51,17 @@ public final class PlanStep {
     public long startedAtMs() { return startedAtMs; }
     public long completedAtMs() { return completedAtMs; }
     public String verificationEvidenceId() { return verificationEvidenceId; }
+    public String successPredicate() { return successPredicate; }
+    public String effectClass() { return effectClass; }
+    public String fallbackBoundary() { return fallbackBoundary; }
 
     public PlanStep withStatus(String newStatus, long timestampMs, String evidenceId) {
         long started = STATUS_IN_PROGRESS.equals(newStatus) && startedAtMs <= 0 ? timestampMs : startedAtMs;
         long completed = (STATUS_COMPLETED.equals(newStatus) || STATUS_BLOCKED.equals(newStatus)
                 || STATUS_SKIPPED.equals(newStatus)) ? timestampMs : completedAtMs;
         String ev = evidenceId != null && !evidenceId.isEmpty() ? evidenceId : this.verificationEvidenceId;
-        return new PlanStep(this.id, this.description, newStatus, started, completed, ev);
+        return new PlanStep(this.id, this.description, newStatus, started, completed, ev,
+                successPredicate, effectClass, fallbackBoundary);
     }
 
     public static boolean isStepDescriptionWordBounded(String description) {
@@ -73,6 +91,9 @@ public final class PlanStep {
             json.put("started_at_ms", startedAtMs);
             json.put("completed_at_ms", completedAtMs);
             json.put("verification_evidence_id", verificationEvidenceId);
+            json.put("success_predicate", successPredicate);
+            json.put("effect_class", effectClass);
+            json.put("fallback_boundary", fallbackBoundary);
         } catch (JSONException ignored) { }
         return json;
     }
@@ -85,7 +106,10 @@ public final class PlanStep {
                 json.optString("status", STATUS_PENDING),
                 json.optLong("started_at_ms", 0L),
                 json.optLong("completed_at_ms", 0L),
-                json.optString("verification_evidence_id", "")
+                json.optString("verification_evidence_id", ""),
+                json.optString("success_predicate", ""),
+                json.optString("effect_class", RunEvent.EFFECT_NONE),
+                json.optString("fallback_boundary", "")
         );
     }
 }
