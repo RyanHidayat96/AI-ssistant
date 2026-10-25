@@ -5,6 +5,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.List;
 
@@ -13,7 +14,7 @@ import java.util.List;
  */
 public final class RunRecord {
 
-    public static final int CURRENT_SCHEMA_VERSION = 1;
+    public static final int CURRENT_SCHEMA_VERSION = 2;
 
     private final int schemaVersion;
     private TaskRun run;
@@ -26,7 +27,7 @@ public final class RunRecord {
     public RunRecord(int schemaVersion, TaskRun run, Plan plan,
                      List<RunEvent> events, List<ToolInvocation> toolInvocations,
                      List<Evidence> evidenceList, RecoveryState recoveryState) {
-        this.schemaVersion = schemaVersion > 0 ? schemaVersion : CURRENT_SCHEMA_VERSION;
+        this.schemaVersion = Math.max(CURRENT_SCHEMA_VERSION, schemaVersion);
         this.run = run != null ? run : new TaskRun("", "", "", TaskRun.MODE_INFO, System.currentTimeMillis(), 0L, TaskRun.OUTCOME_FAILED);
         this.plan = plan != null ? plan : Plan.empty();
         this.events = events != null ? new ArrayList<>(events) : new ArrayList<>();
@@ -49,7 +50,9 @@ public final class RunRecord {
     public RecoveryState recoveryState() { return recoveryState; }
 
     public synchronized void setRun(TaskRun run) {
-        if (run != null) this.run = run;
+        if (run == null) return;
+        if (this.run != null && this.run.isTerminal() && !this.run.outcome().equals(run.outcome())) return;
+        this.run = run;
     }
 
     public synchronized void setPlan(Plan plan) {
@@ -60,8 +63,47 @@ public final class RunRecord {
         if (recoveryState != null) this.recoveryState = recoveryState;
     }
 
-    public synchronized void addEvent(RunEvent event) {
-        if (event != null) events.add(event);
+    /**
+     * Appends one immutable event exactly once. Terminal history is monotonic: a late stream
+     * update cannot add any new event after the first durable terminal event.
+     */
+    public synchronized boolean addEvent(RunEvent event) {
+        if (event == null || hasEventId(event.eventId()) || hasTerminalEvent()) return false;
+        events.add(event);
+        events.sort(Comparator.comparingLong(RunEvent::epoch)
+                .thenComparingLong(RunEvent::sequence)
+                .thenComparingLong(RunEvent::timestampMs)
+                .thenComparing(RunEvent::eventId));
+        return true;
+    }
+
+    public synchronized boolean hasEventId(String eventId) {
+        if (eventId == null || eventId.isEmpty()) return false;
+        for (RunEvent event : events) {
+            if (eventId.equals(event.eventId())) return true;
+        }
+        return false;
+    }
+
+    public synchronized boolean hasTerminalEvent() {
+        for (RunEvent event : events) {
+            if (event.isTerminal()) return true;
+        }
+        return false;
+    }
+
+    public synchronized long highestEpoch() {
+        long highest = 0L;
+        for (RunEvent event : events) highest = Math.max(highest, event.epoch());
+        return highest;
+    }
+
+    public synchronized long highestSequenceForEpoch(long epoch) {
+        long highest = 0L;
+        for (RunEvent event : events) {
+            if (event.epoch() == epoch) highest = Math.max(highest, event.sequence());
+        }
+        return highest;
     }
 
     public synchronized void addToolInvocation(ToolInvocation invocation) {

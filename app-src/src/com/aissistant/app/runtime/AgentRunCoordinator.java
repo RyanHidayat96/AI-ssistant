@@ -24,6 +24,9 @@ public final class AgentRunCoordinator {
     private DurableRunRepository repository;
     private RunRecord currentRecord;
     private long eventSequence = 1;
+    private long eventEpoch = 1;
+    private long terminalRevision;
+    private String currentTurnId = "turn_0";
 
     public synchronized void attachRepository(DurableRunRepository repo) {
         this.repository = repo;
@@ -51,6 +54,9 @@ public final class AgentRunCoordinator {
         steps = new TaskStepController();
         active = true;
         eventSequence = 1;
+        eventEpoch = 1;
+        terminalRevision = 0L;
+        currentTurnId = "turn_0";
         String safePrompt = UntrustedDataBoundary.redactSensitiveData(prompt);
         currentRecord = RunRecord.createNew(runId, sessionId, safePrompt, mode);
         recordEvent(RunEvent.TYPE_RUN_STARTED, "user", safePrompt, "");
@@ -63,7 +69,14 @@ public final class AgentRunCoordinator {
         activity.begin(bubbleCount);
         steps = restoreSteps(record.recoveryState());
         active = !record.run().isTerminal();
-        eventSequence = record.events().size() + 1;
+        eventEpoch = Math.max(1L, record.highestEpoch());
+        eventSequence = record.highestSequenceForEpoch(eventEpoch) + 1L;
+        terminalRevision = 0L;
+        currentTurnId = "turn_0";
+        for (RunEvent event : record.events()) {
+            terminalRevision = Math.max(terminalRevision, event.terminalRevision());
+            if (!event.turnId().isEmpty()) currentTurnId = event.turnId();
+        }
     }
 
     /** Reuses one logical task across a short in-run user steering continuation. */
@@ -73,6 +86,7 @@ public final class AgentRunCoordinator {
 
     /** Begins one model turn without exposing mutable lifecycle internals to UI code. */
     public synchronized TaskStepController beginTurn(int turn) {
+        currentTurnId = "turn_" + Math.max(0, turn);
         steps.beginTurn(turn);
         persistStepState();
         return steps;
@@ -122,11 +136,25 @@ public final class AgentRunCoordinator {
             String safeHandle = UntrustedDataBoundary.redactSensitiveData(evidenceHandle);
             boolean redacted = !same(source, safeSource) || !same(payload, safePayload)
                     || !same(evidenceHandle, safeHandle);
-            RunEvent event = new RunEvent(eventSequence++, System.currentTimeMillis(), type, safeSource,
-                    safePayload, safeHandle, redacted ? RunEvent.REDACTION_REDACTED : RunEvent.REDACTION_CLEAN);
-            currentRecord.addEvent(event);
-            persistCurrent();
+            long sequence = eventSequence++;
+            long nextTerminalRevision = isTerminalType(type) ? terminalRevision + 1L : terminalRevision;
+            RunEvent event = new RunEvent(
+                    RunEvent.canonicalEventId(currentRecord.run().runId(), eventEpoch, sequence),
+                    currentRecord.run().runId(), currentTurnId, eventEpoch, sequence,
+                    System.currentTimeMillis(), type, 2, RunEvent.VISIBILITY_VISIBLE,
+                    RunEvent.EFFECT_NONE, "", "", "", nextTerminalRevision,
+                    safeSource, safePayload, safeHandle,
+                    redacted ? RunEvent.REDACTION_REDACTED : RunEvent.REDACTION_CLEAN);
+            if (currentRecord.addEvent(event)) {
+                terminalRevision = nextTerminalRevision;
+                persistCurrent();
+            }
         }
+    }
+
+    private static boolean isTerminalType(String type) {
+        return RunEvent.TYPE_RUN_STOPPED.equals(type) || RunEvent.TYPE_RUN_COMPLETED.equals(type)
+                || RunEvent.TYPE_RUN_FAILED.equals(type);
     }
 
     public synchronized void recordToolInvocation(ToolInvocation invocation) {
@@ -227,5 +255,8 @@ public final class AgentRunCoordinator {
         active = false;
         currentRecord = null;
         eventSequence = 1;
+        eventEpoch = 1;
+        terminalRevision = 0L;
+        currentTurnId = "turn_0";
     }
 }

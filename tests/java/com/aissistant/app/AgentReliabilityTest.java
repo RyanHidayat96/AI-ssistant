@@ -85,6 +85,7 @@ public final class AgentReliabilityTest {
         ContextCompactionAndBoundaryTest.run();
         InspectionAndReviewWorkflowsTest.run();
         PlanEngineAndActivityUxTest.run();
+        RunEventLedgerTest.run();
         CapabilityAdaptersTest.run();
         ReaRegistryAndModelTest.run();
         ReaLedgerTest.run();
