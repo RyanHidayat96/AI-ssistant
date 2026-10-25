@@ -64,6 +64,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\PlanStep.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\Plan.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\RunEvent.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\run\ToolContract.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\ToolInvocation.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\Evidence.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\run\RecoveryState.java"),

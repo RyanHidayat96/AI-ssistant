@@ -5686,6 +5686,7 @@ public class MainActivity extends Activity {
                         JSONObject toolArgs = null;
                         String idempKey = "";
                         boolean skippedIdempotent = false;
+                        ToolContract toolContract = null;
                         if (i >= plannedCalls.size()) {
                             result = "[deferred: tool batch budget of " + taskSteps.maxToolBatch() + " calls reached for this turn.]";
                         } else if (aborted || stop || loopBroken || reportOnly) {
@@ -5707,6 +5708,7 @@ public class MainActivity extends Activity {
                                 toolArgs = args;
                                 cmd = "run_shell".equals(toolName) ? args.optString("command", "") : toolName + " " + args;
                                 lifecycleAction = lifecycleAction(toolName, args, cmd);
+                                toolContract = AgentTools.contractFor(toolName, lifecycleAction);
                                 idempKey = toolIdempotencyKey(toolName, cmd, args);
                                 String duplicateOutcome = outcomeEffects.blockDuplicate(toolName, args);
                                 if (!duplicateOutcome.isEmpty()) {
@@ -5729,7 +5731,7 @@ public class MainActivity extends Activity {
                                             runCoordinator.recordToolAttempt(new ToolInvocation(callId, toolName, effectClass,
                                                     idempKey,
                                                     UntrustedDataBoundary.redactSensitiveData(cmd), "",
-                                                    ToolInvocation.STATE_UNVERIFIED, toolStartedAtMs, 0L));
+                                                    ToolInvocation.STATE_UNVERIFIED, toolStartedAtMs, 0L, toolContract));
                                             result = dispatchTool(toolName, args);
                                         } else {
                                             result = durabilityStop;
@@ -5758,6 +5760,7 @@ public class MainActivity extends Activity {
                             aborted = true;
                         }
                         String effectClass = AgentTools.effectClass(toolName, lifecycleAction);
+                        if (toolContract == null) toolContract = AgentTools.contractFor(toolName, lifecycleAction);
                         String verState = TaskRunPolicy.failed(result) ? ToolInvocation.STATE_FAILED
                                 : TaskRunPolicy.wasNotExecuted(result) ? ToolInvocation.STATE_UNVERIFIED
                                 : ToolInvocation.STATE_VERIFIED;
@@ -5765,7 +5768,7 @@ public class MainActivity extends Activity {
                             runCoordinator.recordToolInvocation(new ToolInvocation(callId, toolName, effectClass,
                                     idempKey,
                                     UntrustedDataBoundary.redactSensitiveData(cmd), result, verState,
-                                    toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs)));
+                                    toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs), toolContract));
                         }
                         try {
                             JSONObject tm = new JSONObject();
@@ -7080,6 +7083,7 @@ public class MainActivity extends Activity {
                 + "for F in " + cache + "/bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
                 + "for F in " + cache + "/*.jar " + cache + "/lib/*.jar " + cache + "/shared/*/*/*.jar " + cache + "/shared/*/*/*/lib/*.jar; do [ -f \"$F\" ] && echo \"java-archive ${F##*/}=$F (invoke through java wrapper)\"; done; "
                 + "if [ -f " + cache + "/tool-index.tsv ]; then head -c 4000 " + cache + "/tool-index.tsv; fi; "
+                + "if [ -f " + cache + "/tool-sources.tsv ]; then head -c 4000 " + cache + "/tool-sources.tsv; fi; "
                 + "if [ -f " + cache + "/agent-tools.md ]; then head -c 4000 " + cache + "/agent-tools.md; fi";
         String out = RootShell.run(cmd, 30);
         if (out != null && out.length() > 8) {

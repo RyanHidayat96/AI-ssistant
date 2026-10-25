@@ -28,10 +28,19 @@ public final class ToolInvocation {
     private final String verificationState;
     private final long executedAtMs;
     private final long durationMs;
+    private final ToolContract contract;
 
     public ToolInvocation(String invocationId, String toolId, String effectClass,
                           String idempotencyKey, String inputsSummary, String resultSummary,
                           String verificationState, long executedAtMs, long durationMs) {
+        this(invocationId, toolId, effectClass, idempotencyKey, inputsSummary, resultSummary,
+                verificationState, executedAtMs, durationMs, ToolContract.legacy(effectClass));
+    }
+
+    public ToolInvocation(String invocationId, String toolId, String effectClass,
+                          String idempotencyKey, String inputsSummary, String resultSummary,
+                          String verificationState, long executedAtMs, long durationMs,
+                          ToolContract contract) {
         this.invocationId = invocationId == null ? "" : invocationId;
         this.toolId = toolId == null ? "" : toolId;
         this.effectClass = effectClass == null ? EFFECT_READ_ONLY : effectClass;
@@ -41,6 +50,7 @@ public final class ToolInvocation {
         this.verificationState = verificationState == null ? STATE_UNVERIFIED : verificationState;
         this.executedAtMs = executedAtMs > 0 ? executedAtMs : System.currentTimeMillis();
         this.durationMs = Math.max(0, durationMs);
+        this.contract = contract != null ? contract : ToolContract.legacy(this.effectClass);
     }
 
     public String invocationId() { return invocationId; }
@@ -52,6 +62,7 @@ public final class ToolInvocation {
     public String verificationState() { return verificationState; }
     public long executedAtMs() { return executedAtMs; }
     public long durationMs() { return durationMs; }
+    public ToolContract contract() { return contract; }
 
     public boolean isMutating() {
         return !EFFECT_READ_ONLY.equals(effectClass);
@@ -69,6 +80,7 @@ public final class ToolInvocation {
             json.put("verification_state", verificationState);
             json.put("executed_at_ms", executedAtMs);
             json.put("duration_ms", durationMs);
+            json.put("contract", contract.toJson());
         } catch (JSONException ignored) { }
         return json;
     }
@@ -84,7 +96,9 @@ public final class ToolInvocation {
                 json.optString("result_summary", ""),
                 json.optString("verification_state", STATE_UNVERIFIED),
                 json.optLong("executed_at_ms", 0L),
-                json.optLong("duration_ms", 0L)
+                json.optLong("duration_ms", 0L),
+                ToolContract.fromJson(json.optJSONObject("contract"),
+                        json.optString("effect_class", EFFECT_READ_ONLY))
         );
     }
 }

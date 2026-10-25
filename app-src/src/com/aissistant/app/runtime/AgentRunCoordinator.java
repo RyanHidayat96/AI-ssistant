@@ -221,7 +221,7 @@ public final class AgentRunCoordinator {
         return new ToolInvocation(invocation.invocationId(), invocation.toolId(), invocation.effectClass(),
                 invocation.idempotencyKey(), UntrustedDataBoundary.redactSensitiveData(invocation.inputsSummary()),
                 UntrustedDataBoundary.redactSensitiveData(invocation.resultSummary()), invocation.verificationState(),
-                invocation.executedAtMs(), invocation.durationMs());
+                invocation.executedAtMs(), invocation.durationMs(), invocation.contract());
     }
 
     private static boolean same(String original, String safe) {

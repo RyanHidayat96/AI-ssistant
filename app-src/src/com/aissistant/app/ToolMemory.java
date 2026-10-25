@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 
 /**
  * Device-scoped, bounded routes to tools observed by a local inventory probe.
- * Stores only name, executable route, source and time; never task/output/credentials.
+ * Stores routes plus verified shared-cache provenance; never task/output/credentials.
  */
 final class ToolMemory {
     private static final String DIRECTORY = "agent-memory";
@@ -40,6 +40,7 @@ final class ToolMemory {
             }
             String[] lines = probe.split("\\r?\\n");
             for (String line : lines) recordRegisteredRoute(routes, line, observedAt);
+            for (String line : lines) recordProvenance(routes, line, observedAt);
             while (routes.size() > MAX_ROUTES) routes.pollFirstEntry();
             write(filesDir, routes);
         } catch (Throwable ignored) { }
@@ -61,7 +62,9 @@ final class ToolMemory {
                         .append(route.path.toLowerCase(java.util.Locale.US).endsWith(".jar")
                                 ? " [JAR; invoke with agent_tool_exec " + route.name + "]"
                                 : "")
-                        .append(" [").append(route.source).append("]");
+                        .append(" [").append(route.source).append("]")
+                        .append(route.version.isEmpty() ? "" : " [v" + route.version + ", " + route.scope + "]")
+                        .append(route.sha256.isEmpty() ? "" : " [SHA-256 verified]");
             }
             return text.toString();
         } catch (Throwable ignored) {
@@ -79,17 +82,45 @@ final class ToolMemory {
         String[] fields = line.contains("\t") ? line.split("\\t", -1) : line.split("\\s*\\|\\s*", -1);
         if (fields.length < 5) return;
         String source = "shared " + fields[1].trim() + "/" + fields[2].trim();
-        put(routes, fields[0], fields[3], source, observedAt);
+        put(routes, fields[0], fields[3], source, observedAt, fields[1], fields[2], "", "");
+    }
+
+    /** Associates a source record only with a route already observed in this same probe. */
+    private static void recordProvenance(Map<String, Route> routes, String line, long observedAt) {
+        if (line == null) return;
+        String[] fields = line.split("\\t", -1);
+        if (fields.length < 5 || !fields[3].startsWith("https://") || !SHA256.matcher(fields[4].trim()).matches()) return;
+        String name = fields[0].trim().toLowerCase(java.util.Locale.US);
+        Route route = routes.get(name);
+        if (route == null || !fields[1].trim().equals(route.version) || !fields[2].trim().equals(route.abi)) return;
+        routes.put(name, new Route(route.name, route.path, route.source, observedAt, route.version, route.abi,
+                fields[3].trim(), fields[4].trim().toLowerCase(java.util.Locale.US), "SHARED"));
     }
 
     private static void put(Map<String, Route> routes, String rawName, String rawPath,
                             String rawSource, long observedAt) {
+        put(routes, rawName, rawPath, rawSource, observedAt, "", "", "", "");
+    }
+
+    private static void put(Map<String, Route> routes, String rawName, String rawPath,
+                            String rawSource, long observedAt, String version, String abi,
+                            String sourceUrl, String sha256) {
         String name = rawName == null ? "" : rawName.trim().toLowerCase(java.util.Locale.US);
         String path = rawPath == null ? "" : rawPath.trim();
         if (!name.matches("[a-z][a-z0-9_.+-]{0,63}") || !path.matches("/[^\\r\\n]{1,511}")) return;
         String source = rawSource == null ? "inventory probe" : rawSource.replaceAll("[\\r\\n\\t]", " ").trim();
         if (source.isEmpty() || source.length() > 120) source = "inventory probe";
-        routes.put(name, new Route(name, path, source, observedAt));
+        Route previous = routes.get(name);
+        String safeVersion = safePart(version);
+        String safeAbi = safePart(abi);
+        if (safeVersion.isEmpty() && previous != null) safeVersion = previous.version;
+        if (safeAbi.isEmpty() && previous != null) safeAbi = previous.abi;
+        String safeUrl = safeHttps(sourceUrl);
+        if (safeUrl.isEmpty() && previous != null) safeUrl = previous.sourceUrl;
+        String safeSha = SHA256.matcher(sha256 == null ? "" : sha256).matches()
+                ? sha256.toLowerCase(java.util.Locale.US) : previous == null ? "" : previous.sha256;
+        String scope = path.contains("/shared/") ? "SHARED" : "DEVICE_RUNTIME";
+        routes.put(name, new Route(name, path, source, observedAt, safeVersion, safeAbi, safeUrl, safeSha, scope));
     }
 
     private static TreeMap<String, Route> load(File filesDir) {
@@ -102,7 +133,9 @@ final class ToolMemory {
                 JSONObject row = rows.optJSONObject(i);
                 if (row == null) continue;
                 put(routes, row.optString("name", ""), row.optString("path", ""),
-                        row.optString("source", "inventory probe"), row.optLong("observedAt", 0L));
+                        row.optString("source", "inventory probe"), row.optLong("observedAt", 0L),
+                        row.optString("version", ""), row.optString("abi", ""),
+                        row.optString("sourceUrl", ""), row.optString("sha256", ""));
             }
         } catch (Throwable ignored) { }
         return routes;
@@ -115,7 +148,10 @@ final class ToolMemory {
         JSONArray rows = new JSONArray();
         for (Route route : routes.values()) {
             rows.put(new JSONObject().put("name", route.name).put("path", route.path)
-                    .put("source", route.source).put("observedAt", route.observedAt));
+                    .put("source", route.source).put("observedAt", route.observedAt)
+                    .put("version", route.version).put("abi", route.abi)
+                    .put("sourceUrl", route.sourceUrl).put("sha256", route.sha256)
+                    .put("scope", route.scope));
         }
         File temporary = new File(destination.getParentFile(), destination.getName() + ".tmp");
         try (FileOutputStream stream = new FileOutputStream(temporary)) {
@@ -139,12 +175,35 @@ final class ToolMemory {
         final String path;
         final String source;
         final long observedAt;
+        final String version;
+        final String abi;
+        final String sourceUrl;
+        final String sha256;
+        final String scope;
 
-        Route(String name, String path, String source, long observedAt) {
+        Route(String name, String path, String source, long observedAt, String version, String abi,
+              String sourceUrl, String sha256, String scope) {
             this.name = name;
             this.path = path;
             this.source = source;
             this.observedAt = observedAt;
+            this.version = version == null ? "" : version;
+            this.abi = abi == null ? "" : abi;
+            this.sourceUrl = sourceUrl == null ? "" : sourceUrl;
+            this.sha256 = sha256 == null ? "" : sha256;
+            this.scope = scope == null ? "DEVICE_RUNTIME" : scope;
         }
     }
+
+    private static String safePart(String value) {
+        String v = value == null ? "" : value.trim();
+        return v.matches("[A-Za-z0-9._+-]{1,80}") ? v : "";
+    }
+
+    private static String safeHttps(String value) {
+        String v = value == null ? "" : value.trim();
+        return v.startsWith("https://") && v.length() <= 1024 && !v.contains("@") ? v : "";
+    }
+
+    private static final Pattern SHA256 = Pattern.compile("(?i)[a-f0-9]{64}");
 }

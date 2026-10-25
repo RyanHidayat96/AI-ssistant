@@ -1,6 +1,7 @@
 package com.aissistant.app;
 
 import com.aissistant.app.data.run.ToolInvocation;
+import com.aissistant.app.data.run.ToolContract;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.execution.ToolSourceRegistry;
 import com.aissistant.app.runtime.CommandText;
@@ -31,6 +32,7 @@ public final class ToolContractAndSandboxTest {
 
     public static void run() throws Exception {
         testSchemaValidation();
+        testDurableToolContractSnapshot();
         testSandboxBoundaryChecks();
         testBackgroundJobLifecycle();
         testOutputTruncation();
@@ -117,6 +119,31 @@ public final class ToolContractAndSandboxTest {
         } catch (IllegalArgumentException expected) {
             check(expected.getMessage().contains("Invalid array argument"), "Catches invalid array argument");
         }
+    }
+
+    /** Contract metadata must be explicit and survive a run-record JSON round trip. */
+    private static void testDurableToolContractSnapshot() {
+        ToolContract shell = AgentTools.contractFor("run_shell", "pm install /data/local/tmp/app.apk");
+        check(ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(shell.effectClass()),
+                "Shell mutation contract declares system effect");
+        check(ToolContract.IDEMPOTENCY_KEY_REQUIRED.equals(shell.idempotencyBehavior()),
+                "Effectful contract requires idempotency key");
+        check("root-shell".equals(shell.source()) && shell.timeoutMs() == 45_000L,
+                "Shell contract records source and bounded timeout");
+        check(shell.evidenceRequired() && shell.outputCapChars() == 32_000,
+                "Shell contract requires bounded durable evidence");
+
+        ToolContract a11y = AgentTools.contractFor("act_app", "click");
+        check("android-accessibility".equals(a11y.source()) && a11y.timeoutMs() == 15_000L,
+                "Accessibility contract retains adapter source and timeout");
+
+        ToolInvocation original = new ToolInvocation("contract-call", "run_shell", shell.effectClass(),
+                "idemp-contract", "pm install", "Success", ToolInvocation.STATE_VERIFIED,
+                1000L, 20L, shell);
+        ToolInvocation restored = ToolInvocation.fromJson(original.toJson());
+        check("root-shell".equals(restored.contract().source())
+                        && restored.contract().evidenceRequired(),
+                "Invocation retains contract snapshot after JSON round trip");
     }
 
     /** 2. Sandbox boundary checks */

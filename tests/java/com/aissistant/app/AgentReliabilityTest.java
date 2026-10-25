@@ -413,9 +413,14 @@ public final class AgentReliabilityTest {
                         && knownTools.contains("jadx: /data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx"),
                 "structured tool routes survive a session boundary");
         ToolMemory.recordProbe(root.toFile(),
-                "jadx\t1.5.1\tarm64\t/data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx-all.jar\tshared");
-        check(ToolMemory.summary(root.toFile()).contains("JAR; invoke with agent_tool_exec jadx"),
+                "jadx\t1.5.1\tarm64\t/data/adb/ai-ssistant/tools/shared/jadx/1.5.1/arm64/jadx-all.jar\tshared\n"
+                        + "jadx\t1.5.1\tarm64\thttps://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip\t"
+                        + "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+        String provenanceTools = ToolMemory.summary(root.toFile());
+        check(provenanceTools.contains("JAR; invoke with agent_tool_exec jadx"),
                 "JAR tool memory records its launcher contract");
+        check(provenanceTools.contains("v1.5.1, SHARED") && provenanceTools.contains("SHA-256 verified"),
+                "shared downloaded tool retains version, scope, and verified provenance");
         ToolMemory.recordProbe(root.toFile(), "java=/data/data/com.termux/files/usr/lib/jvm/default/bin/java");
         check(ToolMemory.summary(root.toFile()).contains("java: /data/data/com.termux/files/usr/lib/jvm/default/bin/java"),
                 "fresh probe replaces an older route for same tool");
