@@ -31,6 +31,10 @@ public final class AgentRunCoordinator {
     private RunStreamCursor streamCursor = new RunStreamCursor(1L, 0L);
     private String lifecycleState = RecoveryState.RUN_STATE_RUNNING;
     private String checkpoint = "";
+    private boolean ledgerEnabled = true;
+    private boolean queueEnabled = true;
+    /** Compatibility-only pending controls. Never persisted; old queue behavior had no recovery. */
+    private final java.util.LinkedHashMap<String, ComposerIntent> directIntents = new java.util.LinkedHashMap<>();
 
     public synchronized void attachRepository(DurableRunRepository repo) {
         this.repository = repo;
@@ -38,6 +42,15 @@ public final class AgentRunCoordinator {
 
     public synchronized DurableRunRepository repository() {
         return repository;
+    }
+
+    /** Rollback stops writing v2 events without deleting retained durable records. */
+    public synchronized void setLedgerEnabled(boolean enabled) { ledgerEnabled = enabled; }
+
+    /** Rollback uses immediate in-memory control delivery; v2 queue remains untouched on disk. */
+    public synchronized void setQueueEnabled(boolean enabled) {
+        queueEnabled = enabled;
+        if (enabled) directIntents.clear();
     }
 
     public synchronized RunRecord currentRecord() {
@@ -156,19 +169,28 @@ public final class AgentRunCoordinator {
     }
 
     public synchronized void recordEvent(String type, String source, String payload, String evidenceHandle) {
-        if (currentRecord != null) {
+        recordEvent(type, source, payload, evidenceHandle, RunEvent.EFFECT_NONE, "", "");
+    }
+
+    private synchronized void recordEvent(String type, String source, String payload, String evidenceHandle,
+                                          String effectClass, String correlationId, String idempotencyKey) {
+        if (ledgerEnabled && currentRecord != null) {
             String safeSource = UntrustedDataBoundary.redactSensitiveData(source);
             String safePayload = UntrustedDataBoundary.redactSensitiveData(payload);
             String safeHandle = UntrustedDataBoundary.redactSensitiveData(evidenceHandle);
             boolean redacted = !same(source, safeSource) || !same(payload, safePayload)
                     || !same(evidenceHandle, safeHandle);
             long sequence = eventSequence++;
+            String eventId = RunEvent.canonicalEventId(currentRecord.run().runId(), eventEpoch, sequence);
             long nextTerminalRevision = isTerminalType(type) ? terminalRevision + 1L : terminalRevision;
             RunEvent event = new RunEvent(
-                    RunEvent.canonicalEventId(currentRecord.run().runId(), eventEpoch, sequence),
+                    eventId,
                     currentRecord.run().runId(), currentTurnId, eventEpoch, sequence,
-                    System.currentTimeMillis(), type, 2, RunEvent.VISIBILITY_VISIBLE,
-                    RunEvent.EFFECT_NONE, "", "", "", nextTerminalRevision,
+                    System.currentTimeMillis(), type, 3, RunEvent.VISIBILITY_VISIBLE,
+                    effectClass, correlationId.isEmpty() ? currentTurnId : correlationId,
+                    previousEventId(), idempotencyKey, RunEvent.PROFILE_SCOPE_DEVICE_DEFAULT,
+                    safeHandle.isEmpty() ? "inline:" + eventId : "evidence:" + safeHandle,
+                    nextTerminalRevision,
                     safeSource, safePayload, safeHandle,
                     redacted ? RunEvent.REDACTION_REDACTED : RunEvent.REDACTION_CLEAN);
             if (currentRecord.addEvent(event)) {
@@ -190,7 +212,8 @@ public final class AgentRunCoordinator {
         if (currentRecord != null && invocation != null) {
             ToolInvocation safe = redactedInvocation(invocation);
             currentRecord.upsertToolInvocation(safe);
-            recordEvent(RunEvent.TYPE_TOOL_RESULT, "tool", safe.toolId() + ": " + safe.resultSummary(), "");
+            recordEvent(RunEvent.TYPE_TOOL_RESULT, "tool", safe.toolId() + ": " + safe.resultSummary(), "",
+                    safe.effectClass(), safe.invocationId(), safe.idempotencyKey());
         }
     }
 
@@ -199,7 +222,8 @@ public final class AgentRunCoordinator {
         if (currentRecord != null && invocation != null) {
             ToolInvocation safe = redactedInvocation(invocation);
             currentRecord.upsertToolInvocation(safe);
-            recordEvent(RunEvent.TYPE_TOOL_ATTEMPT, "tool", safe.toolId() + ": " + safe.inputsSummary(), "");
+            recordEvent(RunEvent.TYPE_TOOL_ATTEMPT, "tool", safe.toolId() + ": " + safe.inputsSummary(), "",
+                    safe.effectClass(), safe.invocationId(), safe.idempotencyKey());
         }
     }
 
@@ -209,6 +233,11 @@ public final class AgentRunCoordinator {
 
     /** View submits control intent; coordinator owns durable dispatch state. */
     public synchronized boolean enqueueComposerIntent(JSONObject session, ComposerIntent intent) {
+        if (!queueEnabled) {
+            if (intent == null || directIntents.containsKey(intent.intentId())) return false;
+            directIntents.put(intent.intentId(), intent);
+            return true;
+        }
         boolean accepted = ComposerIntentQueue.enqueue(session, intent);
         if (accepted) recordEvent(RunEvent.TYPE_INTENT_ENQUEUED, "user",
                 intent.type() + " " + intent.clientMessageId(), "");
@@ -216,6 +245,7 @@ public final class AgentRunCoordinator {
     }
 
     public synchronized ComposerIntent dispatchComposerIntent(JSONObject session, String intentId) {
+        if (!queueEnabled) return directIntents.get(intentId);
         ComposerIntent intent = ComposerIntentQueue.dispatch(session, intentId);
         if (intent != null) recordEvent(RunEvent.TYPE_INTENT_DISPATCHED, "runtime",
                 intent.type() + " " + intent.clientMessageId(), "");
@@ -223,6 +253,10 @@ public final class AgentRunCoordinator {
     }
 
     public synchronized ComposerIntent dispatchNextComposerIntent(JSONObject session) {
+        if (!queueEnabled) {
+            for (ComposerIntent intent : directIntents.values()) return intent;
+            return null;
+        }
         ComposerIntent intent = ComposerIntentQueue.dispatchNext(session);
         if (intent != null) recordEvent(RunEvent.TYPE_INTENT_DISPATCHED, "runtime",
                 intent.type() + " " + intent.clientMessageId(), "");
@@ -230,26 +264,35 @@ public final class AgentRunCoordinator {
     }
 
     public synchronized boolean acknowledgeComposerIntent(JSONObject session, String intentId) {
+        if (!queueEnabled) return directIntents.containsKey(intentId);
         boolean changed = ComposerIntentQueue.acknowledge(session, intentId);
         if (changed) recordEvent(RunEvent.TYPE_INTENT_ACKNOWLEDGED, "runtime", intentId, "");
         return changed;
     }
 
     public synchronized boolean completeComposerIntent(JSONObject session, String intentId) {
+        if (!queueEnabled) return directIntents.remove(intentId) != null;
         return ComposerIntentQueue.complete(session, intentId);
     }
 
     public synchronized boolean cancelComposerIntent(JSONObject session, String intentId) {
+        if (!queueEnabled) return directIntents.remove(intentId) != null;
         boolean changed = ComposerIntentQueue.cancel(session, intentId);
         if (changed) recordEvent(RunEvent.TYPE_INTENT_CANCELLED, "user", intentId, "");
         return changed;
     }
 
     public synchronized int recoverComposerIntents(JSONObject session) {
+        if (!queueEnabled) return 0;
         return ComposerIntentQueue.recoverInFlight(session);
     }
 
     public synchronized int cancelQueuedComposerIntents(JSONObject session) {
+        if (!queueEnabled) {
+            int count = directIntents.size();
+            directIntents.clear();
+            return count;
+        }
         return ComposerIntentQueue.cancelPending(session);
     }
 
@@ -295,6 +338,8 @@ public final class AgentRunCoordinator {
         if (currentRecord == null) return;
         RecoveryState next = currentRecord.recoveryState().withTargetOperationLease(lease);
         currentRecord.setRecoveryState(withControllerState(next));
+        recordEvent(RunEvent.TYPE_TARGET_LEASE, "runtime",
+                lease == null ? "Target lease cleared" : lease.state() + " " + lease.packageName(), "");
         persistCurrent();
     }
 
@@ -371,7 +416,9 @@ public final class AgentRunCoordinator {
             currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()
                     .withTargetOperationLease(currentRecord.recoveryState().targetOperationLease()
                             .release(System.currentTimeMillis()))));
-            recordEvent(TaskRun.OUTCOME_STOPPED.equals(outcome) ? RunEvent.TYPE_RUN_STOPPED : RunEvent.TYPE_RUN_COMPLETED,
+            recordEvent(TaskRun.OUTCOME_STOPPED.equals(outcome) ? RunEvent.TYPE_RUN_STOPPED
+                            : TaskRun.OUTCOME_FAILED.equals(outcome) ? RunEvent.TYPE_RUN_FAILED
+                            : RunEvent.TYPE_RUN_COMPLETED,
                     "runtime", "Run finished with outcome: " + outcome, "");
         }
         return activity.finish(bubbles);
@@ -390,5 +437,12 @@ public final class AgentRunCoordinator {
         streamCursor = new RunStreamCursor(1L, 0L);
         lifecycleState = RecoveryState.RUN_STATE_RUNNING;
         checkpoint = "";
+        directIntents.clear();
+    }
+
+    private String previousEventId() {
+        if (currentRecord == null || currentRecord.events().isEmpty()) return "";
+        java.util.List<RunEvent> events = currentRecord.events();
+        return events.get(events.size() - 1).eventId();
     }
 }

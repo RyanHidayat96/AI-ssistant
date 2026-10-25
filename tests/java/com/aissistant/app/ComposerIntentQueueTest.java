@@ -47,6 +47,22 @@ public final class ComposerIntentQueueTest {
         check(coordinator.currentRecord().events().size() >= 5, "durable run records control lifecycle events");
         check(SessionMetadata.ensure(session).optJSONArray("composer_intents") != null,
                 "queue persists in session metadata, outside transcript");
+
+        JSONObject compatibilitySession = new JSONObject().put("id", "session-legacy-queue")
+                .put("bubbles", new JSONArray());
+        AgentRunCoordinator compatibility = new AgentRunCoordinator();
+        compatibility.setQueueEnabled(false);
+        compatibility.setLedgerEnabled(false);
+        compatibility.begin("run-legacy-queue", "session-legacy-queue", "Repair target", "REPAIR", 0);
+        ComposerIntent direct = new ComposerIntent("intent-direct", "message-direct", ComposerIntent.TYPE_SEND,
+                "Direct legacy send", snapshot, 103L, ComposerIntent.STATE_QUEUED);
+        check(compatibility.enqueueComposerIntent(compatibilitySession, direct)
+                        && compatibility.dispatchComposerIntent(compatibilitySession, direct.intentId()) != null
+                        && compatibility.completeComposerIntent(compatibilitySession, direct.intentId()),
+                "queue rollback uses in-memory immediate delivery without durable queue mutation");
+        check(!SessionMetadata.ensure(compatibilitySession).has("composer_intents")
+                        && compatibility.currentRecord().events().isEmpty(),
+                "queue and ledger rollback preserve old compatibility behavior");
         System.out.println("ComposerIntentQueueTest: PASS");
     }
 

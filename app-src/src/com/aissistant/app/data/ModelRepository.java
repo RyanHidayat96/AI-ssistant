@@ -13,15 +13,18 @@ import java.util.Set;
 public final class ModelRepository {
 
     private final ModelStore store;
+    private final ProviderSecretStore secretStore;
 
     public ModelRepository(ModelStore store) {
         this.store = store;
+        this.secretStore = store instanceof ProviderSecretStore ? (ProviderSecretStore) store : null;
     }
 
     public JSONArray providers() {
         try {
             String raw = store.providersJson();
-            return raw == null || raw.isEmpty() ? new JSONArray() : new JSONArray(raw);
+            JSONArray rows = raw == null || raw.isEmpty() ? new JSONArray() : new JSONArray(raw);
+            return loadProviders(rows);
         } catch (Throwable ignored) {
             return new JSONArray();
         }
@@ -37,7 +40,7 @@ public final class ModelRepository {
     }
 
     public void saveProviders(JSONArray providers) {
-        store.saveProviders(providers == null ? "[]" : providers.toString());
+        store.saveProviders(storeProviders(providers));
     }
 
     public void saveModels(JSONArray models) {
@@ -162,5 +165,81 @@ public final class ModelRepository {
             store.setActiveModelId(modelId);
             store.clearLegacyEndpoint();
         } catch (Throwable ignored) { }
+    }
+
+    /** Moves old plaintext provider keys into the opaque credential store on first read. */
+    private JSONArray loadProviders(JSONArray rows) throws Exception {
+        if (secretStore == null) return rows;
+        boolean changed = false;
+        JSONArray visible = new JSONArray();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject raw = rows.optJSONObject(i);
+            if (raw == null) continue;
+            JSONObject copy = new JSONObject(raw.toString());
+            String providerId = copy.optString("id", "").trim();
+            String plaintext = copy.optString("apiKey", "").trim();
+            String reference = copy.optString("apiKeyRef", "").trim();
+            boolean rowChanged = false;
+            if (!plaintext.isEmpty() && !providerId.isEmpty()) {
+                String migrated = secretStore.putProviderSecret(providerId, plaintext);
+                if (!migrated.isEmpty()) {
+                    copy.put("apiKeyRef", migrated);
+                    copy.remove("apiKey");
+                    reference = migrated;
+                    changed = true;
+                    rowChanged = true;
+                }
+            }
+            if (!reference.isEmpty()) copy.put("apiKey", secretStore.readProviderSecret(reference));
+            visible.put(copy);
+            // Do not discard a legacy plaintext row if Keystore write failed. The next read
+            // can retry migration; losing a user's provider configuration is worse than a
+            // temporary compatibility fallback.
+            if (rowChanged) {
+                JSONObject persisted = new JSONObject(copy.toString());
+                persisted.remove("apiKey");
+                rows.put(i, persisted);
+            }
+        }
+        if (changed) store.saveProviders(rows.toString());
+        return visible;
+    }
+
+    /** Persists provider metadata without credential values. Empty explicit input removes old secret. */
+    private String storeProviders(JSONArray input) {
+        if (input == null) return "[]";
+        if (secretStore == null) return input.toString();
+        JSONArray stored = new JSONArray();
+        for (int i = 0; i < input.length(); i++) {
+            JSONObject supplied = input.optJSONObject(i);
+            if (supplied == null) continue;
+            try {
+                JSONObject copy = new JSONObject(supplied.toString());
+                String providerId = copy.optString("id", "").trim();
+                String oldReference = copy.optString("apiKeyRef", "").trim();
+                if (copy.has("apiKey")) {
+                    String value = copy.optString("apiKey", "").trim();
+                    copy.remove("apiKey");
+                    if (value.isEmpty()) {
+                        if (!oldReference.isEmpty()) secretStore.deleteProviderSecret(oldReference);
+                        copy.remove("apiKeyRef");
+                    } else if (!providerId.isEmpty()) {
+                        String reference = secretStore.putProviderSecret(providerId, value);
+                        if (!reference.isEmpty()) {
+                            copy.put("apiKeyRef", reference);
+                            if (!oldReference.isEmpty() && !oldReference.equals(reference)) {
+                                secretStore.deleteProviderSecret(oldReference);
+                            }
+                        } else if (!oldReference.isEmpty()) {
+                            // Existing secret stays usable if its replacement could not be
+                            // committed. New secret is not persisted in plaintext.
+                            copy.put("apiKeyRef", oldReference);
+                        }
+                    }
+                }
+                stored.put(copy);
+            } catch (Throwable ignored) { }
+        }
+        return stored.toString();
     }
 }

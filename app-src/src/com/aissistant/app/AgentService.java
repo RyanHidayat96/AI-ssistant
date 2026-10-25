@@ -42,7 +42,10 @@ public class AgentService extends Service {
             if (!MainActivity.appVisible) OverlayView.hide();
             if (!MainActivity.appVisible) AgentBorder.showForBackgroundOperation(this);
         } catch (Throwable ignored) { }
-        return START_NOT_STICKY;
+        // Redeliver only the user-started service intent after a system kill. It restores
+        // foreground visibility; it never resumes a tool/action by itself. Durable recovery
+        // remains owned by AgentRunCoordinator when the Activity reconnects.
+        return START_REDELIVER_INTENT;
     }
 
     @Override public void onDestroy() {

@@ -15,6 +15,7 @@ import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.execution.ArtifactInventory;
 import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.data.ModelStore;
+import com.aissistant.app.data.ProviderSecretStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.SessionExport;
@@ -196,6 +197,8 @@ public final class AgentReliabilityTest {
                 .put("enabled", true)
                 .put("vision", false);
         repo.saveProviders(new JSONArray().put(provider));
+        check(!store.providers.contains("key-a") && store.providers.contains("apiKeyRef"),
+                "provider metadata stores only opaque credential reference");
         repo.saveModels(new JSONArray().put(disabled).put(active));
         store.setActiveModelId("missing");
         repo.ensureActiveSelection();
@@ -217,6 +220,17 @@ public final class AgentReliabilityTest {
                 "legacy endpoint migrates into provider and model records");
         check(legacy.baseUrl.isEmpty() && !legacy.activeModelId().isEmpty(),
                 "migration clears old endpoint only after active model is stored");
+
+        FakeModelStore unavailable = new FakeModelStore();
+        unavailable.rejectSecrets = true;
+        unavailable.providers = new JSONArray().put(provider).toString();
+        ModelRepository unavailableRepo = new ModelRepository(unavailable);
+        unavailableRepo.providers();
+        check(unavailable.providers.contains("key-a"),
+                "failed legacy credential migration keeps existing configuration for a later retry");
+        unavailableRepo.saveProviders(new JSONArray().put(provider));
+        check(!unavailable.providers.contains("key-a") && !unavailable.providers.contains("apiKeyRef"),
+                "new credential never falls back to plaintext when secure storage is unavailable");
     }
 
     private static void testSessionRepository() throws Exception {
@@ -269,7 +283,7 @@ public final class AgentReliabilityTest {
                 "session export file name is portable and deterministic");
     }
 
-    private static final class FakeModelStore implements ModelStore, SessionStore {
+    private static final class FakeModelStore implements ModelStore, SessionStore, ProviderSecretStore {
         String providers = "";
         String models = "";
         String active = "";
@@ -278,6 +292,8 @@ public final class AgentReliabilityTest {
         String model = "";
         String sessionJson = "";
         String history = "";
+        boolean rejectSecrets;
+        final Map<String, String> secrets = new HashMap<>();
 
         @Override public String providersJson() { return providers; }
         @Override public void saveProviders(String json) { providers = json == null ? "" : json; }
@@ -289,6 +305,17 @@ public final class AgentReliabilityTest {
         @Override public String legacyApiKey() { return apiKey; }
         @Override public String legacyModel() { return model; }
         @Override public void clearLegacyEndpoint() { baseUrl = ""; apiKey = ""; model = ""; }
+        @Override public String putProviderSecret(String providerId, String secret) {
+            if (rejectSecrets) return "";
+            String ref = "keystore:v1:" + (providerId == null ? "unknown" : providerId);
+            secrets.put(ref, secret == null ? "" : secret);
+            return ref;
+        }
+        @Override public String readProviderSecret(String reference) {
+            String value = secrets.get(reference);
+            return value == null ? "" : value;
+        }
+        @Override public void deleteProviderSecret(String reference) { secrets.remove(reference); }
         @Override public String sessionsJson() { return sessionJson; }
         @Override public void saveSessions(String json) { sessionJson = json == null ? "" : json; }
         @Override public String activeId() { return active; }

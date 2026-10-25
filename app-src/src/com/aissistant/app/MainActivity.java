@@ -265,6 +265,10 @@ public class MainActivity extends Activity {
     /** Last progress row in active run; every meaningful update is appended, never overwritten. */
     private int liveProgressBubbleIndex = -1;
     private String liveProgressSessionId = "";
+    /** Incremental tail projection: full render remains fallback for cards, tools, paging, or edits. */
+    private String renderedTailSessionId = "";
+    private int renderedTailBubbleCount = -1;
+    private boolean liveActivityRenderDirty;
 
     /** Bubbles created after the latest user task and before its completion card. */
     private final AgentRunCoordinator runCoordinator = new AgentRunCoordinator();
@@ -474,6 +478,8 @@ public class MainActivity extends Activity {
         jrnl = new SessionLog(getFilesDir());
         sessionRepository = new SessionRepository(store, jrnl);
         runCoordinator.attachRepository(new DurableRunRepository(getFilesDir()));
+        runCoordinator.setLedgerEnabled(store.releaseFlagEnabled(ReleaseRollout.LEDGER));
+        runCoordinator.setQueueEnabled(store.releaseFlagEnabled(ReleaseRollout.QUEUE));
         if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
             RuntimeDiagnostics.gauge("storage.managed_bytes", StorageMaintenance.managedBytes(getFilesDir()));
         }
@@ -1142,6 +1148,8 @@ public class MainActivity extends Activity {
     private void renderSessionDrawerRows(LinearLayout list, String query) {
         list.removeAllViews();
         ArrayList<SessionItem> items = new ArrayList<>();
+        // Queue rollout changes only composer dispatch. Session history must remain visible
+        // regardless of that flag, including during a rollback.
         for (int i = 0; i < sessions.length(); i++) {
             JSONObject session = sessions.optJSONObject(i);
             if (session == null || bubblesOf(session).length() == 0) continue;
@@ -2276,9 +2284,6 @@ public class MainActivity extends Activity {
         final boolean keepFocus = input != null && input.hasFocus();
         final int keepSel = keepFocus ? input.getSelectionStart() : 0;
         barTitle.setText(NEW_CHAT_TITLE.equals(titleOf(cur)) ? uiText(R.string.app_name) : titleOf(cur));
-        chatLog.removeAllViews();
-        groupKeys.clear();
-        groupSpans.clear();
 
         ArrayList<Object[]> snap = new ArrayList<>();
         long t0 = System.currentTimeMillis();
@@ -2291,6 +2296,11 @@ public class MainActivity extends Activity {
                         o.optLong("t", 0), Integer.valueOf(i), o });
             }
         }
+
+        if (tryAppendTranscriptTail(snap, forceBottom)) return;
+        chatLog.removeAllViews();
+        groupKeys.clear();
+        groupSpans.clear();
 
         if (snap.isEmpty()) {
             buildEmptyState();
@@ -2414,6 +2424,9 @@ public class MainActivity extends Activity {
             }
         }
         jumpTotal = total;
+        renderedTailSessionId = cur.optString("id", "");
+        renderedTailBubbleCount = total;
+        liveActivityRenderDirty = false;
         refreshJumpChip();
         if (snap.size() > WINDOW_PAGE || chatLog.getChildCount() > WINDOW_PAGE + 20) {
             android.util.Log.i("AIssistant", "transcript: total=" + snap.size() + " rendered="
@@ -2435,6 +2448,51 @@ public class MainActivity extends Activity {
                     } catch (Throwable ignored) { }
                 }
             });
+        }
+    }
+
+    /**
+     * Common text-only updates need not recreate every visible bubble. Tool groups and activity
+     * cards deliberately use full projection because their collapsed state can change old rows.
+     */
+    private boolean tryAppendTranscriptTail(ArrayList<Object[]> snap, boolean forceBottom) {
+        if (forceBottom || !busy || !chatAtBottom || liveActivityRenderDirty || snap == null || snap.isEmpty()) return false;
+        String sessionId = cur == null ? "" : cur.optString("id", "");
+        int total = snap.size();
+        if (!sessionId.equals(renderedTailSessionId) || renderedTailBubbleCount < 0
+                || renderedTailBubbleCount >= total || renderFrom != 0 || renderTo != renderedTailBubbleCount
+                || total > WINDOW_PAGE) return false;
+        for (int i = renderedTailBubbleCount; i < total; i++) {
+            String role = (String) snap.get(i)[0];
+            if ("tool".equals(role) || ROLE_AGENT_PROGRESS.equals(role) || ROLE_RUN_ACTIVITY.equals(role)) return false;
+        }
+        try {
+            if (busyView != null && busyView.getParent() == chatLog) chatLog.removeView(busyView);
+            String previousRole = renderedTailBubbleCount > 0
+                    ? (String) snap.get(renderedTailBubbleCount - 1)[0] : null;
+            for (int i = renderedTailBubbleCount; i < total; i++) {
+                Object[] row = snap.get(i);
+                addBubbleView((String) row[0], (String) row[1], (Long) row[2], previousRole,
+                        ((Integer) row[3]).intValue());
+                tagLastTranscriptRow(((Integer) row[3]).intValue());
+                previousRole = (String) row[0];
+            }
+            busyView = busyRow();
+            chatLog.addView(busyView);
+            renderTo = total;
+            renderedTailBubbleCount = total;
+            jumpCount = 0;
+            jumpTotal = total;
+            jumpAnnounced = false;
+            refreshJumpChip();
+            scrollToBottom(false);
+            chatLog.post(new Runnable() { @Override public void run() { updateGroupChip(); updateThumb(); } });
+            if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                RuntimeDiagnostics.count("ui.incremental_append");
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -4167,7 +4225,9 @@ public class MainActivity extends Activity {
             if (session == cur) persist();
             title = titleOf(session);
             JSONArray runs = durableRunsForSession(session.optString("id", ""));
-            JSONObject exported = SessionExport.create(session, runs, getPackageName(), appVersionName(), now);
+            JSONObject exported = store.releaseFlagEnabled(ReleaseRollout.EXPORT)
+                    ? SessionExport.create(session, runs, getPackageName(), appVersionName(), now)
+                    : SessionExport.createLegacy(session, runs, getPackageName(), appVersionName(), now);
             try { pendingSessionExport = exported.toString(2); }
             catch (Throwable ignored) { pendingSessionExport = exported.toString(); }
         }
@@ -4478,6 +4538,7 @@ public class MainActivity extends Activity {
             updated = true;
         }
         if (updated) persist();
+        if (updated) liveActivityRenderDirty = true;
     }
 
     private int findLiveTaskActivityIndex(JSONArray bubbles) {
@@ -5613,8 +5674,14 @@ public class MainActivity extends Activity {
         }
         if ("update_plan".equals(name)) return applyPlanUpdate(args);
         if ("list_skills".equals(name)) return AgentSkills.list(args.optInt("page", 1));
-        if ("list_capabilities".equals(name)) return CapabilityCatalog.list(args.optString("category", "overview"),
-                args.optInt("page", 1), Boolean.TRUE.equals(RootShell.state()), AgentA11y.ready(), getFilesDir());
+        if ("list_capabilities".equals(name)) {
+            if (!store.releaseFlagEnabled(ReleaseRollout.TOOL_REGISTRY)) {
+                return CapabilityCatalog.legacyList(args.optInt("page", 1), Boolean.TRUE.equals(RootShell.state()),
+                        AgentA11y.ready());
+            }
+            return CapabilityCatalog.list(args.optString("category", "overview"), args.optInt("page", 1),
+                    Boolean.TRUE.equals(RootShell.state()), AgentA11y.ready(), getFilesDir());
+        }
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
         if ("search_reference".equals(name)) return ReferenceReader.search(args.getString("query"));
@@ -6229,7 +6296,8 @@ public class MainActivity extends Activity {
                 if (!messages.isEmpty()
                         && "user".equals(messages.get(messages.size() - 1).optString("role", ""))) trailing = true;
             }
-            if (ComposerIntentQueue.queuedCount(cur) > 0) trailing = true;
+            if (store.releaseFlagEnabled(ReleaseRollout.QUEUE)
+                    && ComposerIntentQueue.queuedCount(cur) > 0) trailing = true;
             boolean restart = trailing && !stop && !runErrored && !midRunRestartUsed;
             if (!restart) {
                 if (!activeRootIntentId.isEmpty()) {
@@ -6348,7 +6416,7 @@ public class MainActivity extends Activity {
     private String runCommand(String cmd) {
         if (!store.autoRun()) {
             pending.add(cmd);
-            addBubble("note", uiText(R.string.runtime_queued, CommandText.firstLine(cmd)));
+            addBubble("note", uiText(R.string.runtime_queued, safeCommandLine(cmd)));
             showPendingBar();
             return "[not executed: auto-run is disabled]";
         }
@@ -6483,7 +6551,7 @@ public class MainActivity extends Activity {
             int verdict = askPermission(cat, cmd);
             if (verdict == PERM_DENY) {
                 audit(cat, "DENY", cmd);
-                addBubble("note", uiText(R.string.runtime_rejected, cat, CommandText.firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_rejected, cat, safeCommandLine(cmd)));
                 return "[denied by the user - this command was NOT executed. Do not retry it; report and continue.]";
             }
             audit(cat, verdict == PERM_ALWAYS ? "ALLOW-ALWAYS" : (verdict == PERM_CHAT ? "ALLOW-CHAT" : "ALLOW-ONCE"), cmd);
@@ -6499,10 +6567,10 @@ public class MainActivity extends Activity {
             repeatGuardTotal++;
             stuckRun = true;
             android.util.Log.e("AIssistant", "guard repeat " + (hits + 1) + " total="
-                    + repeatGuardTotal + " for: " + CommandText.firstLine(cmd));
+                    + repeatGuardTotal + " for: " + safeCommandLine(cmd));
             if (hits == 0) {
                 audit("guard", "REPEAT", cmd);
-                addBubble("note", uiText(R.string.runtime_repeat_cached, REPEAT_CACHE_AFTER, CommandText.firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_repeat_cached, REPEAT_CACHE_AFTER, safeCommandLine(cmd)));
             }
             String prev = runOutputs.get(cmd);
             String cached = prev == null ? "(no output)" : clip(prev);
@@ -6513,7 +6581,7 @@ public class MainActivity extends Activity {
             if (repeatGuardTotal >= REPEAT_RUNAWAY_LIMIT) {
                 loopBroken = true;
                 reportOnly = true;
-                addBubble("note", uiText(R.string.runtime_runaway, repeatGuardTotal, CommandText.firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_runaway, repeatGuardTotal, safeCommandLine(cmd)));
                 return "[RUNAWAY LOOP STOPPED: too many duplicate commands in this run. "
                         + "Use cached output below, write a concise status, and do not call this exact tool path again.\n"
                         + "CACHED OUTPUT:\n" + cached + "]";
@@ -6521,7 +6589,7 @@ public class MainActivity extends Activity {
             if (hits + 1 >= sameCommandStopAfter) {
                 loopBroken = true;
                 reportOnly = true;
-                addBubble("note", uiText(R.string.runtime_runaway, hits + 1, CommandText.firstLine(cmd)));
+                addBubble("note", uiText(R.string.runtime_runaway, hits + 1, safeCommandLine(cmd)));
                 return "[RUNAWAY LOOP STOPPED: this exact command ignored " + (hits + 1)
                         + " cached redirects. No further tools are allowed this run. "
                         + "State verified facts, remaining uncertainty, and one materially different next action for a later run.\n"
@@ -6539,7 +6607,7 @@ public class MainActivity extends Activity {
         if (!semanticGuard.isEmpty()) {
             loopBroken = true;
             reportOnly = true;
-            addBubble("note", uiText(R.string.runtime_guard_probe, CommandText.firstLine(cmd)));
+            addBubble("note", uiText(R.string.runtime_guard_probe, safeCommandLine(cmd)));
             return semanticGuard;
         }
         final String wd = workDir();
@@ -7159,12 +7227,17 @@ public class MainActivity extends Activity {
     private void audit(String cat, String verdict, String cmd) {
         try {
             String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date())
-                    + " | " + cat + " | " + verdict + " | " + CommandText.firstLine(cmd) + "\n";
+                    + " | " + cat + " | " + verdict + " | " + safeCommandLine(cmd) + "\n";
             java.io.FileOutputStream fos = new java.io.FileOutputStream(
                     new java.io.File(getFilesDir(), "audit.log"), true);
             fos.write(line.getBytes("UTF-8"));
             fos.close();
         } catch (Throwable ignored) { }
+    }
+
+    /** Command snippets appear in logs and bubbles; no path may bypass credential redaction. */
+    private static String safeCommandLine(String command) {
+        return UntrustedDataBoundary.redactSensitiveData(CommandText.firstLine(command));
     }
 
     /** Review is default. AUTO is a deliberate, per-session override after confirmation. */
@@ -7223,7 +7296,7 @@ public class MainActivity extends Activity {
                     box.addView(r, new LinearLayout.LayoutParams(-1, -2));
                 }
                 TextView msg = tv(12, MUTED, Typeface.NORMAL);
-                String line = CommandText.firstLine(cmd);
+                String line = safeCommandLine(cmd);
                 if (line.length() > 220) line = line.substring(0, 220) + "\u2026";
                 msg.setText(uiText(R.string.shell_command, line));
                 msg.setTypeface(Typeface.MONOSPACE);

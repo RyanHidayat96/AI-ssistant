@@ -43,7 +43,6 @@ the new shape.
 |---|---|---|---|---|
 | `codex_ledger_v2` | `data.run` | Current `RunRecord` and compact `RunEvent` | Canonical event IDs, epoch, causation, blob references | Keep v1 reader/projector; disable v2 projection, never delete v1. |
 | `codex_progressive_history_v2` | UI/history | Full transcript projection | Bounded cursor-paged history | Disable to render retained transcript directly; never delete bubbles. |
-| `codex_session_v2` | data/session | Current session JSON/log/repository | Cursor-paged summary/detail, repair, archive metadata | Legacy reader and export remain available. |
 | `codex_activity_ui_v2` | ui/runtime | Current bubbles and activity summary | Stable event-projected live/final cards | Legacy bubble rendering remains selectable. |
 | `codex_queue_v2` | runtime/ui | Current pending/injected queue | Durable intent dispatcher/task center | Current queue remains source until acknowledged migration. |
 | `codex_context_v2` | runtime | Direct transcript context | Bounded context packet | Disable to keep legacy trimming while preserving source transcript. |

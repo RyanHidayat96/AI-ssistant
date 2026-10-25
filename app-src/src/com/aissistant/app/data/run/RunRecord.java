@@ -14,7 +14,8 @@ import java.util.List;
  */
 public final class RunRecord {
 
-    public static final int CURRENT_SCHEMA_VERSION = 2;
+    /** v3 adds event ownership scope and opaque payload references; v1/v2 remain readable. */
+    public static final int CURRENT_SCHEMA_VERSION = 3;
 
     private final int schemaVersion;
     private TaskRun run;

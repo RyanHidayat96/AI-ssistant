@@ -32,6 +32,63 @@ $KsPass = "aissistant"
 function Say($m, $c = "Gray") { Write-Host $m -ForegroundColor $c }
 function Die($m) { Write-Host "ERROR: $m" -ForegroundColor Red; exit 1 }
 
+function Get-TextSha256 {
+  param([string]$Value)
+  $bytes = [Text.Encoding]::UTF8.GetBytes($Value)
+  $sha = [Security.Cryptography.SHA256]::Create()
+  try { return ([BitConverter]::ToString($sha.ComputeHash($bytes))).Replace("-", "").ToLowerInvariant() }
+  finally { $sha.Dispose() }
+}
+
+function Get-ReleaseRolloutFlags {
+  $source = Join-Path $Src "src\com\aissistant\app\ReleaseRollout.java"
+  if (-not (Test-Path $source)) { return @() }
+  return @(
+    Select-String -LiteralPath $source -Pattern 'public static final String [A-Z_]+ = "([^"]+)";' |
+      ForEach-Object { $_.Matches[0].Groups[1].Value }
+  )
+}
+
+function Write-ReleaseProvenance {
+  param([string]$Apk, [string]$SignatureResult, [string]$InstallResult)
+  $assetsRoot = Join-Path $Src "assets"
+  $assets = @()
+  if (Test-Path $assetsRoot) {
+    $assets = @(Get-ChildItem -LiteralPath $assetsRoot -File -Recurse | Sort-Object FullName | ForEach-Object {
+      [pscustomobject]@{
+        path = $_.FullName.Substring($assetsRoot.Length).TrimStart('\', '/').Replace('\', '/')
+        sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        bytes = $_.Length
+      }
+    })
+  }
+  $revision = "unknown"; $dirty = $true
+  try {
+    $revision = ((& git -C $Root rev-parse HEAD 2>$null) | Select-Object -First 1).Trim()
+    if ([string]::IsNullOrWhiteSpace($revision)) { $revision = "unknown" }
+    $dirty = [bool](((& git -C $Root status --porcelain 2>$null) | Measure-Object).Count)
+  } catch { }
+  # `java -version` writes to stderr on Windows; with Stop preference that turns a
+  # successful signed build into a false failure. `--version` is stdout-oriented.
+  $javaVersion = ((& $Java --version 2>$null) | Select-Object -First 1).ToString()
+  if ([string]::IsNullOrWhiteSpace($javaVersion)) { $javaVersion = "unknown" }
+  $provenance = [ordered]@{
+    schema_version = 1
+    built_at_utc = [DateTime]::UtcNow.ToString("o")
+    source = [ordered]@{ revision = $revision; dirty = $dirty; assets_sha256 = Get-TextSha256 (($assets | ConvertTo-Json -Compress -Depth 4)) }
+    artifact = [ordered]@{ path = [IO.Path]::GetFileName($Apk); sha256 = (Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item -LiteralPath $Apk).Length }
+    android = [ordered]@{ package = "com.aissistant.app"; version = $Version; min_sdk = 26; target_sdk = 35; abi = "universal" }
+    rollout = [ordered]@{ migration_version = 1; feature_flags = @(Get-ReleaseRolloutFlags) }
+    toolchain = [ordered]@{ java = $Java; java_version = $javaVersion; sdk = $Sdk; build_tools = "35.0.0" }
+    signing = [ordered]@{ mode = "local-keystore"; alias = $KsAlias; verified = ($SignatureResult -match "Verified"); key_reference = [IO.Path]::GetFileName($Ks) }
+    verification = [ordered]@{ install = $InstallResult; smoke_test = "not_run" }
+    assets = $assets
+  }
+  $path = [IO.Path]::ChangeExtension($Apk, ".provenance.json")
+  [IO.File]::WriteAllText($path, ($provenance | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
+  return $path
+}
+
 function Select-OutputApkPath {
   param([string]$Directory, [string]$BaseName, [string]$FallbackDirectory)
   foreach ($root in @($Directory, $FallbackDirectory)) {
@@ -235,17 +292,21 @@ $outApk = Select-OutputApkPath $Release "AI-ssistant-v$Version" (Join-Path $env:
 & $Java -jar $signerJar sign --ks $Ks --ks-key-alias $KsAlias `
   --ks-pass "pass:$KsPass" --key-pass "pass:$KsPass" --out $outApk $aligned
 if ($LASTEXITCODE -ne 0) { Die "apksigner failed" }
-& $Java -jar $signerJar verify $outApk | Out-Null
+$signatureResult = (& $Java -jar $signerJar verify --verbose $outApk 2>&1 | Out-String)
 if ($LASTEXITCODE -ne 0) { Die "apk verification failed" }
 
 $size = (Get-Item $outApk).Length
 Say "APK : $outApk ($([math]::Round($size/1KB,1)) KB)" "Green"
+$installResult = "not_requested"
 
 if ($Deploy) {
   $adbArgs = @()
   if ($Serial) { $adbArgs += @("-s", $Serial) }
   & adb @adbArgs install -r $outApk
   if ($LASTEXITCODE -ne 0) { Die "adb install failed" }
+  $installResult = "installed"
   Say "installed on device" "Green"
 }
+$provenance = Write-ReleaseProvenance $outApk $signatureResult $installResult
+Say "PROVENANCE : $provenance" "Green"
 Say "DONE" "Green"

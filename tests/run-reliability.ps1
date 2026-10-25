@@ -65,6 +65,7 @@ $sources = @(
   (Join-Path $Root "app-src/src/com/aissistant/app/runtime/adapter/CapabilityAdapterRegistry.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskRunPolicy.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelStore.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\data\ProviderSecretStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelRepository.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\SessionMetadata.java"),

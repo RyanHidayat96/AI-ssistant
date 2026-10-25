@@ -19,16 +19,18 @@ import com.aissistant.app.ReleaseRollout;
  * This class owns preference keys only. Domain repositories decide how those values are
  * structured, migrated, and selected.
  */
-public final class Store implements ModelStore, SessionStore, ProviderCooldownStore {
+public final class Store implements ModelStore, SessionStore, ProviderCooldownStore, ProviderSecretStore {
 
     private static final String PREF = "aissistant";
     public static final String LANGUAGE_SYSTEM = "system";
     public static final String LANGUAGE_INDONESIAN = "id";
     public static final String LANGUAGE_ENGLISH = "en";
     private final SharedPreferences sp;
+    private final ProviderSecretStore providerSecrets;
 
     public Store(Context ctx) {
         this.sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        this.providerSecrets = new AndroidKeystoreProviderSecretStore(ctx.getApplicationContext());
     }
 
     // ---- release rollout and forward-only preference migration --------------------------
@@ -164,6 +166,18 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
 
     @Override public String providersJson() { return sp.getString("providers", ""); }
     @Override public void saveProviders(String json) { sp.edit().putString("providers", json == null ? "" : json).apply(); }
+
+    @Override public String putProviderSecret(String providerId, String secret) {
+        return providerSecrets.putProviderSecret(providerId, secret);
+    }
+
+    @Override public String readProviderSecret(String reference) {
+        return providerSecrets.readProviderSecret(reference);
+    }
+
+    @Override public void deleteProviderSecret(String reference) {
+        providerSecrets.deleteProviderSecret(reference);
+    }
 
     @Override public String modelsJson() { return sp.getString("models", ""); }
     @Override public void saveModels(String json) { sp.edit().putString("models", json == null ? "" : json).apply(); }

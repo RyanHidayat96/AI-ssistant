@@ -70,12 +70,16 @@ public final class SessionHistoryAndExportTest {
         session.getJSONArray("bubbles").getJSONObject(1)
                 .put("text", "api_key=secret-value [too large to log]");
         JSONArray runs = new JSONArray().put(new JSONObject().put("task_run", new JSONObject().put("run_id", "run-1"))
+                .put("events", new JSONArray().put(new JSONObject().put("event_id", "run-1:e1:s1")
+                        .put("run_id", "run-1").put("epoch", 1L).put("sequence", 1L)
+                        .put("timestamp_ms", 25L).put("event_type", "TOOL_RESULT")
+                        .put("payload_ref", "inline:run-1:e1:s1")))
                 .put("evidence", new JSONArray().put(new JSONObject().put("evidence_id", "ev-1").put("sha256", "abc").put("relation", "OBSERVED"))));
         JSONObject bundle = SessionExport.create(session, runs, "com.aissistant.app", "1.0", 1000L);
         check(bundle.optInt("schema_version") == 2 && bundle.optJSONObject("manifest") != null
-                        && bundle.optJSONArray("ordered_events").length() == 4 && bundle.optJSONArray("evidence_index").length() == 1
+                        && bundle.optJSONArray("ordered_events").length() == 5 && bundle.optJSONArray("evidence_index").length() == 1
                         && bundle.optJSONArray("truncation_markers").length() == 1 && !bundle.toString().contains("secret-value"),
-                "portable export contains versioned manifest, chronology, and evidence index");
+                "portable export contains transcript and durable-run chronology plus evidence index");
         SessionExport.ImportBundle parsed = SessionExport.read(bundle.toString());
         check(parsed.schemaVersion == 2 && parsed.session.getJSONArray("bubbles").length() == 4,
                 "export import validates and preserves transcript chronology");
@@ -91,6 +95,10 @@ public final class SessionHistoryAndExportTest {
         rejected = false;
         try { SessionExport.read(fresh.toString()); } catch (IllegalArgumentException expected) { rejected = true; }
         check(rejected, "v2 import rejects broken event chronology");
+
+        JSONObject legacy = SessionExport.createLegacy(session, runs, "com.aissistant.app", "1.0", 1000L);
+        check(legacy.optInt("schema_version") == 1 && SessionExport.read(legacy.toString()).schemaVersion == 1,
+                "export rollback emits an importable v1 compatibility bundle");
     }
 
     private static List<SessionSearch.Match> find(JSONArray sessions, String query) {

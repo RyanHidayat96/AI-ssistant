@@ -30,6 +30,15 @@ final class CapabilityCatalog {
         throw new IllegalArgumentException("Unknown capability category. Use overview, skills, tools, rea, downloaded, or device");
     }
 
+    /** Compatibility view before source/provenance registry rollout. No downloaded-tool probing. */
+    static String legacyList(int page, boolean hasRoot, boolean accessibilityReady) {
+        if (page < 1) throw new IllegalArgumentException("Capability page must be at least 1");
+        return "Capability catalog compatibility mode.\n"
+                + "- root_shell: " + (hasRoot ? "available" : "unavailable") + "\n"
+                + "- accessibility_service: " + (accessibilityReady ? "available" : "unavailable") + "\n\n"
+                + AgentSkills.list(page);
+    }
+
     private static String overview(boolean hasRoot, boolean accessibilityReady, File filesDir) throws Exception {
         return "Capability catalog:\n"
                 + "- skills: " + AgentSkills.skillCount() + " bundled guides, paged\n"

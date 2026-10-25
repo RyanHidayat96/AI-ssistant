@@ -23,7 +23,7 @@ public final class SessionExport {
         try {
             JSONObject sessionCopy = redactObject(copyObject(session));
             JSONArray runsCopy = redactArray(copyArray(durableRuns));
-            JSONArray orderedEvents = orderedEvents(sessionCopy);
+            JSONArray orderedEvents = orderedEvents(sessionCopy, runsCopy);
             JSONArray evidenceIndex = evidenceIndex(runsCopy);
             JSONObject hashes = new JSONObject().put("algorithm", "SHA-256")
                     .put("session", sha256(sessionCopy.toString()))
@@ -55,6 +55,22 @@ public final class SessionExport {
         return out;
     }
 
+    /** Compatibility exporter retained while v2 rollout is disabled. Importer already reads v1. */
+    public static JSONObject createLegacy(JSONObject session, JSONArray durableRuns,
+                                          String packageName, String versionName, long exportedAtMs) {
+        JSONObject out = new JSONObject();
+        try {
+            out.put("format", FORMAT);
+            out.put("schema_version", 1);
+            out.put("exported_at_ms", exportedAtMs);
+            out.put("app", new JSONObject().put("package", safe(packageName)).put("version", safe(versionName)));
+            out.put("session", redactObject(copyObject(session)));
+            out.put("durable_runs", redactArray(copyArray(durableRuns)));
+            out.put("limitations", new JSONArray().put("Compatibility export: v2 event index and hashes disabled."));
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
     public static String fileName(String title, long exportedAtMs) {
         String clean = safe(title).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("_+", "_");
         if (clean.isEmpty()) clean = "session";
@@ -78,7 +94,7 @@ public final class SessionExport {
             if (hashes == null || !sha256(session.toString()).equals(hashes.optString("session", ""))
                     || !sha256(runs.toString()).equals(hashes.optString("durable_runs", ""))
                     || !sha256(events.toString()).equals(hashes.optString("ordered_events", ""))
-                    || !validChronology(session, events)) {
+                    || !validChronology(session, runs, events)) {
                 throw new IllegalArgumentException("Export integrity check failed");
             }
         }
@@ -102,19 +118,60 @@ public final class SessionExport {
         return out.toString();
     }
 
-    private static JSONArray orderedEvents(JSONObject session) {
-        JSONArray events = new JSONArray();
+    /**
+     * Export indexes both transcript rows and canonical durable run events. Raw durable records
+     * remain in `durable_runs`; this small, chronological index lets a debugger navigate them
+     * without guessing display order or loading tool output into a chat bubble.
+     */
+    private static JSONArray orderedEvents(JSONObject session, JSONArray runs) {
+        java.util.ArrayList<JSONObject> index = new java.util.ArrayList<>();
         JSONArray bubbles = session.optJSONArray("bubbles");
-        if (bubbles == null) return events;
-        for (int i = 0; i < bubbles.length(); i++) {
+        if (bubbles != null) for (int i = 0; i < bubbles.length(); i++) {
             JSONObject bubble = bubbles.optJSONObject(i);
             if (bubble == null) continue;
             try {
-                events.put(new JSONObject().put("event_id", "bubble:" + i).put("sequence", i)
-                        .put("role", bubble.optString("role", "note")).put("timestamp_ms", bubble.optLong("t", 0L))
+                index.add(new JSONObject().put("event_id", "bubble:" + i).put("source_kind", "SESSION_BUBBLE")
+                        .put("source_index", i).put("sequence", i).put("role", bubble.optString("role", "note"))
+                        .put("timestamp_ms", bubble.optLong("t", 0L))
                         .put("payload_ref", "session.bubbles[" + i + "]"));
             } catch (Throwable ignored) { }
         }
+        for (int runIndex = 0; runIndex < runs.length(); runIndex++) {
+            JSONObject run = runs.optJSONObject(runIndex);
+            JSONArray runEvents = run == null ? null : run.optJSONArray("events");
+            if (runEvents == null) continue;
+            for (int eventIndex = 0; eventIndex < runEvents.length(); eventIndex++) {
+                JSONObject event = runEvents.optJSONObject(eventIndex);
+                if (event == null) continue;
+                try {
+                    String eventId = event.optString("event_id", "durable:" + runIndex + ":" + eventIndex);
+                    index.add(new JSONObject().put("event_id", eventId).put("source_kind", "DURABLE_RUN")
+                            .put("run_index", runIndex).put("source_index", eventIndex)
+                            .put("run_id", event.optString("run_id", run.optJSONObject("task_run") == null ? ""
+                                    : run.optJSONObject("task_run").optString("run_id", "")))
+                            .put("epoch", event.optLong("epoch", 0L)).put("sequence", event.optLong("sequence", eventIndex))
+                            .put("event_type", event.optString("event_type", ""))
+                            .put("timestamp_ms", event.optLong("timestamp_ms", 0L))
+                            .put("payload_ref", event.optString("payload_ref", "durable_runs[" + runIndex + "].events[" + eventIndex + "]")));
+                } catch (Throwable ignored) { }
+            }
+        }
+        java.util.Collections.sort(index, new java.util.Comparator<JSONObject>() {
+            @Override public int compare(JSONObject left, JSONObject right) {
+                int byTime = Long.compare(left.optLong("timestamp_ms", 0L), right.optLong("timestamp_ms", 0L));
+                if (byTime != 0) return byTime;
+                int leftRank = "SESSION_BUBBLE".equals(left.optString("source_kind", "")) ? 0 : 1;
+                int rightRank = "SESSION_BUBBLE".equals(right.optString("source_kind", "")) ? 0 : 1;
+                if (leftRank != rightRank) return leftRank - rightRank;
+                int byRun = left.optString("run_id", "").compareTo(right.optString("run_id", ""));
+                if (byRun != 0) return byRun;
+                int byEpoch = Long.compare(left.optLong("epoch", 0L), right.optLong("epoch", 0L));
+                if (byEpoch != 0) return byEpoch;
+                return Long.compare(left.optLong("sequence", 0L), right.optLong("sequence", 0L));
+            }
+        });
+        JSONArray events = new JSONArray();
+        for (JSONObject event : index) events.put(event);
         return events;
     }
 
@@ -138,20 +195,62 @@ public final class SessionExport {
         return index;
     }
 
-    /** Event references are immutable transcript positions, never inferred from display order. */
-    private static boolean validChronology(JSONObject session, JSONArray events) {
+    /** Event references are immutable source positions, never inferred from display order. */
+    private static boolean validChronology(JSONObject session, JSONArray runs, JSONArray events) {
         JSONArray bubbles = session.optJSONArray("bubbles");
         int count = bubbles == null ? 0 : bubbles.length();
-        if (events == null || events.length() != count) return false;
-        for (int i = 0; i < count; i++) {
+        boolean[] seenBubbles = new boolean[count];
+        int expectedDurable = durableEventCount(runs);
+        boolean[][] seenDurable = durableEventMarkers(runs);
+        if (events == null || events.length() != count + expectedDurable) return false;
+        for (int i = 0; i < events.length(); i++) {
             JSONObject event = events.optJSONObject(i);
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (event == null || bubble == null || event.optInt("sequence", -1) != i
-                    || !("bubble:" + i).equals(event.optString("event_id", ""))
-                    || !("session.bubbles[" + i + "]").equals(event.optString("payload_ref", ""))
-                    || !bubble.optString("role", "note").equals(event.optString("role", "note"))) return false;
+            if (event == null) return false;
+            String source = event.optString("source_kind", "");
+            int index = event.optInt("source_index", -1);
+            if ("SESSION_BUBBLE".equals(source)) {
+                if (index < 0 || index >= count || seenBubbles[index]) return false;
+                JSONObject bubble = bubbles.optJSONObject(index);
+                if (bubble == null || event.optLong("sequence", -1L) != index
+                        || !("bubble:" + index).equals(event.optString("event_id", ""))
+                        || !("session.bubbles[" + index + "]").equals(event.optString("payload_ref", ""))
+                        || !bubble.optString("role", "note").equals(event.optString("role", "note"))) return false;
+                seenBubbles[index] = true;
+            } else if ("DURABLE_RUN".equals(source)) {
+                int runIndex = event.optInt("run_index", -1);
+                if (runIndex < 0 || runIndex >= seenDurable.length || index < 0
+                        || index >= seenDurable[runIndex].length || seenDurable[runIndex][index]) return false;
+                JSONObject original = runs.optJSONObject(runIndex).optJSONArray("events").optJSONObject(index);
+                if (original == null || !event.optString("event_id", "").equals(original.optString("event_id", ""))
+                        || event.optLong("epoch", -1L) != original.optLong("epoch", 0L)
+                        || event.optLong("sequence", -1L) != original.optLong("sequence", index)
+                        || !event.optString("payload_ref", "").equals(original.optString("payload_ref", ""))) return false;
+                seenDurable[runIndex][index] = true;
+            } else return false;
         }
+        for (boolean seen : seenBubbles) if (!seen) return false;
+        for (boolean[] row : seenDurable) for (boolean seen : row) if (!seen) return false;
         return true;
+    }
+
+    private static int durableEventCount(JSONArray runs) {
+        int count = 0;
+        for (int i = 0; i < runs.length(); i++) {
+            JSONObject run = runs.optJSONObject(i);
+            JSONArray events = run == null ? null : run.optJSONArray("events");
+            if (events != null) count += events.length();
+        }
+        return count;
+    }
+
+    private static boolean[][] durableEventMarkers(JSONArray runs) {
+        boolean[][] markers = new boolean[runs.length()][];
+        for (int i = 0; i < runs.length(); i++) {
+            JSONObject run = runs.optJSONObject(i);
+            JSONArray events = run == null ? null : run.optJSONArray("events");
+            markers[i] = new boolean[events == null ? 0 : events.length()];
+        }
+        return markers;
     }
 
     private static JSONArray truncationMarkers(JSONObject session, JSONArray runs) {

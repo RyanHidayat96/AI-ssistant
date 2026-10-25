@@ -12,11 +12,22 @@ public final class RunEventLedgerTest {
 
     public static void run() {
         testCanonicalRoundTrip();
+        testOwnershipAndPayloadReference();
         testLegacyEventAdapter();
         testDedupeAndTerminalMonotonicity();
         testProjectionUsesStableOrdering();
         testMissingSequenceAndReplayStayStable();
         System.out.println("RunEventLedgerTest: PASS");
+    }
+
+    private static void testOwnershipAndPayloadReference() {
+        RunEvent event = new RunEvent("run_ownership:e1:s1", "run_ownership", "turn_1", 1L, 1L,
+                1000L, RunEvent.TYPE_ARTIFACT_PRODUCED, 3, RunEvent.VISIBILITY_VISIBLE,
+                "WORKSPACE_MUTATION", "turn_1", "prior", "idempotent", "profile:work",
+                "blob:sha256:abc", 0L, "tool", "artifact ready", "evidence_1", RunEvent.REDACTION_CLEAN);
+        RunEvent restored = RunEvent.fromJson(event.toJson());
+        check("profile:work".equals(restored.profileScope()) && "blob:sha256:abc".equals(restored.payloadRef()),
+                "ownership and payload references survive canonical replay");
     }
 
     private static void testCanonicalRoundTrip() {
@@ -31,6 +42,9 @@ public final class RunEventLedgerTest {
         check(restored.epoch() == 2L && restored.sequence() == 3L,
                 "epoch and sequence survive JSON");
         check("tool_batch_1".equals(restored.correlationId()), "correlation survives JSON");
+        check(RunEvent.PROFILE_SCOPE_DEVICE_DEFAULT.equals(restored.profileScope())
+                        && restored.payloadRef().isEmpty(),
+                "v2 events receive safe default ownership and payload reference");
     }
 
     private static void testLegacyEventAdapter() {

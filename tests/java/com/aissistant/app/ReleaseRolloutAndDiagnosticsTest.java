@@ -53,6 +53,8 @@ public final class ReleaseRolloutAndDiagnosticsTest {
         check(activity.contains("RuntimeDiagnostics.duration(\"tool.command\"")
                         && activity.contains("RunActivityShadow.compare")
                         && activity.contains("ReleaseRollout.PROGRESSIVE_HISTORY")
+                        && activity.contains("ReleaseRollout.TOOL_REGISTRY")
+                        && activity.contains("ReleaseRollout.EXPORT")
                         && activity.contains("activityUiEnabled"),
                 "Android owner records redacted performance and projection health");
         check(store.contains("releaseFlagEnabled") && store.contains("migrateReleaseState"),
