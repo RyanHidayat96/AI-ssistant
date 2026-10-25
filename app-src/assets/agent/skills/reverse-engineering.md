@@ -15,7 +15,7 @@ The primary on-device reverse engineering capability is `rea_dispatch`. It runs 
 - Dynamic Hooking: `rea_dispatch` with `instrument_with_frida` (built-in SSL unpinning, keystore dump, root audit templates).
 - Managed Runtimes: `inspect_dart_aot`, `inspect_go_binary`, `inspect_rust_binary`, `inspect_wasm_artifact`, `inspect_sqlite_database`.
 - Network: `inspect_pcap_capture`, `inspect_packet_fields`.
-Use `rea_dispatch` first for rapid reconnaissance and symbol discovery, then use shell tools (`apktool`, `smali`, `apksigner`) when repacking or patching bytecode.
+Use `rea_dispatch` first for rapid reconnaissance and symbol discovery, then use shell tools (`apktool`, `smali_patch_boolean`, `apksigner`) when repacking or patching bytecode.
 
 ## Static map
 - Java/Kotlin logic: jadx (`-d` output dir, `--no-res` for speed on huge APKs) or baksmali for exact bytecode; read the smali when the Java view loses a construct.

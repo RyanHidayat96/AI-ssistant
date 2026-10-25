@@ -288,6 +288,9 @@ public final class TaskStepController {
     public boolean outcomeCheckRequired() { return outcomeCheckRequired; }
     public boolean effectStateUncertain() { return effectStateUncertain; }
     public boolean recoveryMarkerRequired() { return outcomeCheckRequired || effectStateUncertain; }
+    public boolean acted() { return acted; }
+    public boolean verified() { return verified; }
+    public boolean observed() { return observed; }
     public Phase phase() { return phase; }
 
     /** Historical output is for a decision, never an unbounded substitute for a new action. */

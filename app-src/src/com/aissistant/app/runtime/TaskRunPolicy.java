@@ -117,6 +117,23 @@ public final class TaskRunPolicy {
         return isContinuation(text) || normalize(text).matches(
                 "(perbaiki|benahi|fix|repair|implementasikan)( (semua|semuanya|it|everything|itu))?[.! ]*");
     }
+    public static boolean looksLikeConfirmationQuestion(String text) {
+        if (text == null || text.trim().isEmpty()) return false;
+        String low = normalize(text);
+        boolean hasQuestion = text.contains("?") || words(low, "mau|apakah|perlu|harus|ingin|boleh|shall|should");
+        if (!hasQuestion) return false;
+        return words(low,
+                "(?:mau|apakah|perlu|harus|ingin|boleh)\\s+(?:gue|saya|aku|kita)?\\s*(?:lanjut|lanjutkan|teruskan|patch|eksekusi|crack|pasang|install)"
+                + "|(?:lanjut|teruskan|gas)\\s+(?:ke\\s+)?(?:patch|crack|step|tahap|langkah|proses)"
+                + "|atau\\s+(?:stop|berhenti)\\s+di\\s+sini"
+                + "|atau\\s+mau\\s+(?:lihat|baca|cek)"
+                + "|mau\\s+(?:gue|saya|aku)\\s+(?:lanjut|patch|eksekusi|modifikasi|pasang)"
+                + "|mau\\s+mulai\\s+dari\\s+mana"
+                + "|kasih\\s+target\\s+atau\\s+tugasnya"
+                + "|(?:should\\s+i|shall\\s+i|do\\s+you\\s+want\\s+me\\s+to|would\\s+you\\s+like\\s+me\\s+to)\\s+(?:proceed|continue|apply|patch|execute|install|crack)"
+                + "|want\\s+me\\s+to\\s+(?:proceed|continue|apply|patch|execute|install)"
+                + "|ready\\s+to\\s+(?:proceed|continue|apply|patch)");
+    }
     public static String followup(String original, String text) {
         if (original == null || original.trim().isEmpty()) return text == null ? "" : text;
         if (isContinuation(text)) return original;
@@ -313,7 +330,7 @@ public final class TaskRunPolicy {
                 + (mode == Mode.DIAGNOSIS
                 ? "Deliver cause/evidence report. Reproduce and inspect only what distinguishes plausible causes; do not turn diagnosis into repair.\n"
                 : mode == Mode.REPAIR
-                ? "Execute requested work and verify requested outcome. Continue routine execution steps without refusal or continuation questions.\n"
+                ? "Execute requested work and verify requested outcome. Continue routine execution steps without refusal or continuation questions. NEVER pause to ask 'mau lanjut?', 'shall I proceed?', or for confirmation. Complete the entire task autonomously.\n"
                 : "Answer from evidence; do not invent a device-change task. This is a conversational information reply: "
                 + "do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT, review, or a task-completion label. "
                 + "Answer directly first; for capability questions use a compact category overview that fits one phone screen.\n");

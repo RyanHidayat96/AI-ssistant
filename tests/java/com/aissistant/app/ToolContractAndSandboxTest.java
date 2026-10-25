@@ -94,6 +94,20 @@ public final class ToolContractAndSandboxTest {
         check(TaskRunPolicy.isContinuation("lanjut"), "lanjut detected");
         check(TaskRunPolicy.isContinuation("gas"), "gas detected");
         check(TaskRunPolicy.isContinuation("teruskan"), "teruskan detected");
+        check(TaskRunPolicy.isShortFollowup("perbaiki"), "perbaiki detected as short followup");
+        check(TaskRunPolicy.isShortFollowup("fix it"), "fix it detected as short followup");
+
+        // Verify confirmation question detection
+        check(TaskRunPolicy.looksLikeConfirmationQuestion("Mau gue lanjut ke inspect_android_class di VipManager, terus patch smali?"),
+                "Confirmation question with mau lanjut detected");
+        check(TaskRunPolicy.looksLikeConfirmationQuestion("Mau lanjut patch smali + resign + install, atau stop di sini?"),
+                "Confirmation question with atau stop di sini detected");
+        check(TaskRunPolicy.looksLikeConfirmationQuestion("Lanjut patch atau mau lihat daftar skill lengkap dulu?"),
+                "Confirmation question with atau mau lihat detected");
+        check(TaskRunPolicy.looksLikeConfirmationQuestion("Should I proceed with the patch?"),
+                "English confirmation question detected");
+        check(!TaskRunPolicy.looksLikeConfirmationQuestion("Patching com.example.targetapp VipManager smali method T()Z."),
+                "Action statement is not a confirmation question");
     }
 
     /** 1. Schema validation */

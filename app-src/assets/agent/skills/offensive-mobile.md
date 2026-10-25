@@ -13,7 +13,7 @@ Use for Android/iOS target analysis, app patching, rooting, instrumentation, or 
    - `search_android_classes` to immediately locate target classes (VIP, billing, auth, entitlement) across multidex.
    - `inspect_android_class` to view class methods, fields, and bytecode signatures directly in memory.
 3. Dynamic Hooking: `rea_dispatch` with `instrument_with_frida` for runtime bypassing or unpinning.
-4. Static Patch & Repack: apktool decode -> edit smali/resources -> `apktool b` -> `zipalign` -> `apksigner sign` -> `pm install -r -d`. Keep the untouched base APK for rollback.
+4. Static Patch & Repack: apktool decode -> edit smali via `smali_patch_boolean <file> <method> [val]` (or manual awk/sed) -> `apktool b` -> `zipalign` -> `apksigner sign` -> `pm install -r -d`. Keep the untouched base APK for rollback.
 5. Instrument: frida-server matching device ABI, `frida -U -f <pkg> -l hook.js`, objection for scripted flows. Kill and delete the server at run end (see stealth-and-cover-tracks).
 6. Kernel/ROM: KernelSU/Magisk/APatch modules, `zygisk-detach`, deny-list entries, property spoofing, mount-namespace scope.
 
