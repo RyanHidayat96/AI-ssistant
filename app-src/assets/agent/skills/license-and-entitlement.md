@@ -10,6 +10,9 @@ Use when access depends on a key, activation, subscription, trial, seat, or enti
 ## Local routes
 - Android Hybrid: in apps embedding native or Unity rendering engines, all entitlement, billing, and VIP checks are managed by Android Java/Kotlin classes (`classes*.dex`). Check Java classes first (`rea_dispatch search_android_classes`); if found, patch Java smali or hook Java methods. Never waste steps dumping native metadata when Java gate classes exist.
 - Static: locate the verdict string/function, patch the branch, resign, install. Verify by triggering the protected feature, not by the absence of an error.
+  * Bulletproof smali boolean patch (immune to indentation/line variations):
+    `awk '/^\.method.* methodName\(.*\)Z/ { in_m=1; print; print "    .locals 1\n    const/4 v0, 0x1\n    return v0"; next } in_m && /^\.end method/ { print; in_m=0; next } in_m { next } { print }' $F.bak > $F`
+  * Always verify the patched method with `grep -A 5 "^\.method.* methodName" $F` before rebuilding.
 - Dynamic: hook the verdict function and force the success path; proof is the feature working, and the artefact to hand over is the script or the patched binary.
 - Data-level: prefs/registry/DB values that store expiry, seats, or tier - change the value, keep a copy of the original.
 

@@ -664,7 +664,7 @@ final class AiClient {
             }
             body.put("messages", minimal ? plainMessages(outbound) : outbound);
             body.put("temperature", temperature);
-            body.put("max_tokens", maxTokens > 0 ? maxTokens : 4096);
+            body.put("max_tokens", maxTokens > 0 ? maxTokens : 8192);
             body.put("stream", true);
             // ask for the usage block even in streaming mode - it carries the cache-hit numbers
             if (!minimal) {
@@ -826,6 +826,18 @@ final class AiClient {
             }
 
             if (sse) {
+                JSONArray arr = new JSONArray();
+                for (JSONObject c : calls.values()) arr.put(c);
+                if (arr.length() == 0 && content.length() > 0 && content.toString().contains("invoke")) {
+                    arr = parseEmbeddedToolCalls(content.toString());
+                }
+                if (arr.length() > 0) {
+                    out.ok = true;
+                    out.text = content.toString();
+                    out.reasoning = reasoning.toString();
+                    out.toolCalls = arr;
+                    return out;
+                }
                 if ((!done && finishReason.isEmpty()) || ("length".equals(finishReason) && content.length() == 0)
                         || "content_filter".equals(finishReason)) {
                     out.error = "incomplete model response (" + (finishReason.isEmpty()
@@ -839,11 +851,6 @@ final class AiClient {
                 out.ok = true;
                 out.text = content.toString();
                 out.reasoning = reasoning.toString();
-                JSONArray arr = new JSONArray();
-                for (JSONObject c : calls.values()) arr.put(c);
-                if (arr.length() == 0 && out.text != null && out.text.contains("invoke")) {
-                    arr = parseEmbeddedToolCalls(out.text);
-                }
                 out.toolCalls = arr;
                 return out;
             }

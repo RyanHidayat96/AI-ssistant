@@ -5561,11 +5561,11 @@ public class MainActivity extends Activity {
                     prefillNext = false;
                     // Each provider candidate gets its own quiet window. A timed-out first
                     // candidate must not carry its cancelled state into the fallback request.
-                    AiClient.beginModelWait(fallbackModels ? 5 : 20);
+                    AiClient.beginModelWait(fallbackModels ? 30 : 60);
                     beginStreamAttempt();
                     reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
                             requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
-                            store.temperature() / 100.0, thinkNow, fallbackModels ? 5 : 20, streamCb, statusCb,
+                            store.temperature() / 100.0, thinkNow, fallbackModels ? 30 : 60, streamCb, statusCb,
                             usePrefill);
                     if (reply.imagePartsStripped) {
                         addBubble("note", uiText(R.string.runtime_image_retry));
