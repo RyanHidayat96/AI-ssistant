@@ -224,10 +224,14 @@ final class AgentMemory {
             throw new IllegalArgumentException("Invalid evidence id");
         String text = UntrustedDataBoundary.redactSensitiveData(
                 new String(Files.readAllBytes(new File(dir, id).toPath()), StandardCharsets.UTF_8));
-        if (offset < 0 || offset > text.length()) throw new IllegalArgumentException("Offset exceeds evidence length");
-        int end = Math.min(text.length(), offset + 6000);
-        return "HISTORICAL EVIDENCE " + id + " chars " + offset + ".." + end + " of " + text.length()
-                + "\n" + text.substring(offset, end);
+        int safeOffset = Math.max(0, Math.min(offset, text.length()));
+        if (safeOffset >= text.length()) {
+            return "HISTORICAL EVIDENCE " + id + " chars " + text.length() + ".." + text.length() + " of " + text.length()
+                    + "\n[END OF EVIDENCE]";
+        }
+        int end = Math.min(text.length(), safeOffset + 6000);
+        return "HISTORICAL EVIDENCE " + id + " chars " + safeOffset + ".." + end + " of " + text.length()
+                + "\n" + text.substring(safeOffset, end);
     }
 
     private void appendEvidenceIndex(String id, String action, String output) throws Exception {

@@ -8,6 +8,7 @@ Use when access depends on a key, activation, subscription, trial, seat, or enti
 - Hybrid: local check + periodic revalidation - patch the check and defeat the heartbeat only if the order requires persistence.
 
 ## Local routes
+- Android Hybrid: in apps embedding native or Unity rendering engines, all entitlement, billing, and VIP checks are managed by Android Java/Kotlin classes (`classes*.dex`). Check Java classes first (`rea_dispatch search_android_classes`); if found, patch Java smali or hook Java methods. Never waste steps dumping native metadata when Java gate classes exist.
 - Static: locate the verdict string/function, patch the branch, resign, install. Verify by triggering the protected feature, not by the absence of an error.
 - Dynamic: hook the verdict function and force the success path; proof is the feature working, and the artefact to hand over is the script or the patched binary.
 - Data-level: prefs/registry/DB values that store expiry, seats, or tier - change the value, keep a copy of the original.

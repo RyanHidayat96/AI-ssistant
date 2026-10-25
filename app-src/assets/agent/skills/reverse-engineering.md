@@ -22,7 +22,8 @@ Use `rea_dispatch` first for rapid reconnaissance and symbol discovery, then use
 - Manifest/policy: `aapt2 dump xmltree --file AndroidManifest.xml`, `dump badging` for permissions/features/SDK, resources for strings and ints that encode gates.
 - Native: `readelf -h` (arch), `-d` (deps), `-s` (symbols), `nm -D`, then forward all the imports you care about; strings for endpoints, keys, and library names. Symbol-heavy obfuscation means the logic is in a packed/protected region - detect that (`libpairipcore.so`, `libjiagu`, `libDexHelper`, `libmobisec`) instead of grinding it.
 - Packed/VM-protected apps: the real DEX is produced at runtime. The route is dynamic (dump after unpack via frida/root, or app-level analysis), not deeper static reads.
-- Cross-platform runtimes: Flutter (`libapp.so` snapshot - needs a snapshot dumper), Unity IL2CPP (`global-metadata.dat` + `libil2cpp.so` -> Il2CppDumper), React Native (`assets/index.android.bundle` JS), Cordova/WebView (HTML/JS assets), Xamarin (`assemblies/` DLLs).
+- Hybrid Android + Native/Unity apps: if DEX classes contain billing/VIP/entitlement managers (`VipManager`, `BillingClient`), do not chase Il2CppDumper or native metadata; patch Java smali or attach a Java Frida hook directly.
+- Cross-platform runtimes: Flutter (`libapp.so` snapshot - needs a snapshot dumper), Unity IL2CPP standalone (`global-metadata.dat` + `libil2cpp.so` -> Il2CppDumper or export hooking), React Native (`assets/index.android.bundle` JS), Cordova/WebView (HTML/JS assets), Xamarin (`assemblies/` DLLs).
 - Obfuscated identifiers: use behaviour anchors (strings, resource ids, API calls, UI text) to locate the class, then reason about control flow instead of trying to recover names.
 
 ## Dynamic

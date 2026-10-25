@@ -5712,12 +5712,12 @@ public class MainActivity extends Activity {
                                 String duplicateOutcome = outcomeEffects.blockDuplicate(toolName, args);
                                 if (!duplicateOutcome.isEmpty()) {
                                     result = duplicateOutcome;
-                                } else if (!idempKey.isEmpty() && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
+                                } else if (!idempKey.isEmpty() && TaskStepController.mayHaveSideEffect(toolName, lifecycleAction) && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
                                     skippedIdempotent = true;
                                     result = "[RUNTIME NOT_EXECUTED: IDEMPOTENT_ACTION_ALREADY_VERIFIED. "
                                             + "This exact effect already completed in this run; observe current target state before deciding another action.]";
                                 } else if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
-                                        && (++evidenceCallsThisTurn > 4 || !taskSteps.consumeHistoricalEvidence(toolName))) {
+                                        && (++evidenceCallsThisTurn > 8 || !taskSteps.consumeHistoricalEvidence(toolName))) {
                                     loopBroken = true;
                                     reportOnly = true;
                                     result = "[EVIDENCE LOOP STOPPED: historical evidence budget exhausted. "
@@ -5978,7 +5978,7 @@ public class MainActivity extends Activity {
         try {
             String wd = workDir();
             String script =
-                    "WDIR=\"" + wd + "\"; mkdir -p \"$WDIR\" && chmod 700 \"$WDIR\";"
+                    "WDIR=\"" + wd + "\"; mkdir -p \"$WDIR\" && chmod 755 \"$WDIR\" && chmod 755 \"$(dirname \"$WDIR\")\" 2>/dev/null;"
                   + " probe() { D=\"$1\"; mkdir -p \"$D\" 2>/dev/null || return 1; chmod 700 \"$D\" 2>/dev/null;"
                   + "   rm -f \"$D/.probe\" 2>/dev/null; cp /system/bin/echo \"$D/.probe\" 2>/dev/null || return 1;"
                   + "   chmod 700 \"$D/.probe\" 2>/dev/null || return 1;"
@@ -5992,7 +5992,7 @@ public class MainActivity extends Activity {
                   + " if [ -z \"$T\" ]; then for D in /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && { T=\"$D\"; break; }; done; fi;"
                   + " [ -n \"$T\" ] || T=/data/local/ai-ssistant/tools;"
-                  + " mkdir -p \"$WDIR/.tools\" \"$T/shared\"; chmod 700 \"$WDIR/.tools\" \"$T/shared\" 2>/dev/null;"
+                  + " mkdir -p \"$WDIR/.tools\" \"$T/shared\"; chmod 755 \"$WDIR/.tools\" \"$T/shared\" 2>/dev/null;"
                   + " if [ -d /data/local/ai-ssistant/tools/shared ] && [ \"$T\" != \"/data/local/ai-ssistant/tools\" ]; then"
                   + "   cp -rn /data/local/ai-ssistant/tools/shared/* \"$T/shared/\" 2>/dev/null;"
                   + "   [ -s /data/local/ai-ssistant/tools/tool-index.tsv ] && cat /data/local/ai-ssistant/tools/tool-index.tsv >> \"$T/tool-index.tsv\" 2>/dev/null;"
@@ -6055,18 +6055,6 @@ public class MainActivity extends Activity {
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", targetUiRoute);
             return targetUiRoute;
-        }
-        String emptyEvidence = runGuard.emptyEvidenceRedirect(cmd);
-        if (!emptyEvidence.isEmpty()) {
-            if (echoCommand) addToolCommandBubble(cmd);
-            addBubble("tool", emptyEvidence);
-            return emptyEvidence;
-        }
-        String reAsk = runGuard.reAskRedirect(cmd);
-        if (!reAsk.isEmpty()) {
-            if (echoCommand) addToolCommandBubble(cmd);
-            addBubble("tool", reAsk);
-            return reAsk;
         }
         String backgroundPoll = runGuard.backgroundJobPollRedirect(cmd);
         if (!backgroundPoll.isEmpty()) {
@@ -6625,17 +6613,14 @@ public class MainActivity extends Activity {
             h.append("- that file or directory was not found. Verify the exact path or check the parent directory with `ls` before referencing it.\n");
         }
         if (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]")) {
-            h.append("- a tool path is unavailable. This does not prove the task or hardware is impossible. Resolve the named capability once with `agent_tool_resolve <name>`; it checks installed routes and registered JARs and prints the correct launcher. If absent, inspect `agent_tool_list` once, acquire/setup one compatible tool in $TOOLS, run a harmless version/test, then resume. Do not repeat equivalent listings or execute a guessed bin/ path. Ask the user only if compatible acquisition is proven to need an external requirement.\n");
+            h.append("- a command path is unavailable. If this is a required toolchain helper, verify its path in $TOOLS/shared or Termux prefix. If it is an external/desktop runtime not designed for on-device Android (such as desktop .NET/dotnet compilers), do not attempt to install or acquire it; pivot immediately to standard Android tools (smali, baksmali, apktool, frida) or native `rea_dispatch`.\n");
             if (cmd != null && cmd.toLowerCase(Locale.US).matches("(?s).*\\bjadx\\b.*")) {
                 h.append("- JADX: never assume a version path. Resolve the jar at run time with `jadx_jar` (checks $TOOLS/lib and $TOOLS/shared/jadx/*/*/lib), then `java -jar \"$(jadx_jar)\" <args>`; the java wrapper redirects it to the tested CLI entry point with compatible libraries and temp directory.\n");
             }
         }
         if (!missingTool.isEmpty()) {
-            h.append("- `").append(missingTool).append("` did not resolve. Run `agent_tool_resolve ")
-                    .append(missingTool).append("` once. If it reports a JAR, invoke it through `agent_tool_exec `")
-                    .append(missingTool).append("` or its wrapper; if absent, inspect `agent_tool_list` once, acquire a compatible "
-                            + "version into $TOOLS/shared, verify a harmless command, and register its executable or JAR for later sessions. "
-                            + "Do not guess an absolute tool path or re-download a cached version.\n");
+            h.append("- `").append(missingTool).append("` is not available. If it is a registered local tool, check with `agent_tool_resolve ")
+                    .append(missingTool).append("`. Otherwise pivot to standard Android/Java/root inspection tools or `rea_dispatch`.\n");
         }
         if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
                 || lo.contains("no camera") || lo.contains("hardware not supported") || lo.contains("operation not supported")) {

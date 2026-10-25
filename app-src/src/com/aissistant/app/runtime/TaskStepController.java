@@ -332,7 +332,11 @@ public final class TaskStepController {
         } else if (next == Phase.VERIFY) {
             note.append("Use this outcome to conclude only what it proves, or choose one evidence-backed next action.");
         } else if (next == Phase.BASELINE || next == Phase.INSPECT) {
-            note.append("Use this evidence for the next decision. If it resolves current uncertainty, prepare, act, or verify; do not repeat equivalent inspection.");
+            if (toolStep >= 8 && !acted) {
+                note.append("Multiple inspection steps completed. Do not repeat passive reads or formatting variants. Move to ACTION: apply the targeted patch, hook, or state change now.");
+            } else {
+                note.append("Use this evidence for the next decision. If it resolves current uncertainty, prepare, act, or verify; do not repeat equivalent inspection.");
+            }
         } else if (next == Phase.PREPARE) {
             note.append("Prepared capability or reference is available. Use it for the smallest decision-changing action; do not repeat setup without new evidence.");
         } else {

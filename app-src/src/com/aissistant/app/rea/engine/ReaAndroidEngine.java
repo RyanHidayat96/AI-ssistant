@@ -208,13 +208,99 @@ public final class ReaAndroidEngine {
     public JSONObject inspectClass(File apkOrDexFile, String className) {
         JSONObject res = new JSONObject();
         try {
-            res.put("class_name", className == null ? "" : className);
+            String normClass = className == null ? "" : className.trim();
+            res.put("class_name", normClass);
             boolean found = false;
-            if (apkOrDexFile != null && apkOrDexFile.exists() && className != null) {
+            JSONArray methods = new JSONArray();
+            JSONArray fields = new JSONArray();
+
+            if (apkOrDexFile != null && apkOrDexFile.exists() && !normClass.isEmpty()) {
+                String desc = normClass.startsWith("L") && normClass.endsWith(";")
+                        ? normClass : "L" + normClass.replace('.', '/') + ";";
+
                 Set<String> classes = extractClassNames(apkOrDexFile);
-                found = classes.contains(className) || classes.contains("L" + className.replace('.', '/') + ";");
+                found = classes.contains(normClass) || classes.contains(desc);
+
+                String cmd = "D=$(which dexdump 2>/dev/null || [ -x /apex/com.android.art/bin/dexdump ] && echo /apex/com.android.art/bin/dexdump || echo dexdump);"
+                        + " for F in " + shellQuote(apkOrDexFile.getAbsolutePath())
+                        + " " + shellQuote(apkOrDexFile.getParent() + "/classes*.dex") + "; do"
+                        + "   [ -f \"$F\" ] || continue;"
+                        + "   OUT=$(\"$D\" -f \"$F\" 2>/dev/null);"
+                        + "   if echo \"$OUT\" | grep -q \"Class descriptor  : '" + desc + "'\"; then"
+                        + "     echo \"$OUT\" | awk '/Class descriptor  : '" + desc + "'/{p=1;print;next} /Class descriptor  : /{if(p) exit} p';"
+                        + "     break;"
+                        + "   fi;"
+                        + " done";
+                String dump = executor.execute(cmd);
+                if (dump != null && !dump.isEmpty() && dump.contains("Class descriptor")) {
+                    found = true;
+                    boolean inMethods = false;
+                    boolean inFields = false;
+                    String curName = "";
+                    String curType = "";
+                    String curAccess = "";
+
+                    for (String line : dump.split("\\r?\\n")) {
+                        String t = line.trim();
+                        if (t.startsWith("Superclass")) {
+                            res.put("superclass", t.substring(t.indexOf(':') + 1).replace("'", "").trim());
+                        } else if (t.startsWith("Access flags")) {
+                            res.put("access_flags", t.substring(t.indexOf(':') + 1).trim());
+                        } else if (t.startsWith("Direct methods") || t.startsWith("Virtual methods")) {
+                            if (!curName.isEmpty()) {
+                                JSONObject item = new JSONObject();
+                                item.put("name", curName);
+                                item.put("signature", curType);
+                                if (!curAccess.isEmpty()) item.put("access", curAccess);
+                                if (inMethods) methods.put(item);
+                                else if (inFields) fields.put(item);
+                                curName = ""; curType = ""; curAccess = "";
+                            }
+                            inMethods = true;
+                            inFields = false;
+                        } else if (t.startsWith("Static fields") || t.startsWith("Instance fields")) {
+                            if (!curName.isEmpty()) {
+                                JSONObject item = new JSONObject();
+                                item.put("name", curName);
+                                item.put("signature", curType);
+                                if (!curAccess.isEmpty()) item.put("access", curAccess);
+                                if (inMethods) methods.put(item);
+                                else if (inFields) fields.put(item);
+                                curName = ""; curType = ""; curAccess = "";
+                            }
+                            inFields = true;
+                            inMethods = false;
+                        } else if (t.startsWith("#") && (t.contains("(in ") || t.contains("#"))) {
+                            if (!curName.isEmpty()) {
+                                JSONObject item = new JSONObject();
+                                item.put("name", curName);
+                                item.put("signature", curType);
+                                if (!curAccess.isEmpty()) item.put("access", curAccess);
+                                if (inMethods) methods.put(item);
+                                else if (inFields) fields.put(item);
+                                curName = ""; curType = ""; curAccess = "";
+                            }
+                        } else if (t.startsWith("name")) {
+                            curName = t.substring(t.indexOf(':') + 1).replace("'", "").trim();
+                        } else if (t.startsWith("type")) {
+                            curType = t.substring(t.indexOf(':') + 1).replace("'", "").trim();
+                        } else if (t.startsWith("access")) {
+                            curAccess = t.substring(t.indexOf(':') + 1).trim();
+                        }
+                    }
+                    if (!curName.isEmpty()) {
+                        JSONObject item = new JSONObject();
+                        item.put("name", curName);
+                        item.put("signature", curType);
+                        if (!curAccess.isEmpty()) item.put("access", curAccess);
+                        if (inMethods) methods.put(item);
+                        else if (inFields) fields.put(item);
+                    }
+                }
             }
             res.put("found", found);
+            res.put("methods", methods);
+            res.put("fields", fields);
             res.put("source_artifact", apkOrDexFile == null ? "" : apkOrDexFile.getAbsolutePath());
         } catch (JSONException ignored) { }
         return res;
@@ -457,11 +543,36 @@ public final class ReaAndroidEngine {
     }
 
     /**
+     * Resolves the base APK path on the device for an installed package name.
+     */
+    public String resolvePackageApkPath(String packageName) {
+        if (packageName == null || packageName.trim().isEmpty()) return "";
+        String out = executor.execute("pm path " + packageName.trim());
+        if (out != null) {
+            for (String line : out.split("\\r?\\n")) {
+                line = line.trim();
+                if (line.startsWith("package:")) {
+                    return line.substring("package:".length()).trim();
+                }
+            }
+        }
+        return "";
+    }
+
+    /**
      * Helper to extract class descriptors from DEX files inside an APK or a raw DEX.
      */
     private Set<String> extractClassNames(File file) {
         Set<String> classes = new TreeSet<>();
         if (file == null || !file.exists()) return classes;
+        if (!file.canRead()) {
+            try {
+                executor.execute("chmod a+rx " + shellQuote(file.getAbsolutePath()));
+                if (file.getParentFile() != null) {
+                    executor.execute("chmod a+rx " + shellQuote(file.getParentFile().getAbsolutePath()));
+                }
+            } catch (Throwable ignored) { }
+        }
 
         try {
             if (file.getName().endsWith(".apk") || file.getName().endsWith(".zip")) {

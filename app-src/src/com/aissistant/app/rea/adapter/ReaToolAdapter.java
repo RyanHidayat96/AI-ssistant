@@ -199,9 +199,18 @@ public final class ReaToolAdapter implements ToolAdapter {
 
     private JSONObject executeCluster(String tool, String cluster, String target, JSONObject options) {
         File targetFile = target.isEmpty() ? null : new File(target);
+        if ((targetFile == null || !targetFile.exists()) && !target.isEmpty()) {
+            String resolved = androidEngine.resolvePackageApkPath(target);
+            if (!resolved.isEmpty()) {
+                targetFile = new File(resolved);
+            }
+        }
 
         if (ReaToolRegistry.CLUSTER_ANDROID_ADB.equals(cluster)) {
             if ("inspect_android_package".equals(tool) || "inspect_adb_package".equals(tool)) {
+                if (targetFile != null && targetFile.exists() && (targetFile.getName().endsWith(".apk") || targetFile.getName().endsWith(".zip"))) {
+                    return androidEngine.inspectPackage(targetFile.getName(), targetFile);
+                }
                 return androidEngine.inspectPackage(target, targetFile);
             }
             if ("list_adb_packages".equals(tool)) {
@@ -216,11 +225,24 @@ public final class ReaToolAdapter implements ToolAdapter {
             }
             if ("search_android_classes".equals(tool)) {
                 JSONObject o = new JSONObject();
-                try { o.put("classes", androidEngine.searchClasses(targetFile, options.optString("query", target), options.optInt("limit", 50))); } catch (JSONException ignored) { }
+                String q = options.optString("query", "");
+                if (q.isEmpty()) q = options.optString("keyword", "");
+                if (q.isEmpty()) q = options.optString("q", "");
+                if (q.isEmpty() && options.has("keywords")) {
+                    JSONArray kw = options.optJSONArray("keywords");
+                    if (kw != null && kw.length() > 0) {
+                        q = kw.optString(0, "");
+                    }
+                }
+                if (q.isEmpty() && !target.endsWith(".apk") && !target.contains("/")) {
+                    q = target;
+                }
+                try { o.put("classes", androidEngine.searchClasses(targetFile, q, options.optInt("limit", 50))); } catch (JSONException ignored) { }
                 return o;
             }
             if ("inspect_android_class".equals(tool)) {
-                return androidEngine.inspectClass(targetFile, options.optString("class", target));
+                String cls = options.optString("class", options.optString("class_name", target));
+                return androidEngine.inspectClass(targetFile, cls);
             }
             if ("trace_android_references".equals(tool)) {
                 return androidEngine.traceReferences(targetFile, options.optString("query", target));

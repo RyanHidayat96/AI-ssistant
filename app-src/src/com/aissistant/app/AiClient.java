@@ -113,7 +113,7 @@ final class AiClient {
     private static volatile boolean requestInFlight = false;
 
     /** window length of the request in flight, in seconds */
-    private static volatile int waitSeconds = 20;
+    private static volatile int waitSeconds = 60;
 
     /** Explicit provider cooldown after a rate-limit response. */
     private static volatile long retryWaitUntil = 0L;
@@ -164,7 +164,7 @@ final class AiClient {
 
     /** Arm a fresh quiet window without clearing an explicit user cancellation. */
     static void beginModelWait(int seconds) {
-        waitSeconds = seconds <= 0 ? 20 : seconds;
+        waitSeconds = seconds <= 0 ? 60 : seconds;
         lastModelEvent = 0L;
         requestStartedAt = 0L;
         modelWaitExpired = false;
