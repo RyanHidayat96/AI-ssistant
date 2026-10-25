@@ -494,6 +494,8 @@ public final class AgentReliabilityTest {
                 "Open target contact then send message \"hello target\".");
         JSONObject text = new JSONObject().put("package", "com.example.target")
                 .put("action", "set_text").put("text", "hello target");
+        JSONObject install = new JSONObject().put("command", "pm install /data/local/tmp/target.apk");
+        ledger.record("run_shell", install, "Success");
         ledger.record("act_app", text, "act_app action=set_text ok=true");
         JSONObject submit = new JSONObject().put("package", "com.example.target")
                 .put("action", "click");
@@ -504,6 +506,10 @@ public final class AgentReliabilityTest {
         check(done.verified(), "fresh post-submit target state verifies requested visible outcome");
         check(!ledger.blockDuplicate("act_app", text).isEmpty(),
                 "verified external payload cannot be typed and submitted again");
+        check(!ledger.blockDuplicate("run_shell", install).isEmpty(),
+                "verified task cannot replay same prior shell mutation");
+        check(ledger.blockDuplicate("run_shell", new JSONObject().put("command", "pm install /data/local/tmp/other.apk")).isEmpty(),
+                "different effect remains distinguishable from verified one");
 
         OutcomeEffectLedger noFalsePositive = new OutcomeEffectLedger("send hello target");
         noFalsePositive.record("act_app", text, "act_app action=set_text ok=true");

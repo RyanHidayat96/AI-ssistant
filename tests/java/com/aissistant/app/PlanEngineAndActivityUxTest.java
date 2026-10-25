@@ -31,6 +31,7 @@ public final class PlanEngineAndActivityUxTest {
         testStepStatusTransitions();
         testStructuredToolPlanUpdate();
         testActionContractPlanStep();
+        testVerifiedPlanStepNeedsDurableEvidence();
         testCoordinatorPersistsPlanEvidenceToolAndRecovery();
         testStepDescriptionWordBounding();
         testLiveProgressRendering();
@@ -157,6 +158,29 @@ public final class PlanEngineAndActivityUxTest {
         Plan restored = Plan.fromJson(complete.toJson());
         check(restored.hasVerifiedSuccess() && "Stop after one failed verification".equals(
                 restored.steps().get(0).fallbackBoundary()), "Action contract survives JSON");
+    }
+
+    /** A model cannot mark a predicate complete without run-owned fresh evidence. */
+    private static void testVerifiedPlanStepNeedsDurableEvidence() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("plan-contract-test").toFile();
+        DurableRunRepository repository = new DurableRunRepository(root);
+        AgentRunCoordinator coordinator = new AgentRunCoordinator();
+        coordinator.attachRepository(repository);
+        coordinator.begin("run_plan_contract", "session", "Save requested setting", TaskRun.MODE_REPAIR, 0);
+        JSONArray raw = new JSONArray().put(new JSONObject()
+                .put("id", "save").put("text", "Save requested setting").put("status", "in_progress")
+                .put("success_predicate", "Fresh target state shows saved setting"));
+        coordinator.updatePlan(coordinator.currentRecord().plan().applyToolUpdate(raw, 1000L));
+        check(!coordinator.completeActivePlanStepFromEvidence("ev_missing"),
+                "Plan cannot complete from unknown evidence handle");
+        coordinator.recordEvidence(new Evidence("ev_saved", "observe_app", 1000L, "",
+                Evidence.CONFIDENCE_HIGH, 0L, Evidence.REL_OBSERVED, "Saved setting visible", ""));
+        check(coordinator.completeActivePlanStepFromEvidence("ev_saved"),
+                "Fresh durable evidence completes active action contract");
+        check(coordinator.currentRecord().plan().hasVerifiedSuccess(),
+                "Completed action contract drives verified plan success");
+        check(!coordinator.completeActivePlanStepFromEvidence("ev_saved"),
+                "Completed plan step cannot be completed twice");
     }
 
     /** Coordinator persistence must receive all runtime facts created by a tool turn. */

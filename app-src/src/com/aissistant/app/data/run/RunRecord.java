@@ -126,6 +126,15 @@ public final class RunRecord {
         if (evidence != null) evidenceList.add(evidence);
     }
 
+    /** True only for evidence durably owned by this run. */
+    public synchronized boolean hasEvidence(String evidenceId) {
+        if (evidenceId == null || evidenceId.trim().isEmpty()) return false;
+        for (Evidence evidence : evidenceList) {
+            if (evidenceId.equals(evidence.evidenceId())) return true;
+        }
+        return false;
+    }
+
     /**
      * Checks if a tool with this idempotency key has already completed successfully.
      * Prevents duplicate tool execution when resuming or recovering after process restarts.

@@ -2,13 +2,18 @@ package com.aissistant.app.runtime;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Tracks a short, user-visible effect across tool turns. It is deliberately semantic rather than
- * app-specific: text entry alone is not completion, a recognized commit control is not completion,
- * and only a later target observation containing both the requested payload and a success state is.
+ * Tracks user-visible effects across tool turns. It keeps exact effect fingerprints so a verified
+ * outcome cannot replay the same UI action, shell mutation, installation, or tool dispatch.
+ * Completion still needs fresh target evidence; a successful tool return is never enough.
  */
 public final class OutcomeEffectLedger {
     public static final class Outcome {
@@ -39,6 +44,7 @@ public final class OutcomeEffectLedger {
     private String committedPackage = "";
     private String committedPayload = "";
     private boolean verified;
+    private final HashSet<String> completedEffectFingerprints = new HashSet<>();
 
     public OutcomeEffectLedger(String goal) {
         this.goal = goal == null ? "" : goal;
@@ -48,17 +54,13 @@ public final class OutcomeEffectLedger {
         this.goal = goal == null ? "" : goal;
     }
 
-    /** Refuses any later attempt to replay an externally committed, already verified payload. */
+    /** Refuses an exact externally visible effect only after a fresh outcome verification. */
     public String blockDuplicate(String toolName, JSONObject args) {
-        if (!verified || !"act_app".equals(toolName) || args == null) return "";
-        String action = args.optString("action", "").trim().toLowerCase(Locale.US);
-        String pkg = args.optString("package", "").trim();
-        String payload = args.optString("text", "").trim();
-        boolean sameTarget = committedPackage.equals(pkg);
-        if (("set_text".equals(action) && sameTarget && committedPayload.equals(payload))
-                || ("click".equals(action) && sameTarget)) {
-            return "[RUNTIME NOT_EXECUTED: OUTCOME_ALREADY_VERIFIED. A fresh target observation already proved "
-                    + "the requested externally visible effect. Do not replay the submission; give the final result.]";
+        if (!verified || args == null) return "";
+        String fingerprint = effectFingerprint(toolName, args);
+        if (!fingerprint.isEmpty() && completedEffectFingerprints.contains(fingerprint)) {
+            return "[RUNTIME NOT_EXECUTED: OUTCOME_ALREADY_VERIFIED. Fresh evidence already proved this exact "
+                    + "effect. Do not replay it; give the final result.]";
         }
         return "";
     }
@@ -67,6 +69,9 @@ public final class OutcomeEffectLedger {
     public Outcome record(String toolName, JSONObject args, String result) {
         if (verified) return new Outcome(true, "Outcome was already verified by fresh target evidence.");
         String output = result == null ? "" : result;
+        if (isSuccessfulEffect(toolName, args, output)) {
+            completedEffectFingerprints.add(effectFingerprint(toolName, args));
+        }
         if ("act_app".equals(toolName) && args != null && output.contains("ok=true")) {
             String action = args.optString("action", "").trim().toLowerCase(Locale.US);
             String pkg = args.optString("package", "").trim();
@@ -91,6 +96,40 @@ public final class OutcomeEffectLedger {
             return new Outcome(true, "A post-action target observation contains the requested payload and a success state.");
         }
         return Outcome.NONE;
+    }
+
+    private static boolean isSuccessfulEffect(String toolName, JSONObject args, String output) {
+        if (args == null || TaskStepController.mayHaveSideEffect(toolName, actionFor(toolName, args))) {
+            if (output == null || output.trim().isEmpty()) return false;
+            String low = output.toLowerCase(Locale.US);
+            return !low.contains("not executed") && !low.contains("tool error")
+                    && !low.contains("runtime not_executed") && !FAILURE_STATE.matcher(output).find();
+        }
+        return false;
+    }
+
+    private static String actionFor(String toolName, JSONObject args) {
+        if ("run_shell".equals(toolName)) return args.optString("command", "");
+        if ("rea_dispatch".equals(toolName)) return args.optString("tool", "");
+        return args.toString();
+    }
+
+    private static String effectFingerprint(String toolName, JSONObject args) {
+        if (toolName == null || toolName.trim().isEmpty() || args == null) return "";
+        return toolName.trim().toLowerCase(Locale.US) + "|" + canonicalJson(args);
+    }
+
+    private static String canonicalJson(JSONObject json) {
+        List<String> keys = new ArrayList<>();
+        Iterator<String> iterator = json.keys();
+        while (iterator.hasNext()) keys.add(iterator.next());
+        Collections.sort(keys);
+        StringBuilder out = new StringBuilder();
+        for (String key : keys) {
+            Object value = json.opt(key);
+            out.append(key).append('=').append(value == null ? "" : String.valueOf(value).trim()).append(';');
+        }
+        return out.toString();
     }
 
     private boolean goalContains(String payload) {

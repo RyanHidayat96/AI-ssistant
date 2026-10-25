@@ -138,6 +138,22 @@ public final class AgentRunCoordinator {
         }
     }
 
+    /**
+     * Completes current action-contract step only after its verification evidence was persisted.
+     * Model text cannot complete a plan by itself; this is called from a fresh observation path.
+     */
+    public synchronized boolean completeActivePlanStepFromEvidence(String evidenceId) {
+        if (currentRecord == null || !currentRecord.hasEvidence(evidenceId)) return false;
+        Plan plan = currentRecord.plan();
+        com.aissistant.app.data.run.PlanStep active = plan.activeStep();
+        if (active == null || active.successPredicate().isEmpty()) return false;
+        Plan completed = plan.completeStep(active.id(), evidenceId, System.currentTimeMillis());
+        currentRecord.setPlan(completed);
+        recordEvent(RunEvent.TYPE_PLAN_UPDATED, "runtime",
+                "Verified plan step " + active.id() + " from durable evidence", evidenceId);
+        return true;
+    }
+
     public synchronized void recordEvent(String type, String source, String payload, String evidenceHandle) {
         if (currentRecord != null) {
             String safeSource = UntrustedDataBoundary.redactSensitiveData(source);

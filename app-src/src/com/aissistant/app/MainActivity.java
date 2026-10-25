@@ -5434,6 +5434,11 @@ public class MainActivity extends Activity {
                 runCoordinator.beginTurn(step);
                 if (OverlayHub.stopRequested()) stop = true;   // STOP from the floating panel
                 if (stop) break;
+                RunRecord runRecord = runCoordinator.currentRecord();
+                if (!outcomeVerified && runRecord != null && runRecord.plan().hasVerifiedSuccess()) {
+                    outcomeVerified = true;
+                    outcomeSummary = "Every declared plan success predicate has durable verification evidence.";
+                }
                 outcomeEffects.setGoal(runTaskText);
                 final boolean finalTurn = reportOnly || loopBroken || outcomeVerified;
                 stepNow = step;
@@ -5745,6 +5750,7 @@ public class MainActivity extends Activity {
                         result = recordTaskStep(taskSteps, toolName, lifecycleAction, result);
                         OutcomeEffectLedger.Outcome outcome = outcomeEffects.record(toolName,
                                 toolArgs, result);
+                        boolean outcomeVerifiedThisCall = outcome.verified();
                         if (outcome.verified()) {
                             outcomeVerified = true;
                             outcomeSummary = outcome.summary();
@@ -5768,6 +5774,9 @@ public class MainActivity extends Activity {
                             String modelResult = modelOut(cmd, result);
                             tm.put("content", modelResult);
                             synchronized (messages) { messages.add(tm); }
+                            if (outcomeVerifiedThisCall) {
+                                completeVerifiedPlanStepFromEvidence(modelResult);
+                            }
                             settleTaskStep(taskSteps, modelResult);
                         } catch (Throwable ignored) { }
                         if (loopBroken || reportOnly || stop) aborted = true;
@@ -6669,6 +6678,17 @@ public class MainActivity extends Activity {
             return UntrustedDataBoundary.wrap(safeAction, record, 2600);
         }
     }
+
+    /** Pulls only opaque evidence handle produced by {@link #modelOut(String, String)}. */
+    private void completeVerifiedPlanStepFromEvidence(String modelResult) {
+        if (modelResult == null) return;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\[SAVED EVIDENCE: ([^;\\]\\s]+)")
+                .matcher(modelResult);
+        if (!matcher.find()) return;
+        runCoordinator.completeActivePlanStepFromEvidence(matcher.group(1));
+    }
+
     /** Keep model context bounded without altering the durable transcript or saved evidence. */
     private void compactMessages(int budget) {
         synchronized (messages) {
