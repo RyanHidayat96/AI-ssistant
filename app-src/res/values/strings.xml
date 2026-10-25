@@ -435,7 +435,15 @@
     <string name="chat_task_activity_detail">%1$d updates · %2$d commands · %3$s</string>
     <string name="chat_task_activity_last_step">Last milestone: %1$s</string>
     <string name="chat_task_activity_phase">Phase: %1$s</string>
+    <string name="chat_task_activity_status">%1$s elapsed · %2$d/%3$d steps</string>
+    <string name="chat_task_activity_elapsed">%1$s elapsed</string>
+    <string name="chat_task_activity_evidence">%1$d evidence items</string>
+    <string name="chat_task_activity_warnings">%1$d warnings</string>
+    <string name="chat_pin_session">Pin session</string>
+    <string name="chat_unpin_session">Unpin session</string>
     <string name="chat_task_activity_files">Edited %1$d files</string>
+    <string name="chat_command_group_duration">%1$ds</string>
+    <string name="chat_command_group_failed">failed</string>
     <string name="chat_action_hide_details">Hide details</string>
     <string name="chat_action_show_details">Show details</string>
     <string name="a11y_show_task_activity">Task activity: %1$d updates, %2$d commands. Activate to show details</string>

@@ -36,6 +36,7 @@ public final class PlanEngineAndActivityUxTest {
         testStepDescriptionWordBounding();
         testLiveProgressRendering();
         testFinalReportCardRendering();
+        testActivityCardMetadata();
         testPreservedActivityLogs();
         System.out.println("PlanEngineAndActivityUxTest: PASS");
     }
@@ -280,6 +281,23 @@ public final class PlanEngineAndActivityUxTest {
                 "Step outcome with evidence ID citation present");
         check(finalCard.contains("evidence: `ev_2`"), "Evidence citation present");
         check(finalCard.contains("/data/local/tmp/app/base.apk"), "Artifact path present in evidence list");
+    }
+
+    /** Compact command cards expose duration/failure without rendering all raw output. */
+    private static void testActivityCardMetadata() {
+        JSONArray bubbles = new JSONArray();
+        bubbles.put(new JSONObject().put("role", RunActivitySummary.ROLE_TOOL).put("text", "$ build target").put("t", 1_000L));
+        bubbles.put(new JSONObject().put("role", RunActivitySummary.ROLE_TOOL).put("text", "warning: cache cold").put("t", 2_000L));
+        bubbles.put(new JSONObject().put("role", RunActivitySummary.ROLE_TOOL).put("text", "[exit 1]").put("t", 4_000L));
+        RunActivitySummary.ToolGroup group = RunActivitySummary.toolGroup(bubbles, 0, 3);
+        check(group.commands == 1 && group.outputs == 2 && group.failed && group.durationSeconds() == 3L,
+                "collapsed command card keeps command count, latest outcome, failure, and duration");
+        check(RunActivitySummary.warningCount(bubbles, 0, 3) == 2,
+                "activity card retains warning/failure count while raw details are collapsed");
+        check("1m 5s".equals(RunActivitySummary.elapsedLabel(1_000L, 66_000L, 99_000L)),
+                "elapsed label freezes at terminal end time");
+        check("8s".equals(RunActivitySummary.elapsedLabel(1_000L, 0L, 9_000L)),
+                "elapsed label advances only for a live card");
     }
 
     /** 7. Preserved activity logs during card replacement */

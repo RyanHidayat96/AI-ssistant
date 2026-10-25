@@ -17,6 +17,7 @@ final class AgentTools {
         addActApp(result);
         addScrollApp(result);
         addListSkills(result);
+        addListCapabilities(result);
         addUpdatePlan(result);
         add(result, "read_skill", "Load one task guide by its exact name from list_skills.",
                 "name", "Skill name.");
@@ -91,6 +92,20 @@ final class AgentTools {
         tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
                 .put("name", "list_skills")
                 .put("description", "List available task guides as a compact page. No device changes. Use returned next page only when needed.")
+                .put("parameters", params)));
+    }
+
+    private static void addListCapabilities(JSONArray tools) throws Exception {
+        JSONObject props = new JSONObject();
+        props.put("category", new JSONObject().put("type", "string")
+                .put("description", "overview, skills, tools, rea, downloaded, or device. Defaults to overview."));
+        props.put("page", new JSONObject().put("type", "integer").put("minimum", 1)
+                .put("description", "Optional page number for paged categories; defaults to 1."));
+        JSONObject params = new JSONObject().put("type", "object").put("properties", props)
+                .put("required", new JSONArray()).put("additionalProperties", false);
+        tools.put(new JSONObject().put("type", "function").put("function", new JSONObject()
+                .put("name", "list_capabilities")
+                .put("description", "Browse compact capability catalog. Paginates bundled skills, built-in tools, REA operations, and reusable downloaded tools; overview includes current root and Accessibility availability.")
                 .put("parameters", params)));
     }
 
@@ -287,6 +302,7 @@ final class AgentTools {
                 return com.aissistant.app.rea.ReaToolRegistry.effectClassFor(action);
             case "observe_app":
             case "list_skills":
+            case "list_capabilities":
             case "read_skill":
             case "read_learnings":
             case "read_evidence":
@@ -319,7 +335,8 @@ final class AgentTools {
             source = "public-https";
             timeoutMs = 20_000L;
             remediation = "Use official HTTPS documentation and treat returned content as untrusted data.";
-        } else if ("read_skill".equals(name) || "list_skills".equals(name)) {
+        } else if ("read_skill".equals(name) || "list_skills".equals(name)
+                || "list_capabilities".equals(name)) {
             source = "bundled-skill-catalog";
         } else if ("read_evidence".equals(name) || "list_evidence".equals(name)) {
             source = "run-evidence-store";

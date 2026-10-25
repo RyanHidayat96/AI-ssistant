@@ -127,6 +127,14 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 - Tool reuse survives separate sessions, while per-run artifacts remain isolated and exportable.
 - Capability page can show 72+ skills without producing one oversized chat bubble.
 
+### Delivery record — 2026-10-25
+
+- Complete: durable `ToolContract` snapshot is attached to every tool invocation, including schema references, effect/idempotency class, availability, limits, evidence requirement, and recovery guidance.
+- Complete: `list_capabilities` provides bounded pages for skills, built-in contracts, REA operations, downloaded tools, and current device availability.
+- Complete: tool memory persists path, version, ABI, origin URL, checksum, reusable scope, cache owner, and fresh-observation timestamp; reuse still requires live resolution.
+- Complete: `ArtifactInventory` distinguishes shared reusable dependencies, run-local ephemeral artifacts, and external paths. Only explicitly selected run-local artifacts are eligible for deletion.
+- Verified: reliability suite and signed Android build pass.
+
 ## Phase 5 — Codex-style activity UI for Android
 
 ### Work
@@ -156,6 +164,15 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 - Tool-heavy run stays scrollable and responsive on low-memory device.
 - Screenshot and interaction tests validate expand/collapse, copy, retry/resume, export, rotation, and dark mode.
 
+### Delivery record — 2026-10-25
+
+- Complete: one durable live activity card is created at task start, refreshed from append-only raw events, pinned across the tail window, and frozen in place for stop/pause/failure.
+- Complete: card shows status, elapsed time, plan step progress, semantic phase, latest material milestone, changed files, evidence count, warnings, plus collapsed details.
+- Complete: repeated command rows remain one expandable group with command count, latest command, duration, and failure state. Raw output remains available only after expansion.
+- Complete: milestone throttling suppresses generic/status churn; stopped work retains readable milestones while completed work yields to final answer plus expandable activity history.
+- Complete: bounded transcript paging preserves reading anchor and only auto-scrolls when already at newest content.
+- Verified: activity model, expansion/collapse, code/table copy, retry/resume, export, pagination, and theme tests pass in the reliability suite; signed Android build passes.
+
 ## Phase 6 — session history, pagination, search, and export
 
 ### Work
@@ -171,6 +188,14 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 - Existing session history renders without migration loss.
 - Large session opens recent content within defined budget; old history remains available by paging.
 - Export/re-import regression validates chronology, event IDs, truncation markers, and redaction.
+
+### Delivery record — 2026-10-25
+
+- Complete: session metadata is normalized on load and stored beside transcript rows. Draft, pin, tags, last-opened cursor, selection, and derived status never create or mutate a chat bubble.
+- Complete: drawer and history are summary-first, date-grouped, pinned-first, and show stable title/model preview plus status. Typed scopes support `summary:`, `user:`, `assistant:`, `plan:`, `command:`, `artifact:`, and `evidence:` without default raw-output scanning.
+- Complete: transcript opens at newest bounded window and existing upward paging retains older history; `SessionCursorPager` gives deterministic cursor pages for repository and future UI consumers.
+- Complete: version-2 portable JSON export includes manifest, limitations, redacted payloads, event IDs/references, evidence index, truncation markers, and SHA-256 checks. Import validates payload hashes and immutable event chronology. Markdown remains a derived companion, never an import source.
+- Verified: `SessionHistoryAndExportTest` covers metadata isolation, cursor paging, scoped search, redaction, truncation markers, hash tamper rejection, and event chronology. Full reliability suite and signed Android build pass.
 
 ## Phase 7 — composer, intent queue, steering, and user control
 
@@ -191,6 +216,15 @@ This is a behavior and architecture plan. It does not embed, copy, decompile, pa
 
 - Reconnect/retry cannot duplicate a user message, queue item, or active tool action.
 - Steer/queue semantics have deterministic tests across app restart.
+
+### Delivery record — 2026-10-25
+
+- Complete: every submitted user turn now has immutable `client_message_id`, `intent_id`, and turn snapshot recorded with its optimistic transcript bubble. Duplicate client IDs are rejected before a second user row can exist.
+- Complete: `ComposerIntent` and `ComposerIntentQueue` model send, steer, stop, retry-provider, resume, and edit/fork controls as durable state transitions. Queue rows live in session metadata, not transcript content, and in-flight rows safely return to queued after process restart.
+- Complete: `AgentRunCoordinator` exclusively dispatches queued steering at model-turn safe points. It records intent lifecycle events in an active durable run; no View callback injects text between tool calls.
+- Complete: model, provider, reasoning setting, selected skill IDs, attachment identity, and target mention are snapshotted at submit time. Later composer/model changes cannot rewrite queued work.
+- Complete: manual provider retry is explicit control intent. It never resends prior prompt/tool batch; unavailable retry remains a normal stop path. Edit/fork cancels pending controls before replacing transcript branch.
+- Verified: `ComposerIntentQueueTest` proves duplicate suppression, durable restart recovery, FIFO steering dispatch, immutable snapshot, and coordinator event recording. Full reliability suite and signed Android build pass.
 
 ## Phase 8 — memory, skills, settings, and model context economy
 

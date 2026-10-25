@@ -17,6 +17,10 @@ public final class RunEvent {
     public static final String TYPE_TOOL_RESULT = "TOOL_RESULT";
     public static final String TYPE_EVIDENCE_CAPTURED = "EVIDENCE_CAPTURED";
     public static final String TYPE_RECOVERY_SCHEDULED = "RECOVERY_SCHEDULED";
+    public static final String TYPE_INTENT_ENQUEUED = "INTENT_ENQUEUED";
+    public static final String TYPE_INTENT_DISPATCHED = "INTENT_DISPATCHED";
+    public static final String TYPE_INTENT_ACKNOWLEDGED = "INTENT_ACKNOWLEDGED";
+    public static final String TYPE_INTENT_CANCELLED = "INTENT_CANCELLED";
     public static final String TYPE_RUN_STOPPED = "RUN_STOPPED";
     public static final String TYPE_RUN_COMPLETED = "RUN_COMPLETED";
 

@@ -435,7 +435,15 @@
     <string name="chat_task_activity_detail">%1$d pembaruan · %2$d perintah · %3$s</string>
     <string name="chat_task_activity_last_step">Milestone terakhir: %1$s</string>
     <string name="chat_task_activity_phase">Fase: %1$s</string>
+    <string name="chat_task_activity_status">berjalan %1$s · %2$d/%3$d langkah</string>
+    <string name="chat_task_activity_elapsed">berjalan %1$s</string>
+    <string name="chat_task_activity_evidence">%1$d item bukti</string>
+    <string name="chat_task_activity_warnings">%1$d peringatan</string>
+    <string name="chat_pin_session">Sematkan sesi</string>
+    <string name="chat_unpin_session">Lepas sematan sesi</string>
     <string name="chat_task_activity_files">Mengedit %1$d file</string>
+    <string name="chat_command_group_duration">%1$ds</string>
+    <string name="chat_command_group_failed">gagal</string>
     <string name="chat_action_hide_details">Sembunyikan detail</string>
     <string name="chat_action_show_details">Tampilkan detail</string>
     <string name="a11y_show_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menampilkan detail</string>

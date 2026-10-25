@@ -1,5 +1,7 @@
 package com.aissistant.app;
 
+import org.json.JSONArray;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -120,6 +122,24 @@ final class AgentSkills {
     }
 
     static int skillCount() { return skills().size(); }
+
+    /** Small immutable routing summary for a submitted turn; full guides stay lazy. */
+    static JSONArray selectedSkillIdsForTask(String task) {
+        String text = normalize(task);
+        ArrayList<ScoredSkill> ranked = new ArrayList<>();
+        for (Skill skill : skills()) ranked.add(new ScoredSkill(skill, score(text, skill.keywords)));
+        Collections.sort(ranked, new Comparator<ScoredSkill>() {
+            @Override public int compare(ScoredSkill a, ScoredSkill b) { return Integer.compare(b.score, a.score); }
+        });
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (ScoredSkill item : ranked) {
+            if (out.length() >= 8 || isFoundationGuide(item.skill.id)) continue;
+            if (out.length() > 0 && item.score <= 0) break;
+            out.put(item.skill.id);
+        }
+        if (out.length() == 0) out.put("information-answering");
+        return out;
+    }
 
     private static List<Skill> skills() {
         List<Skill> local = cachedSkills;

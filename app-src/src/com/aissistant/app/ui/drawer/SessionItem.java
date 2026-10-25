@@ -1,5 +1,6 @@
 package com.aissistant.app.ui.drawer;
 
+import com.aissistant.app.data.SessionMetadata;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -17,9 +18,18 @@ public final class SessionItem {
     private final String previewSnippet;
     private final int bubbleCount;
     private final boolean isActive;
+    private final boolean isPinned;
+    private final String status;
+    private final String tags;
 
     public SessionItem(String id, String title, long updatedAtMs, String modelLabel,
                        String previewSnippet, int bubbleCount, boolean isActive) {
+        this(id, title, updatedAtMs, modelLabel, previewSnippet, bubbleCount, isActive, false, "", "");
+    }
+
+    public SessionItem(String id, String title, long updatedAtMs, String modelLabel,
+                       String previewSnippet, int bubbleCount, boolean isActive,
+                       boolean isPinned, String status, String tags) {
         this.id = id == null || id.trim().isEmpty() ? "sess_" + System.currentTimeMillis() : id.trim();
         this.title = title == null || title.trim().isEmpty() ? "New Chat" : title.trim();
         this.updatedAtMs = updatedAtMs > 0 ? updatedAtMs : System.currentTimeMillis();
@@ -27,6 +37,9 @@ public final class SessionItem {
         this.previewSnippet = previewSnippet == null ? "" : previewSnippet.trim();
         this.bubbleCount = Math.max(0, bubbleCount);
         this.isActive = isActive;
+        this.isPinned = isPinned;
+        this.status = status == null ? "" : status.trim();
+        this.tags = tags == null ? "" : tags.trim();
     }
 
     public String id() { return id; }
@@ -36,6 +49,9 @@ public final class SessionItem {
     public String previewSnippet() { return previewSnippet; }
     public int bubbleCount() { return bubbleCount; }
     public boolean isActive() { return isActive; }
+    public boolean isPinned() { return isPinned; }
+    public String status() { return status; }
+    public String tags() { return tags; }
 
     public JSONObject toJson() {
         JSONObject o = new JSONObject();
@@ -47,6 +63,9 @@ public final class SessionItem {
             o.put("preview", previewSnippet);
             o.put("bubble_count", bubbleCount);
             o.put("is_active", isActive);
+            o.put("is_pinned", isPinned);
+            o.put("status", status);
+            o.put("tags", tags);
         } catch (JSONException ignored) { }
         return o;
     }
@@ -66,6 +85,9 @@ public final class SessionItem {
                 if (preview.length() > 80) preview = preview.substring(0, 80) + "...";
             }
         }
+        JSONObject meta = o.optJSONObject(SessionMetadata.KEY);
+        if (meta == null) meta = new JSONObject();
+        JSONArray tags = meta.optJSONArray("tags");
 
         return new SessionItem(
                 sid,
@@ -74,7 +96,10 @@ public final class SessionItem {
                 o.optString("model", ""),
                 preview,
                 count,
-                active
+                active,
+                meta.optBoolean("pinned", false),
+                SessionMetadata.status(o),
+                tags == null ? "" : tags.toString()
         );
     }
 }

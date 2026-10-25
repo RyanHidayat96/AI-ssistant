@@ -12,6 +12,7 @@ import com.aissistant.app.runtime.OutcomeEffectLedger;
 
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
+import com.aissistant.app.execution.ArtifactInventory;
 import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.security.AppLock;
@@ -47,6 +48,7 @@ public final class AgentReliabilityTest {
     public static void main(String[] args) throws Exception {
         installAgentDocuments();
         testAgentDocuments();
+        testCapabilityCatalog();
         testAppLockHashing();
         testModelRepository();
         testSessionRepository();
@@ -99,6 +101,8 @@ public final class AgentReliabilityTest {
         UiThemeAndModelTest.run();
         BubbleLayoutAndRenderTest.run();
         SessionDrawerTest.run();
+        SessionHistoryAndExportTest.run();
+        ComposerIntentQueueTest.run();
         ComposerAndMentionTest.run();
         WritingStyleAndFormattingTest.run();
         FloatingBubbleIntegrationTest.run();
@@ -128,6 +132,30 @@ public final class AgentReliabilityTest {
                         && !AgentSkills.contextForTask("fix an Android crash and verify the build")
                         .contains("OPERATING DISCIPLINE"),
                 "complete operating contract is available on demand but never auto-loaded");
+    }
+
+    private static void testCapabilityCatalog() throws Exception {
+        File files = Files.createTempDirectory("capability-catalog-test").toFile();
+        String overview = CapabilityCatalog.list("overview", 1, true, false, files);
+        check(overview.contains("skills: " + AgentSkills.skillCount())
+                        && overview.contains("root=available")
+                        && overview.contains("accessibility=unavailable"),
+                "capability overview reports bounded catalog counts and current device state");
+        String skills = CapabilityCatalog.list("skills", 1, false, true, files);
+        check(skills.contains("Skills 1-12 of") && skills.length() < 2000,
+                "catalog delegates broad skills to existing mobile pagination");
+        String tools = CapabilityCatalog.list("tools", 1, false, true, files);
+        check(tools.contains("Built-in tools") && tools.contains("list_capabilities"),
+                "catalog exposes discoverable built-in tool contracts");
+        String rea = CapabilityCatalog.list("rea", 1, false, false, files);
+        check(rea.contains("REA tools 1-12 of") && rea.length() < 2000,
+                "catalog pages REA registry instead of dumping every operation");
+        check(CapabilityCatalog.list("downloaded", 1, false, false, files).contains("none registered"),
+                "catalog handles an empty shared cache without oversized placeholder output");
+        boolean rejected = false;
+        try { CapabilityCatalog.list("unknown", 1, false, false, files); }
+        catch (IllegalArgumentException expected) { rejected = true; }
+        check(rejected, "catalog rejects unknown categories with available alternatives");
     }
     private static void testAppLockHashing() throws Exception {
         check(AppLock.MIN_PASSWORD_LENGTH == 4, "app lock accepts four-character passwords");
@@ -268,7 +296,8 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 15, "all registered tools exposed");
+        check(tools.length() == 16, "all registered tools exposed");
+        check(tools.toString().contains("list_capabilities"), "capability catalog tool exposed");
         JSONObject updatePlan = call("update_plan", "{\"steps\":[{\"id\":\"s1\",\"text\":\"Step one\",\"status\":\"in_progress\"}]}");
         check(AgentTools.arguments(updatePlan).getJSONArray("steps").length() == 1, "update_plan arguments accepted");
         JSONObject valid = call("run_shell", "{\"command\":\"id\"}");
@@ -421,6 +450,8 @@ public final class AgentReliabilityTest {
                 "JAR tool memory records its launcher contract");
         check(provenanceTools.contains("v1.5.1, SHARED") && provenanceTools.contains("SHA-256 verified"),
                 "shared downloaded tool retains version, scope, and verified provenance");
+        check(provenanceTools.contains("owner=shared-tool-cache"),
+                "shared downloaded tool provenance names its reusable-cache owner");
         ToolMemory.recordProbe(root.toFile(), "java=/data/data/com.termux/files/usr/lib/jvm/default/bin/java");
         check(ToolMemory.summary(root.toFile()).contains("java: /data/data/com.termux/files/usr/lib/jvm/default/bin/java"),
                 "fresh probe replaces an older route for same tool");
@@ -877,6 +908,25 @@ public final class AgentReliabilityTest {
                         && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve java")
                         && !ToolPolicy.manualToolRouteDiscovery("grep -rn marker $WD/source"),
                 "manual cache/runtime executable probes route through generic resolver");
+        try {
+            File root = Files.createTempDirectory("artifact-inventory").toFile();
+            File shared = new File(root, "shared");
+            File run = new File(root, "scratch/run-1");
+            check(shared.mkdirs() && run.mkdirs(), "artifact roots created");
+            File reusable = new File(shared, "jadx.jar");
+            File ephemeral = new File(run, "decoded/output.txt");
+            ToolWorkspace.safeWriteFile(shared, "jadx.jar", "tool".getBytes(StandardCharsets.UTF_8));
+            ToolWorkspace.safeWriteFile(run, "decoded/output.txt", "work".getBytes(StandardCharsets.UTF_8));
+            check(!ArtifactInventory.classify(shared, run, reusable, "run-1").cleanupAllowed
+                            && ArtifactInventory.classify(shared, run, ephemeral, "run-1").cleanupAllowed,
+                    "artifact inventory keeps shared reusable tools outside selectable cleanup");
+            check(!ArtifactInventory.deleteSelectedEphemeral(shared, run, reusable, "run-1") && reusable.isFile(),
+                    "cleanup never deletes shared tool cache");
+            check(ArtifactInventory.deleteSelectedEphemeral(shared, run, ephemeral, "run-1") && !ephemeral.exists(),
+                    "selected run artifact can be cleaned without touching shared cache");
+        } catch (IOException error) {
+            throw new AssertionError("artifact cleanup isolation", error);
+        }
     }
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();

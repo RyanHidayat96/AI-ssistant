@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.StandardCopyOption;
 import java.util.Map;
+import java.util.List;
 import java.util.TreeMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -64,12 +65,47 @@ final class ToolMemory {
                                 : "")
                         .append(" [").append(route.source).append("]")
                         .append(route.version.isEmpty() ? "" : " [v" + route.version + ", " + route.scope + "]")
+                        .append(" [owner=" + route.owner + "]")
                         .append(route.sha256.isEmpty() ? "" : " [SHA-256 verified]");
             }
             return text.toString();
         } catch (Throwable ignored) {
             return "";
         }
+    }
+
+    /** Mobile-sized page for the shared tool-cache section of CapabilityCatalog. */
+    static String list(File filesDir, int page) {
+        if (filesDir == null) return "Downloaded tools unavailable.";
+        try {
+            TreeMap<String, Route> routes = load(filesDir);
+            if (routes.isEmpty()) return "Downloaded tools: none registered.";
+            final int pageSize = 12;
+            int pages = Math.max(1, (routes.size() + pageSize - 1) / pageSize);
+            if (page < 1 || page > pages) throw new IllegalArgumentException(
+                    "Downloaded-tools page out of range; choose 1 through " + pages);
+            List<Route> rows = new java.util.ArrayList<>(routes.values());
+            int start = (page - 1) * pageSize;
+            int end = Math.min(rows.size(), start + pageSize);
+            StringBuilder out = new StringBuilder("Downloaded tools ").append(start + 1).append('-').append(end)
+                    .append(" of ").append(rows.size()).append(" (page ").append(page).append('/').append(pages).append("):\n");
+            for (int i = start; i < end; i++) {
+                Route route = rows.get(i);
+                out.append("- ").append(route.name).append(" v").append(route.version.isEmpty() ? "unknown" : route.version)
+                        .append(" [").append(route.scope).append(", owner=").append(route.owner).append("] ").append(route.path)
+                        .append(route.sha256.isEmpty() ? "" : " [SHA-256 verified]").append('\n');
+            }
+            if (page < pages) out.append("Next page: call list_capabilities with {\"category\":\"downloaded\",\"page\":")
+                    .append(page + 1).append("}.");
+            return out.toString().trim();
+        } catch (Throwable ignored) {
+            return "Downloaded tools unavailable.";
+        }
+    }
+
+    static int count(File filesDir) {
+        if (filesDir == null) return 0;
+        try { return load(filesDir).size(); } catch (Throwable ignored) { return 0; }
     }
 
     static void clear(File filesDir) {
@@ -151,7 +187,7 @@ final class ToolMemory {
                     .put("source", route.source).put("observedAt", route.observedAt)
                     .put("version", route.version).put("abi", route.abi)
                     .put("sourceUrl", route.sourceUrl).put("sha256", route.sha256)
-                    .put("scope", route.scope));
+                    .put("scope", route.scope).put("owner", route.owner));
         }
         File temporary = new File(destination.getParentFile(), destination.getName() + ".tmp");
         try (FileOutputStream stream = new FileOutputStream(temporary)) {
@@ -180,6 +216,7 @@ final class ToolMemory {
         final String sourceUrl;
         final String sha256;
         final String scope;
+        final String owner;
 
         Route(String name, String path, String source, long observedAt, String version, String abi,
               String sourceUrl, String sha256, String scope) {
@@ -192,6 +229,7 @@ final class ToolMemory {
             this.sourceUrl = sourceUrl == null ? "" : sourceUrl;
             this.sha256 = sha256 == null ? "" : sha256;
             this.scope = scope == null ? "DEVICE_RUNTIME" : scope;
+            this.owner = "SHARED".equals(this.scope) ? "shared-tool-cache" : "device-runtime";
         }
     }
 

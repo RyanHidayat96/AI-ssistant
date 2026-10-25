@@ -52,8 +52,10 @@ import android.widget.Toast;
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.data.SessionLog;
+import com.aissistant.app.data.SessionMetadata;
 import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionRepository;
+import com.aissistant.app.data.SessionSearch;
 import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
 import com.aissistant.app.security.AppLock;
@@ -67,6 +69,9 @@ import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
 import com.aissistant.app.runtime.OutcomeEffectLedger;
+import com.aissistant.app.runtime.ComposerIntent;
+import com.aissistant.app.runtime.ComposerIntentQueue;
+import com.aissistant.app.runtime.TurnSnapshot;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.render.AndroidBubbleRenderer;
 import com.aissistant.app.ui.drawer.SessionItem;
@@ -336,8 +341,8 @@ public class MainActivity extends Activity {
     private volatile boolean connectionTestRunning;
     /** true once an injected mid-run message already got its one automatic continuation */
     private boolean midRunRestartUsed = false;
-    /** mid-run user input waiting for a safe point in the conversation (never between tool_calls and its tool replies) */
-    private final List<String> injectedQueue = new ArrayList<>();
+    /** Root message of active run; terminal state completes this durable composer intent. */
+    private String activeRootIntentId = "";
     private volatile boolean stop;
     /** how long the provider may stay silent before the busy bubble says "waiting for model" */
     private static final long MODEL_WAIT_LABEL_GRACE_MS = 3000L;
@@ -1054,6 +1059,7 @@ public class MainActivity extends Activity {
         jumpCount = 0;
         jumpTotal = 0;
         jumpAnnounced = false;
+        restoreSessionDraftIfEmpty();
         renderTranscript(true);
     }
 
@@ -1136,10 +1142,15 @@ public class MainActivity extends Activity {
         }
         Collections.sort(items, new Comparator<SessionItem>() {
             @Override public int compare(SessionItem a, SessionItem b) {
+                if (a.isPinned() != b.isPinned()) return a.isPinned() ? -1 : 1;
                 return Long.compare(b.updatedAtMs(), a.updatedAtMs());
             }
         });
-        List<SessionItem> filtered = SessionTimeGrouper.filterSessions(items, query);
+        boolean scoped = query != null && query.trim().contains(":");
+        java.util.HashSet<String> scopedIds = new java.util.HashSet<>();
+        if (scoped) for (SessionSearch.Match match : SessionSearch.find(sessions, query)) scopedIds.add(match.sessionId);
+        List<SessionItem> filtered = scoped ? new ArrayList<SessionItem>() : SessionTimeGrouper.filterSessions(items, query);
+        if (scoped) for (SessionItem item : items) if (scopedIds.contains(item.id())) filtered.add(item);
         java.util.Map<String, List<SessionItem>> groups = SessionTimeGrouper.groupByTime(filtered, System.currentTimeMillis());
         if (groups.isEmpty()) {
             TextView empty = tv(13, MUTED, Typeface.NORMAL);
@@ -1156,7 +1167,7 @@ public class MainActivity extends Activity {
             list.addView(label);
             for (SessionItem item : group.getValue()) {
                 JSONObject session = findSession(item.id());
-                if (session != null) list.addView(drawerSessionRow(session));
+                if (session != null) list.addView(drawerSessionRow(session, item));
             }
         }
     }
@@ -1169,7 +1180,7 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private View drawerSessionRow(final JSONObject session) {
+    private View drawerSessionRow(final JSONObject session, SessionItem item) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -1181,12 +1192,13 @@ public class MainActivity extends Activity {
         TextView name = tv(14, FG, active ? Typeface.BOLD : Typeface.NORMAL);
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setText(titleOf(session));
+        name.setText((item != null && item.isPinned() ? "📌 " : "") + titleOf(session));
         info.addView(name);
         TextView preview = tv(11, MUTED, Typeface.NORMAL);
         preview.setSingleLine(true);
         preview.setEllipsize(TextUtils.TruncateAt.END);
-        preview.setText(previewOf(session));
+        String status = item == null ? SessionMetadata.status(session) : item.status();
+        preview.setText(status.isEmpty() ? previewOf(session) : status + " · " + previewOf(session));
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, -2);
         previewLp.setMargins(0, dp(4), 0, 0);
         info.addView(preview, previewLp);
@@ -1212,16 +1224,28 @@ public class MainActivity extends Activity {
         PopupMenu menu = new PopupMenu(this, anchor);
         menu.getMenu().add(0, 1, 1, uiText(R.string.chat_rename_title));
         menu.getMenu().add(0, 2, 2, uiText(R.string.chat_export_session));
-        menu.getMenu().add(0, 3, 3, uiText(R.string.common_delete));
+        boolean pinned = SessionMetadata.ensure(session).optBoolean("pinned", false);
+        menu.getMenu().add(0, 3, 3, uiText(pinned ? R.string.chat_unpin_session : R.string.chat_pin_session));
+        menu.getMenu().add(0, 4, 4, uiText(R.string.common_delete));
         menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(android.view.MenuItem item) {
                 if (item.getItemId() == 1) renameDialog(session);
                 else if (item.getItemId() == 2) exportSession(session);
+                else if (item.getItemId() == 3) toggleSessionPin(session);
                 else confirmDelete(session);
                 return true;
             }
         });
         menu.show();
+    }
+
+    private void toggleSessionPin(JSONObject session) {
+        if (session == null) return;
+        JSONObject meta = SessionMetadata.ensure(session);
+        SessionMetadata.setPinned(session, !meta.optBoolean("pinned", false));
+        persist();
+        if (sessionDrawerVisible()) { sessionDrawer.dismiss(); openSessionDrawer(); }
+        else if (screen == 1) showHistory();
     }
 
     private boolean sessionDrawerVisible() {
@@ -1274,6 +1298,9 @@ public class MainActivity extends Activity {
         }
         Collections.sort(sorted, new Comparator<JSONObject>() {
             @Override public int compare(JSONObject a, JSONObject b) {
+                boolean aPinned = SessionMetadata.ensure(a).optBoolean("pinned", false);
+                boolean bPinned = SessionMetadata.ensure(b).optBoolean("pinned", false);
+                if (aPinned != bPinned) return aPinned ? -1 : 1;
                 return Long.compare(b.optLong("updated", 0), a.optLong("updated", 0));
             }
         });
@@ -1289,11 +1316,21 @@ public class MainActivity extends Activity {
         java.util.ArrayList<JSONObject> sortedF = sorted;
         Runnable fill = new Runnable() { public void run() {
             listF.removeAllViews();
-            String qq = qbox.getText().toString().trim().toLowerCase(java.util.Locale.ENGLISH);
+            String rawQuery = qbox.getText().toString().trim();
+            String qq = rawQuery.toLowerCase(java.util.Locale.ENGLISH);
+            boolean scoped = rawQuery.contains(":");
+            java.util.HashSet<String> scopedIds = new java.util.HashSet<>();
+            if (scoped) for (SessionSearch.Match match : SessionSearch.find(sessions, rawQuery)) scopedIds.add(match.sessionId);
             int shown = 0;
             for (JSONObject s : sortedF) {
-                String hay = (titleOf(s) + " " + s.toString()).toLowerCase(java.util.Locale.ENGLISH);
-                if (!qq.isEmpty() && !hay.contains(qq)) continue;
+                if (scoped) {
+                    if (!scopedIds.contains(s.optString("id", ""))) continue;
+                } else if (!qq.isEmpty()) {
+                    SessionItem item = SessionItem.fromJson(s, cur == null ? "" : cur.optString("id", ""));
+                    String hay = (item.title() + " " + item.previewSnippet() + " " + item.tags())
+                            .toLowerCase(java.util.Locale.ENGLISH);
+                    if (!hay.contains(qq)) continue;
+                }
                 listF.addView(sessionCard(s)); shown++;
             }
             if (shown == 0) {
@@ -1341,11 +1378,13 @@ public class MainActivity extends Activity {
         TextView title = tv(15, FG, Typeface.BOLD);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        title.setText(titleOf(s));
+        JSONObject sessionMeta = SessionMetadata.ensure(s);
+        title.setText((sessionMeta.optBoolean("pinned", false) ? "📌 " : "") + titleOf(s));
         TextView prev = tv(12, MUTED, Typeface.NORMAL);
         prev.setSingleLine(true);
         prev.setEllipsize(TextUtils.TruncateAt.END);
-        prev.setText(previewOf(s));
+        String status = SessionMetadata.status(s);
+        prev.setText(status.isEmpty() ? previewOf(s) : status + " · " + previewOf(s));
         TextView meta = tv(11, MUTED, Typeface.NORMAL);
         meta.setText(metaOf(s));
         info.addView(title);
@@ -2134,6 +2173,7 @@ public class MainActivity extends Activity {
             }
             @Override public void afterTextChanged(android.text.Editable e) {
                 if (editingBubbleIndex >= 0 && e.length() == 0) clearMessageEdit();
+                if (editingBubbleIndex < 0 && cur != null) SessionMetadata.setDraft(cur, e.toString());
                 refreshSendBtn();
             }
         });
@@ -2160,10 +2200,7 @@ public class MainActivity extends Activity {
             @Override public void onClick(View x) {
                 if (busy) {
                     if (input != null && input.getText().toString().trim().length() > 0) midRunSend();
-                    else if (AiClient.requestManualRateLimitRetry()) {
-                        setRunStatus(uiText(R.string.runtime_model_manual_retry));
-                        refreshSendBtn();
-                    }
+                    else if (requestManualProviderRetry()) { }
                     else doStop();
                 } else onSend();
             }
@@ -2587,6 +2624,19 @@ public class MainActivity extends Activity {
         title.setText(uiText(titleRes));
         card.addView(title);
 
+        long startedAt = summary.optLong("started_at_ms", 0L);
+        long endedAt = summary.optLong("ended_at_ms", 0L);
+        int completedSteps = Math.max(0, summary.optInt("completed_steps", 0));
+        int totalSteps = Math.max(0, summary.optInt("total_steps", 0));
+        TextView state = tv(11, MUTED, Typeface.NORMAL);
+        String elapsed = RunActivitySummary.elapsedLabel(startedAt, endedAt, System.currentTimeMillis());
+        state.setText(totalSteps > 0
+                ? uiText(R.string.chat_task_activity_status, elapsed, completedSteps, totalSteps)
+                : uiText(R.string.chat_task_activity_elapsed, elapsed));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.setMargins(0, dp(2), 0, 0);
+        card.addView(state, slp);
+
         String phase = summary.optString("phase", "").trim();
         if (!phase.isEmpty() && !"START".equals(phase)) {
             TextView phaseView = tv(11, MUTED, Typeface.BOLD);
@@ -2627,6 +2677,19 @@ public class MainActivity extends Activity {
                     card.addView(file, fip);
                 }
             }
+        }
+
+        int evidenceCount = Math.max(0, summary.optInt("evidence_count", 0));
+        int warningCount = Math.max(0, summary.optInt("warning_count", 0));
+        if (evidenceCount > 0 || warningCount > 0) {
+            TextView facts = tv(12, MUTED, Typeface.NORMAL);
+            String factText = evidenceCount > 0 ? uiText(R.string.chat_task_activity_evidence, evidenceCount) : "";
+            if (warningCount > 0) factText += (factText.isEmpty() ? "" : " · ")
+                    + uiText(R.string.chat_task_activity_warnings, warningCount);
+            facts.setText(factText);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
+            flp.setMargins(0, dp(5), 0, 0);
+            card.addView(facts, flp);
         }
 
         TextView detail = tv(12, MUTED, Typeface.NORMAL);
@@ -3047,6 +3110,7 @@ public class MainActivity extends Activity {
         int cmds = 0;
         String last = "";
         java.util.List<String> changed = java.util.Collections.emptyList();
+        final RunActivitySummary.ToolGroup group;
         synchronized (lock) {
             JSONArray b = bubblesOf(cur);
             for (int k = start; k < start + count && k < b.length(); k++) {
@@ -3069,6 +3133,7 @@ public class MainActivity extends Activity {
                 }
             }
             changed = RunActivitySummary.changedFiles(b, start, start + count, 6);
+            group = RunActivitySummary.toolGroup(b, start, count);
         }
         int toolCalls = count;
 
@@ -3084,8 +3149,13 @@ public class MainActivity extends Activity {
         String base = cmds > 0 ? uiText(R.string.chat_command_group_base, cmds)
                 : uiText(R.string.chat_tool_group_base, toolCalls);
         if (!changed.isEmpty()) base = uiText(R.string.chat_command_group_changed, changed.size(), cmds);
+        String groupState = group.durationSeconds() > 0L
+                ? uiText(R.string.chat_command_group_duration, group.durationSeconds()) : "";
+        if (group.failed) groupState += (groupState.isEmpty() ? "" : " · ")
+                + uiText(R.string.chat_command_group_failed);
         String groupText = base
                 + (last.isEmpty() || !changed.isEmpty() ? "" : uiText(R.string.chat_command_group_last, last))
+                + (groupState.isEmpty() ? "" : " · " + groupState)
                 + uiText(R.string.chat_command_group_action, action);
         SpannableString title = new SpannableString(groupText);
         if (!last.isEmpty()) {
@@ -3849,6 +3919,12 @@ public class MainActivity extends Activity {
                 uiText(R.string.history_recovered_chat), "Previous chat");
         sessions = restored.sessions;
         cur = restored.current;
+        boolean recoveredQueue = false;
+        for (int i = 0; i < sessions.length(); i++) {
+            JSONObject session = sessions.optJSONObject(i);
+            if (session != null && runCoordinator.recoverComposerIntents(session) > 0) recoveredQueue = true;
+        }
+        if (recoveredQueue) sessionRepository.save(sessions);
         rebuildModelMessages();
     }
 
@@ -3909,6 +3985,7 @@ public class MainActivity extends Activity {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
         // New chat on an already empty chat reuses it instead of stacking empty entries in history
         try { if (cur != null && bubblesOf(cur).length() == 0) { showChat(); return; } } catch (Throwable ignored) { }
+        persist();
         synchronized (lock) {
             cur = newSessionObj();
             sessions.put(cur);
@@ -3920,21 +3997,26 @@ public class MainActivity extends Activity {
         pending.clear();
         allowInChat.clear();
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
+        if (input != null) input.setText("");
         showChat();
         toast(uiText(R.string.history_new_chat));
     }
 
     private void openSession(String id) {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        persist();
         for (int i = 0; i < sessions.length(); i++) {
             JSONObject o = sessions.optJSONObject(i);
             if (o != null && id.equals(o.optString("id"))) {
                 cur = o;
+                SessionMetadata.markOpened(cur, Math.max(-1, bubblesOf(cur).length() - 1), -1, System.currentTimeMillis());
                 synchronized (lock) { sessionRepository.activate(cur); }
+                sessionRepository.save(sessions);
                 messages.clear();
                 clearMessageEdit();
                 allowInChat.clear();
                 rebuildModelMessages();
+                restoreSessionDraft();
                 showChat();
                 return;
             }
@@ -4019,10 +4101,27 @@ public class MainActivity extends Activity {
 
     private void persist() {
         synchronized (lock) {
+            if (cur != null && input != null && editingBubbleIndex < 0) {
+                SessionMetadata.setDraft(cur, input.getText().toString());
+            }
             SessionRepository.State saved = sessionRepository.persist(sessions, cur, autoTitle(cur));
             sessions = saved.sessions;
             cur = saved.current;
         }
+    }
+
+    /** A draft belongs to session metadata, not a synthetic transcript event. */
+    private void restoreSessionDraftIfEmpty() {
+        if (input == null || input.length() != 0 || editingBubbleIndex >= 0 || cur == null) return;
+        restoreSessionDraft();
+    }
+
+    private void restoreSessionDraft() {
+        if (input == null || cur == null || editingBubbleIndex >= 0) return;
+        String draft = SessionMetadata.ensure(cur).optString("draft", "");
+        if (draft.equals(input.getText().toString())) return;
+        input.setText(draft);
+        input.setSelection(input.length());
     }
 
     /** Saves a lossless session snapshot through Storage Access Framework, then offers sharing. */
@@ -4185,10 +4284,16 @@ public class MainActivity extends Activity {
             }
             try { cur.put("bubbles", branch); } catch (Throwable ignored) { return false; }
         }
+        ComposerIntent fork = enqueueComposerIntent(ComposerIntent.TYPE_EDIT_FORK, editingBubbleText);
+        if (fork != null) {
+            runCoordinator.dispatchComposerIntent(cur, fork.intentId());
+            runCoordinator.acknowledgeComposerIntent(cur, fork.intentId());
+            runCoordinator.completeComposerIntent(cur, fork.intentId());
+        }
         clearMessageEdit();
         messages.clear();
         pending.clear();
-        synchronized (injectedQueue) { injectedQueue.clear(); }
+        runCoordinator.cancelQueuedComposerIntents(cur);
         allowInChat.clear();
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         expandedGroups.clear();
@@ -4350,6 +4455,15 @@ public class MainActivity extends Activity {
         int start = Math.max(0, from);
         int end = Math.max(start, Math.min(to, bubbles == null ? start : bubbles.length()));
         RunActivitySummary.Counts counts = RunActivitySummary.count(bubbles, start, end);
+        RunRecord record = runCoordinator.currentRecord();
+        Plan plan = record == null ? Plan.empty() : record.plan();
+        int totalSteps = plan.steps().size();
+        int completedSteps = 0;
+        for (PlanStep step : plan.steps()) {
+            if (PlanStep.STATUS_COMPLETED.equals(step.status())) completedSteps++;
+        }
+        long startedAt = record == null ? System.currentTimeMillis() : record.run().startedAtMs();
+        long endedAt = live || record == null ? 0L : record.run().endedAtMs();
         JSONObject metadata = new JSONObject();
         try {
             metadata.put("run_id", activeRunId());
@@ -4359,6 +4473,12 @@ public class MainActivity extends Activity {
             metadata.put("updates", counts.updates);
             metadata.put("commands", counts.commands);
             metadata.put("outcome", outcome == null ? "completed" : outcome);
+            metadata.put("started_at_ms", startedAt);
+            metadata.put("ended_at_ms", endedAt);
+            metadata.put("completed_steps", completedSteps);
+            metadata.put("total_steps", totalSteps);
+            metadata.put("evidence_count", record == null ? 0 : record.evidenceList().size());
+            metadata.put("warning_count", RunActivitySummary.warningCount(bubbles, start, end));
             metadata.put("phase", runCoordinator.steps().phase().name());
             metadata.put("latest", RunActivitySummary.lastProgressText(bubbles, start, end));
             JSONArray files = new JSONArray();
@@ -4516,8 +4636,58 @@ public class MainActivity extends Activity {
         send(text);
     }
 
+    /** Submit durable intent before optimistic bubble. Same client ID can never create two user rows. */
+    private ComposerIntent enqueueComposerIntent(String type, String payload) {
+        if (cur == null) return null;
+        JSONObject snapshot = TurnSnapshot.capture(activeModelObj(), store == null ? 0 : store.thinking(),
+                AgentSkills.selectedSkillIdsForTask(payload), pendingPath, pendingName, targetMention(payload));
+        ComposerIntent intent = ComposerIntent.create(type, payload, snapshot);
+        if (!runCoordinator.enqueueComposerIntent(cur, intent)) return null;
+        sessionRepository.save(sessions);
+        return intent;
+    }
+
+    private boolean addIntentUserBubble(ComposerIntent intent, String text) {
+        if (intent == null) return false;
+        synchronized (lock) {
+            JSONArray rows = bubblesOf(cur);
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row != null && intent.clientMessageId().equals(row.optString("client_message_id", ""))) return false;
+            }
+        }
+        JSONObject metadata = new JSONObject();
+        try {
+            metadata.put("client_message_id", intent.clientMessageId());
+            metadata.put("intent_id", intent.intentId());
+            metadata.put("turn_snapshot", intent.turnSnapshot());
+        } catch (Throwable ignored) { }
+        addBubble("user", text, metadata);
+        return true;
+    }
+
+    private String targetMention(String text) {
+        if (text == null) return "";
+        int at = text.indexOf('@');
+        if (at < 0 || at + 1 >= text.length()) return "";
+        int end = at + 1;
+        while (end < text.length()) {
+            char c = text.charAt(end);
+            if (!(Character.isLetterOrDigit(c) || c == '.' || c == '_' || c == '-')) break;
+            end++;
+        }
+        return end > at + 1 ? text.substring(at, end) : "";
+    }
+
     private void doStop() {
         if (stop) return;
+        ComposerIntent control = enqueueComposerIntent(ComposerIntent.TYPE_STOP, "");
+        if (control != null) {
+            runCoordinator.dispatchComposerIntent(cur, control.intentId());
+            runCoordinator.acknowledgeComposerIntent(cur, control.intentId());
+            runCoordinator.completeComposerIntent(cur, control.intentId());
+            sessionRepository.save(sessions);
+        }
         stop = true;
         persistStoppedRecovery();
         AiClient.cancel();
@@ -4534,6 +4704,22 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() { renderTranscript(); }
         });
+    }
+
+    /** Early retry is a control event, not a second prompt or duplicate tool batch. */
+    private boolean requestManualProviderRetry() {
+        ComposerIntent retry = enqueueComposerIntent(ComposerIntent.TYPE_RETRY_PROVIDER, "");
+        if (retry == null) return false;
+        runCoordinator.dispatchComposerIntent(cur, retry.intentId());
+        boolean accepted = AiClient.requestManualRateLimitRetry();
+        if (accepted) {
+            runCoordinator.acknowledgeComposerIntent(cur, retry.intentId());
+            runCoordinator.completeComposerIntent(cur, retry.intentId());
+            setRunStatus(uiText(R.string.runtime_model_manual_retry));
+            refreshSendBtn();
+        } else runCoordinator.cancelComposerIntent(cur, retry.intentId());
+        sessionRepository.save(sessions);
+        return accepted;
     }
 
     private void persistStoppedRecovery() {
@@ -4646,8 +4832,8 @@ public class MainActivity extends Activity {
         jumpAnnounced = false;
         input.setText("");
         lastPrompt = text;
-        synchronized (injectedQueue) { injectedQueue.add(text); }
-        addBubble("user", text);
+        ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_STEER, text);
+        if (intent == null || !addIntentUserBubble(intent, text)) return;
         liveProgressBubbleIndex = -1;
         addBubble("note", uiText(R.string.chat_input_sent));
         ui.post(new Runnable() {
@@ -4796,13 +4982,25 @@ public class MainActivity extends Activity {
         if (text.startsWith("$")) {
             final String cmd = text.substring(1).trim();
             if (cmd.isEmpty()) { toast(uiText(R.string.toast_command_after_dollar)); return; }
-            addBubble("user", "$ " + cmd);
-            beginReviewedRun(java.util.Collections.singletonList(cmd), false);
+            ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, "$ " + cmd);
+            if (intent == null || !addIntentUserBubble(intent, "$ " + cmd)) return;
+            runCoordinator.dispatchComposerIntent(cur, intent.intentId());
+            boolean started = beginReviewedRun(java.util.Collections.singletonList(cmd), false);
+            if (started) {
+                runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
+                runCoordinator.completeComposerIntent(cur, intent.intentId());
+            } else runCoordinator.cancelComposerIntent(cur, intent.intentId());
+            sessionRepository.save(sessions);
             return;
         }
         if (!hasActiveModel()) {
-            addBubble("user", text);
+            ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, text);
+            if (intent == null || !addIntentUserBubble(intent, text)) return;
+            runCoordinator.dispatchComposerIntent(cur, intent.intentId());
+            runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
+            runCoordinator.completeComposerIntent(cur, intent.intentId());
             addBubble("note", uiText(R.string.runtime_no_model));
+            sessionRepository.save(sessions);
             return;
         }
         String attach = pendingPath;
@@ -4810,11 +5008,14 @@ public class MainActivity extends Activity {
         if (attach != null) {
             if (isImageFile(attach) && activeModelVision()) dataUrl = imageDataUrl(attach);
             text = "[attached file on device: " + attach + "]\n\n" + text;
+        }
+        ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, text);
+        if (intent == null || !addIntentUserBubble(intent, text)) return;
+        if (attach != null) {
             pendingPath = null;
             pendingName = null;
             if (attachBar != null) attachBar.setVisibility(View.GONE);
         }
-        addBubble("user", text);
         boolean continuation = TaskRunPolicy.isContinuation(text) && runTaskText != null && !runTaskText.isEmpty();
         if (!continuation) {
             clearRuntimeStateForNewTask();
@@ -4825,6 +5026,11 @@ public class MainActivity extends Activity {
         lastPrompt = text;
         fastPathText = text;
         beginTaskActivity();
+        if (runCoordinator.dispatchComposerIntent(cur, intent.intentId()) == null) {
+            runCoordinator.cancelComposerIntent(cur, intent.intentId());
+            return;
+        }
+        activeRootIntentId = intent.intentId();
         try {
             JSONObject um = new JSONObject();
             um.put("role", "user");
@@ -4845,6 +5051,8 @@ public class MainActivity extends Activity {
                 um.put("content", text);
             }
             synchronized (messages) { messages.add(um); }
+            runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
+            sessionRepository.save(sessions);
         } catch (Throwable ignored) { }
         busy = true;
         stop = false;
@@ -5343,6 +5551,8 @@ public class MainActivity extends Activity {
                     args.getString("direction"), args.getInt("duration_ms"), args.optInt("interval_ms", 450));
         if ("update_plan".equals(name)) return applyPlanUpdate(args);
         if ("list_skills".equals(name)) return AgentSkills.list(args.optInt("page", 1));
+        if ("list_capabilities".equals(name)) return CapabilityCatalog.list(args.optString("category", "overview"),
+                args.optInt("page", 1), Boolean.TRUE.equals(RootShell.state()), AgentA11y.ready(), getFilesDir());
         if ("read_skill".equals(name)) return AgentSkills.read(args.getString("name"));
         if ("read_reference".equals(name)) return ReferenceReader.read(args.getString("url"));
         if ("search_reference".equals(name)) return ReferenceReader.search(args.getString("query"));
@@ -5454,20 +5664,30 @@ public class MainActivity extends Activity {
                     }
                 });
                 synchronized (messages) {
-                    synchronized (injectedQueue) {
-                        for (String inj : injectedQueue) {
-                            try {
-                                JSONObject um = new JSONObject();
-                                um.put("role", "user");
-                                um.put("content", inj);
-                                messages.add(um);
-                            } catch (Throwable ignored) { }
-                            taskPolicy.steer(inj);
-                            if (TaskRunPolicy.modeOf(inj) != TaskRunPolicy.Mode.INFORMATION) {
-                                runTaskText = TaskRunPolicy.followup(runTaskText, inj);
-                            }
+                    ComposerIntent injected;
+                    while ((injected = runCoordinator.dispatchNextComposerIntent(cur)) != null) {
+                        // Only steering/follow-up rows reach a live model loop. Other controls are
+                        // acknowledged by their explicit UI path and cannot become model text.
+                        if (!ComposerIntent.TYPE_STEER.equals(injected.type())
+                                && !ComposerIntent.TYPE_FOLLOW_UP.equals(injected.type())) {
+                            runCoordinator.acknowledgeComposerIntent(cur, injected.intentId());
+                            runCoordinator.completeComposerIntent(cur, injected.intentId());
+                            continue;
                         }
-                        injectedQueue.clear();
+                        String inj = injected.payload();
+                        try {
+                            JSONObject um = new JSONObject();
+                            um.put("role", "user");
+                            um.put("content", inj);
+                            messages.add(um);
+                        } catch (Throwable ignored) { }
+                        taskPolicy.steer(inj);
+                        if (TaskRunPolicy.modeOf(inj) != TaskRunPolicy.Mode.INFORMATION) {
+                            runTaskText = TaskRunPolicy.followup(runTaskText, inj);
+                        }
+                        runCoordinator.acknowledgeComposerIntent(cur, injected.intentId());
+                        runCoordinator.completeComposerIntent(cur, injected.intentId());
+                        sessionRepository.save(sessions);
                     }
                 }
                 // Safety valve only: rewriting old turns breaks the provider's prefix cache
@@ -5919,11 +6139,14 @@ public class MainActivity extends Activity {
                 if (!messages.isEmpty()
                         && "user".equals(messages.get(messages.size() - 1).optString("role", ""))) trailing = true;
             }
-            synchronized (injectedQueue) {
-                if (!injectedQueue.isEmpty()) trailing = true;
-            }
+            if (ComposerIntentQueue.queuedCount(cur) > 0) trailing = true;
             boolean restart = trailing && !stop && !runErrored && !midRunRestartUsed;
             if (!restart) {
+                if (!activeRootIntentId.isEmpty()) {
+                    if (stop) runCoordinator.cancelComposerIntent(cur, activeRootIntentId);
+                    else runCoordinator.completeComposerIntent(cur, activeRootIntentId);
+                    activeRootIntentId = "";
+                }
                 String outcome = stop ? "stopped"
                         : (runErrored || loopBroken || modelWaitExpired ? "paused" : "completed");
                 finishTaskActivity(outcome);

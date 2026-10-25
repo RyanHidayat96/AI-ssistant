@@ -31,6 +31,7 @@ public final class SessionRepository {
     public State load(String untitledTitle, String recoveredTitle, String legacyTitle) {
         JSONArray sessions = readStoredSessions();
         migrateLegacyHistory(sessions, untitledTitle, legacyTitle);
+        normalizeMetadata(sessions);
         JSONObject current = findById(sessions, store.activeId());
         if (current == null) {
             current = sessions.length() > 0 ? sessions.optJSONObject(0) : null;
@@ -52,6 +53,7 @@ public final class SessionRepository {
         try {
             current.put("title", title == null ? "" : title);
             current.put("updated", System.currentTimeMillis());
+            SessionMetadata.ensure(current);
             String id = current.optString("id", "");
             JSONArray ordered = new JSONArray();
             ordered.put(current);
@@ -115,6 +117,7 @@ public final class SessionRepository {
             session.put("title", untitledTitle == null ? "" : untitledTitle);
             session.put("updated", System.currentTimeMillis());
             session.put("bubbles", new JSONArray());
+            SessionMetadata.ensure(session);
         } catch (Throwable ignored) { }
         return session;
     }
@@ -189,9 +192,11 @@ public final class SessionRepository {
                     session.put("updated", System.currentTimeMillis());
                     bubbles = new JSONArray();
                     session.put("bubbles", bubbles);
+                    SessionMetadata.ensure(session);
                     sessions.put(session);
                 } else {
                     bubbles = bubblesOf(session);
+                    SessionMetadata.ensure(session);
                 }
                 int have = bubbles.length();
                 if (log.length() > have) {
@@ -215,6 +220,14 @@ public final class SessionRepository {
             if (session != null && id.equals(session.optString("id", ""))) return session;
         }
         return null;
+    }
+
+    private static void normalizeMetadata(JSONArray sessions) {
+        if (sessions == null) return;
+        for (int i = 0; i < sessions.length(); i++) {
+            JSONObject session = sessions.optJSONObject(i);
+            if (session != null) SessionMetadata.ensure(session);
+        }
     }
 
     private static String logTitle(JSONArray bubbles, String recoveredTitle) {

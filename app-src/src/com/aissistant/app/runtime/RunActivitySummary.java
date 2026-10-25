@@ -125,6 +125,58 @@ public final class RunActivitySummary {
         return new ArrayList<>(files);
     }
 
+    /** Bounded command-group metadata for a collapsed, expandable activity row. */
+    public static ToolGroup toolGroup(JSONArray bubbles, int fromInclusive, int count) {
+        ToolGroup group = new ToolGroup();
+        if (bubbles == null || count <= 0) return group;
+        int from = Math.max(0, fromInclusive);
+        int to = Math.min(bubbles.length(), from + count);
+        for (int i = from; i < to; i++) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
+            long timestamp = bubble.optLong("t", 0L);
+            if (timestamp > 0L && group.firstAtMs == 0L) group.firstAtMs = timestamp;
+            if (timestamp > 0L) group.lastAtMs = timestamp;
+            String text = bubble.optString("text", "").trim();
+            if (text.startsWith("$ ")) {
+                group.commands++;
+                group.latestCommand = compact(text, 160);
+            } else if (!text.isEmpty()) {
+                group.outputs++;
+                group.latestOutput = compact(text, 220);
+                if (TaskRunPolicy.failed(text)) group.failed = true;
+            }
+        }
+        return group;
+    }
+
+    /** Warnings remain visible in a terminal/live card even when raw tool rows are collapsed. */
+    public static int warningCount(JSONArray bubbles, int fromInclusive, int toExclusive) {
+        if (bubbles == null) return 0;
+        int warnings = 0;
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
+        for (int i = from; i < to; i++) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
+            String text = bubble.optString("text", "");
+            if (TaskRunPolicy.failed(text) || text.toLowerCase(java.util.Locale.US).contains("warning")) warnings++;
+        }
+        return warnings;
+    }
+
+    public static String elapsedLabel(long startedAtMs, long endedAtMs, long nowMs) {
+        long end = endedAtMs > 0L ? endedAtMs : nowMs;
+        long seconds = Math.max(0L, end - Math.max(0L, startedAtMs)) / 1000L;
+        long minutes = seconds / 60L;
+        return minutes > 0L ? minutes + "m " + (seconds % 60L) + "s" : seconds + "s";
+    }
+
+    private static String compact(String raw, int max) {
+        String oneLine = raw == null ? "" : raw.replaceAll("\\s+", " ").trim();
+        return oneLine.length() <= max ? oneLine : oneLine.substring(0, Math.max(1, max - 1)).trim() + "…";
+    }
+
     private static void addChangedPath(LinkedHashSet<String> files, String raw, int max) {
         if (raw == null || files.size() >= max) return;
         String line = raw.trim();
@@ -157,6 +209,20 @@ public final class RunActivitySummary {
 
         public int activityBubbles() {
             return updates + toolBubbles;
+        }
+    }
+
+    public static final class ToolGroup {
+        public int commands;
+        public int outputs;
+        public String latestCommand = "";
+        public String latestOutput = "";
+        public boolean failed;
+        public long firstAtMs;
+        public long lastAtMs;
+
+        public long durationSeconds() {
+            return firstAtMs <= 0L || lastAtMs < firstAtMs ? 0L : (lastAtMs - firstAtMs) / 1000L;
         }
     }
 }

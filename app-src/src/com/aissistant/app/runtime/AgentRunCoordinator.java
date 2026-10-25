@@ -206,6 +206,52 @@ public final class AgentRunCoordinator {
         return currentRecord != null && currentRecord.hasExecutedIdempotentTool(idempotencyKey);
     }
 
+    /** View submits control intent; coordinator owns durable dispatch state. */
+    public synchronized boolean enqueueComposerIntent(JSONObject session, ComposerIntent intent) {
+        boolean accepted = ComposerIntentQueue.enqueue(session, intent);
+        if (accepted) recordEvent(RunEvent.TYPE_INTENT_ENQUEUED, "user",
+                intent.type() + " " + intent.clientMessageId(), "");
+        return accepted;
+    }
+
+    public synchronized ComposerIntent dispatchComposerIntent(JSONObject session, String intentId) {
+        ComposerIntent intent = ComposerIntentQueue.dispatch(session, intentId);
+        if (intent != null) recordEvent(RunEvent.TYPE_INTENT_DISPATCHED, "runtime",
+                intent.type() + " " + intent.clientMessageId(), "");
+        return intent;
+    }
+
+    public synchronized ComposerIntent dispatchNextComposerIntent(JSONObject session) {
+        ComposerIntent intent = ComposerIntentQueue.dispatchNext(session);
+        if (intent != null) recordEvent(RunEvent.TYPE_INTENT_DISPATCHED, "runtime",
+                intent.type() + " " + intent.clientMessageId(), "");
+        return intent;
+    }
+
+    public synchronized boolean acknowledgeComposerIntent(JSONObject session, String intentId) {
+        boolean changed = ComposerIntentQueue.acknowledge(session, intentId);
+        if (changed) recordEvent(RunEvent.TYPE_INTENT_ACKNOWLEDGED, "runtime", intentId, "");
+        return changed;
+    }
+
+    public synchronized boolean completeComposerIntent(JSONObject session, String intentId) {
+        return ComposerIntentQueue.complete(session, intentId);
+    }
+
+    public synchronized boolean cancelComposerIntent(JSONObject session, String intentId) {
+        boolean changed = ComposerIntentQueue.cancel(session, intentId);
+        if (changed) recordEvent(RunEvent.TYPE_INTENT_CANCELLED, "user", intentId, "");
+        return changed;
+    }
+
+    public synchronized int recoverComposerIntents(JSONObject session) {
+        return ComposerIntentQueue.recoverInFlight(session);
+    }
+
+    public synchronized int cancelQueuedComposerIntents(JSONObject session) {
+        return ComposerIntentQueue.cancelPending(session);
+    }
+
     public synchronized void recordEvidence(Evidence evidence) {
         if (currentRecord != null && evidence != null) {
             Evidence safe = new Evidence(evidence.evidenceId(),

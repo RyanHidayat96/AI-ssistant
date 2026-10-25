@@ -309,6 +309,7 @@ public final class TaskStepController {
                     || "verify".equals(phase) || "toolchain".equals(phase));
         }
         return !("observe_app".equals(name) || "list_skills".equals(name)
+                || "list_capabilities".equals(name)
                 || "read_skill".equals(name) || "read_reference".equals(name)
                 || "search_reference".equals(name) || "read_evidence".equals(name)
                 || "list_evidence".equals(name) || "read_learnings".equals(name)
