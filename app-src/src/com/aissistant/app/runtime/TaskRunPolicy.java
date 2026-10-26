@@ -129,7 +129,11 @@ public final class TaskRunPolicy {
         boolean hasQuestion = text.contains("?") || words(low, "mau|apakah|perlu|harus|ingin|boleh|shall|should");
         if (!hasQuestion) return false;
         return words(low,
-                "(?:mau|apakah|perlu|harus|ingin|boleh)\\s+(?:gue|saya|aku|kita)?\\s*(?:lanjut|lanjutkan|teruskan|patch|eksekusi|crack|pasang|install)"
+                // A target name often follows "lanjut ke" (package, host, file, or project).
+                // That is still a request for confirmation, never a completed result.
+                "(?:lanjut(?:kan)?|teruskan|gas)\\s+(?:ke\\s+)?[^.?!]{1,120}\\?"
+                + "|"
+                + "(?:mau|apakah|perlu|harus|ingin|boleh)\\s+(?:gue|saya|aku|kita)?\\s*(?:lanjut|lanjutkan|teruskan|patch|eksekusi|crack|pasang|install)"
                 + "|(?:lanjut|teruskan|gas)\\s+(?:ke\\s+)?(?:patch|crack|step|tahap|langkah|proses)"
                 + "|atau\\s+(?:stop|berhenti)\\s+di\\s+sini"
                 + "|atau\\s+mau\\s+(?:lihat|baca|cek)"

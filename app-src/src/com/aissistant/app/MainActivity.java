@@ -5925,6 +5925,9 @@ public class MainActivity extends Activity {
             final int thinkBase = store.thinking();
             boolean escalate = false;
             int silentTurns = 0;
+            // A prose-only model turn does not prove an operation succeeded. Allow one bounded
+            // redirect to a concrete next action; otherwise preserve the run as paused.
+            int unverifiedConclusionPushes = 0;
             final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
             final TaskStepController taskSteps = runCoordinator.steps();
             final OutcomeEffectLedger outcomeEffects = new OutcomeEffectLedger(runTaskText);
@@ -6171,7 +6174,12 @@ public class MainActivity extends Activity {
                 String reviewBeforeFinal = !finalTurn && !hasToolCalls && cmds.isEmpty()
                         ? taskPolicy.reviewBeforeFinal() : "";
                 boolean awaitingCompletionReview = !reviewBeforeFinal.isEmpty();
-                if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview) {
+                boolean unverifiedActionConclusion = !finalTurn && !hasToolCalls && cmds.isEmpty()
+                        && !awaitingCompletionReview
+                        && taskPolicy.mode() == TaskRunPolicy.Mode.REPAIR
+                        && !outcomeVerified && !taskSteps.verified();
+                if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview
+                        && !unverifiedActionConclusion) {
                     if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) {
                         // Complete model narration becomes a durable phase entry. Raw chunks never flash.
                         retainStreamingProgress(visible, true);
@@ -6343,6 +6351,27 @@ public class MainActivity extends Activity {
                         } catch (Throwable ignored) { }
                         continue;
                     }
+                    if (unverifiedActionConclusion) {
+                        if (unverifiedConclusionPushes++ == 0) {
+                            try {
+                                JSONObject pm = new JSONObject();
+                                pm.put("role", "user");
+                                pm.put("content", "[RUNTIME: requested outcome remains unverified. "
+                                        + "Previous prose is not a final answer and is not user-visible. "
+                                        + "Answer only active task. Execute one concrete evidence-backed next action now, "
+                                        + "or report a specific external blocker from current evidence. Never ask whether to continue.]");
+                                synchronized (messages) { messages.add(pm); }
+                            } catch (Throwable ignored) { }
+                            continue;
+                        }
+                        // The bounded redirect failed. Do not expose stale prose or claim success;
+                        // keep durable activity visible under PAUSED for explicit resume/review.
+                        loopBroken = true;
+                        reportOnly = true;
+                        addBubble("note", uiText(R.string.runtime_loop_report));
+                        brokeEarly = true;
+                        break;
+                    }
                     // A refusal/hedge reply is not an outcome. In God Mode / Uncensored stance,
                     // any refusal is pushed back with execution prefill and rotated across models.
                     boolean actionTask = taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;
@@ -6482,8 +6511,10 @@ public class MainActivity extends Activity {
                     else runCoordinator.completeComposerIntent(cur, activeRootIntentId);
                     activeRootIntentId = "";
                 }
+                boolean incompleteRepair = taskPolicy.mode() == TaskRunPolicy.Mode.REPAIR
+                        && !runCoordinator.steps().verified();
                 String outcome = stop ? TaskRun.OUTCOME_STOPPED
-                        : (runErrored || loopBroken || modelWaitExpired
+                        : (runErrored || loopBroken || modelWaitExpired || incompleteRepair
                         ? TaskRun.OUTCOME_PAUSED : TaskRun.OUTCOME_COMPLETED);
                 finishTaskActivity(outcome);
             }

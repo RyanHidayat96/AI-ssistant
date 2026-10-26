@@ -1265,6 +1265,12 @@ public final class AgentReliabilityTest {
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")
                         && !main.contains("you produced no action for a task that is not finished"),
                 "text-only answers end after completion review; only an explicit refusal is pushed back");
+        check(main.contains("boolean unverifiedActionConclusion")
+                        && main.contains("unverifiedConclusionPushes")
+                        && main.contains("Previous prose is not a final answer")
+                        && main.contains("boolean incompleteRepair")
+                        && main.contains("TaskRun.OUTCOME_PAUSED : TaskRun.OUTCOME_COMPLETED"),
+                "unverified repair prose cannot become a visible final answer or completed activity");
         check(!prompt.contains("Continue authorized work"),
                 "prompt carries no authorization wording");
         check(!AgentSkills.list().contains("authorized")
@@ -1299,6 +1305,8 @@ public final class AgentReliabilityTest {
                 "creation request is not misclassified as a report");
         check(TaskRunPolicy.modeOf("lu punya skill apa saja") == TaskRunPolicy.Mode.INFORMATION,
                 "information question does not trigger device changes");
+        check(TaskRunPolicy.looksLikeConfirmationQuestion("Lanjut ke target-app?"),
+                "target-named continuation questions remain confirmation questions");
         check(TaskRunPolicy.forTask("lu punya skill apa saja").reviewBeforeFinal().isEmpty()
                         && TaskRunPolicy.forTask("cek penyebab force close").reviewBeforeFinal().isEmpty(),
                 "information and diagnosis answers do not receive a repair-only completion loop");
