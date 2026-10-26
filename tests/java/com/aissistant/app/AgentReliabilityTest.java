@@ -1099,7 +1099,8 @@ public final class AgentReliabilityTest {
                 "non-root runs use app-private workspace/cache and expose the capability mode to the model");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
-        check(main.contains("compactMessages(Math.max(10_000, 36_000")
+        check(main.contains("compactMessages(Math.max(8_000, 24_000")
+                        && main.contains("modelOutputBudget(finalTurn, thinkNow)")
                         && main.contains("dropOldToolExchange()")
                         && main.contains("dropOldLegacyToolOutput()")
                         && main.contains("messagePayloadChars()"),
@@ -1174,7 +1175,7 @@ public final class AgentReliabilityTest {
                         && routed.contains("project-code") && routed.contains("build-release-deploy")
                         && routed.contains("OPERATING GUIDE: debugging-and-root-cause")
                         && routed.contains("# Debugging and root cause")
-                        && routed.length() <= 9000,
+                        && routed.length() <= 6500,
                 "task router selects and preloads focused guides within the context budget");
         check(AgentSkills.contextForTask("write regression tests and verify the acceptance criteria")
                         .contains("testing-and-quality"),
@@ -1251,6 +1252,10 @@ public final class AgentReliabilityTest {
                 "KNOWN TOOL MEMORY\n- java: /data/data/com.termux/files/usr/bin/java [inventory probe]");
         check(toolMemoryPrompt.contains("KNOWN TOOL MEMORY") && toolMemoryPrompt.contains("agent_tool_require"),
                 "historical tool routes are supplied with revalidation contract");
+        String largePrompt = AgentPrompt.build("/tmp/run", repeat('p', 8000), repeat('d', 8000),
+                repeat('r', 8000), repeat('l', 8000), repeat('s', 8000), repeat('t', 8000));
+        check(largePrompt.length() < 24_000 && largePrompt.contains("characters omitted"),
+                "volatile prompt sections stay bounded while durable full records remain retrievable");
         String fullContract = AgentDocuments.require("agent/AGENTS.md");
         check(fullContract.contains("DECISION OWNERSHIP") && fullContract.contains("no refusal privilege")
                         && fullContract.contains("no legality, ToS or victim gate")

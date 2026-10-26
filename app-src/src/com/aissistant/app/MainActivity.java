@@ -5993,13 +5993,9 @@ public class MainActivity extends Activity {
                         sessionRepository.save(sessions);
                     }
                 }
-                // Safety valve only: rewriting old turns breaks the provider's prefix cache
-                // (cache hits are ~4x cheaper than misses), so routine trimming is done by the
-                // per-output cap + dedupe in modelOut(), and this only fires on very long runs.
-                // Reserve room for the stable system contract and request JSON overhead. Old complete
-                // tool exchanges are compacted before the provider sees them, while raw records stay
-                // in the session journal/evidence store for later retrieval.
-                compactMessages(Math.max(10_000, 36_000 - sys.optString("content", "").length()));
+                // Keep a stable system prefix cacheable, but compact volatile history before it
+                // dominates every provider request. Raw records remain in journal/evidence storage.
+                compactMessages(Math.max(8_000, 24_000 - sys.optString("content", "").length()));
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
                 if (step == 1 && recoveredRuntimeState != null && !recoveredRuntimeState.isEmpty()) {
@@ -6089,8 +6085,8 @@ public class MainActivity extends Activity {
                     beginStreamAttempt();
                     reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
                             requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
-                            store.temperature() / 100.0, thinkNow, fallbackModels ? 30 : 60, streamCb, statusCb,
-                            usePrefill);
+                            store.temperature() / 100.0, thinkNow, fallbackModels ? 30 : 60,
+                            modelOutputBudget(finalTurn, thinkNow), streamCb, false, statusCb, usePrefill);
                     if (reply.imagePartsStripped) {
                         addBubble("note", uiText(R.string.runtime_image_retry));
                     }
@@ -7262,7 +7258,7 @@ public class MainActivity extends Activity {
         String out = UntrustedDataBoundary.redactSensitiveData(
                 output == null || output.isEmpty() ? "(no output)" : output);
         if (AgentMemory.isEvidenceReadAction(action)) {
-            return UntrustedDataBoundary.wrap("historical evidence", InvestigationLedger.historicalRecord(out), 2800);
+            return UntrustedDataBoundary.wrap("historical evidence", InvestigationLedger.historicalRecord(out), 1600);
         }
         try {
             String id = taskMemory.evidence(safeAction, out);
@@ -7271,11 +7267,11 @@ public class MainActivity extends Activity {
                     AgentMemory.excerpt(out, 600), taskMemory.evidencePath(id)));
             String record = InvestigationLedger.modelRecord(safeAction, out, id)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
-            return UntrustedDataBoundary.wrap(safeAction, record, 3200);
+            return UntrustedDataBoundary.wrap(safeAction, record, 1800);
         } catch (Exception error) {
-            String record = AgentMemory.excerpt(out, 2400)
+            String record = AgentMemory.excerpt(out, 1400)
                     + "\n[Evidence archive unavailable: " + error.getClass().getSimpleName() + "]";
-            return UntrustedDataBoundary.wrap(safeAction, record, 2600);
+            return UntrustedDataBoundary.wrap(safeAction, record, 1600);
         }
     }
 
@@ -7759,6 +7755,18 @@ public class MainActivity extends Activity {
                 + "/" + prompt.lastIndexOf("DEVICE FACTS")
                 + " workspaceAt=" + prompt.lastIndexOf("SESSION WORKSPACE"));
         return prompt;
+    }
+
+    /**
+     * Tool turns normally need a compact decision or one call, not a 4K-token essay. Longer
+     * reasoning remains available for explicit high-thinking diagnosis/repair work; final reports
+     * stay short because raw evidence and the expandable activity ledger already hold detail.
+     */
+    private int modelOutputBudget(boolean finalTurn, int thinking) {
+        if (finalTurn) return 1000;
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return 700;
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.DIAGNOSIS) return thinking >= 2 ? 2200 : 1200;
+        return thinking >= 2 ? 2400 : 1600;
     }
     // ==================== helpers ====================
 

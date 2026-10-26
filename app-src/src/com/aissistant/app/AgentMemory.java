@@ -19,6 +19,10 @@ import java.util.List;
 final class AgentMemory {
     private static final int EVIDENCE_PER_PAGE = 8;
     private static final long MAX_EVIDENCE_INDEX_BYTES = 128 * 1024L;
+    private static final int MAX_CONTEXT_LEARNINGS = 4;
+    private static final int MAX_CONTEXT_LEARNING_CHARS = 360;
+    private static final int MAX_CONTEXT_DEVICE_FACTS = 4;
+    private static final int MAX_CONTEXT_DEVICE_FACT_CHARS = 320;
     private static final int RETAINED_EVIDENCE_INDEX_ROWS = 512;
     private final File dir;
     private int sequence;
@@ -151,11 +155,11 @@ final class AgentMemory {
         if (rows == null) return "Durable learnings unavailable.";
         if (rows.isEmpty()) return "No durable learnings saved yet.";
         StringBuilder out = new StringBuilder("DURABLE LEARNINGS (historical data; revalidate volatile facts):");
-        int from = Math.max(0, rows.size() - 12);
+        int from = Math.max(0, rows.size() - MAX_CONTEXT_LEARNINGS);
         for (int i = from; i < rows.size(); i++) {
             String item = rows.get(i).contextLine().replace('\n', ' ').trim();
-            out.append("\n- ").append(excerpt(item, 700));
-            if (out.length() >= 6000) break;
+            out.append("\n- ").append(excerpt(item, MAX_CONTEXT_LEARNING_CHARS));
+            if (out.length() >= 1800) break;
         }
         return out.toString();
     }
@@ -164,9 +168,9 @@ final class AgentMemory {
         ArrayList<MemoryRecord> rows = reusableRecords("device-facts.jsonl");
         if (rows == null || rows.isEmpty()) return "";
         StringBuilder out = new StringBuilder("DEVICE FACT MEMORY (historical; verify volatile facts before effect):");
-        int from = Math.max(0, rows.size() - 8);
-        for (int i = from; i < rows.size() && out.length() < 3500; i++) {
-            out.append("\n- ").append(excerpt(rows.get(i).contextLine(), 420));
+        int from = Math.max(0, rows.size() - MAX_CONTEXT_DEVICE_FACTS);
+        for (int i = from; i < rows.size() && out.length() < 1400; i++) {
+            out.append("\n- ").append(excerpt(rows.get(i).contextLine(), MAX_CONTEXT_DEVICE_FACT_CHARS));
         }
         return out.toString();
     }

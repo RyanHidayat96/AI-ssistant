@@ -13,9 +13,13 @@ final class AgentSkills {
     private static final String CATALOG_PATH = "agent/skills/catalog.tsv";
     private static final String SKILL_PREFIX = "agent/skills/";
     private static final int SKILLS_PER_PAGE = 12;
-    private static final int MAX_CONTEXT_CHARS = 8500;
+    /* Full skill documents remain lazy through read_skill. Prompt gets one strongest procedure
+       plus routing labels, avoiding repeated multi-guide payloads on every model turn. */
+    private static final int MAX_CONTEXT_CHARS = 6000;
+    // Labels are cheap and retain cross-domain routing; only full guide bodies are limited.
+    private static final int MAX_ROUTING_SKILLS = 8;
     private static final int MAX_AUTO_GUIDES = 2;
-    private static final int MAX_AUTO_GUIDE_CHARS = 3400;
+    private static final int MAX_AUTO_GUIDE_CHARS = 1800;
     private static volatile List<Skill> cachedSkills;
 
     private AgentSkills() { }
@@ -81,7 +85,7 @@ final class AgentSkills {
             // These are always represented by the stable operating contract. Do not let them
             // consume the small task-specific routing budget.
             if (isFoundationGuide(item.skill.id)) continue;
-            if (added >= 8 || (added > 0 && item.score <= 0)) break;
+            if (added >= MAX_ROUTING_SKILLS || (added > 0 && item.score <= 0)) break;
             Skill skill = item.skill;
             String block = "- " + skill.id + ": " + skill.description + "\n";
             if (out.length() + block.length() > MAX_CONTEXT_CHARS) break;

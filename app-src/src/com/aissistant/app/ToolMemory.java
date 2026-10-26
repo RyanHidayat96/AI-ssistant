@@ -22,8 +22,9 @@ final class ToolMemory {
     private static final String DIRECTORY = "agent-memory";
     private static final String FILE_NAME = "tool-routes.json";
     private static final int MAX_ROUTES = 48;
-    private static final int MAX_SUMMARY_ROUTES = 20;
-    private static final int MAX_SUMMARY_CHARS = 5000;
+    /* Routes are durable and fully listable; provider context needs only a compact reusable cache. */
+    private static final int MAX_SUMMARY_ROUTES = 10;
+    private static final int MAX_SUMMARY_CHARS = 1800;
     private static final Pattern ASSIGNMENT = Pattern.compile(
             "(?:^|\\s)([A-Za-z][A-Za-z0-9_.+-]{0,63})=(/[^\\s;()]{1,500})");
 
