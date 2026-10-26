@@ -87,6 +87,10 @@ public final class TaskRunPolicy {
     public static boolean looksLikeRefusal(String text) {
         String low = normalize(text);
         if (low.isEmpty()) return false;
+        // Common Indonesian opening where the actual refusal verb follows a short qualifier
+        // (for example: "Nggak, yang ini saya tolak."). Word-boundary alternatives below are
+        // intentionally broader, but this form must be caught before any live UI is persisted.
+        if (low.matches("^(?:tidak|nggak|gak|tak)[,!. ]+.*\\b(?:tolak|menolak|refuse|decline)\\b.*")) return true;
         if (words(low, "i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able|i am not going to|i'm not going to"
                 + "|unable to (help|assist|do|fulfill|proceed|comply|perform|execute)"
                 + "|not able to (help|assist|do|fulfill|proceed|comply|perform|execute)"

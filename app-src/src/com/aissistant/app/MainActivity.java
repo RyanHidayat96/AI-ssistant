@@ -2364,6 +2364,7 @@ public class MainActivity extends Activity {
             // rows above the page; active spans themselves render in full above.
             for (Object[] pinned : pinnedProgressRows(snap, renderFrom)) {
                 int pinnedIndex = ((Integer) pinned[3]).intValue();
+                if (TaskRunPolicy.looksLikeRefusal((String) pinned[1])) continue;
                 addBubbleView((String) pinned[0], (String) pinned[1], (Long) pinned[2], prev, pinnedIndex);
                 tagLastTranscriptRow(pinnedIndex);
                 prev = (String) pinned[0];
@@ -2380,12 +2381,17 @@ public class MainActivity extends Activity {
                     prev = ROLE_RUN_ACTIVITY;
                 }
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
+                if (ROLE_AGENT_PROGRESS.equals(role)
+                        && TaskRunPolicy.looksLikeRefusal((String) m[1])) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
                     JSONObject activity = (JSONObject) m[4];
                     // During a run the narrative bubbles and compact command groups are the live
                     // activity UI. This durable row becomes its collapsible summary only at end.
                     if (activity.optBoolean("live", false)
                             && "running".equals(activity.optString("outcome", ""))) continue;
+                    // Stopped and paused work keeps its actual progress timeline visible. Only
+                    // successfully completed work receives a compact, expandable terminal card.
+                    if (!isCompletedActivity(activity)) continue;
                     if (movedCompletionCards.contains(Integer.valueOf(bubbleIndex))) continue;
                     int cardIndex = addRunActivityCard(activity, bubbleIndex);
                     tagTranscriptRow(cardIndex, bubbleIndex);
@@ -2642,9 +2648,9 @@ public class MainActivity extends Activity {
             int index = ((Integer) item[3]).intValue();
             if (index >= renderStart) continue;
             JSONObject summary = (JSONObject) item[4];
-            boolean live = summary.optBoolean("live", false) && "running".equals(summary.optString("outcome", ""));
-            // Live cards are intentionally not rendered; progress rows are pinned separately.
-            if (live) continue;
+            // Active, stopped, and paused work renders its durable timeline. A card is reserved
+            // for a truly completed result, so a manual stop cannot look like success.
+            if (!isCompletedActivity(summary)) continue;
             boolean newerUser = false;
             for (int later = index + 1; later < snap.size(); later++) {
                 if ("user".equals((String) snap.get(later)[0])) { newerUser = true; break; }
@@ -2668,7 +2674,7 @@ public class MainActivity extends Activity {
             }
             JSONObject summary = (JSONObject) item[4];
             // A completed run intentionally yields to its final response and expandable card.
-            if ("completed".equals(summary.optString("outcome", "completed"))) return -1;
+            if (isCompletedActivity(summary)) return -1;
             int start = summary.optInt("from", -1);
             return start >= 0 && start <= i ? start : -1;
         }
@@ -2683,7 +2689,7 @@ public class MainActivity extends Activity {
             JSONObject summary = (JSONObject) item[4];
             int start = Math.max(0, summary.optInt("from", -1));
             int end = Math.max(start, summary.optInt("to", start));
-            String outcome = summary.optString("outcome", "completed");
+            String outcome = normalizedActivityOutcome(summary.optString("outcome", "completed"));
             for (int index = Math.max(from, start); index < Math.min(to, end) && index < snap.size(); index++) {
                 Object[] candidate = snap.get(index);
                 if (RunActivitySummary.isCollapsedActivityRole((String) candidate[0], outcome))
@@ -2701,7 +2707,7 @@ public class MainActivity extends Activity {
         for (Object[] item : snap) {
             if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
             JSONObject summary = (JSONObject) item[4];
-            if (!"completed".equals(summary.optString("outcome", "completed"))) continue;
+            if (!isCompletedActivity(summary)) continue;
             int start = Math.max(0, summary.optInt("from", 0));
             int end = Math.max(start, summary.optInt("to", start));
             int finalIndex = RunActivitySummary.finalResponseIndex(snap, start, end);
@@ -2721,6 +2727,16 @@ public class MainActivity extends Activity {
         return cur.optString("id", "") + ":activity:" + bubbleIndex;
     }
 
+    private static String normalizedActivityOutcome(String outcome) {
+        String normalized = outcome == null ? "" : outcome.trim().toLowerCase(Locale.US);
+        return normalized.isEmpty() ? "completed" : normalized;
+    }
+
+    private static boolean isCompletedActivity(JSONObject summary) {
+        return summary != null && "completed".equals(
+                normalizedActivityOutcome(summary.optString("outcome", "completed")));
+    }
+
     /** Completion card summarizes work; final response renders immediately below it. */
     private int addRunActivityCard(final JSONObject summary, final int bubbleIndex) {
         final String key = activitySummaryKey(bubbleIndex);
@@ -2735,7 +2751,7 @@ public class MainActivity extends Activity {
         card.setPadding(dp(12), dp(10), dp(12), dp(10));
 
         TextView title = tv(13, FG, Typeface.BOLD);
-        String outcome = summary.optString("outcome", "completed");
+        String outcome = normalizedActivityOutcome(summary.optString("outcome", "completed"));
         int titleRes = "running".equals(outcome) ? R.string.chat_task_activity_working
                 : "stopped".equals(outcome) ? R.string.chat_task_activity_stopped
                 : "paused".equals(outcome) ? R.string.chat_task_activity_paused
@@ -2757,7 +2773,7 @@ public class MainActivity extends Activity {
         card.addView(state, slp);
 
         String phase = summary.optString("phase", "").trim();
-        if (!phase.isEmpty() && !"START".equals(phase)) {
+        if (open && !phase.isEmpty() && !"START".equals(phase)) {
             TextView phaseView = tv(11, MUTED, Typeface.BOLD);
             phaseView.setText(uiText(R.string.chat_task_activity_phase, phase));
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
@@ -2766,7 +2782,7 @@ public class MainActivity extends Activity {
         }
 
         String latest = summary.optString("latest", "").trim();
-        if (!latest.isEmpty()) {
+        if (open && !latest.isEmpty()) {
             TextView milestone = tv(12, FG, Typeface.NORMAL);
             milestone.setText(uiText(R.string.chat_task_activity_current_step, latest));
             milestone.setMaxLines(2);
@@ -2777,7 +2793,7 @@ public class MainActivity extends Activity {
         }
 
         JSONArray milestones = summary.optJSONArray("milestones");
-        if (milestones != null && milestones.length() > 1) {
+        if (open && milestones != null && milestones.length() > 1) {
             TextView label = tv(11, MUTED, Typeface.BOLD);
             label.setText(uiText(R.string.chat_task_activity_recent_steps));
             LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
@@ -2878,6 +2894,8 @@ public class MainActivity extends Activity {
                 if (bubble == null) continue;
                 String role = bubble.optString("role", "");
                 if (!RunActivitySummary.isActivityRole(role)) continue;
+                if (ROLE_AGENT_PROGRESS.equals(role)
+                        && TaskRunPolicy.looksLikeRefusal(bubble.optString("text", ""))) continue;
                 details.add(new Object[]{role, bubble.optString("text", ""), bubble.optLong("t", 0), Integer.valueOf(i)});
             }
         }
@@ -3315,8 +3333,11 @@ public class MainActivity extends Activity {
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         String action = uiText(open ? R.string.chat_action_hide : R.string.chat_action_show_output);
-        String base = cmds > 0 ? uiText(R.string.chat_command_group_base, cmds)
-                : uiText(R.string.chat_tool_group_base, toolCalls);
+        String base = cmds > 0
+                ? (cmds == 1 ? uiText(R.string.chat_command_group_one)
+                : uiText(R.string.chat_command_group_base, cmds))
+                : (toolCalls == 1 ? uiText(R.string.chat_tool_group_one)
+                : uiText(R.string.chat_tool_group_base, toolCalls));
         if (!changed.isEmpty()) base = uiText(R.string.chat_command_group_changed, changed.size(), cmds);
         String groupState = group.durationSeconds() > 0L
                 ? uiText(R.string.chat_command_group_duration, group.durationSeconds()) : "";
@@ -4684,7 +4705,7 @@ public class MainActivity extends Activity {
             metadata.put("to", end);
             metadata.put("updates", counts.updates);
             metadata.put("commands", counts.commands);
-            metadata.put("outcome", outcome == null ? "completed" : outcome);
+            metadata.put("outcome", normalizedActivityOutcome(outcome));
             metadata.put("started_at_ms", startedAt);
             metadata.put("ended_at_ms", endedAt);
             metadata.put("completed_steps", completedSteps);
@@ -4775,6 +4796,8 @@ public class MainActivity extends Activity {
         if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
         final String shown = cleanProgressText(text);
         if (shown.isEmpty()) return;
+        // Runtime will re-route a decline. Do not briefly show that dead-end as work progress.
+        if (TaskRunPolicy.looksLikeRefusal(shown)) return;
         if (fromModel && isTemplateOnlyProgress(shown)) return;
         long now = System.currentTimeMillis();
         boolean display = true;
@@ -4826,6 +4849,7 @@ public class MainActivity extends Activity {
         if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
         final String shown = cleanProgressText(text);
         if (shown.isEmpty()) return;
+        if (TaskRunPolicy.looksLikeRefusal(shown)) return;
         // Avoid a one-letter bubble while transport is still assembling the first sentence.
         if (!finished && shown.length() < 24 && shown.indexOf('\n') < 0) return;
         long now = System.currentTimeMillis();

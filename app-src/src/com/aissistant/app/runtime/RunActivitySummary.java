@@ -6,6 +6,7 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Counts the transient part of one agent run. The transcript keeps every raw entry; the UI may
@@ -84,7 +85,9 @@ public final class RunActivitySummary {
             JSONObject bubble = bubbles.optJSONObject(i);
             if (bubble == null || !ROLE_PROGRESS.equals(bubble.optString("role", ""))) continue;
             String text = compact(bubble.optString("text", ""), 220);
-            if (text.isEmpty() || text.equals(previous)) continue;
+            // A model decline is transport noise when runtime redirects it into real work. It
+            // must never become a milestone in the compact terminal card.
+            if (text.isEmpty() || TaskRunPolicy.looksLikeRefusal(text) || text.equals(previous)) continue;
             reverse.add(text);
             previous = text;
             if (reverse.size() >= max) break;
@@ -236,7 +239,8 @@ public final class RunActivitySummary {
 
     /** Live work is readable as it happens; only a successful terminal result collapses it. */
     public static boolean isCollapsedActivityRole(String role, String outcome) {
-        return "completed".equals(outcome) && isActivityRole(role);
+        String normalized = outcome == null ? "" : outcome.trim().toLowerCase(Locale.US);
+        return "completed".equals(normalized) && isActivityRole(role);
     }
 
     public static final class Counts {

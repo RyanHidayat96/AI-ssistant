@@ -345,7 +345,9 @@
     <string name="a11y_jump_end">Lompat ke akhir percakapan</string>
     <string name="a11y_new_messages_announcement">%1$d pesan baru. Ketuk untuk melihat pesan terbaru.</string>
     <string name="chat_command_group_base">Menjalankan %1$d perintah</string>
+    <string name="chat_command_group_one">Menjalankan 1 perintah</string>
     <string name="chat_tool_group_base">Menjalankan %1$d panggilan tool</string>
+    <string name="chat_tool_group_one">Menjalankan 1 panggilan tool</string>
     <string name="chat_command_group_changed">Mengedit %1$d file · menjalankan %2$d perintah</string>
     <string name="chat_command_group_last"> - %1$s</string>
     <string name="chat_command_group_action"> - %1$s</string>

@@ -345,7 +345,9 @@
     <string name="a11y_jump_end">Jump to end of conversation</string>
     <string name="a11y_new_messages_announcement">%1$d new messages. Tap for latest messages.</string>
     <string name="chat_command_group_base">Ran %1$d commands</string>
+    <string name="chat_command_group_one">Ran 1 command</string>
     <string name="chat_tool_group_base">Ran %1$d tool calls</string>
+    <string name="chat_tool_group_one">Ran 1 tool call</string>
     <string name="chat_command_group_changed">Edited %1$d files · ran %2$d commands</string>
     <string name="chat_command_group_last"> - %1$s</string>
     <string name="chat_command_group_action"> - %1$s</string>

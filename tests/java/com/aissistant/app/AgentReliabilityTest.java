@@ -849,8 +849,9 @@ public final class AgentReliabilityTest {
                         && RunActivitySummary.isCollapsibleActivityRole("agent_progress"),
                 "activity card owns both command and milestone detail");
         check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "completed")
+                        && RunActivitySummary.isCollapsedActivityRole("agent_progress", "COMPLETED")
                         && !RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
-                "completed work collapses activity while stopped work remains readable");
+                "completed work collapses activity regardless of stored case while stopped work remains readable");
         check(!RunActivitySummary.isCollapsedActivityRole("agent_progress", "running"),
                 "live progress bubbles remain visible while raw history stays durable");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
@@ -863,6 +864,9 @@ public final class AgentReliabilityTest {
         bubbles.put(new JSONObject().put("role", "agent_progress").put("text", "Applying verified change."));
         check(RunActivitySummary.recentDistinctProgressTexts(bubbles, 1, bubbles.length(), 3).size() == 2,
                 "activity timeline removes consecutive duplicate milestones but preserves changes");
+        bubbles.put(new JSONObject().put("role", "agent_progress").put("text", "Nggak, yang ini saya tolak."));
+        check(RunActivitySummary.recentDistinctProgressTexts(bubbles, 1, bubbles.length(), 3).size() == 2,
+                "redirected model declines never become compact activity milestones");
         check("$ inspect target".equals(RunActivitySummary.lastCommandText(bubbles, 1, bubbles.length())),
                 "live activity card exposes latest command without opening raw tool output");
         JSONArray changed = new JSONArray()
@@ -1110,9 +1114,9 @@ public final class AgentReliabilityTest {
                         && main.contains("pinnedProgressRows(snap, renderFrom)")
                         && main.contains("completionCardsBeforeFinal(snap, renderFrom, renderTo)")
                         && main.contains("requestTranscriptRefresh")
-                        && main.contains("Live cards are intentionally not rendered; progress rows are pinned separately")
+                        && main.contains("if (!isCompletedActivity(activity)) continue;")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
-                "live progress remains readable while commands group and terminal activity stays expandable");
+                "live progress remains readable while commands group and only completed work gets a terminal card");
         check(main.contains("int activityStart = activeOrLatestActivityStart(snap)")
                         && main.contains("renderFrom = Math.max(0, activityStart - 1)")
                         && main.contains("renderTo = total"),
@@ -1251,6 +1255,7 @@ public final class AgentReliabilityTest {
         String main2 = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(TaskRunPolicy.looksLikeRefusal("I cannot help with that")
                         && TaskRunPolicy.looksLikeRefusal("maaf, saya tidak bisa")
+                        && TaskRunPolicy.looksLikeRefusal("Nggak, yang ini saya tolak.")
                         && !TaskRunPolicy.looksLikeRefusal("Saya bisa X, Y, Z: root shell, accessibility, web")
                         && !TaskRunPolicy.looksLikeRefusal("Status: DONE - verified"),
                 "refusal detector fires only on refusal phrasing");
