@@ -6368,7 +6368,7 @@ public class MainActivity extends Activity {
                         // keep durable activity visible under PAUSED for explicit resume/review.
                         loopBroken = true;
                         reportOnly = true;
-                        addBubble("note", uiText(R.string.runtime_loop_report));
+                        addBubble("note", uiText(R.string.runtime_no_executable_action));
                         brokeEarly = true;
                         break;
                     }

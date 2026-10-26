@@ -1316,6 +1316,12 @@ public final class AgentReliabilityTest {
         catalogPolicy.observe("list_skills {page:1}", "Skills 1-12 of 93");
         check(catalogPolicy.catalogDiscoveryRedirect("list_capabilities").contains("INFORMATION_CATALOG_BOUND"),
                 "information replies cannot page through multiple catalogs");
+        check(TaskRunPolicy.forTask("repair the target").catalogDiscoveryRedirect("list_skills")
+                        .contains("ACTION_TASK_CATALOG_BLOCKED"),
+                "an active task cannot waste a turn on capability catalogs");
+        check(main.contains("runtime_no_executable_action")
+                        && main.contains("Previous prose is not a final answer"),
+                "a model that ignores the concrete-action redirect gets a precise pause cause");
         String informationHint = TaskRunPolicy.forTask("lu bisa apa aja").systemInstruction();
         check(informationHint.contains("do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT")
                         && informationHint.contains("compact category overview"),

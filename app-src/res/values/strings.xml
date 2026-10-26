@@ -430,6 +430,7 @@
     <string name="voice_interrupted">Speech service stopped. Try again.</string>
   <string name="a11y_service_desc">Lets the AI-ssistant agent read and operate the UI of other apps (no screenshots).</string>
     <string name="runtime_loop_report">Runtime stopped the loop: too many model turns without a result. The agent must report from the evidence it already has.</string>
+    <string name="runtime_no_executable_action">Runtime paused this task: after a redirect, the model still did not select an executable next step. Existing evidence is preserved for resume or review.</string>
     <string name="runtime_silent_loop_report">Runtime stopped the silent loop: internal context kept growing with no new session output. The agent must report from the existing evidence.</string>
     <string name="runtime_still_working">Working - step %1$d. No new output yet, still going.</string>
     <string name="chat_task_activity_title">Task activity</string>

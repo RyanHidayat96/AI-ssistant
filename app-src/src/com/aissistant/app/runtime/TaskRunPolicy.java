@@ -169,8 +169,12 @@ public final class TaskRunPolicy {
 
     /** Keep conversational questions on-device and mobile-sized instead of fetching a whole registry. */
     public String catalogDiscoveryRedirect(String toolName) {
-        if (mode != Mode.INFORMATION) return "";
         if (!"list_skills".equals(toolName) && !"list_capabilities".equals(toolName)) return "";
+        if (mode != Mode.INFORMATION) {
+            return "[RUNTIME NOT_EXECUTED: ACTION_TASK_CATALOG_BLOCKED. An active task already has a target; "
+                    + "catalog browsing does not advance it and was not executed. Use current evidence to select "
+                    + "one smallest concrete next action or decisive check.]";
+        }
         if (informationCatalogQueries < 1) return "";
         return "[RUNTIME NOT_EXECUTED: INFORMATION_CATALOG_BOUND. One catalog page is enough for an information reply. "
                 + "Answer with a compact category summary; do not page the registry or probe the device.]";
