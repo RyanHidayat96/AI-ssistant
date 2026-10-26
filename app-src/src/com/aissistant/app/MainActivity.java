@@ -5638,6 +5638,11 @@ public class MainActivity extends Activity {
 
     private String dispatchTool(String name, JSONObject args) throws Exception {
         if (stop || reportOnly) return "[not executed: run stopped]";
+        String requestedAction = "run_shell".equals(name) ? args.optString("command", "") : name;
+        String replanGate = runCoordinator.steps().replanRedirect(name, requestedAction);
+        if (!replanGate.isEmpty()) return replanGate;
+        String catalogGate = taskPolicy.catalogDiscoveryRedirect(name);
+        if (!catalogGate.isEmpty()) return catalogGate;
         String observationGate = taskPolicy.observationRedirect(name);
         if (!observationGate.isEmpty()) return observationGate;
         updateToolProgress(name, args);
@@ -6335,8 +6340,9 @@ public class MainActivity extends Activity {
                     else runCoordinator.completeComposerIntent(cur, activeRootIntentId);
                     activeRootIntentId = "";
                 }
-                String outcome = stop ? "stopped"
-                        : (runErrored || loopBroken || modelWaitExpired ? "paused" : "completed");
+                String outcome = stop ? TaskRun.OUTCOME_STOPPED
+                        : (runErrored || loopBroken || modelWaitExpired
+                        ? TaskRun.OUTCOME_PAUSED : TaskRun.OUTCOME_COMPLETED);
                 finishTaskActivity(outcome);
             }
             busy = false;

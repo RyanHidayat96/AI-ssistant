@@ -38,6 +38,8 @@ public final class RunEvent {
     public static final String TYPE_INTENT_ACKNOWLEDGED = "INTENT_ACKNOWLEDGED";
     public static final String TYPE_INTENT_CANCELLED = "INTENT_CANCELLED";
     public static final String TYPE_RUN_STOPPED = "RUN_STOPPED";
+    public static final String TYPE_RUN_PAUSED = "RUN_PAUSED";
+    public static final String TYPE_RUN_BLOCKED = "RUN_BLOCKED";
     public static final String TYPE_RUN_COMPLETED = "RUN_COMPLETED";
 
     public static final String TYPE_RUN_FAILED = "RUN_FAILED";
@@ -141,6 +143,7 @@ public final class RunEvent {
 
     public boolean isTerminal() {
         return TYPE_RUN_STOPPED.equals(eventType) || TYPE_RUN_COMPLETED.equals(eventType)
+                || TYPE_RUN_PAUSED.equals(eventType) || TYPE_RUN_BLOCKED.equals(eventType)
                 || TYPE_RUN_FAILED.equals(eventType);
     }
 

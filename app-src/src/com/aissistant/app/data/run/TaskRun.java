@@ -18,6 +18,8 @@ public final class TaskRun {
     public static final String OUTCOME_RUNNING = "RUNNING";
     public static final String OUTCOME_COMPLETED = "COMPLETED";
     public static final String OUTCOME_STOPPED = "STOPPED";
+    /** Work ended without a verified outcome; keep it distinct from execution failure. */
+    public static final String OUTCOME_PAUSED = "PAUSED";
     public static final String OUTCOME_FAILED = "FAILED";
     public static final String OUTCOME_BLOCKED = "BLOCKED";
 

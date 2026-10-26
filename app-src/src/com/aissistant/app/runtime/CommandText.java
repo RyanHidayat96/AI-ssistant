@@ -25,6 +25,9 @@ public final class CommandText {
 
     private static final Pattern RUNTIME_ASSIGNMENT = Pattern.compile(
             "(?m)^\\s*(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*|\\r?\\n)");
+    /** Tool output often contains source references; never reinterpret one as legacy shell syntax. */
+    private static final Pattern SOURCE_REFERENCE = Pattern.compile(
+            "(?i)^(?:[a-z]:)?[^\\s:]+\\.(?:smali|java|kt|xml|c|cc|cpp|h|py|js|ts|json):\\d+(?::.*)?$");
 
     private CommandText() { }
 
@@ -61,7 +64,7 @@ public final class CommandText {
             String value = line.trim();
             if (!value.startsWith("RUN:")) continue;
             String command = value.substring(4).trim();
-            if (!command.isEmpty()) commands.add(command);
+            if (!command.isEmpty() && !SOURCE_REFERENCE.matcher(command).matches()) commands.add(command);
         }
         return commands;
     }

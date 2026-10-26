@@ -527,6 +527,9 @@ public final class AgentReliabilityTest {
         steps.record("act_app", "act_app", "clicked");
         check(steps.outcomeCheckRequired() && steps.recoveryMarkerRequired(),
                 "effectful step requires independent outcome verification");
+        steps.record("read_evidence", "read_evidence", "saved baseline");
+        check(steps.phase() == TaskStepController.Phase.ACT,
+                "passive evidence reads never regress durable lifecycle after an action");
         steps.record("observe_app", "observe_app", "TARGET WINDOW updated");
         check(steps.outcomeCheckRequired(), "observation does not falsely claim outcome success");
         steps.record("run_shell", "sha256sum artifact.apk", "hash");
@@ -540,6 +543,12 @@ public final class AgentReliabilityTest {
                         && !redirected.effectStateUncertain()
                         && redirected.stateSummary().contains("tool step 0"),
                 "runtime redirects do not invent lifecycle progress or target uncertainty");
+        redirected.record("run_shell", "grep candidate source", "[RUNTIME NOT_EXECUTED: OBSERVATION_GATE. Replan needed.]");
+        redirected.record("run_shell", "grep candidate other-source", "[RUNTIME NOT_EXECUTED: OBSERVATION_GATE. Replan needed.]");
+        redirected.record("run_shell", "grep candidate another-source", "[RUNTIME NOT_EXECUTED: OBSERVATION_GATE. Replan needed.]");
+        check(redirected.replanRedirect("run_shell", "grep candidate next-source").contains("REPLAN_REQUIRED")
+                        && redirected.replanRedirect("update_plan", "update_plan").isEmpty(),
+                "repeated runtime redirects require an explicit replan instead of more inspection");
 
         TaskStepController failed = new TaskStepController();
         failed.beginTurn(1);
@@ -897,6 +906,11 @@ public final class AgentReliabilityTest {
         check(run.finish(bubbles) == null, "coordinator cannot close one task twice");
         run.begin(bubbles.length());
         check(run.steps() != steps, "new task receives fresh lifecycle state");
+        run.finish(bubbles, TaskRun.OUTCOME_PAUSED);
+        check(TaskRun.OUTCOME_PAUSED.equals(run.currentRecord().run().outcome())
+                        && com.aissistant.app.data.run.RecoveryState.RUN_STATE_PAUSED.equals(
+                        run.currentRecord().recoveryState().runState()),
+                "paused work stays resumable instead of being persisted as failed");
         run.reset();
         check(!run.active(), "reset clears run lifecycle after a branch change");
     }
@@ -911,6 +925,8 @@ public final class AgentReliabilityTest {
         check(CommandText.extractCommands("RUN: id\nRUN: pwd").size() == 2
                         && "Explanation".equals(CommandText.stripFences("Explanation\n```sh\nid\n```")),
                 "legacy command lines parse and shell blocks stay out of prose");
+        check(CommandText.extractCommands("RUN: src/Target.smali:459: method reference").isEmpty(),
+                "source references from tool output never become executable legacy commands");
         String compactStatus = CommandText.firstLine("abcdefghij0123456789012345678901234567890123456789012345678901234");
         check(compactStatus.length() == 61 && compactStatus.endsWith("\u2026"),
                 "first line is safely compacted for status text");
@@ -1239,6 +1255,12 @@ public final class AgentReliabilityTest {
         check(TaskRunPolicy.forTask("lu punya skill apa saja").reviewBeforeFinal().isEmpty()
                         && TaskRunPolicy.forTask("cek penyebab force close").reviewBeforeFinal().isEmpty(),
                 "information and diagnosis answers do not receive a repair-only completion loop");
+        TaskRunPolicy catalogPolicy = TaskRunPolicy.forTask("lu punya skill apa saja");
+        check(catalogPolicy.catalogDiscoveryRedirect("list_skills").isEmpty(),
+                "one compact information catalog lookup is available");
+        catalogPolicy.observe("list_skills {page:1}", "Skills 1-12 of 93");
+        check(catalogPolicy.catalogDiscoveryRedirect("list_capabilities").contains("INFORMATION_CATALOG_BOUND"),
+                "information replies cannot page through multiple catalogs");
         String informationHint = TaskRunPolicy.forTask("lu bisa apa aja").systemInstruction();
         check(informationHint.contains("do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT")
                         && informationHint.contains("compact category overview"),

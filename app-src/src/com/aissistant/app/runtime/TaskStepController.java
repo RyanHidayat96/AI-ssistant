@@ -84,6 +84,10 @@ public final class TaskStepController {
     private boolean outcomeCheckRequired;
     private boolean effectStateUncertain;
     private int historicalEvidenceReads;
+    /** Same runtime redirect repeated means model must make a real branch change, not rephrase a probe. */
+    private String lastRuntimeRedirect = "";
+    private int repeatedRuntimeRedirects;
+    private boolean replanRequired;
     private long startedAtMs = -1L;
     private long phaseStartedAtMs = -1L;
 
@@ -126,6 +130,9 @@ public final class TaskStepController {
             json.put("outcome_check_required", outcomeCheckRequired);
             json.put("effect_state_uncertain", effectStateUncertain);
             json.put("historical_evidence_reads", historicalEvidenceReads);
+            json.put("last_runtime_redirect", lastRuntimeRedirect);
+            json.put("repeated_runtime_redirects", repeatedRuntimeRedirects);
+            json.put("replan_required", replanRequired);
             json.put("started_at_ms", startedAtMs);
         } catch (JSONException ignored) { }
         return json;
@@ -145,6 +152,9 @@ public final class TaskStepController {
         restored.outcomeCheckRequired = json.optBoolean("outcome_check_required", false);
         restored.effectStateUncertain = json.optBoolean("effect_state_uncertain", false);
         restored.historicalEvidenceReads = Math.max(0, json.optInt("historical_evidence_reads", 0));
+        restored.lastRuntimeRedirect = json.optString("last_runtime_redirect", "");
+        restored.repeatedRuntimeRedirects = Math.max(0, json.optInt("repeated_runtime_redirects", 0));
+        restored.replanRequired = json.optBoolean("replan_required", false);
         restored.startedAtMs = Math.max(-1L, json.optLong("started_at_ms", -1L));
         return restored;
     }
@@ -243,13 +253,16 @@ public final class TaskStepController {
 
     /** Record one completed or failed tool step and give the model its next-step discipline. */
     public Outcome record(String toolName, String action, String result) {
-        Phase next = phaseFor(toolName, action);
+        Phase detected = phaseFor(toolName, action);
         boolean ran = executed(result);
         boolean failed = TaskRunPolicy.failed(result);
         boolean effectful = mayHaveSideEffect(toolName, action);
+        Phase next = lifecyclePhase(detected, ran);
 
         if (ran) toolStep++;
         boolean changed = ran && next != phase;
+
+        observeRuntimeRedirect(result, ran, detected);
 
         if (effectful && failed) effectStateUncertain = true;
 
@@ -275,7 +288,7 @@ public final class TaskStepController {
             phase = next;
         }
 
-        return new Outcome(noteFor(next, ran, failed, effectful, changed), changed);
+        return new Outcome(noteFor(next, detected, ran, failed, effectful, changed), changed);
     }
 
     public String stateSummary() {
@@ -292,6 +305,24 @@ public final class TaskStepController {
     public boolean verified() { return verified; }
     public boolean observed() { return observed; }
     public Phase phase() { return phase; }
+
+    /**
+     * A redirect is a branch instruction, not evidence. After three identical redirects, only a
+     * real action/verification or an explicit plan checkpoint may reopen passive inspection.
+     */
+    public String replanRedirect(String toolName, String action) {
+        if (!replanRequired) return "";
+        String name = safeToolName(toolName);
+        Phase requested = phaseFor(name, action);
+        if ("update_plan".equals(name) || "save_checkpoint".equals(name)
+                || requested == Phase.ACT || requested == Phase.VERIFY) {
+            clearRuntimeRedirects();
+            return "";
+        }
+        return "[RUNTIME NOT_EXECUTED: REPLAN_REQUIRED. The same runtime route was redirected "
+                + repeatedRuntimeRedirects + " times. Passive inspection is locked until you update the plan, "
+                + "perform one evidence-backed action, or run an outcome verification.]";
+    }
 
     /** Historical output is for a decision, never an unbounded substitute for a new action. */
     public boolean consumeHistoricalEvidence(String toolName) {
@@ -328,7 +359,7 @@ public final class TaskStepController {
                 || "save_checkpoint".equals(name) || "save_learning".equals(name));
     }
 
-    private String noteFor(Phase next, boolean ran, boolean failed, boolean effectful, boolean changed) {
+    private String noteFor(Phase next, Phase detected, boolean ran, boolean failed, boolean effectful, boolean changed) {
         StringBuilder note = new StringBuilder("[RUNTIME STEP: turn ")
                 .append(modelTurn).append(", tool step ").append(toolStep)
                 .append(", phase ").append(next.name()).append(". ");
@@ -340,20 +371,23 @@ public final class TaskStepController {
             } else {
                 note.append("Tool did not establish requested fact. Use this failure to choose one bounded alternative, not an unchanged retry.");
             }
-        } else if (next == Phase.ACT) {
+        } else if (detected == Phase.ACT) {
             note.append("This may have changed target state. Verify requested outcome before another state-changing action or a completion claim.");
-        } else if (next == Phase.VERIFY) {
+        } else if (detected == Phase.VERIFY) {
             note.append("Use this outcome to conclude only what it proves, or choose one evidence-backed next action.");
-        } else if (next == Phase.BASELINE || next == Phase.INSPECT) {
+        } else if (detected == Phase.BASELINE || detected == Phase.INSPECT) {
             if (toolStep >= 8 && !acted) {
                 note.append("Multiple inspection steps completed. Do not repeat passive reads or formatting variants. Move to ACTION: apply the targeted patch, hook, or state change now.");
             } else {
                 note.append("Use this evidence for the next decision. If it resolves current uncertainty, prepare, act, or verify; do not repeat equivalent inspection.");
             }
-        } else if (next == Phase.PREPARE) {
+        } else if (detected == Phase.PREPARE) {
             note.append("Prepared capability or reference is available. Use it for the smallest decision-changing action; do not repeat setup without new evidence.");
         } else {
             note.append("Use result to select the smallest next step.");
+        }
+        if (replanRequired) {
+            note.append(" Same runtime redirect repeated; update plan or change lifecycle phase before another passive probe.");
         }
         if (changed) note.append(" Phase changed.");
         return note.append("]").toString();
@@ -368,6 +402,43 @@ public final class TaskStepController {
         if ("operate".equals(raw) || "transform".equals(raw) || "change".equals(raw)) return Phase.ACT;
         if ("verify".equals(raw)) return Phase.VERIFY;
         return Phase.PREPARE;
+    }
+
+    /** Keep durable lifecycle at its furthest meaningful phase; a later read must not erase ACT. */
+    private Phase lifecyclePhase(Phase detected, boolean ran) {
+        if (!ran) return phase;
+        if (verified || phase == Phase.VERIFY) return Phase.VERIFY;
+        if (phase == Phase.ACT && (detected == Phase.BASELINE || detected == Phase.INSPECT
+                || detected == Phase.PREPARE)) return Phase.ACT;
+        return detected;
+    }
+
+    private void observeRuntimeRedirect(String result, boolean ran, Phase detected) {
+        if (ran) {
+            if (detected == Phase.ACT || detected == Phase.VERIFY) clearRuntimeRedirects();
+            return;
+        }
+        String key = runtimeRedirectKey(result);
+        if (key.isEmpty()) return;
+        if (key.equals(lastRuntimeRedirect)) repeatedRuntimeRedirects++;
+        else {
+            lastRuntimeRedirect = key;
+            repeatedRuntimeRedirects = 1;
+        }
+        if (repeatedRuntimeRedirects >= 3) replanRequired = true;
+    }
+
+    private static String runtimeRedirectKey(String result) {
+        if (result == null) return "";
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "(?i)^\\[runtime\\s+not[_ ]executed:\\s*([a-z0-9_]+)").matcher(result.trim());
+        return matcher.find() ? matcher.group(1).toUpperCase(Locale.ROOT) : "";
+    }
+
+    private void clearRuntimeRedirects() {
+        lastRuntimeRedirect = "";
+        repeatedRuntimeRedirects = 0;
+        replanRequired = false;
     }
 
     private static boolean executed(String result) {

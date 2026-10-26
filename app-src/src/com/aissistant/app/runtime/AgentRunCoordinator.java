@@ -205,6 +205,7 @@ public final class AgentRunCoordinator {
 
     private static boolean isTerminalType(String type) {
         return RunEvent.TYPE_RUN_STOPPED.equals(type) || RunEvent.TYPE_RUN_COMPLETED.equals(type)
+                || RunEvent.TYPE_RUN_PAUSED.equals(type) || RunEvent.TYPE_RUN_BLOCKED.equals(type)
                 || RunEvent.TYPE_RUN_FAILED.equals(type);
     }
 
@@ -410,18 +411,25 @@ public final class AgentRunCoordinator {
         if (currentRecord != null) {
             lifecycleState = TaskRun.OUTCOME_COMPLETED.equals(outcome) ? RecoveryState.RUN_STATE_COMPLETED
                     : TaskRun.OUTCOME_STOPPED.equals(outcome) ? RecoveryState.RUN_STATE_STOPPED
-                    : RecoveryState.RUN_STATE_FAILED;
+                    : (TaskRun.OUTCOME_PAUSED.equals(outcome) || TaskRun.OUTCOME_BLOCKED.equals(outcome))
+                    ? RecoveryState.RUN_STATE_PAUSED : RecoveryState.RUN_STATE_FAILED;
             checkpoint = "terminal";
             currentRecord.setRun(currentRecord.run().withOutcome(outcome, System.currentTimeMillis()));
             currentRecord.setRecoveryState(withControllerState(currentRecord.recoveryState()
                     .withTargetOperationLease(currentRecord.recoveryState().targetOperationLease()
                             .release(System.currentTimeMillis()))));
-            recordEvent(TaskRun.OUTCOME_STOPPED.equals(outcome) ? RunEvent.TYPE_RUN_STOPPED
-                            : TaskRun.OUTCOME_FAILED.equals(outcome) ? RunEvent.TYPE_RUN_FAILED
-                            : RunEvent.TYPE_RUN_COMPLETED,
+            recordEvent(terminalEventFor(outcome),
                     "runtime", "Run finished with outcome: " + outcome, "");
         }
         return activity.finish(bubbles);
+    }
+
+    private static String terminalEventFor(String outcome) {
+        if (TaskRun.OUTCOME_STOPPED.equals(outcome)) return RunEvent.TYPE_RUN_STOPPED;
+        if (TaskRun.OUTCOME_PAUSED.equals(outcome)) return RunEvent.TYPE_RUN_PAUSED;
+        if (TaskRun.OUTCOME_BLOCKED.equals(outcome)) return RunEvent.TYPE_RUN_BLOCKED;
+        if (TaskRun.OUTCOME_COMPLETED.equals(outcome)) return RunEvent.TYPE_RUN_COMPLETED;
+        return RunEvent.TYPE_RUN_FAILED;
     }
 
     /** Clears all task-local lifecycle state after branch replacement or session reset. */

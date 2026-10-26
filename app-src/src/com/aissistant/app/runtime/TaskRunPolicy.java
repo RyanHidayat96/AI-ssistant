@@ -27,6 +27,8 @@ public final class TaskRunPolicy {
     private boolean modelProgressThisTurn;
     private long lastVisibleModelProgressAt = -1;
     private String lastVisibleModelProgress = "";
+    /** Information prompts get one catalog lookup; paging an entire registry is not an answer. */
+    private int informationCatalogQueries;
     private static final String LATEST = "\nLatest user request: ";
 
     private TaskRunPolicy(Mode mode) { this.mode = mode; }
@@ -153,8 +155,18 @@ public final class TaskRunPolicy {
         actionSteps = 0;
         verificationSteps = 0;
         focusedPlan = false;
+        informationCatalogQueries = 0;
     }
     public Mode mode() { return mode; }
+
+    /** Keep conversational questions on-device and mobile-sized instead of fetching a whole registry. */
+    public String catalogDiscoveryRedirect(String toolName) {
+        if (mode != Mode.INFORMATION) return "";
+        if (!"list_skills".equals(toolName) && !"list_capabilities".equals(toolName)) return "";
+        if (informationCatalogQueries < 1) return "";
+        return "[RUNTIME NOT_EXECUTED: INFORMATION_CATALOG_BOUND. One catalog page is enough for an information reply. "
+                + "Answer with a compact category summary; do not page the registry or probe the device.]";
+    }
 
     /**
      * Ordinary checkpoint notes remain useful. A costly-work plan needs facts that constrain the
@@ -241,6 +253,12 @@ public final class TaskRunPolicy {
      */
     public String observe(String action, String output) {
         String a = normalize(action);
+        if ((a.startsWith("list_skills") || a.startsWith("list_capabilities"))
+                && mode == Mode.INFORMATION && !wasNotExecuted(output)) {
+            informationCatalogQueries++;
+            return "[RUNTIME INFORMATION: use this catalog slice to answer directly in compact categories. "
+                    + "Do not enumerate every guide or request another catalog page.]";
+        }
         if (a.startsWith("read_evidence") || a.startsWith("list_evidence") || a.startsWith("read_skill") || a.startsWith("list_skills")
                 || a.startsWith("save_checkpoint") || a.startsWith("save_learning")
                 || a.startsWith("read_learnings")) return "";
