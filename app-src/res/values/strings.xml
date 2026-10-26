@@ -442,11 +442,14 @@
     <string name="chat_task_activity_current_step">Current: %1$s</string>
     <string name="chat_task_activity_recent_steps">Recent activity</string>
     <string name="chat_task_activity_commands">Ran %1$d commands · %2$s</string>
+    <string name="chat_task_activity_command_one">Ran 1 command · %1$s</string>
     <string name="chat_task_activity_phase">Phase: %1$s</string>
     <string name="chat_task_activity_status">%1$s elapsed · %2$d/%3$d steps</string>
     <string name="chat_task_activity_elapsed">%1$s elapsed</string>
     <string name="chat_task_activity_evidence">%1$d evidence items</string>
+    <string name="chat_task_activity_evidence_one">1 evidence item</string>
     <string name="chat_task_activity_warnings">%1$d warnings</string>
+    <string name="chat_task_activity_warning_one">1 warning</string>
     <string name="chat_pin_session">Pin session</string>
     <string name="chat_unpin_session">Unpin session</string>
     <string name="chat_task_activity_files">Edited %1$d files</string>

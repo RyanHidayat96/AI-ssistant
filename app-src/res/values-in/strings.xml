@@ -442,11 +442,14 @@
     <string name="chat_task_activity_current_step">Saat ini: %1$s</string>
     <string name="chat_task_activity_recent_steps">Aktivitas terbaru</string>
     <string name="chat_task_activity_commands">Menjalankan %1$d perintah · %2$s</string>
+    <string name="chat_task_activity_command_one">Menjalankan 1 perintah · %1$s</string>
     <string name="chat_task_activity_phase">Fase: %1$s</string>
     <string name="chat_task_activity_status">berjalan %1$s · %2$d/%3$d langkah</string>
     <string name="chat_task_activity_elapsed">berjalan %1$s</string>
     <string name="chat_task_activity_evidence">%1$d item bukti</string>
+    <string name="chat_task_activity_evidence_one">1 item bukti</string>
     <string name="chat_task_activity_warnings">%1$d peringatan</string>
+    <string name="chat_task_activity_warning_one">1 peringatan</string>
     <string name="chat_pin_session">Sematkan sesi</string>
     <string name="chat_unpin_session">Lepas sematan sesi</string>
     <string name="chat_task_activity_files">Mengedit %1$d file</string>

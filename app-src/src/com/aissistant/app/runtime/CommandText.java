@@ -7,7 +7,8 @@ import java.util.regex.Pattern;
 
 /** Pure parsing and compact presentation for shell commands shown in the transcript. */
 public final class CommandText {
-    private static final Pattern FENCED_SHELL = Pattern.compile("```(?:sh|shell|bash)?\\s*\\n([\\s\\S]*?)```");
+    /** Only an explicitly labelled shell fence is executable. Plain fences often quote tool output. */
+    private static final Pattern FENCED_SHELL = Pattern.compile("```(?:sh|shell|bash)\\s*\\n([\\s\\S]*?)```");
     private static final Pattern DSML_SHELL = Pattern.compile(
             "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke[^>]*name=[\"'](?:shell|run_shell)[\"'][^>]*>\\s*"
                     + "<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter[^>]*name=[\"']command[\"'][^>]*>([\\s\\S]*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter>\\s*"

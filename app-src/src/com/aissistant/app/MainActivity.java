@@ -174,13 +174,7 @@ public class MainActivity extends Activity {
     /** Latest user-visible streaming text. It survives an interrupted provider reply. */
     private final Object streamStateLock = new Object();
     private String streamedContent = "";
-    /**
-     * Streaming prose is a real chat record, not a disposable overlay. The entry is amended
-     * while chunks arrive, then retained as progress or promoted to the final answer.
-     */
-    private int streamingProgressBubbleIndex = -1;
-    private String streamingProgressSessionId = "";
-    private long streamingProgressUpdatedAt;
+    /** Latest transport text is kept only until this provider turn reaches a stable result. */
     private View busyView;
     private String pendingPath = null;
     private String pendingName = null;
@@ -2382,7 +2376,8 @@ public class MainActivity extends Activity {
                 }
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
                 if (ROLE_AGENT_PROGRESS.equals(role)
-                        && TaskRunPolicy.looksLikeRefusal((String) m[1])) continue;
+                        && (TaskRunPolicy.looksLikeRefusal((String) m[1])
+                        || !isConciseActivityNarration((String) m[1]))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
                     JSONObject activity = (JSONObject) m[4];
                     // During a run the narrative bubbles and compact command groups are the live
@@ -2687,6 +2682,10 @@ public class MainActivity extends Activity {
         for (Object[] item : snap) {
             if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
             JSONObject summary = (JSONObject) item[4];
+            // Raw progress is the live/interruptible activity view. Hide it only after a
+            // successful completion card replaces it; otherwise a paused or stopped run
+            // would lose both its timeline and its tools because no terminal card is shown.
+            if (!isCompletedActivity(summary)) continue;
             int start = Math.max(0, summary.optInt("from", -1));
             int end = Math.max(start, summary.optInt("to", start));
             String outcome = normalizedActivityOutcome(summary.optString("outcome", "completed"));
@@ -2814,7 +2813,9 @@ public class MainActivity extends Activity {
 
         if (commands > 0) {
             TextView commandHeader = tv(12, FG, Typeface.BOLD);
-            commandHeader.setText(uiText(R.string.chat_task_activity_commands, commands, action));
+            commandHeader.setText(commands == 1
+                    ? uiText(R.string.chat_task_activity_command_one, action)
+                    : uiText(R.string.chat_task_activity_commands, commands, action));
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
             clp.setMargins(0, dp(7), 0, 0);
             card.addView(commandHeader, clp);
@@ -2846,9 +2847,12 @@ public class MainActivity extends Activity {
         int warningCount = Math.max(0, summary.optInt("warning_count", 0));
         if (evidenceCount > 0 || warningCount > 0) {
             TextView facts = tv(12, MUTED, Typeface.NORMAL);
-            String factText = evidenceCount > 0 ? uiText(R.string.chat_task_activity_evidence, evidenceCount) : "";
+            String factText = evidenceCount > 0
+                    ? (evidenceCount == 1 ? uiText(R.string.chat_task_activity_evidence_one)
+                    : uiText(R.string.chat_task_activity_evidence, evidenceCount)) : "";
             if (warningCount > 0) factText += (factText.isEmpty() ? "" : " · ")
-                    + uiText(R.string.chat_task_activity_warnings, warningCount);
+                    + (warningCount == 1 ? uiText(R.string.chat_task_activity_warning_one)
+                    : uiText(R.string.chat_task_activity_warnings, warningCount));
             facts.setText(factText);
             LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
             flp.setMargins(0, dp(5), 0, 0);
@@ -4579,9 +4583,6 @@ public class MainActivity extends Activity {
         runCoordinator.begin("run_" + System.currentTimeMillis(), sessId, prompt, mode, bubbleCount());
         liveProgressBubbleIndex = -1;
         liveProgressSessionId = sessId;
-        streamingProgressBubbleIndex = -1;
-        streamingProgressSessionId = sessId;
-        streamingProgressUpdatedAt = 0L;
         if (activityUiEnabled()) ensureLiveTaskActivityCard();
     }
 
@@ -4841,88 +4842,13 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * A streaming response must never be represented only by a temporary View. Keep one mutable
-     * transcript row for it, then freeze it when the provider completes or disconnects. This
-     * prevents the user from seeing a useful explanation for a fraction of a second and losing it.
+     * Transport chunks are not user-visible progress. Persist only a complete, stable narration;
+     * otherwise partial text can be replaced by another model turn, a tool protocol, or a refusal.
      */
     private void retainStreamingProgress(String text, boolean finished) {
-        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
-        final String shown = cleanProgressText(text);
-        if (shown.isEmpty()) return;
-        if (TaskRunPolicy.looksLikeRefusal(shown)) return;
-        // Avoid a one-letter bubble while transport is still assembling the first sentence.
-        if (!finished && shown.length() < 24 && shown.indexOf('\n') < 0) return;
-        long now = System.currentTimeMillis();
-        boolean created = false;
-        boolean changed = false;
-        synchronized (lock) {
-            try {
-                JSONArray list = bubblesOf(cur);
-                String sessionId = cur == null ? "" : cur.optString("id", "");
-                if (!sessionId.equals(streamingProgressSessionId)) {
-                    streamingProgressSessionId = sessionId;
-                    streamingProgressBubbleIndex = -1;
-                    streamingProgressUpdatedAt = 0L;
-                }
-                JSONObject row = streamingProgressBubbleIndex >= 0
-                        ? list.optJSONObject(streamingProgressBubbleIndex) : null;
-                boolean usable = row != null && ROLE_AGENT_PROGRESS.equals(row.optString("role", ""))
-                        && row.optBoolean("streaming", false);
-                if (!usable) {
-                    row = new JSONObject();
-                    row.put("role", ROLE_AGENT_PROGRESS);
-                    row.put("text", shown);
-                    row.put("t", now);
-                    row.put("streaming", !finished);
-                    list.put(row);
-                    streamingProgressBubbleIndex = list.length() - 1;
-                    liveProgressBubbleIndex = streamingProgressBubbleIndex;
-                    created = true;
-                    changed = true;
-                    if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), row);
-                } else if (finished || now - streamingProgressUpdatedAt >= 180L) {
-                    row.put("text", shown);
-                    row.put("streaming", !finished);
-                    changed = true;
-                }
-                if (changed) streamingProgressUpdatedAt = now;
-                if (finished) streamingProgressBubbleIndex = -1;
-            } catch (Throwable ignored) { }
-        }
-        if (!changed) return;
-        try { OverlayHub.setStatus(CommandText.firstLine(shown)); } catch (Throwable ignored) { }
-        if (created || finished) {
-            try { OverlayHub.line(mirrorLine(ROLE_AGENT_PROGRESS, shown)); } catch (Throwable ignored) { }
-        }
-        if (finished) persist();
-        refreshLiveTaskActivityCard();
-        requestTranscriptRefresh(true);
-    }
-
-    /** Turn retained streaming prose into its final assistant bubble instead of adding a duplicate. */
-    private boolean promoteStreamingProgressToAssistant(String text) {
-        final String shown = cleanProgressText(text);
-        if (shown.isEmpty()) return false;
-        boolean changed = false;
-        synchronized (lock) {
-            try {
-                JSONArray list = bubblesOf(cur);
-                JSONObject row = streamingProgressBubbleIndex >= 0
-                        ? list.optJSONObject(streamingProgressBubbleIndex) : null;
-                if (row != null && ROLE_AGENT_PROGRESS.equals(row.optString("role", ""))
-                        && row.optBoolean("streaming", false)) {
-                    row.put("role", "assistant");
-                    row.put("text", shown);
-                    row.remove("streaming");
-                    streamingProgressBubbleIndex = -1;
-                    changed = true;
-                }
-            } catch (Throwable ignored) { }
-        }
-        if (!changed) return false;
-        persist();
-        requestTranscriptRefresh(false);
-        return true;
+        if (!finished || taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
+        if (!isConciseActivityNarration(text)) return;
+        updateAgentProgress(text, false);
     }
 
     /** Suppress empty model narration; a phase is useful only once it contains a fact or decision. */
@@ -4944,12 +4870,25 @@ public class MainActivity extends Activity {
     /** Some providers echo the full user request before a phase label; never render that as progress. */
     private String cleanProgressText(String text) {
         String shown = text == null ? "" : CommandText.stripFences(text).trim();
+        String protocol = shown.toLowerCase(Locale.US);
+        if (protocol.contains("invoke name=") || protocol.contains("<｜｜dsml｜｜")
+                || protocol.contains("<|dsml|")) return "";
         String prompt = lastPrompt == null ? "" : lastPrompt.trim();
         if (!prompt.isEmpty() && shown.length() >= prompt.length()
                 && shown.regionMatches(true, 0, prompt, 0, prompt.length())) {
             shown = shown.substring(prompt.length()).replaceFirst("^[\\s—–:;-]+", "").trim();
         }
         return shown.length() <= 320 ? shown : shown.substring(0, 317).trim() + "…";
+    }
+
+    /** A tool turn can contain a draft report. Progress cards keep only compact phase narration. */
+    private static boolean isConciseActivityNarration(String text) {
+        String shown = text == null ? "" : text.trim();
+        if (shown.isEmpty() || shown.length() > 280 || shown.indexOf('\n') >= 0) return false;
+        String low = shown.toLowerCase(Locale.US);
+        return !shown.startsWith("#") && !shown.startsWith("|")
+                && !low.startsWith("final summary") && !low.startsWith("hasil akhir")
+                && !low.startsWith("bottom line") && !low.contains("|---");
     }
 
     // ==================== send + agent loop ====================
@@ -5230,7 +5169,8 @@ public class MainActivity extends Activity {
         }
         if (streamRefusalSuspected) return;
         taskPolicy.modelProgress(System.currentTimeMillis());
-        if (!content.trim().isEmpty()) retainStreamingProgress(content, false);
+        // Do not commit raw chunks. A complete reply below becomes either durable progress or
+        // a final assistant bubble; interruption has a separate, one-time recovery path.
     }
 
     /** Compatibility cleanup for sessions created before durable streaming existed. */
@@ -5250,8 +5190,6 @@ public class MainActivity extends Activity {
     private void beginStreamAttempt() {
         synchronized (streamStateLock) { streamedContent = ""; }
         streamRefusalSuspected = false;
-        streamingProgressBubbleIndex = -1;
-        streamingProgressUpdatedAt = 0L;
     }
 
     /** A provider can disconnect after emitting prose; keep that displayed progress in the transcript. */
@@ -6077,10 +6015,12 @@ public class MainActivity extends Activity {
                     for (JSONObject m : messages) msgs.put(m);
                 }
                 if (finalTurn) {
+                    String activeTaskScope = AgentMemory.excerpt(runTaskText == null ? "" : runTaskText, 480);
                     String finalDirective = outcomeVerified
                             ? "[RUNTIME OUTCOME VERIFIED: " + outcomeSummary + " Give final result now. Do not emit tools, RUN commands, or repeat any effect. State target outcome and verification evidence concisely. "
                             : "[RUNTIME: execution stopped. Give one final report from recorded evidence. Do not emit tools, RUN commands, or claim unverified success. ";
                     msgs.put(new JSONObject().put("role", "user").put("content", finalDirective
+                        + "[ACTIVE TASK ONLY: " + activeTaskScope + "] Answer only this active task. Do not repeat or answer earlier conversation questions. "
                         + "Never ask the user whether to continue, never end with a continuation question, and never write 'kalau mau', 'mau lanjut', or equivalent. "
                         + "If a next action remains, state it as the next executable step without implying it already happened. "
                         + "If evidence identifies a likely cause but requested work was not completed, state the current partial status, not that task is complete. "
@@ -6226,11 +6166,16 @@ public class MainActivity extends Activity {
                 // refusal, and rendering it shows the user a dead end that is not the result.
                 boolean isRefusal = !finalTurn && !hasToolCalls && cmds.isEmpty()
                         && TaskRunPolicy.looksLikeRefusal(visible);
-                if (!visible.isEmpty() && !isRefusal) {
+                // A repair task may report evidence before its required completion review. Keep
+                // that report in provider context, not as a duplicate final user-facing bubble.
+                String reviewBeforeFinal = !finalTurn && !hasToolCalls && cmds.isEmpty()
+                        ? taskPolicy.reviewBeforeFinal() : "";
+                boolean awaitingCompletionReview = !reviewBeforeFinal.isEmpty();
+                if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview) {
                     if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) {
-                        // Commit the live streaming row in place, so progress never flashes then vanishes.
+                        // Complete model narration becomes a durable phase entry. Raw chunks never flash.
                         retainStreamingProgress(visible, true);
-                    } else if (!promoteStreamingProgressToAssistant(visible)) {
+                    } else {
                         addBubble("assistant", visible);
                     }
                     lastAssistantSaid = visible;
@@ -6389,12 +6334,11 @@ public class MainActivity extends Activity {
                 }
 
                 if (cmds.isEmpty()) {
-                    String review = taskPolicy.reviewBeforeFinal();
-                    if (!finalTurn && !review.isEmpty()) {
+                    if (!finalTurn && !reviewBeforeFinal.isEmpty()) {
                         try {
                             JSONObject rm = new JSONObject();
                             rm.put("role", "user");
-                            rm.put("content", review);
+                            rm.put("content", reviewBeforeFinal);
                             synchronized (messages) { messages.add(rm); }
                         } catch (Throwable ignored) { }
                         continue;

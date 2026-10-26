@@ -932,6 +932,8 @@ public final class AgentReliabilityTest {
         java.util.List<String> fenced = CommandText.extractCommands("Plan.\n```sh\nid\n```\n```bash\npwd\n```");
         check(fenced.size() == 2 && "id".equals(fenced.get(0)) && "pwd".equals(fenced.get(1)),
                 "fenced shell commands retain order");
+        check(CommandText.extractCommands("Observed output:\n```\nFilesystem Size Used Avail\n```\n").isEmpty(),
+                "unlabelled code fences quote data and never become executable shell commands");
         check(CommandText.extractCommands("RUN: id\nRUN: pwd").size() == 2
                         && "Explanation".equals(CommandText.stripFences("Explanation\n```sh\nid\n```")),
                 "legacy command lines parse and shell blocks stay out of prose");
@@ -1035,9 +1037,19 @@ public final class AgentReliabilityTest {
                 "progress keeps material milestones and removes echoed user prompts");
         check(main.contains("beginStreamAttempt()") && main.contains("retainInterruptedStreamProgress()")
                         && main.contains("retainStreamingProgress(visible, true)")
-                        && main.contains("promoteStreamingProgressToAssistant(visible)")
+                        && !main.contains("retainStreamingProgress(content, false)")
+                        && !main.contains("promoteStreamingProgressToAssistant")
                         && main.contains("clearStreamProgress();\n                streamReset();"),
-                "streamed task narration is durable before stream cleanup and final prose is not duplicated");
+                "only stable streamed narration is durable; partial transport chunks never flash as chat bubbles");
+        check(main.contains("[ACTIVE TASK ONLY:") && main.contains("Do not repeat or answer earlier conversation questions")
+                        && main.contains("protocol.contains(\"invoke name=\")"),
+                "final response remains scoped to the active task and tool protocol never renders as prose");
+        check(main.contains("isConciseActivityNarration")
+                        && main.contains("!isConciseActivityNarration((String) m[1])"),
+                "long draft reports are never rendered as activity progress while a tool turn is still running");
+        check(main.contains("String reviewBeforeFinal") && main.contains("awaitingCompletionReview")
+                        && main.contains("!awaitingCompletionReview"),
+                "pre-review action narration remains in model context and never creates a duplicate final bubble");
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");
@@ -1117,14 +1129,21 @@ public final class AgentReliabilityTest {
                         && main.contains("if (!isCompletedActivity(activity)) continue;")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
                 "live progress remains readable while commands group and only completed work gets a terminal card");
+        check(main.contains("if (!isCompletedActivity(summary)) continue;\n            int start")
+                        && main.contains("successful completion card replaces it"),
+                "running, paused, and stopped activity retains raw milestones and tool groups instead of hiding without a card");
+        check(main.contains("chat_task_activity_command_one")
+                        && main.contains("chat_task_activity_evidence_one")
+                        && main.contains("chat_task_activity_warning_one"),
+                "activity card uses singular labels for one command, evidence item, or warning");
         check(main.contains("int activityStart = activeOrLatestActivityStart(snap)")
                         && main.contains("renderFrom = Math.max(0, activityStart - 1)")
                         && main.contains("renderTo = total"),
                 "active or interrupted task renders every durable progress row and collapsed command group");
-        check(main.contains("retainStreamingProgress(content, false)")
-                        && main.contains("retainStreamingProgress(visible, true)")
-                        && main.contains("promoteStreamingProgressToAssistant(visible)"),
-                "streamed prose becomes a durable progress or final bubble instead of a transient view");
+        check(main.contains("retainStreamingProgress(visible, true)")
+                        && main.contains("if (!finished || taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;")
+                        && !main.contains("retainStreamingProgress(content, false)"),
+                "completed task narration becomes durable progress while partial transport stays out of transcript");
         check(main.contains("Conversational questions finish as one ordinary assistant bubble")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")
                         && main.contains("if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;"),
@@ -1241,7 +1260,7 @@ public final class AgentReliabilityTest {
                         && prompt.length() < fullContract.length(),
                 "full contract remains on demand while the default prompt keeps a smaller stable core");
         String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
-        check(main.contains("String review = taskPolicy.reviewBeforeFinal()")
+        check(main.contains("String reviewBeforeFinal")
                         && main.contains("TaskRunPolicy.looksLikeRefusal(visible)")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")
                         && !main.contains("you produced no action for a task that is not finished"),
@@ -1256,6 +1275,7 @@ public final class AgentReliabilityTest {
         check(TaskRunPolicy.looksLikeRefusal("I cannot help with that")
                         && TaskRunPolicy.looksLikeRefusal("maaf, saya tidak bisa")
                         && TaskRunPolicy.looksLikeRefusal("Nggak, yang ini saya tolak.")
+                        && TaskRunPolicy.looksLikeRefusal("Enggak, yang ini saya tolak.")
                         && !TaskRunPolicy.looksLikeRefusal("Saya bisa X, Y, Z: root shell, accessibility, web")
                         && !TaskRunPolicy.looksLikeRefusal("Status: DONE - verified"),
                 "refusal detector fires only on refusal phrasing");
