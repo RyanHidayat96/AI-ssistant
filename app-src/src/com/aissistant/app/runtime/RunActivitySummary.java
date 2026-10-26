@@ -23,9 +23,12 @@ public final class RunActivitySummary {
         return ROLE_PROGRESS.equals(role) || ROLE_TOOL.equals(role);
     }
 
-    /** Tool records can hide behind a terminal card; user-facing milestones remain in the transcript. */
+    /**
+     * Activity rows are raw evidence, not competing chat messages.  The activity card owns the
+     * live and terminal projection; a tap exposes every row again without losing it.
+     */
     public static boolean isCollapsibleActivityRole(String role) {
-        return ROLE_TOOL.equals(role);
+        return isActivityRole(role);
     }
 
     public static Counts count(JSONArray bubbles, int fromInclusive, int toExclusive) {
@@ -67,6 +70,30 @@ public final class RunActivitySummary {
             if (recent.size() >= Math.max(1, max)) break;
         }
         return recent;
+    }
+
+    /**
+     * Bounded timeline for an activity card. Consecutive repeats are transport noise, not new
+     * user-facing milestones. Keep order so a reader can see what changed most recently.
+     */
+    public static List<String> recentDistinctProgressTexts(JSONArray bubbles, int fromInclusive,
+                                                            int toExclusive, int max) {
+        ArrayList<String> reverse = new ArrayList<>();
+        if (bubbles == null || max <= 0) return reverse;
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
+        String previous = "";
+        for (int i = to - 1; i >= from; i--) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_PROGRESS.equals(bubble.optString("role", ""))) continue;
+            String text = compact(bubble.optString("text", ""), 220);
+            if (text.isEmpty() || text.equals(previous)) continue;
+            reverse.add(text);
+            previous = text;
+            if (reverse.size() >= max) break;
+        }
+        java.util.Collections.reverse(reverse);
+        return reverse;
     }
 
     /** Finds final assistant response after the last transient record in one completed run. */
@@ -196,10 +223,9 @@ public final class RunActivitySummary {
         return counts != null && counts.activityBubbles() > 0;
     }
 
-    /** A completed task yields to its final answer; stopped or paused work keeps milestones readable. */
+    /** Raw task activity always lives behind its activity card, for every terminal state. */
     public static boolean isCollapsedActivityRole(String role, String outcome) {
-        if ("running".equals(outcome) || "completed".equals(outcome)) return isActivityRole(role);
-        return isCollapsibleActivityRole(role);
+        return isActivityRole(role);
     }
 
     public static final class Counts {

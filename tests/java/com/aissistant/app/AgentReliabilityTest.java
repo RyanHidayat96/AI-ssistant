@@ -846,11 +846,11 @@ public final class AgentReliabilityTest {
         check(RunActivitySummary.isActivityRole("tool") && !RunActivitySummary.isActivityRole("assistant"),
                 "task activity identifies progress and tool records without treating final prose as activity");
         check(RunActivitySummary.isCollapsibleActivityRole("tool")
-                        && !RunActivitySummary.isCollapsibleActivityRole("agent_progress"),
-                "non-complete terminal card hides command detail but leaves milestones readable");
+                        && RunActivitySummary.isCollapsibleActivityRole("agent_progress"),
+                "activity card owns both command and milestone detail");
         check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "completed")
-                        && !RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
-                "completed work yields to final answer while stopped work retains progress bubbles");
+                        && RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
+                "stopped work keeps progress inside its expandable activity card");
         check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "running"),
                 "one live card projects active progress without deleting raw history");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
@@ -859,6 +859,10 @@ public final class AgentReliabilityTest {
                 "completed activity card anchors directly above its final assistant response");
         check(RunActivitySummary.recentProgressTexts(bubbles, 1, bubbles.length(), 2).size() == 1,
                 "live activity receives only bounded chronological milestones");
+        bubbles.put(new JSONObject().put("role", "agent_progress").put("text", "Checking target state."));
+        bubbles.put(new JSONObject().put("role", "agent_progress").put("text", "Applying verified change."));
+        check(RunActivitySummary.recentDistinctProgressTexts(bubbles, 1, bubbles.length(), 3).size() == 2,
+                "activity timeline removes consecutive duplicate milestones but preserves changes");
         JSONArray changed = new JSONArray()
                 .put(new JSONObject().put("role", "tool").put("text", "M app-src/MainActivity.java\n+++ b/app-src/res/values/strings.xml"));
         check(RunActivitySummary.changedFiles(changed, 0, changed.length(), 8).size() == 2,
@@ -1085,7 +1089,7 @@ public final class AgentReliabilityTest {
                 "action tasks receive one evidence review before final response");
         check(main.contains("finishTaskActivity(String outcome)") && main.contains("collapsedActivityIndexes")
                         && main.contains("addRunActivityCard((JSONObject) m[4], bubbleIndex)")
-                        && main.contains("RunActivitySummary.lastProgressText")
+                        && main.contains("RunActivitySummary.recentDistinctProgressTexts")
                         && main.contains("RunActivitySummary.changedFiles"),
                 "completed task activity collapses below final answer with verified file evidence");
         check(main.contains("ensureLiveTaskActivityCard()")
@@ -1101,8 +1105,9 @@ public final class AgentReliabilityTest {
                         && main.contains("RunActivitySummary.isCollapsedActivityRole(role, outcome)")
                         && main.contains("pinnedProgressRows(snap, renderFrom)")
                         && main.contains("completionCardsBeforeFinal(snap, renderFrom, renderTo)")
+                        && main.contains("requestTranscriptRefresh")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
-                "terminal command detail stays expandable while milestones remain visible across tail pagination");
+                "terminal activity stays visible while progress and commands remain expandable across tail pagination");
         String skills = AgentSkills.list();
         String secondSkillPage = AgentSkills.list(2);
         check(skills.contains("Skills 1-12 of") && skills.contains("page 1/")
