@@ -84,6 +84,11 @@ public final class CommandText {
     public static String display(String command) {
         if (command == null) return "";
         String shown = command.replace("\r\n", "\n").replace('\r', '\n').trim();
+        // The shell wrapper changes per device. It is not user-facing work, so remove it even
+        // when its exports are chained after an initial working-directory change.
+        shown = shown.replaceAll("(?m)^\\s*cd\\s+(?:\\\"[^\\\"]+\\\"|'[^']+'|[^;&\\r\\n]+)\\s*&&\\s*", "");
+        shown = shown.replaceAll("(?i)\\b(?:export\\s+)?(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)=[^;\\r\\n]*(?:;\\s*)?", "");
+        shown = shown.replaceAll("(?i)\\bunset\\s+(?:LD_PRELOAD|LD_LIBRARY_PATH)(?:;\\s*)?", "");
         shown = RUNTIME_ASSIGNMENT.matcher(shown).replaceAll("");
         shown = shown.replaceAll("(?m)^\\s*#.*(?:\\r?\\n|$)", "");
         shown = shown.replaceAll("(?m)^\\s*export PATH=[^;\\n]+;\\s*", "");
@@ -92,6 +97,8 @@ public final class CommandText {
         shown = shown.replaceAll("(?m)^\\s*export LD_LIBRARY_PATH=\\$TERMUX/lib;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*export JAVA_HOME=[^;\\n]+;\\s*", "");
         shown = shown.replaceAll("(?m)^\\s*cd \\\"?\\$WD\\\"?;\\s*", "");
+        shown = shown.replaceAll("(?m)^\\s*(?:&&|;)+\\s*", "");
+        shown = shown.replaceAll("(?:\\s*(?:&&|;)\\s*){2,}", " ; ");
         // Newlines are shell separators. Preserve that boundary in the compact transcript preview.
         shown = shown.replaceAll("[\\t\\x0B\\f ]+", " ");
         shown = shown.replaceAll(" *\\n *", "  \u00b7  ").trim();

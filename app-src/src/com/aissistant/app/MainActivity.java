@@ -174,6 +174,13 @@ public class MainActivity extends Activity {
     /** Latest user-visible streaming text. It survives an interrupted provider reply. */
     private final Object streamStateLock = new Object();
     private String streamedContent = "";
+    /**
+     * Streaming prose is a real chat record, not a disposable overlay. The entry is amended
+     * while chunks arrive, then retained as progress or promoted to the final answer.
+     */
+    private int streamingProgressBubbleIndex = -1;
+    private String streamingProgressSessionId = "";
+    private long streamingProgressUpdatedAt;
     private View busyView;
     private String pendingPath = null;
     private String pendingName = null;
@@ -2315,9 +2322,15 @@ public class MainActivity extends Activity {
             hideJumpControls();
         } else {
             int total = snap.size();
-            // Keep a small tail window while current. Reading history may retain at most two pages.
+            // Keep a small tail window for ordinary history. A live or interrupted task is
+            // different: every persisted explanation and its collapsed command group must stay
+            // visible until completion, even when the session itself is long.
             boolean progressiveHistory = store == null || store.releaseFlagEnabled(ReleaseRollout.PROGRESSIVE_HISTORY);
-            if (!progressiveHistory || total <= WINDOW_PAGE) {
+            int activityStart = activeOrLatestActivityStart(snap);
+            if (activityStart >= 0) {
+                renderFrom = Math.max(0, activityStart - 1); // retain triggering user request
+                renderTo = total;
+            } else if (!progressiveHistory || total <= WINDOW_PAGE) {
                 renderFrom = 0;
                 renderTo = total;
             } else if (chatAtBottom || forceBottom) {
@@ -2347,8 +2360,8 @@ public class MainActivity extends Activity {
                 tagTranscriptRow(cardIndex, ((Integer) pinnedActivityCard[3]).intValue());
                 prev = ROLE_RUN_ACTIVITY;
             }
-            // The tail page may move past early milestones while a long run keeps adding tool records.
-            // A live card is pinned instead of replaying its raw progress rows.
+            // A history page can start after an interrupted activity span. Retain its narrative
+            // rows above the page; active spans themselves render in full above.
             for (Object[] pinned : pinnedProgressRows(snap, renderFrom)) {
                 int pinnedIndex = ((Integer) pinned[3]).intValue();
                 addBubbleView((String) pinned[0], (String) pinned[1], (Long) pinned[2], prev, pinnedIndex);
@@ -2368,8 +2381,13 @@ public class MainActivity extends Activity {
                 }
                 if (collapsedActivity.contains(Integer.valueOf(bubbleIndex))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
+                    JSONObject activity = (JSONObject) m[4];
+                    // During a run the narrative bubbles and compact command groups are the live
+                    // activity UI. This durable row becomes its collapsible summary only at end.
+                    if (activity.optBoolean("live", false)
+                            && "running".equals(activity.optString("outcome", ""))) continue;
                     if (movedCompletionCards.contains(Integer.valueOf(bubbleIndex))) continue;
-                    int cardIndex = addRunActivityCard((JSONObject) m[4], bubbleIndex);
+                    int cardIndex = addRunActivityCard(activity, bubbleIndex);
                     tagTranscriptRow(cardIndex, bubbleIndex);
                     prev = role;
                     continue;
@@ -2618,7 +2636,6 @@ public class MainActivity extends Activity {
     /** Keep the latest relevant activity card visible after its original row leaves the tail page. */
     private Object[] liveActivityCardBeforeWindow(ArrayList<Object[]> snap, int renderStart) {
         if (snap == null || renderStart <= 0) return null;
-        String runId = activeRunId();
         for (int i = snap.size() - 1; i >= 0; i--) {
             Object[] item = snap.get(i);
             if (item == null || !ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
@@ -2626,7 +2643,8 @@ public class MainActivity extends Activity {
             if (index >= renderStart) continue;
             JSONObject summary = (JSONObject) item[4];
             boolean live = summary.optBoolean("live", false) && "running".equals(summary.optString("outcome", ""));
-            if (live && (runId.isEmpty() || !runId.equals(summary.optString("run_id", "")))) continue;
+            // Live cards are intentionally not rendered; progress rows are pinned separately.
+            if (live) continue;
             boolean newerUser = false;
             for (int later = index + 1; later < snap.size(); later++) {
                 if ("user".equals((String) snap.get(later)[0])) { newerUser = true; break; }
@@ -2709,6 +2727,7 @@ public class MainActivity extends Activity {
         final boolean open = expandedRunActivity.contains(key);
         final int updates = Math.max(0, summary.optInt("updates", 0));
         final int commands = Math.max(0, summary.optInt("commands", 0));
+        final String action = uiText(open ? R.string.chat_action_hide_details : R.string.chat_action_show_details);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -2777,6 +2796,14 @@ public class MainActivity extends Activity {
             }
         }
 
+        if (commands > 0) {
+            TextView commandHeader = tv(12, FG, Typeface.BOLD);
+            commandHeader.setText(uiText(R.string.chat_task_activity_commands, commands, action));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.setMargins(0, dp(7), 0, 0);
+            card.addView(commandHeader, clp);
+        }
+
         JSONArray files = summary.optJSONArray("files");
         int fileCount = files == null ? 0 : files.length();
         if (fileCount > 0) {
@@ -2812,12 +2839,13 @@ public class MainActivity extends Activity {
             card.addView(facts, flp);
         }
 
-        TextView detail = tv(12, MUTED, Typeface.NORMAL);
-        String action = uiText(open ? R.string.chat_action_hide_details : R.string.chat_action_show_details);
-        detail.setText(uiText(R.string.chat_task_activity_detail, updates, commands, action));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
-        dlp.setMargins(0, dp(3), 0, 0);
-        card.addView(detail, dlp);
+        if (commands == 0) {
+            TextView detail = tv(12, MUTED, Typeface.NORMAL);
+            detail.setText(uiText(R.string.chat_task_activity_detail, updates, commands, action));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+            dlp.setMargins(0, dp(3), 0, 0);
+            card.addView(detail, dlp);
+        }
 
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
@@ -2849,7 +2877,7 @@ public class MainActivity extends Activity {
                 JSONObject bubble = bubbles.optJSONObject(i);
                 if (bubble == null) continue;
                 String role = bubble.optString("role", "");
-                if (!RunActivitySummary.isCollapsedActivityRole(role, outcome)) continue;
+                if (!RunActivitySummary.isActivityRole(role)) continue;
                 details.add(new Object[]{role, bubble.optString("text", ""), bubble.optLong("t", 0), Integer.valueOf(i)});
             }
         }
@@ -4530,6 +4558,9 @@ public class MainActivity extends Activity {
         runCoordinator.begin("run_" + System.currentTimeMillis(), sessId, prompt, mode, bubbleCount());
         liveProgressBubbleIndex = -1;
         liveProgressSessionId = sessId;
+        streamingProgressBubbleIndex = -1;
+        streamingProgressSessionId = sessId;
+        streamingProgressUpdatedAt = 0L;
         if (activityUiEnabled()) ensureLiveTaskActivityCard();
     }
 
@@ -4544,7 +4575,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    /** One durable card projects raw activity while active, then becomes terminal in place. */
+    /** Keep one durable terminal anchor while raw progress remains visible during active work. */
     private void finishTaskActivity(String outcome) {
         RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
@@ -4566,6 +4597,8 @@ public class MainActivity extends Activity {
                 int liveIndex = findLiveTaskActivityIndex(bubbles);
                 if (liveIndex >= 0) {
                     copyActivityMetadata(bubbles.optJSONObject(liveIndex), metadata);
+                    // A final answer starts clean: work remains available, but never obscures it.
+                    expandedRunActivity.remove(activitySummaryKey(liveIndex));
                     replaced = true;
                 }
             }
@@ -4583,7 +4616,7 @@ public class MainActivity extends Activity {
         return record == null ? "" : record.run().runId();
     }
 
-    /** Creates one card per logical run; raw rows remain append-only behind it. */
+    /** Creates terminal anchor early so completion can collapse durable raw rows in place. */
     private void ensureLiveTaskActivityCard() {
         if (!activityUiEnabled()) return;
         JSONObject metadata = null;
@@ -4596,7 +4629,7 @@ public class MainActivity extends Activity {
         if (metadata != null) addBubble(ROLE_RUN_ACTIVITY, "", metadata);
     }
 
-    /** Update the existing projection only; never replace or delete raw transcript rows. */
+    /** Update terminal-anchor metadata only; raw transcript rows stay append-only and visible. */
     private void refreshLiveTaskActivityCard() {
         if (!activityUiEnabled()) return;
         boolean updated = false;
@@ -4626,7 +4659,8 @@ public class MainActivity extends Activity {
     }
 
     private boolean activityUiEnabled() {
-        return store == null || store.releaseFlagEnabled(ReleaseRollout.ACTIVITY_UI);
+        return taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION
+                && (store == null || store.releaseFlagEnabled(ReleaseRollout.ACTIVITY_UI));
     }
 
     private JSONObject taskActivityMetadata(JSONArray bubbles, int from, int to, String outcome, boolean live) {
@@ -4682,6 +4716,7 @@ public class MainActivity extends Activity {
     }
     /** Persist only milestones that improve the next user decision; raw commands remain expandable. */
     private void updateAutoProgress(String phase, String text) {
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
         if (phase == null || phase.trim().isEmpty()) return;
         if (!taskPolicy.shouldShowToolProgress(phase, System.currentTimeMillis())) return;
         lastAutoProgressPhase = phase;
@@ -4726,6 +4761,7 @@ public class MainActivity extends Activity {
     }
 
     private void addToolCommandBubble(String cmd) {
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
         addBubble("tool", "$ " + UntrustedDataBoundary.redactSensitiveData(CommandText.display(cmd)));
     }
 
@@ -4735,6 +4771,8 @@ public class MainActivity extends Activity {
 
     /** Model updates take precedence over generated status text; generated text must not masquerade as model progress. */
     private void updateAgentProgress(final String text, boolean fromModel) {
+        // Conversational questions finish as one ordinary assistant bubble. They are not tasks.
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
         final String shown = cleanProgressText(text);
         if (shown.isEmpty()) return;
         if (fromModel && isTemplateOnlyProgress(shown)) return;
@@ -4777,6 +4815,90 @@ public class MainActivity extends Activity {
             refreshLiveTaskActivityCard();
         }
         requestTranscriptRefresh(true);
+    }
+
+    /**
+     * A streaming response must never be represented only by a temporary View. Keep one mutable
+     * transcript row for it, then freeze it when the provider completes or disconnects. This
+     * prevents the user from seeing a useful explanation for a fraction of a second and losing it.
+     */
+    private void retainStreamingProgress(String text, boolean finished) {
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;
+        final String shown = cleanProgressText(text);
+        if (shown.isEmpty()) return;
+        // Avoid a one-letter bubble while transport is still assembling the first sentence.
+        if (!finished && shown.length() < 24 && shown.indexOf('\n') < 0) return;
+        long now = System.currentTimeMillis();
+        boolean created = false;
+        boolean changed = false;
+        synchronized (lock) {
+            try {
+                JSONArray list = bubblesOf(cur);
+                String sessionId = cur == null ? "" : cur.optString("id", "");
+                if (!sessionId.equals(streamingProgressSessionId)) {
+                    streamingProgressSessionId = sessionId;
+                    streamingProgressBubbleIndex = -1;
+                    streamingProgressUpdatedAt = 0L;
+                }
+                JSONObject row = streamingProgressBubbleIndex >= 0
+                        ? list.optJSONObject(streamingProgressBubbleIndex) : null;
+                boolean usable = row != null && ROLE_AGENT_PROGRESS.equals(row.optString("role", ""))
+                        && row.optBoolean("streaming", false);
+                if (!usable) {
+                    row = new JSONObject();
+                    row.put("role", ROLE_AGENT_PROGRESS);
+                    row.put("text", shown);
+                    row.put("t", now);
+                    row.put("streaming", !finished);
+                    list.put(row);
+                    streamingProgressBubbleIndex = list.length() - 1;
+                    liveProgressBubbleIndex = streamingProgressBubbleIndex;
+                    created = true;
+                    changed = true;
+                    if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), row);
+                } else if (finished || now - streamingProgressUpdatedAt >= 180L) {
+                    row.put("text", shown);
+                    row.put("streaming", !finished);
+                    changed = true;
+                }
+                if (changed) streamingProgressUpdatedAt = now;
+                if (finished) streamingProgressBubbleIndex = -1;
+            } catch (Throwable ignored) { }
+        }
+        if (!changed) return;
+        try { OverlayHub.setStatus(CommandText.firstLine(shown)); } catch (Throwable ignored) { }
+        if (created || finished) {
+            try { OverlayHub.line(mirrorLine(ROLE_AGENT_PROGRESS, shown)); } catch (Throwable ignored) { }
+        }
+        if (finished) persist();
+        refreshLiveTaskActivityCard();
+        requestTranscriptRefresh(true);
+    }
+
+    /** Turn retained streaming prose into its final assistant bubble instead of adding a duplicate. */
+    private boolean promoteStreamingProgressToAssistant(String text) {
+        final String shown = cleanProgressText(text);
+        if (shown.isEmpty()) return false;
+        boolean changed = false;
+        synchronized (lock) {
+            try {
+                JSONArray list = bubblesOf(cur);
+                JSONObject row = streamingProgressBubbleIndex >= 0
+                        ? list.optJSONObject(streamingProgressBubbleIndex) : null;
+                if (row != null && ROLE_AGENT_PROGRESS.equals(row.optString("role", ""))
+                        && row.optBoolean("streaming", false)) {
+                    row.put("role", "assistant");
+                    row.put("text", shown);
+                    row.remove("streaming");
+                    streamingProgressBubbleIndex = -1;
+                    changed = true;
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (!changed) return false;
+        persist();
+        requestTranscriptRefresh(false);
+        return true;
     }
 
     /** Suppress empty model narration; a phase is useful only once it contains a fact or decision. */
@@ -5063,10 +5185,12 @@ public class MainActivity extends Activity {
         worker.start();
     }
 
-    /** Live streaming stays responsive; final streamed text is retained before this view is removed. */
+    /**
+     * Keep user-visible streamed prose in the durable transcript. Reasoning-only chunks never
+     * become chat bubbles: they have no stable user-facing wording and used to flash then vanish.
+     */
     private void streamUpdate(final String contentText, final String reasoning) {
         final String content = contentText == null ? "" : contentText;
-        final String thoughts = reasoning == null ? "" : reasoning;
         synchronized (streamStateLock) { streamedContent = content; }
         // A decline must never be painted live. Judge the head of the stream once enough text
         // exists to be decisive, then hold it back for the post-turn refusal check instead.
@@ -5082,41 +5206,10 @@ public class MainActivity extends Activity {
         }
         if (streamRefusalSuspected) return;
         taskPolicy.modelProgress(System.currentTimeMillis());
-        ui.post(new Runnable() {
-            @Override public void run() {
-                if (chatLog == null) return;
-                boolean thinking = content.trim().isEmpty();
-                String shown = content;
-                if (thinking) {
-                    shown = thoughts;
-                    if (shown.length() > 1400) shown = "\u2026" + shown.substring(shown.length() - 1400);
-                }
-                if (streamView == null) {
-                    if (busyView != null && busyView.getParent() == chatLog) chatLog.removeView(busyView);
-                    LinearLayout row = new LinearLayout(MainActivity.this);
-                    row.setOrientation(LinearLayout.VERTICAL);
-                    row.setGravity(Gravity.START);
-                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
-                    rlp.setMargins(0, dp(14), 0, 0);
-                    row.setLayoutParams(rlp);
-                    streamView = tv(14, FG, Typeface.NORMAL);
-                    streamView.setLineSpacing(dp(2), 1f);
-                    streamView.setBackground(round(SURFACE, LINE, 18));
-                    streamView.setPadding(dp(14), dp(10), dp(14), dp(10));
-                    streamView.setMaxWidth((int) (getResources().getDisplayMetrics().widthPixels * 0.84f));
-                    row.addView(streamView, new LinearLayout.LayoutParams(-2, -2));
-                    chatLog.addView(row);
-                }
-                if (shown.trim().isEmpty()) shown = "Thinking";
-                streamView.setTextColor(thinking ? MUTED : FG);
-                streamView.setTypeface(Typeface.DEFAULT, thinking ? Typeface.ITALIC : Typeface.NORMAL);
-                streamView.setText(uiText(R.string.chat_streaming, shown));
-                scrollToBottom(false);
-            }
-        });
+        if (!content.trim().isEmpty()) retainStreamingProgress(content, false);
     }
 
-    /** Remove only transient view. Callers retain any user-visible partial text first. */
+    /** Compatibility cleanup for sessions created before durable streaming existed. */
     private void streamReset() {
         ui.post(new Runnable() {
             @Override public void run() {
@@ -5133,6 +5226,8 @@ public class MainActivity extends Activity {
     private void beginStreamAttempt() {
         synchronized (streamStateLock) { streamedContent = ""; }
         streamRefusalSuspected = false;
+        streamingProgressBubbleIndex = -1;
+        streamingProgressUpdatedAt = 0L;
     }
 
     /** A provider can disconnect after emitting prose; keep that displayed progress in the transcript. */
@@ -5145,7 +5240,7 @@ public class MainActivity extends Activity {
         if (partial == null || partial.trim().isEmpty()) return;
         // A decline is not progress: never let it become the activity card's "latest".
         if (streamRefusalSuspected || TaskRunPolicy.looksLikeRefusal(partial)) return;
-        updateAgentProgress(partial, false);
+        retainStreamingProgress(partial, true);
     }
 
     private void clearStreamProgress() {
@@ -6108,8 +6203,12 @@ public class MainActivity extends Activity {
                 boolean isRefusal = !finalTurn && !hasToolCalls && cmds.isEmpty()
                         && TaskRunPolicy.looksLikeRefusal(visible);
                 if (!visible.isEmpty() && !isRefusal) {
-                    if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) updateAgentProgress(visible, false);
-                    else addBubble("assistant", visible);
+                    if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) {
+                        // Commit the live streaming row in place, so progress never flashes then vanishes.
+                        retainStreamingProgress(visible, true);
+                    } else if (!promoteStreamingProgressToAssistant(visible)) {
+                        addBubble("assistant", visible);
+                    }
                     lastAssistantSaid = visible;
                 }
                 clearStreamProgress();
@@ -6164,7 +6263,7 @@ public class MainActivity extends Activity {
                                 toolName = val.name.isEmpty() ? "tool" : val.name;
                                 cmd = toolName;
                                 lifecycleAction = cmd;
-                                addBubble("tool", result);
+                                if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) addBubble("tool", result);
                             } else {
                                 toolName = val.name;
                                 JSONObject args = val.arguments;
@@ -6210,7 +6309,8 @@ public class MainActivity extends Activity {
                                                 + "; no fallback shell execution. Correct the arguments or approach.]";
                                     }
                                 }
-                                if (!"run_shell".equals(toolName)) addBubble("tool", result);
+                                if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION
+                                        && !"run_shell".equals(toolName)) addBubble("tool", result);
                             }
                             result = taskSteps.boundToolOutput(result);
                             result = UntrustedDataBoundary.redactSensitiveData(result);

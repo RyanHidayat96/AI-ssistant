@@ -439,6 +439,7 @@
     <string name="chat_task_activity_last_step">Milestone terakhir: %1$s</string>
     <string name="chat_task_activity_current_step">Saat ini: %1$s</string>
     <string name="chat_task_activity_recent_steps">Aktivitas terbaru</string>
+    <string name="chat_task_activity_commands">Menjalankan %1$d perintah · %2$s</string>
     <string name="chat_task_activity_phase">Fase: %1$s</string>
     <string name="chat_task_activity_status">berjalan %1$s · %2$d/%3$d langkah</string>
     <string name="chat_task_activity_elapsed">berjalan %1$s</string>

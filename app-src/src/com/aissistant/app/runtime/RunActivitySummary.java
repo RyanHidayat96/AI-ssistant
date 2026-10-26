@@ -23,10 +23,7 @@ public final class RunActivitySummary {
         return ROLE_PROGRESS.equals(role) || ROLE_TOOL.equals(role);
     }
 
-    /**
-     * Activity rows are raw evidence, not competing chat messages.  The activity card owns the
-     * live and terminal projection; a tap exposes every row again without losing it.
-     */
+    /** Activity rows stay visible during work; successful terminal cards collapse them on demand. */
     public static boolean isCollapsibleActivityRole(String role) {
         return isActivityRole(role);
     }
@@ -94,6 +91,20 @@ public final class RunActivitySummary {
         }
         java.util.Collections.reverse(reverse);
         return reverse;
+    }
+
+    /** Latest executable command for the compact activity-card preview. */
+    public static String lastCommandText(JSONArray bubbles, int fromInclusive, int toExclusive) {
+        if (bubbles == null) return "";
+        int from = Math.max(0, fromInclusive);
+        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
+        for (int i = to - 1; i >= from; i--) {
+            JSONObject bubble = bubbles.optJSONObject(i);
+            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
+            String text = bubble.optString("text", "").trim();
+            if (text.startsWith("$ ")) return compact(text, 140);
+        }
+        return "";
     }
 
     /** Finds final assistant response after the last transient record in one completed run. */
@@ -223,9 +234,9 @@ public final class RunActivitySummary {
         return counts != null && counts.activityBubbles() > 0;
     }
 
-    /** Raw task activity always lives behind its activity card, for every terminal state. */
+    /** Live work is readable as it happens; only a successful terminal result collapses it. */
     public static boolean isCollapsedActivityRole(String role, String outcome) {
-        return isActivityRole(role);
+        return "completed".equals(outcome) && isActivityRole(role);
     }
 
     public static final class Counts {

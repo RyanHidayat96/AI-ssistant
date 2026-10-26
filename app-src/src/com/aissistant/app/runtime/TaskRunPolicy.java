@@ -371,15 +371,9 @@ public final class TaskRunPolicy {
     public boolean shouldShowToolProgress(String phase, long now) {
         if (phase == null || phase.trim().isEmpty()) return false;
         boolean changed = !phase.equals(lastProgressPhase);
-        boolean milestone = isMilestoneProgressPhase(phase);
-        boolean firstProgress = lastProgressPhase.isEmpty();
-        long elapsed = lastProgressAt < 0L ? Long.MAX_VALUE : now - lastProgressAt;
-        // Same-phase command churn is never a user-facing update.
-        if (!changed && lastProgressAt >= 0 && now - lastProgressAt < 45_000) return false;
-        // A run gets one initial baseline and then only action, build, or verification milestones.
-        // Internal inspection and preparation remain in the expandable activity record.
-        if (!firstProgress && !milestone && elapsed < 30_000L) return false;
-        if (modelProgressThisTurn && !milestone && elapsed < 30_000L) return false;
+        // One concise explanation per phase transition. Commands inside one phase remain grouped
+        // below it, so the user gets a complete narrative without command-by-command chatter.
+        if (!changed) return false;
         lastProgressPhase = phase;
         lastProgressAt = now;
         return true;

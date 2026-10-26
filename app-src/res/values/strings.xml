@@ -439,6 +439,7 @@
     <string name="chat_task_activity_last_step">Last milestone: %1$s</string>
     <string name="chat_task_activity_current_step">Current: %1$s</string>
     <string name="chat_task_activity_recent_steps">Recent activity</string>
+    <string name="chat_task_activity_commands">Ran %1$d commands · %2$s</string>
     <string name="chat_task_activity_phase">Phase: %1$s</string>
     <string name="chat_task_activity_status">%1$s elapsed · %2$d/%3$d steps</string>
     <string name="chat_task_activity_elapsed">%1$s elapsed</string>

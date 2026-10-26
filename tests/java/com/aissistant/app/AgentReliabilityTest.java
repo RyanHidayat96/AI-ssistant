@@ -849,10 +849,10 @@ public final class AgentReliabilityTest {
                         && RunActivitySummary.isCollapsibleActivityRole("agent_progress"),
                 "activity card owns both command and milestone detail");
         check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "completed")
-                        && RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
-                "stopped work keeps progress inside its expandable activity card");
-        check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "running"),
-                "one live card projects active progress without deleting raw history");
+                        && !RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
+                "completed work collapses activity while stopped work remains readable");
+        check(!RunActivitySummary.isCollapsedActivityRole("agent_progress", "running"),
+                "live progress bubbles remain visible while raw history stays durable");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
                 "collapsed activity retains its latest user-facing milestone");
         check(RunActivitySummary.finalResponseIndex(bubbles, 1, bubbles.length()) == 4,
@@ -863,6 +863,8 @@ public final class AgentReliabilityTest {
         bubbles.put(new JSONObject().put("role", "agent_progress").put("text", "Applying verified change."));
         check(RunActivitySummary.recentDistinctProgressTexts(bubbles, 1, bubbles.length(), 3).size() == 2,
                 "activity timeline removes consecutive duplicate milestones but preserves changes");
+        check("$ inspect target".equals(RunActivitySummary.lastCommandText(bubbles, 1, bubbles.length())),
+                "live activity card exposes latest command without opening raw tool output");
         JSONArray changed = new JSONArray()
                 .put(new JSONObject().put("role", "tool").put("text", "M app-src/MainActivity.java\n+++ b/app-src/res/values/strings.xml"));
         check(RunActivitySummary.changedFiles(changed, 0, changed.length(), 8).size() == 2,
@@ -1017,9 +1019,9 @@ public final class AgentReliabilityTest {
                 "generated progress uses compact phase text instead of repeating the user prompt");
         TaskRunPolicy progress = TaskRunPolicy.forTask("repair the current issue");
         check(progress.shouldShowToolProgress("repair_inspect|Inspecting relevant evidence", 10_000L)
-                        && !progress.shouldShowToolProgress("repair_evidence|Recording verified facts", 12_000L)
+                        && progress.shouldShowToolProgress("repair_evidence|Recording verified facts", 12_000L)
                         && progress.shouldShowToolProgress("repair_change|Applying requested change", 12_000L),
-                "fast passive tool-phase churn stays hidden while an action phase remains visible");
+                "each meaningful phase transition gets one visible explanation");
         check(main.contains("list_evidence") && main.contains("taskMemory.listEvidence")
                         && AgentTools.definitions().toString().contains("compact saved-evidence provenance"),
                 "evidence provenance can be paged before loading a raw historical result");
@@ -1028,9 +1030,10 @@ public final class AgentReliabilityTest {
                         && main.contains("material milestones as a timeline"),
                 "progress keeps material milestones and removes echoed user prompts");
         check(main.contains("beginStreamAttempt()") && main.contains("retainInterruptedStreamProgress()")
-                        && main.contains("updateAgentProgress(visible, false)")
+                        && main.contains("retainStreamingProgress(visible, true)")
+                        && main.contains("promoteStreamingProgressToAssistant(visible)")
                         && main.contains("clearStreamProgress();\n                streamReset();"),
-                "streamed task narration is persisted before the transient streaming view is removed");
+                "streamed task narration is durable before stream cleanup and final prose is not duplicated");
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");
@@ -1088,26 +1091,40 @@ public final class AgentReliabilityTest {
         check(main.contains("reviewBeforeFinal()"),
                 "action tasks receive one evidence review before final response");
         check(main.contains("finishTaskActivity(String outcome)") && main.contains("collapsedActivityIndexes")
-                        && main.contains("addRunActivityCard((JSONObject) m[4], bubbleIndex)")
+                        && main.contains("addRunActivityCard(activity, bubbleIndex)")
                         && main.contains("RunActivitySummary.recentDistinctProgressTexts")
+                        && main.contains("expandedRunActivity.remove(activitySummaryKey(liveIndex))")
                         && main.contains("RunActivitySummary.changedFiles"),
                 "completed task activity collapses below final answer with verified file evidence");
         check(main.contains("ensureLiveTaskActivityCard()")
                         && main.contains("refreshLiveTaskActivityCard()")
                         && main.contains("copyActivityMetadata")
                         && main.contains("liveActivityCardBeforeWindow"),
-                "one durable live card updates in place and stays visible across a long transcript");
+                "one durable live record updates in place and preserves terminal activity across a long transcript");
         check(main.contains("chat_task_activity_stopped") && main.contains("chat_task_activity_paused")
                         && main.contains("finishTaskActivity(outcome)"),
                 "terminal activity reports whether the user stopped it, the model paused, or work completed");
         check(main.contains("addRunActivityDetails(summary)")
                         && main.contains("ROLE_RUN_ACTIVITY.equals(role)")
-                        && main.contains("RunActivitySummary.isCollapsedActivityRole(role, outcome)")
+                        && main.contains("RunActivitySummary.isActivityRole(role)")
                         && main.contains("pinnedProgressRows(snap, renderFrom)")
                         && main.contains("completionCardsBeforeFinal(snap, renderFrom, renderTo)")
                         && main.contains("requestTranscriptRefresh")
+                        && main.contains("Live cards are intentionally not rendered; progress rows are pinned separately")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
-                "terminal activity stays visible while progress and commands remain expandable across tail pagination");
+                "live progress remains readable while commands group and terminal activity stays expandable");
+        check(main.contains("int activityStart = activeOrLatestActivityStart(snap)")
+                        && main.contains("renderFrom = Math.max(0, activityStart - 1)")
+                        && main.contains("renderTo = total"),
+                "active or interrupted task renders every durable progress row and collapsed command group");
+        check(main.contains("retainStreamingProgress(content, false)")
+                        && main.contains("retainStreamingProgress(visible, true)")
+                        && main.contains("promoteStreamingProgressToAssistant(visible)"),
+                "streamed prose becomes a durable progress or final bubble instead of a transient view");
+        check(main.contains("Conversational questions finish as one ordinary assistant bubble")
+                        && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")
+                        && main.contains("if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;"),
+                "standard information questions render a normal answer without task activity or tool bubbles");
         String skills = AgentSkills.list();
         String secondSkillPage = AgentSkills.list(2);
         check(skills.contains("Skills 1-12 of") && skills.contains("page 1/")
