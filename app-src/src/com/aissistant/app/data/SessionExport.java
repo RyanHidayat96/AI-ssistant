@@ -79,6 +79,10 @@ public final class SessionExport {
     }
 
     public static String sanitizeFileNameTitle(String title) {
+        if (rustanything.AissistantCoreNative.canUseNative(title)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "data-session-export-rs", "sanitizeFileNameTitle", title);
+        }
         String clean = safe(title).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("_+", "_");
         if (clean.isEmpty()) clean = "session";
         if (clean.length() > 48) clean = clean.substring(0, 48);
@@ -292,6 +296,10 @@ public final class SessionExport {
     }
 
     public static boolean isSensitiveExportKey(String key) {
+        if (rustanything.AissistantCoreNative.canUseNative(key)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "data-session-export-rs", "isSensitiveExportKey", key);
+        }
         return key != null && key.toLowerCase(Locale.US).matches(".*(?:api.?key|password|secret|token|credential|draft).*");
     }
 
@@ -312,6 +320,10 @@ public final class SessionExport {
     }
 
     public static String sha256Hex(String value) {
+        if (rustanything.AissistantCoreNative.canUseNative(value)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "data-session-export-rs", "sha256Hex", value);
+        }
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest((value == null ? "" : value).getBytes(StandardCharsets.UTF_8));
             StringBuilder out = new StringBuilder();

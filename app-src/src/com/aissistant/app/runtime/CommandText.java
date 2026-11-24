@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import rustanything.AissistantCoreNative;
 
 /** Pure parsing and compact presentation for shell commands shown in the transcript. */
 public final class CommandText {
@@ -34,6 +35,9 @@ public final class CommandText {
 
     /** Extract executable shell blocks, DSML/XML invocations, and legacy RUN lines, preserving order. */
     public static List<String> extractCommands(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callStringList("runtime-command-rs", "extractCommands", text);
+        }
         List<String> commands = new ArrayList<>();
         if (text == null) return commands;
 
@@ -72,6 +76,9 @@ public final class CommandText {
 
     /** Removes executable shell blocks and DSML/XML tags from model prose before it becomes an assistant bubble. */
     public static String stripFences(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callString("runtime-command-rs", "stripFences", text);
+        }
         if (text == null) return "";
         String s = FENCED_SHELL.matcher(text).replaceAll("");
         s = ALL_DSML_BLOCKS.matcher(s).replaceAll("");
@@ -83,6 +90,9 @@ public final class CommandText {
 
     /** Runtime/bootstrap setup is execution plumbing; transcript cards show the action. */
     public static String display(String command) {
+        if (AissistantCoreNative.canUseNative(command)) {
+            return AissistantCoreNative.callString("runtime-command-rs", "display", command);
+        }
         if (command == null) return "";
         String shown = command.replace("\r\n", "\n").replace('\r', '\n').trim();
         // The shell wrapper changes per device. It is not user-facing work, so remove it even
@@ -110,6 +120,9 @@ public final class CommandText {
     }
 
     public static String firstLine(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callString("runtime-command-rs", "firstLine", text);
+        }
         if (text == null) return "";
         String line = text.split("\\n", 2)[0].trim();
         return line.length() > 60 ? line.substring(0, 60) + "\u2026" : line;

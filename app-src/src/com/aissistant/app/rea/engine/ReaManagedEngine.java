@@ -306,6 +306,10 @@ public final class ReaManagedEngine {
     }
 
     public static List<String> extractEvmSelectors(String bytecodeHex) {
+        if (rustanything.AissistantCoreNative.canUseNative(bytecodeHex)) {
+            return rustanything.AissistantCoreNative.callStringList(
+                    "rea-engine-rs", "extractEvmSelectors", bytecodeHex);
+        }
         List<String> selectors = new ArrayList<>();
         if (bytecodeHex == null || bytecodeHex.trim().isEmpty()) return selectors;
         String hex = bytecodeHex.trim();
@@ -329,6 +333,10 @@ public final class ReaManagedEngine {
     }
 
     public static String wasmSectionNameById(int id) {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callString(
+                    "rea-engine-rs", "wasmSectionNameById", id);
+        }
         return wasmSectionName(id);
     }
 

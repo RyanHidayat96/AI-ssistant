@@ -2,6 +2,7 @@ package com.aissistant.app.runtime;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import rustanything.AissistantCoreNative;
 
 /**
  * Enforces the untrusted-data boundary for external documents, repo files,
@@ -43,6 +44,10 @@ public final class UntrustedDataBoundary {
      * Checks whether content contains obvious prompt injection cues.
      */
     public static boolean containsPromptInjection(String content) {
+        if (AissistantCoreNative.canUseNative(content)) {
+            return AissistantCoreNative.callBoolean(
+                    "runtime-boundary-rs", "containsPromptInjection", content);
+        }
         if (content == null || content.isEmpty()) return false;
         for (Pattern p : INJECTION_PATTERNS) {
             if (p.matcher(content).find()) return true;
@@ -54,6 +59,10 @@ public final class UntrustedDataBoundary {
      * Neutralizes prompt injection cues so they are safely rendered as inert data.
      */
     public static String sanitizePromptInjection(String content) {
+        if (AissistantCoreNative.canUseNative(content)) {
+            return AissistantCoreNative.callString(
+                    "runtime-boundary-rs", "sanitizePromptInjection", content);
+        }
         if (content == null || content.isEmpty()) return "";
         String sanitized = content;
         for (Pattern p : INJECTION_PATTERNS) {
@@ -67,6 +76,10 @@ public final class UntrustedDataBoundary {
 
     /** Removes credential-like values before UI, persistence, logs, or provider context. */
     public static String redactSensitiveData(String content) {
+        if (AissistantCoreNative.canUseNative(content)) {
+            return AissistantCoreNative.callString(
+                    "runtime-boundary-rs", "redactSensitiveData", content);
+        }
         if (content == null || content.isEmpty()) return "";
         String redacted = content;
         redacted = KEY_VALUE_SECRET.matcher(redacted).replaceAll("$1[REDACTED]");
@@ -80,6 +93,10 @@ public final class UntrustedDataBoundary {
     }
 
     public static boolean containsSensitiveData(String content) {
+        if (AissistantCoreNative.canUseNative(content)) {
+            return AissistantCoreNative.callBoolean(
+                    "runtime-boundary-rs", "containsSensitiveData", content);
+        }
         String original = content == null ? "" : content;
         return !original.equals(redactSensitiveData(original));
     }
@@ -88,6 +105,10 @@ public final class UntrustedDataBoundary {
      * Wraps raw external data within explicit untrusted evidence boundaries.
      */
     public static String wrap(String source, String rawContent, int maxChars) {
+        if (AissistantCoreNative.canUseNative(source, rawContent)) {
+            return AissistantCoreNative.callString(
+                    "runtime-boundary-rs", "wrap", source, rawContent, maxChars);
+        }
         String src = source == null || source.trim().isEmpty() ? "external_tool" : source.trim();
         src = redactSensitiveData(src).replaceAll("[\\r\\n\\]]+", " ");
         if (src.length() > 120) src = src.substring(0, 120) + "...";

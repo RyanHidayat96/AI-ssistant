@@ -26,9 +26,19 @@ public final class ReleaseRollout {
     private ReleaseRollout() { }
 
     public static Set<String> knownFlags() { return KNOWN; }
-    public static boolean isKnown(String name) { return name != null && KNOWN.contains(name); }
+    public static boolean isKnown(String name) {
+        if (rustanything.AissistantCoreNative.canUseNative(name)) {
+            return rustanything.AissistantCoreNative.callBoolean("app-rollout-rs", "isKnown", name);
+        }
+        return name != null && KNOWN.contains(name);
+    }
     /** Existing behavior is already deployed; flags default enabled and allow per-device rollback. */
-    public static boolean defaultEnabled(String name) { return isKnown(name); }
+    public static boolean defaultEnabled(String name) {
+        if (rustanything.AissistantCoreNative.canUseNative(name)) {
+            return rustanything.AissistantCoreNative.callBoolean("app-rollout-rs", "defaultEnabled", name);
+        }
+        return isKnown(name);
+    }
 
     public static Migration migrationFrom(int persistedVersion) {
         int from = Math.max(0, persistedVersion);

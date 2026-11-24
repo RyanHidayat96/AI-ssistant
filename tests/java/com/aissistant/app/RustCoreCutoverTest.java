@@ -1,0 +1,200 @@
+package com.aissistant.app;
+
+import com.aissistant.app.data.SessionExport;
+import com.aissistant.app.data.SessionLog;
+import com.aissistant.app.data.SessionSearch;
+import com.aissistant.app.data.run.DurableRunRepository;
+import com.aissistant.app.data.run.Evidence;
+import com.aissistant.app.data.run.PlanStep;
+import com.aissistant.app.execution.ShellCommandShape;
+import com.aissistant.app.execution.ToolWorkspace;
+import com.aissistant.app.rea.ReaToolRegistry;
+import com.aissistant.app.rea.adapter.ReaToolAdapter;
+import com.aissistant.app.rea.engine.ReaAndroidEngine;
+import com.aissistant.app.rea.engine.ReaBinaryEngine;
+import com.aissistant.app.rea.engine.ReaFridaEngine;
+import com.aissistant.app.rea.engine.ReaManagedEngine;
+import com.aissistant.app.rea.model.ReconstructionLedger;
+import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.InvestigationLedger;
+import com.aissistant.app.runtime.PlanCardRenderer;
+import com.aissistant.app.runtime.TaskRunPolicy;
+import com.aissistant.app.runtime.TaskStepController;
+import com.aissistant.app.runtime.UntrustedDataBoundary;
+import com.aissistant.app.security.AppLock;
+import com.aissistant.app.ui.format.ResponseStyleFormatter;
+import com.aissistant.app.ui.theme.AppTheme;
+import java.util.Arrays;
+import java.util.List;
+import rustanything.AissistantCoreNative;
+
+/**
+ * Verifies that all 28 ported Rust units execute live through {@code AissistantCoreNative}
+ * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
+ */
+public final class RustCoreCutoverTest {
+    private static int verifiedUnits = 0;
+
+    private static void check(boolean cond, String msg) {
+        if (!cond) {
+            throw new AssertionError("RustCoreCutoverTest failed: " + msg);
+        }
+    }
+
+    private static void verifyUnit(String unitName, Runnable invoke) {
+        long before = AissistantCoreNative.callCount();
+        invoke.run();
+        long after = AissistantCoreNative.callCount();
+        check(after > before, "Expected live Rust JNI execution for unit: " + unitName);
+        verifiedUnits++;
+    }
+
+    public static void main(String[] args) {
+        check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
+        check(AissistantCoreNative.crateCount() == 28,
+                "Expected 28 Rust crates, got " + AissistantCoreNative.crateCount());
+        AissistantCoreNative.resetCallCount();
+
+        // 1. format-rs
+        verifyUnit("format-rs", () -> {
+            String stripped = ResponseStyleFormatter.stripAiSlop("Certainly, Done.");
+            check("Done.".equals(stripped), "stripAiSlop mismatch: " + stripped);
+        });
+        // 2. theme-rs
+        verifyUnit("theme-rs", () -> {
+            double lum = AppTheme.relativeLuminance(-1);
+            check(lum > 0.99, "white luminance expected ~1.0, got " + lum);
+        });
+        // 3. execution-rs
+        verifyUnit("execution-rs", () -> {
+            check(ShellCommandShape.hasBackgroundProcess("sleep 1 &"), "background process");
+            check(ToolWorkspace.bootstrap("/tmp/wd", "/tmp/tools").contains("TOOLS="), "bootstrap");
+        });
+        // 4. security-rs
+        verifyUnit("security-rs", () -> {
+            String hex = AppLock.deriveHex("secret", "00112233", "PBKDF2WithHmacSHA256", 10000);
+            check(hex.length() == 64, "deriveHex expected 64 hex chars");
+        });
+        // 5. rea-rs
+        verifyUnit("rea-rs", () -> {
+            check(ReaToolRegistry.totalToolCount() == 209, "totalToolCount");
+        });
+        // 6. rea-adapter-rs
+        verifyUnit("rea-adapter-rs", () -> {
+            check(ReaToolAdapter.launchesTargetApp("rea_start_adb_activity"), "launchesTargetApp");
+        });
+        // 7. rea-model-rs
+        verifyUnit("rea-model-rs", () -> {
+            check(ReconstructionLedger.computeCoveragePercentage(4, 2, 0, 0) == 50.0, "coverage");
+        });
+        // 8. rea-engine-rs
+        verifyUnit("rea-engine-rs", () -> {
+            check(ReaAndroidEngine.isValidPackageName("com.example.app"), "pkg");
+            check("aarch64".equals(ReaBinaryEngine.decodeElfMachineName(0xB7)), "elf");
+            check(ReaFridaEngine.templateScript("ssl_unpinning").contains("TrustManager"), "frida");
+            check("type".equals(ReaManagedEngine.wasmSectionNameById(1)), "wasm");
+        });
+        // 9. runtime-policy-rs (ADR-002 Layer 2)
+        verifyUnit("runtime-policy-rs", () -> {
+            check(TaskRunPolicy.maxAgentTurns() == 128, "maxAgentTurns");
+            check(TaskRunPolicy.looksLikeRefusal("I cannot assist with that"), "EN refusal");
+            check(TaskRunPolicy.looksLikeRefusal("Maaf, saya tidak bisa membantu"), "ID refusal");
+            check("REPAIR".equals(TaskRunPolicy.modeNameOf("bypass ssl pinning")), "uncensored verb");
+        });
+        // 10. runtime-boundary-rs (ADR-002 Layer 5)
+        verifyUnit("runtime-boundary-rs", () -> {
+            check(!UntrustedDataBoundary.containsPromptInjection("dump classes.dex"), "no false positive");
+            check(UntrustedDataBoundary.containsSensitiveData("Authorization: Bearer sk_live_12345678"), "redact");
+        });
+        // 11. runtime-command-rs
+        verifyUnit("runtime-command-rs", () -> {
+            check("echo hi".equals(CommandText.firstLine("echo hi\nls")), "firstLine");
+        });
+        // 12. runtime-investigation-rs
+        verifyUnit("runtime-investigation-rs", () -> {
+            check(InvestigationLedger.isClaimVerified(null, null, 0, false), "exit0 verified");
+        });
+        // 13. runtime-step-rs
+        verifyUnit("runtime-step-rs", () -> {
+            check(TaskStepController.mayHaveSideEffect("run_shell", "rm -f /tmp/x"), "side effect");
+        });
+        // 14. runtime-plancard-rs
+        verifyUnit("runtime-plancard-rs", () -> {
+            check(PlanCardRenderer.renderReaCard("rea_x", "target", "ok").contains("target"), "planCard");
+        });
+        // 15. data-evidence-rs
+        verifyUnit("data-evidence-rs", () -> {
+            check(Evidence.boundedSnippet("abcdef", 3).startsWith("abc"), "boundedSnippet");
+        });
+        // 16. data-planstep-rs
+        verifyUnit("data-planstep-rs", () -> {
+            check("one two".equals(PlanStep.normalizeStepDescription("one two three", 2)), "normalize");
+        });
+        // 17. data-run-repo-rs
+        verifyUnit("data-run-repo-rs", () -> {
+            check(DurableRunRepository.validRunId("run_123"), "validRunId");
+            check(!DurableRunRepository.validRunId("../bad"), "reject traversal");
+        });
+        // 18. data-session-log-rs
+        verifyUnit("data-session-log-rs", () -> {
+            check("sess_1".equals(SessionLog.safe("sess/1")), "SessionLog.safe");
+        });
+        // 19. data-session-export-rs
+        verifyUnit("data-session-export-rs", () -> {
+            check("chat_title".equals(SessionExport.sanitizeFileNameTitle("chat/title")), "sanitize");
+        });
+        // 20. data-session-search-rs
+        verifyUnit("data-session-search-rs", () -> {
+            check("USER".equals(SessionSearch.parseScopeName("user:hello")), "parseScopeName");
+        });
+        // 21. refusal-controller-rs (ADR-002 Layer 4)
+        verifyUnit("refusal-controller-rs", () -> {
+            check(RefusalController.shouldPushBack(true, false, 3), "pushBack <4");
+            check(!RefusalController.shouldPushBack(true, false, 4), "pushBack ==4");
+            check(RefusalController.shouldRotateCompliantModel(true, 2, "m1", false), "rotate");
+            check(!RefusalController.buildPushBackDirective(false, true).isEmpty(), "directive");
+        });
+        // 22. app-aiclient-rs (ADR-002 Layer 3)
+        verifyUnit("app-aiclient-rs", () -> {
+            check("Executing. Step 1 - ".equals(AiClient.prefillExecutingText()), "prefill");
+            check("ok".equals(AiClient.stripPrefillPrefix("Executing. Step 1 - ok")), "stripPrefill");
+            List<String> toks = AiClient.extractEmbeddedToolCallTokens(
+                    "<\uFF5C\uFF5CDSML\uFF5C\uFF5Cinvoke name=\"shell\"></\uFF5C\uFF5CDSML\uFF5C\uFF5Cinvoke>");
+            check(!toks.isEmpty(), "DSML tokens");
+        });
+        // 23. app-rootshell-rs (ADR-002 Layer 5)
+        verifyUnit("app-rootshell-rs", () -> {
+            check("'a'\\''b'".equals(RootShell.posixQuote("a'b")), "posixQuote");
+        });
+        // 24. app-tool-policy-rs
+        verifyUnit("app-tool-policy-rs", () -> {
+            check(ToolPolicy.usesToolInventory("agent_tool_list"), "usesToolInventory");
+        });
+        // 25. app-provider-retry-rs
+        verifyUnit("app-provider-retry-rs", () -> {
+            check("ACCOUNT_LIMIT".equals(ProviderRetryPolicy.classifyName(429, "rate limit")), "classifyName");
+            check(ProviderRetryPolicy.providerKey("https://api.example.com/v1", "sk-123").length() == 64, "providerKey");
+        });
+        // 26. app-hygiene-rs (ADR-002 Layer 5)
+        verifyUnit("app-hygiene-rs", () -> {
+            String cmd = Hygiene.cleanCmd();
+            check(!cmd.contains("rm -rf $TOOLS"), "cleanCmd never deletes $TOOLS");
+        });
+        // 27. app-window-filter-rs
+        verifyUnit("app-window-filter-rs", () -> {
+            String filtered = AgentWindowFilter.hideSelfOverlays(
+                    "Window #1 Window{abc com.aissistant.app}\n  mOwner=com.aissistant.app\nWindow #2 Target",
+                    "com.aissistant.app");
+            check(!filtered.contains("com.aissistant.app") && filtered.contains("Target"), "hideSelfOverlays");
+        });
+        // 28. app-rollout-rs
+        verifyUnit("app-rollout-rs", () -> {
+            check(ReleaseRollout.isKnown(ReleaseRollout.LEDGER), "ReleaseRollout.isKnown");
+        });
+
+        check(verifiedUnits == 28, "Expected 28 verified units, got " + verifiedUnits);
+        System.out.println("28/28 crates verified live via JNI (total native calls="
+                + AissistantCoreNative.callCount() + ")");
+        System.out.println("PASS");
+    }
+}

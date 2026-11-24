@@ -18,6 +18,9 @@ public final class ToolPolicy {
     private ToolPolicy() { }
 
     public static boolean usesToolInventory(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean("app-tool-policy-rs", "usesToolInventory", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         return c.contains("agent_tool_list") || c.contains("agent_tool_find")
@@ -33,6 +36,9 @@ public final class ToolPolicy {
      * checks remembered, registered and live paths without hard-coding a specific tool name.
      */
     public static boolean manualToolRouteDiscovery(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean("app-tool-policy-rs", "manualToolRouteDiscovery", cmd);
+        }
         if (cmd == null || usesToolInventory(cmd)) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean runtimeOrCache = c.contains("/data_mirror/") || c.contains("/data/data/")
@@ -47,6 +53,9 @@ public final class ToolPolicy {
     }
 
     public static boolean toolAcquisitionAttempt(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean("app-tool-policy-rs", "toolAcquisitionAttempt", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean installer = c.matches("(?s).*\\b(pkg|apt|apt-get|pip|pip3|npm|gem|go)\\s+install\\b.*");
@@ -89,6 +98,10 @@ public final class ToolPolicy {
 
     /** Extract only a simple executable name from a shell diagnostic; paths and prose are never commands. */
     public static String unavailableExecutable(String output) {
+        if (rustanything.AissistantCoreNative.canUseNative(output)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-tool-policy-rs", "unavailableExecutable", output);
+        }
         if (output == null || output.isEmpty()) return "";
         Matcher matcher = MISSING_EXECUTABLE.matcher(output);
         if (matcher.find()) {
@@ -114,6 +127,10 @@ public final class ToolPolicy {
 
     /** Syntax/argument errors mean the submitted shell unit must be simplified before more work. */
     public static boolean commandProtocolFailure(String command, String output) {
+        if (rustanything.AissistantCoreNative.canUseNative(command, output)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "commandProtocolFailure", command, output);
+        }
         if (command == null || output == null) return false;
         String low = output.toLowerCase(Locale.ENGLISH);
         if (!(low.contains("unknown option") || low.contains("incorrect arguments")
@@ -124,6 +141,10 @@ public final class ToolPolicy {
     }
     /** After a target UI gate is visible, block metadata/inventory detours but allow source materialization. */
     public static boolean postBaselineArtifactDetour(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "postBaselineArtifactDetour", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         if (directSourceTransformation(c) || targetArtifactStagingOnly(c) || directDexExtraction(c)) return false;
@@ -151,6 +172,10 @@ public final class ToolPolicy {
 
     /** A decompiler/disassembler creates the source branch demanded by the UI gate; it is not inventory. */
     public static boolean directSourceTransformation(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "directSourceTransformation", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         return c.matches("(?s).*\\b(?:apktool(?:\\.jar)?|baksmali)\\b.*(?:^|\\s)d(?:\\s|$).*")
@@ -159,6 +184,10 @@ public final class ToolPolicy {
 
     /** Copying the known APK into the session workspace is staging, not analysis, when it stands alone. */
     public static boolean targetArtifactStagingOnly(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "targetArtifactStagingOnly", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         if (!c.matches("(?s).*\\bcp\\b.*\\.apk\\b.*")) return false;
@@ -173,6 +202,10 @@ public final class ToolPolicy {
      * so each pipeline segment is judged on its own instead of the whole command string.
      */
     public static boolean directDexExtraction(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "directDexExtraction", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean unzipApk = false;
@@ -200,6 +233,10 @@ public final class ToolPolicy {
      * and small reads remain unaffected.
      */
     public static boolean expensiveArtifactMaterialization(String cmd) {
+        if (rustanything.AissistantCoreNative.canUseNative(cmd)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "expensiveArtifactMaterialization", cmd);
+        }
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean transform = directSourceTransformation(c)
@@ -218,6 +255,10 @@ public final class ToolPolicy {
      * decision, so the agent could still start a long transformation without a useful stop point.
      */
     public static boolean focusedJobPlanSatisfied(String checkpoint) {
+        if (rustanything.AissistantCoreNative.canUseNative(checkpoint)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-tool-policy-rs", "focusedJobPlanSatisfied", checkpoint);
+        }
         if (checkpoint == null) return false;
         String c = checkpoint.trim().toLowerCase(Locale.ENGLISH);
         if (c.length() < 100) return false;

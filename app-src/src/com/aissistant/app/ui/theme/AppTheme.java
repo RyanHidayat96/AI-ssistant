@@ -1,5 +1,7 @@
 package com.aissistant.app.ui.theme;
 
+import rustanything.AissistantCoreNative;
+
 /**
  * Visual design system tokens for AI-ssistant mobile UI:
  * Dark mode palette (OLED Black, Surface, Elevated, Accent),
@@ -84,6 +86,9 @@ public final class AppTheme {
      * Calculates the relative luminance of an sRGB color.
      */
     public static double relativeLuminance(int color) {
+        if (AissistantCoreNative.isLoaded()) {
+            return AissistantCoreNative.relativeLuminance(color);
+        }
         double r = ((color >> 16) & 0xFF) / 255.0;
         double g = ((color >> 8) & 0xFF) / 255.0;
         double b = (color & 0xFF) / 255.0;
@@ -100,6 +105,9 @@ public final class AppTheme {
      * Complies with WCAG 2.1 specifications (1.0 to 21.0).
      */
     public static double contrastRatio(int fgColor, int bgColor) {
+        if (AissistantCoreNative.isLoaded()) {
+            return AissistantCoreNative.contrastRatio(fgColor, bgColor);
+        }
         double l1 = relativeLuminance(fgColor);
         double l2 = relativeLuminance(bgColor);
         double lighter = Math.max(l1, l2);
@@ -111,6 +119,9 @@ public final class AppTheme {
      * Verifies if color combination satisfies WCAG AA minimum contrast ratio (>= 4.5:1).
      */
     public static boolean isWcagAaCompliant(int fgColor, int bgColor) {
+        if (AissistantCoreNative.isLoaded()) {
+            return AissistantCoreNative.isWcagAaCompliant(fgColor, bgColor);
+        }
         return contrastRatio(fgColor, bgColor) >= 4.5;
     }
 }

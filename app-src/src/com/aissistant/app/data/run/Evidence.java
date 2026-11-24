@@ -1,6 +1,7 @@
 package com.aissistant.app.data.run;
 
 import com.aissistant.app.runtime.UntrustedDataBoundary;
+import rustanything.AissistantCoreNative;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -63,6 +64,10 @@ public final class Evidence {
     }
 
     public static String contentAddressedId(String source, String content) {
+        if (AissistantCoreNative.canUseNative(source, content)) {
+            return AissistantCoreNative.callString(
+                    "data-evidence-rs", "contentAddressedId", source, content);
+        }
         String input = (source == null ? "" : source) + ":" + (content == null ? "" : content);
         try {
             byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -78,6 +83,10 @@ public final class Evidence {
     }
 
     public static String boundedSnippet(String content, int maxChars) {
+        if (AissistantCoreNative.canUseNative(content)) {
+            return AissistantCoreNative.callString(
+                    "data-evidence-rs", "boundedSnippet", content, maxChars);
+        }
         if (content == null) return "";
         if (content.length() <= maxChars) return content;
         return content.substring(0, maxChars) + "... [truncated]";

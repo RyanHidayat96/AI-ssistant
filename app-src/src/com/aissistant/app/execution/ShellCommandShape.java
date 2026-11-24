@@ -1,5 +1,7 @@
 package com.aissistant.app.execution;
 
+import rustanything.AissistantCoreNative;
+
 /** Small shell-shape classifier shared by runtime guards. It never executes a command. */
 public final class ShellCommandShape {
     private ShellCommandShape() { }
@@ -9,6 +11,9 @@ public final class ShellCommandShape {
      * such as {@code 2>&1}, and the {@code &&} control operator.
      */
     public static boolean hasBackgroundProcess(String command) {
+        if (AissistantCoreNative.canUseNative(command)) {
+            return AissistantCoreNative.callBoolean("execution-rs", "hasBackgroundProcess", command);
+        }
         if (command == null || command.trim().isEmpty()) return false;
         String text = command;
         String low = text.toLowerCase(java.util.Locale.US);

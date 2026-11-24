@@ -1,6 +1,7 @@
 package com.aissistant.app.runtime;
 
 import com.aissistant.app.data.run.Plan;
+import rustanything.AissistantCoreNative;
 import com.aissistant.app.data.run.PlanStep;
 import com.aissistant.app.data.run.TaskRun;
 
@@ -120,6 +121,10 @@ public final class PlanCardRenderer {
      * Renders a mobile card for REA reverse engineering findings.
      */
     public static String renderReaCard(String toolName, String target, String summary) {
+        if (AissistantCoreNative.canUseNative(toolName, target, summary)) {
+            return AissistantCoreNative.callString(
+                    "runtime-plancard-rs", "renderReaCard", toolName, target, summary);
+        }
         StringBuilder sb = new StringBuilder();
         sb.append("🔬 **REA [").append(toolName != null ? toolName.toUpperCase() : "TOOL").append("]**");
         if (target != null && !target.isEmpty()) {

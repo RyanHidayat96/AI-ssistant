@@ -65,19 +65,31 @@ public final class RootShell {
     }
 
     public static String posixQuote(String s) {
+        if (rustanything.AissistantCoreNative.canUseNative(s)) {
+            return rustanything.AissistantCoreNative.callString("app-rootshell-rs", "posixQuote", s);
+        }
         return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
     }
 
     public static String wrapSpawnCommand(String pgFile, String script) {
+        if (rustanything.AissistantCoreNative.canUseNative(pgFile, script)) {
+            return rustanything.AissistantCoreNative.callString("app-rootshell-rs", "wrapSpawnCommand", pgFile, script);
+        }
         return "setsid sh -c " + posixQuote("echo $$ > " + (pgFile == null ? "" : pgFile) + "; " + (script == null ? "" : script));
     }
 
     public static String wrapPersistentCommand(String script, String marker, String id) {
+        if (rustanything.AissistantCoreNative.canUseNative(script, marker, id)) {
+            return rustanything.AissistantCoreNative.callString("app-rootshell-rs", "wrapPersistentCommand", script, marker, id);
+        }
         return "(\n" + (script == null ? "" : script) + "\n) < /dev/null 2>&1; "
                 + "printf '\\n" + (marker == null ? "" : marker) + (id == null ? "" : id) + "_%s\\n' \"$?\"\n";
     }
 
     public static int parseExitMarkerCode(String line, String markerPrefix) {
+        if (rustanything.AissistantCoreNative.canUseNative(line, markerPrefix)) {
+            return rustanything.AissistantCoreNative.callInt("app-rootshell-rs", "parseExitMarkerCode", line, markerPrefix);
+        }
         if (line == null || markerPrefix == null || !line.startsWith(markerPrefix)) return -1;
         try { return Integer.parseInt(line.substring(markerPrefix.length()).trim()); }
         catch (Throwable ignored) { return -1; }
@@ -255,6 +267,10 @@ public final class RootShell {
     }
 
     public static boolean isRootUnavailableOutput(String output) {
+        if (rustanything.AissistantCoreNative.canUseNative(output)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-rootshell-rs", "isRootUnavailableOutput", output);
+        }
         if (output == null) return true;
         String low = output.toLowerCase(java.util.Locale.US);
         return low.contains("root shell unavailable") || low.contains("su: not found")
@@ -380,6 +396,10 @@ public final class RootShell {
     }
 
     public static String trimOutput(String s) {
+        if (rustanything.AissistantCoreNative.canUseNative(s)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-rootshell-rs", "trimOutput", s);
+        }
         if (s == null) return "";
         if (s.length() <= MAX_OUT) return s;
         return s.substring(0, MAX_OUT) + "\n[output truncated]";

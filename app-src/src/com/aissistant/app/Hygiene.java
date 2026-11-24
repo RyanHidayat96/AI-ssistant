@@ -48,6 +48,9 @@ public final class Hygiene {
      * is one AISS-* marker that {@link #describeClean} turns into the app's language.
      */
     public static String cleanCmd() {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "cleanCmd");
+        }
         return "before=$(ps -A 2>/dev/null | grep -icE 'frida|re\\.frida|objection' || true);"
               + " pkill -9 -f frida-server 2>/dev/null;"
               + " pkill -9 -f re.frida.server 2>/dev/null;"
@@ -81,6 +84,10 @@ public final class Hygiene {
 
     /** did that cleanup actually kill something? (marker-based, so it survives any language) */
     public static boolean cleanFoundSomething(String cleanOutput) {
+        if (rustanything.AissistantCoreNative.canUseNative(cleanOutput)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-hygiene-rs", "cleanFoundSomething", cleanOutput);
+        }
         if (cleanOutput == null) return false;
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("frida-proses:\\s*(\\d+)\\s*->\\s*(\\d+)").matcher(cleanOutput);
@@ -139,6 +146,9 @@ public final class Hygiene {
 
     /** Section markers with raw values; labels are resolved at render time (see renderScan). */
     public static String scanCmd() {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "scanCmd");
+        }
         return "echo '" + S_FRIDA + "'; (ps -A 2>/dev/null | grep -iE 'frida|re\\.frida|objection' | grep -v grep || echo '-');"
               + " echo '" + S_PORTS + "'; (ss -ltn 2>/dev/null | grep -E '27042|27043' || echo '-');"
               + " echo '" + S_SELINUX + "'; getenforce;"
@@ -152,6 +162,10 @@ public final class Hygiene {
 
     /** section value, "-" means the probe found nothing */
     public static String section(String scanOutput, String marker) {
+        if (rustanything.AissistantCoreNative.canUseNative(scanOutput, marker)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-hygiene-rs", "section", scanOutput, marker);
+        }
         if (scanOutput == null) return "";
         int at = scanOutput.indexOf(marker);
         if (at < 0) return "";
@@ -228,6 +242,10 @@ public final class Hygiene {
     }
 
     public static String firstLine(String value) {
+        if (rustanything.AissistantCoreNative.canUseNative(value)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-hygiene-rs", "firstLine", value);
+        }
         int nl = value.indexOf('\n');
         return nl < 0 ? value : value.substring(0, nl);
     }

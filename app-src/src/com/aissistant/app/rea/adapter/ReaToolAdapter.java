@@ -13,6 +13,7 @@ import com.aissistant.app.runtime.adapter.ToolAdapter;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 import java.io.File;
 import java.util.Collections;
@@ -97,6 +98,9 @@ public final class ReaToolAdapter implements ToolAdapter {
      * handled by the host; keeping this classification here lets headless callers share it.
      */
     public static boolean launchesTargetApp(String rawTool) {
+        if (AissistantCoreNative.canUseNative(rawTool)) {
+            return AissistantCoreNative.callBoolean("rea-adapter-rs", "launchesTargetApp", rawTool);
+        }
         return "start_adb_activity".equals(ReaToolRegistry.normalizeToolName(rawTool));
     }
 

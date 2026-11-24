@@ -34,6 +34,10 @@ public final class ProviderRetryPolicy {
     }
 
     public static String classifyName(int status, String message) {
+        if (rustanything.AissistantCoreNative.canUseNative(message)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-provider-retry-rs", "classifyName", status, message);
+        }
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         if (status == 0) {
             Matcher m = HTTP_CODE.matcher(e);
@@ -75,6 +79,9 @@ public final class ProviderRetryPolicy {
 
     /** Endpoint plus credential: duplicate model cards share a cooldown, new credentials do not. */
     public static String providerKey(String baseUrl, String apiKey) {
+        if (rustanything.AissistantCoreNative.canUseNative(baseUrl, apiKey)) {
+            return rustanything.AissistantCoreNative.providerKey(baseUrl, apiKey);
+        }
         String base = baseUrl == null ? "" : baseUrl.trim();
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         if (base.endsWith("/chat/completions"))
@@ -106,6 +113,10 @@ public final class ProviderRetryPolicy {
     }
 
     public static long retryAfterBodyMs(String body) {
+        if (rustanything.AissistantCoreNative.canUseNative(body)) {
+            return rustanything.AissistantCoreNative.callLong(
+                    "app-provider-retry-rs", "retryAfterBodyMs", body);
+        }
         if (body == null) return -1L;
         Matcher retry = RETRY_VALUE.matcher(body);
         if (retry.find()) {
@@ -129,6 +140,11 @@ public final class ProviderRetryPolicy {
     }
 
     public static long retryDelayMsByName(String failureName, int previousFailures, long hintMs, double jitter) {
+        if (rustanything.AissistantCoreNative.canUseNative(failureName)) {
+            return rustanything.AissistantCoreNative.callLong(
+                    "app-provider-retry-rs", "retryDelayMsByName",
+                    failureName, previousFailures, hintMs, jitter);
+        }
         if (hintMs >= 0L) return Math.max(1000L, hintMs);
         int exponent = Math.max(0, Math.min(10, previousFailures));
         long base = Math.min(MAX_AUTOMATIC_WAIT_MS,
@@ -141,6 +157,11 @@ public final class ProviderRetryPolicy {
      * Jitter starts on the first unhinted cooldown so concurrent sessions do not retry together.
      */
     public static long persistentCooldownMs(int previousLimits, long hintMs, double jitter) {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callLong(
+                    "app-provider-retry-rs", "persistentCooldownMs",
+                    previousLimits, hintMs, jitter);
+        }
         int exponent = Math.max(0, Math.min(16, previousLimits));
         long base = 60_000L;
         for (int i = 0; i < exponent && base < MAX_PROVIDER_COOLDOWN_MS; i++) {
@@ -155,6 +176,10 @@ public final class ProviderRetryPolicy {
     }
 
     public static boolean isDnsOrTlsOutage(int status, String message) {
+        if (rustanything.AissistantCoreNative.canUseNative(message)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-provider-retry-rs", "isDnsOrTlsOutage", status, message);
+        }
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return e.contains("unable to resolve host") || e.contains("unknownhostexception")
                 || e.contains("sslhandshakeexception") || e.contains("certpathvalidatorexception")
@@ -163,6 +188,10 @@ public final class ProviderRetryPolicy {
     }
 
     public static boolean isContextLimit(int status, String message) {
+        if (rustanything.AissistantCoreNative.canUseNative(message)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-provider-retry-rs", "isContextLimit", status, message);
+        }
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return status == 413 || e.contains("context_length_exceeded") || e.contains("maximum context")
                 || e.contains("context window") || e.contains("context length")
@@ -170,6 +199,10 @@ public final class ProviderRetryPolicy {
     }
 
     public static boolean isOutputLimit(int status, String message) {
+        if (rustanything.AissistantCoreNative.canUseNative(message)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-provider-retry-rs", "isOutputLimit", status, message);
+        }
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large")))
                 || e.contains("maximum output") || e.contains("output token limit")
@@ -177,6 +210,10 @@ public final class ProviderRetryPolicy {
     }
 
     public static boolean isMalformedStream(String message) {
+        if (rustanything.AissistantCoreNative.canUseNative(message)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-provider-retry-rs", "isMalformedStream", message);
+        }
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return e.contains("unexpected end of stream") || e.contains("eofexception")
                 || e.contains("malformed stream") || e.contains("corrupt stream")
@@ -190,11 +227,20 @@ public final class ProviderRetryPolicy {
 
     /** Never keep a foreground session alive indefinitely or turn a rate limit into a request storm. */
     public static boolean shouldResumeSameProviderSession(long waitMs, int completedResumes) {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-provider-retry-rs", "shouldResumeSameProviderSession",
+                    waitMs, completedResumes);
+        }
         return waitMs > MAX_AUTOMATIC_WAIT_MS && waitMs <= MAX_SESSION_COOLDOWN_RESUME_MS
                 && completedResumes < MAX_SESSION_COOLDOWN_RESUMES;
     }
 
     public static boolean canRetryPlain(int status, String error) {
+        if (rustanything.AissistantCoreNative.canUseNative(error)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-provider-retry-rs", "canRetryPlain", status, error);
+        }
         if (status != 400 || classify(status, error) != Failure.OTHER) return false;
         String e = error == null ? "" : error.toLowerCase(Locale.ROOT);
         boolean optionalField = e.contains("thinking") || e.contains("reasoning") || e.contains("stream_options");

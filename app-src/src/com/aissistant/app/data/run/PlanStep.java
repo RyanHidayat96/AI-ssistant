@@ -2,6 +2,7 @@ package com.aissistant.app.data.run;
 
 import org.json.JSONException;
 import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 /**
  * A single discrete step within an execution plan.
@@ -65,12 +66,20 @@ public final class PlanStep {
     }
 
     public static boolean isStepDescriptionWordBounded(String description) {
+        if (AissistantCoreNative.canUseNative(description)) {
+            return AissistantCoreNative.callBoolean(
+                    "data-planstep-rs", "isStepDescriptionWordBounded", description);
+        }
         if (description == null || description.trim().isEmpty()) return false;
         String[] words = description.trim().split("\\s+");
         return words.length >= 3 && words.length <= 10;
     }
 
     public static String normalizeStepDescription(String description, int maxWords) {
+        if (AissistantCoreNative.canUseNative(description)) {
+            return AissistantCoreNative.callString(
+                    "data-planstep-rs", "normalizeStepDescription", description, maxWords);
+        }
         if (description == null || description.trim().isEmpty()) return "Perform task step";
         String[] words = description.trim().split("\\s+");
         if (words.length <= maxWords) return description.trim();

@@ -2,6 +2,7 @@ package com.aissistant.app.ui.format;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import rustanything.AissistantCoreNative;
 
 /**
  * Enforces the "Direct Execution, Zero AI Slop, Dense Technical Jaksel" formatting contract:
@@ -48,6 +49,9 @@ public final class ResponseStyleFormatter {
      * Strips common conversational filler phrases from the beginning and end of responses.
      */
     public static String stripAiSlop(String rawText) {
+        if (AissistantCoreNative.canUseNative(rawText)) {
+            return AissistantCoreNative.callString("format-rs", "stripAiSlop", rawText);
+        }
         if (rawText == null || rawText.isEmpty()) return "";
 
         String cleaned = rawText;
@@ -68,6 +72,9 @@ public final class ResponseStyleFormatter {
      * Verifies if a response complies with Zero-Slop requirements (no filler openings or closings).
      */
     public static boolean isZeroSlopCompliant(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callBoolean("format-rs", "isZeroSlopCompliant", text);
+        }
         if (text == null || text.trim().isEmpty()) return true;
         return !LEADING_SLOP_PATTERN.matcher(text).find() && !TRAILING_SLOP_PATTERN.matcher(text).find();
     }
@@ -78,6 +85,10 @@ public final class ResponseStyleFormatter {
      */
     public static String formatActionableReport(String directOutcome, String commandBlock,
                                                 String tableBlock, String evidenceNote) {
+        if (AissistantCoreNative.canUseNative(directOutcome, commandBlock, tableBlock, evidenceNote)) {
+            return AissistantCoreNative.callString(
+                    "format-rs", "formatActionableReport", directOutcome, commandBlock, tableBlock, evidenceNote);
+        }
         StringBuilder sb = new StringBuilder();
 
         if (directOutcome != null && !directOutcome.trim().isEmpty()) {

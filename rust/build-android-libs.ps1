@@ -1,5 +1,6 @@
 param(
   [string[]]$Crates,
+  [switch]$AllPerCrate,
   [string]$Ndk = "C:\Users\exery\Documents\MyProject\Causentry\tools\sdk\ndk\26.1.10909125"
 )
 
@@ -20,14 +21,28 @@ $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER = $Armv7Linker
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 
-if (-not $Crates -or $Crates.Count -eq 0) {
+$unifiedDefault = (-not $Crates -or $Crates.Count -eq 0) -and -not $AllPerCrate
+if ($AllPerCrate) {
   $Crates = @(Get-ChildItem -LiteralPath $RustRoot -Directory -Filter "*-rs" | Sort-Object Name | ForEach-Object { $_.FullName })
+} elseif ($unifiedDefault) {
+  $Crates = @(Join-Path $RustRoot "aissistant-core")
 }
 
 $Targets = @(
   @{ Triple = "aarch64-linux-android"; Abi = "arm64-v8a" },
   @{ Triple = "armv7-linux-androideabi"; Abi = "armeabi-v7a" }
 )
+
+if ($unifiedDefault) {
+  foreach ($t in $Targets) {
+    $abiDir = Join-Path $JniLibs $t.Abi
+    if (Test-Path $abiDir) {
+      Get-ChildItem -LiteralPath $abiDir -File -Filter "*.so" | Where-Object {
+        $_.Name -ne "libaissistant_core.so"
+      } | Remove-Item -Force
+    }
+  }
+}
 
 foreach ($crateArg in $Crates) {
   $crateDir = if ([IO.Path]::IsPathRooted($crateArg)) { $crateArg } else { Join-Path (Split-Path -Parent $RustRoot) $crateArg }

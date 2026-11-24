@@ -11,6 +11,9 @@ public final class AgentWindowFilter {
     private AgentWindowFilter() { }
 
     public static String hideSelfOverlays(String raw, String packageName) {
+        if (rustanything.AissistantCoreNative.canUseNative(raw, packageName)) {
+            return rustanything.AissistantCoreNative.hideSelfOverlays(raw, packageName);
+        }
         if (raw == null || raw.isEmpty() || packageName == null || packageName.isEmpty()) {
             return raw == null ? "" : raw;
         }

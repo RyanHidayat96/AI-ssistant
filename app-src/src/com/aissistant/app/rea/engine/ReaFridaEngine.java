@@ -438,6 +438,10 @@ public final class ReaFridaEngine {
     }
 
     public static String templateScript(String templateName) {
+        if (rustanything.AissistantCoreNative.canUseNative(templateName)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "rea-engine-rs", "templateScript", templateName);
+        }
         if (TEMPLATE_SSL_UNPINNING.equalsIgnoreCase(templateName)) {
             return "// Universal Android SSL Unpinning\n"
                     + "Java.perform(function() {\n"
@@ -491,6 +495,10 @@ public final class ReaFridaEngine {
     }
 
     public static String buildNativeTraceScriptStatic(String symbol, int limit) {
+        if (rustanything.AissistantCoreNative.canUseNative(symbol)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "rea-engine-rs", "buildNativeTraceScriptStatic", symbol, limit);
+        }
         return "// Native function trace for " + symbol + "\n"
                 + "var target = Module.findExportByName(null, '" + symbol + "');\n"
                 + "if (target) {\n"

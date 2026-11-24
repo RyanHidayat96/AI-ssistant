@@ -1,6 +1,7 @@
 package com.aissistant.app.rea;
 
 import com.aissistant.app.data.run.ToolInvocation;
+import rustanything.AissistantCoreNative;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -284,6 +285,9 @@ public final class ReaToolRegistry {
     }
 
     public static String normalizeToolName(String name) {
+        if (AissistantCoreNative.canUseNative(name)) {
+            return AissistantCoreNative.callString("rea-rs", "normalizeToolName", name);
+        }
         if (name == null) return "";
         String s = name.trim();
         if (s.startsWith("mcp__rea__")) return s.substring(10);
@@ -292,10 +296,16 @@ public final class ReaToolRegistry {
     }
 
     public static int totalToolCount() {
+        if (AissistantCoreNative.isLoaded()) {
+            return AissistantCoreNative.callInt("rea-rs", "totalToolCount");
+        }
         return TOOLS.size();
     }
 
     public static boolean hasTool(String name) {
+        if (AissistantCoreNative.canUseNative(name)) {
+            return AissistantCoreNative.callBoolean("rea-rs", "hasTool", name);
+        }
         return TOOLS.containsKey(normalizeToolName(name));
     }
 
@@ -304,21 +314,34 @@ public final class ReaToolRegistry {
     }
 
     public static String clusterFor(String name) {
+        if (AissistantCoreNative.canUseNative(name)) {
+            return AissistantCoreNative.callString("rea-rs", "clusterFor", name);
+        }
         ToolMeta meta = TOOLS.get(normalizeToolName(name));
         return meta == null ? "" : meta.cluster;
     }
 
     public static String effectClassFor(String name) {
+        if (AissistantCoreNative.canUseNative(name)) {
+            return AissistantCoreNative.callString("rea-rs", "effectClassFor", name);
+        }
         ToolMeta meta = TOOLS.get(normalizeToolName(name));
         return meta == null ? ToolInvocation.EFFECT_READ_ONLY : meta.effectClass;
     }
 
     public static String descriptionFor(String name) {
+        if (AissistantCoreNative.canUseNative(name)) {
+            return AissistantCoreNative.callString("rea-rs", "descriptionFor", name);
+        }
         ToolMeta meta = TOOLS.get(normalizeToolName(name));
         return meta == null ? "" : meta.description;
     }
 
     public static List<String> toolsForCluster(String cluster) {
+        if (AissistantCoreNative.canUseNative(cluster)) {
+            return Collections.unmodifiableList(
+                    AissistantCoreNative.callStringList("rea-rs", "toolsForCluster", cluster));
+        }
         List<String> list = CLUSTER_MAP.get(cluster);
         return list == null ? Collections.<String>emptyList() : Collections.unmodifiableList(list);
     }

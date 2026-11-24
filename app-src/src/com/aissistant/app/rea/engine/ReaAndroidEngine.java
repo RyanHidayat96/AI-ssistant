@@ -71,16 +71,28 @@ public final class ReaAndroidEngine {
     }
 
     public static boolean isValidPackageName(String value) {
+        if (rustanything.AissistantCoreNative.canUseNative(value)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "rea-engine-rs", "isValidPackageName", value);
+        }
         return value != null && PACKAGE_NAME.matcher(value.trim()).matches();
     }
 
     public static boolean isValidProcessTarget(String value) {
+        if (rustanything.AissistantCoreNative.canUseNative(value)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "rea-engine-rs", "isValidProcessTarget", value);
+        }
         if (value == null) return false;
         String target = value.trim();
         return target.matches("[0-9]+") || isValidPackageName(target);
     }
 
     public static boolean isValidActivityComponent(String value) {
+        if (rustanything.AissistantCoreNative.canUseNative(value)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "rea-engine-rs", "isValidActivityComponent", value);
+        }
         if (value == null) return false;
         String component = value.trim();
         int slash = component.indexOf('/');
@@ -91,6 +103,10 @@ public final class ReaAndroidEngine {
 
     /** RootShell appends these markers when command delivery or execution fails. */
     public static boolean commandFailed(String output) {
+        if (rustanything.AissistantCoreNative.canUseNative(output)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "rea-engine-rs", "commandFailed", output);
+        }
         String value = output == null ? "" : output.toLowerCase(Locale.US);
         return value.contains("[exit ") || value.contains("[timeout") || value.contains("[stopped")
                 || value.contains("[uncertain delivery") || value.contains("root not granted")

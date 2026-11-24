@@ -1,6 +1,7 @@
 package com.aissistant.app.rea.model;
 
 import org.json.JSONArray;
+import rustanything.AissistantCoreNative;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -76,6 +77,11 @@ public final class ReconstructionLedger {
 
     public static double computeCoveragePercentage(int totalObligations, int resolvedObligations,
                                                    int totalUnknowns, int resolvedUnknowns) {
+        if (AissistantCoreNative.isLoaded()) {
+            return AissistantCoreNative.callDouble(
+                    "rea-model-rs", "computeCoveragePercentage",
+                    totalObligations, resolvedObligations, totalUnknowns, resolvedUnknowns);
+        }
         int total = Math.max(0, totalObligations) + Math.max(0, totalUnknowns);
         if (total == 0) return 100.0;
         int resolved = Math.max(0, resolvedObligations) + Math.max(0, resolvedUnknowns);

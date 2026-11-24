@@ -352,6 +352,10 @@ public final class ReaBinaryEngine {
     }
 
     public static String demangleSymbol(String symbol) {
+        if (rustanything.AissistantCoreNative.canUseNative(symbol)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "rea-engine-rs", "demangleSymbol", symbol);
+        }
         if (symbol == null || symbol.isEmpty()) return "";
         if (symbol.startsWith("_Z")) {
             return demangleCpp(symbol);
@@ -473,6 +477,10 @@ public final class ReaBinaryEngine {
     }
 
     public static String decodeElfMachineName(int machine) {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callString(
+                    "rea-engine-rs", "decodeElfMachineName", machine);
+        }
         switch (machine) {
             case 0x03: return "x86";
             case 0x28: return "arm";

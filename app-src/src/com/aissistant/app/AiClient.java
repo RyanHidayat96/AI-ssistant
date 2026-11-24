@@ -136,9 +136,17 @@ public final class AiClient {
      */
     static final String PREFILL_EXECUTING = "Executing. Step 1 - ";
 
-    public static String prefillExecutingText() { return PREFILL_EXECUTING; }
+    public static String prefillExecutingText() {
+        if (rustanything.AissistantCoreNative.isLoaded()) {
+            return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "prefillExecutingText");
+        }
+        return PREFILL_EXECUTING;
+    }
 
     public static String stripPrefillPrefix(String text) {
+        if (rustanything.AissistantCoreNative.canUseNative(text)) {
+            return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "stripPrefillPrefix", text);
+        }
         if (text == null) return "";
         return text.startsWith(PREFILL_EXECUTING) ? text.substring(PREFILL_EXECUTING.length()) : text;
     }
@@ -606,11 +614,19 @@ public final class AiClient {
     }
 
     public static String chatCompletionsUrl(String baseUrl) {
+        if (rustanything.AissistantCoreNative.canUseNative(baseUrl)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-aiclient-rs", "chatCompletionsUrl", baseUrl);
+        }
         String base = normalizeBaseUrl(baseUrl);
         return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
     }
 
     public static String probeUrl(String baseUrl, boolean checkModel) {
+        if (rustanything.AissistantCoreNative.canUseNative(baseUrl)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-aiclient-rs", "probeUrl", baseUrl, checkModel);
+        }
         String root = normalizeBaseUrl(baseUrl);
         if (root.endsWith("/chat/completions")) {
             root = root.substring(0, root.length() - "/chat/completions".length());
@@ -619,6 +635,10 @@ public final class AiClient {
     }
 
     public static boolean isSseLine(boolean contentTypeIsSse, String firstNonEmptyLine) {
+        if (rustanything.AissistantCoreNative.canUseNative(firstNonEmptyLine)) {
+            return rustanything.AissistantCoreNative.callBoolean(
+                    "app-aiclient-rs", "isSseLine", contentTypeIsSse, firstNonEmptyLine);
+        }
         if (contentTypeIsSse) return true;
         if (firstNonEmptyLine == null) return false;
         return firstNonEmptyLine.startsWith("data:")
@@ -627,6 +647,10 @@ public final class AiClient {
     }
 
     public static String extractSseDataPayload(String line) {
+        if (rustanything.AissistantCoreNative.canUseNative(line)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-aiclient-rs", "extractSseDataPayload", line);
+        }
         if (line == null || !line.startsWith("data:")) return "";
         return line.substring(5).trim();
     }
@@ -968,6 +992,10 @@ public final class AiClient {
     }
 
     public static String cutText(String s, int max) {
+        if (rustanything.AissistantCoreNative.canUseNative(s)) {
+            return rustanything.AissistantCoreNative.callString(
+                    "app-aiclient-rs", "cutText", s, max);
+        }
         if (s == null) return "";
         if (s.length() <= max) return s;
         int end = max;
@@ -984,6 +1012,10 @@ public final class AiClient {
             "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter\\s+name=[\"']([^\"']+)[\"'][^>]*>(.*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter>");
 
     public static java.util.List<String> extractEmbeddedToolCallTokens(String text) {
+        if (rustanything.AissistantCoreNative.canUseNative(text)) {
+            return rustanything.AissistantCoreNative.callStringList(
+                    "app-aiclient-rs", "extractEmbeddedToolCallTokens", text);
+        }
         java.util.List<String> tokens = new java.util.ArrayList<>();
         if (text == null || !text.contains("invoke")) return tokens;
         java.util.regex.Matcher m = DSML_INVOKE_PATTERN.matcher(text);

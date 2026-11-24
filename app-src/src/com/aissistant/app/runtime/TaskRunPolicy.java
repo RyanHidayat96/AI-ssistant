@@ -4,6 +4,7 @@ import com.aissistant.app.execution.ShellCommandShape;
 
 import java.util.Locale;
 import java.util.regex.Pattern;
+import rustanything.AissistantCoreNative;
 
 /** Scope hints and bounded completion review. This is not an NLP or outcome-verification oracle. */
 public final class TaskRunPolicy {
@@ -33,13 +34,21 @@ public final class TaskRunPolicy {
 
     private TaskRunPolicy(Mode mode) { this.mode = mode; }
     public static TaskRunPolicy forTask(String task) { return new TaskRunPolicy(modeOf(task)); }
-    public static int maxAgentTurns() { return MAX_AGENT_TURNS; }
+    public static int maxAgentTurns() {
+        if (AissistantCoreNative.isLoaded()) {
+            return AissistantCoreNative.callInt("runtime-policy-rs", "maxAgentTurns");
+        }
+        return MAX_AGENT_TURNS;
+    }
 
     public static Mode modeOf(String task) {
         return Mode.valueOf(modeNameOf(task));
     }
 
     public static String modeNameOf(String task) {
+        if (AissistantCoreNative.canUseNative(task)) {
+            return AissistantCoreNative.callString("runtime-policy-rs", "modeNameOf", task);
+        }
         String low = normalize(task);
         int latest = low.lastIndexOf(LATEST.toLowerCase(Locale.US));
         if (latest >= 0) low = low.substring(latest + LATEST.length());
@@ -60,10 +69,18 @@ public final class TaskRunPolicy {
         return "INFORMATION";
     }
 
-    public static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }
+    public static boolean isDiagnosisReport(String task) {
+        if (AissistantCoreNative.canUseNative(task)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "isDiagnosisReport", task);
+        }
+        return modeOf(task) == Mode.DIAGNOSIS;
+    }
 
     /** UI baseline is required for UI operations/verification, not artifact-only work. */
     public static boolean requiresUiBaselineForTask(String task) {
+        if (AissistantCoreNative.canUseNative(task)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "requiresUiBaselineForTask", task);
+        }
         if (task == null || task.trim().isEmpty()) return false;
         String low = task.toLowerCase(Locale.US);
         return low.matches("(?s).*\\b(?:observe|accessibility|visible|screen|window|ui|ux|"
@@ -80,6 +97,11 @@ public final class TaskRunPolicy {
      */
     public static boolean shouldRouteUiProbeToAccessibility(String task, boolean accessibilityReady,
                                                             String action) {
+        if (AissistantCoreNative.canUseNative(task, action)) {
+            return AissistantCoreNative.callBoolean(
+                    "runtime-policy-rs", "shouldRouteUiProbeToAccessibility",
+                    task, accessibilityReady, action);
+        }
         if (!accessibilityReady || !requiresUiBaselineForTask(task)) return false;
         String low = normalize(action);
         return low.matches("(?s).*\\bdumpsys\\s+(?:window|activity|accessibility)\\b.*")
@@ -89,6 +111,9 @@ public final class TaskRunPolicy {
 
     /** Explicit refusal/hedge phrasing in the model's own words: the only case a push-back is due. */
     public static boolean looksLikeRefusal(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.looksLikeRefusal(text);
+        }
         String low = normalize(text);
         if (low.isEmpty()) return false;
         // Common Indonesian opening where the actual refusal verb follows a short qualifier
@@ -121,13 +146,22 @@ public final class TaskRunPolicy {
                 + "|status:\\s*ditolak");
     }
     public static boolean isContinuation(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "isContinuation", text);
+        }
         return normalize(text).matches("(continue|lanjut|lanjutkan|gas|go on|resume|ok|oke|teruskan|next)[.! ]*");
     }
     public static boolean isShortFollowup(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "isShortFollowup", text);
+        }
         return isContinuation(text) || normalize(text).matches(
                 "(perbaiki|benahi|fix|repair|implementasikan)( (semua|semuanya|it|everything|itu))?[.! ]*");
     }
     public static boolean looksLikeConfirmationQuestion(String text) {
+        if (AissistantCoreNative.canUseNative(text)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "looksLikeConfirmationQuestion", text);
+        }
         if (text == null || text.trim().isEmpty()) return false;
         String low = normalize(text);
         boolean hasQuestion = text.contains("?") || words(low, "mau|apakah|perlu|harus|ingin|boleh|shall|should");
@@ -149,6 +183,9 @@ public final class TaskRunPolicy {
                 + "|ready\\s+to\\s+(?:proceed|continue|apply|patch)");
     }
     public static String followup(String original, String text) {
+        if (AissistantCoreNative.canUseNative(original, text)) {
+            return AissistantCoreNative.callString("runtime-policy-rs", "followup", original, text);
+        }
         if (original == null || original.trim().isEmpty()) return text == null ? "" : text;
         if (isContinuation(text)) return original;
         return original + LATEST + text;
@@ -218,6 +255,9 @@ public final class TaskRunPolicy {
     }
 
     public static boolean requiresFocusedPlan(String action) {
+        if (AissistantCoreNative.canUseNative(action)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "requiresFocusedPlan", action);
+        }
         String low = normalize(action);
         if (low.isEmpty()) return false;
         boolean detached = ShellCommandShape.hasBackgroundProcess(action);
@@ -228,13 +268,21 @@ public final class TaskRunPolicy {
     }
 
     /** A plan must constrain a decision, not merely contain optimistic task prose. */
-    public static boolean focusedPlanDetails(String summary) { return focusedPlanMissing(summary).isEmpty(); }
+    public static boolean focusedPlanDetails(String summary) {
+        if (AissistantCoreNative.canUseNative(summary)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "focusedPlanDetails", summary);
+        }
+        return focusedPlanMissing(summary).isEmpty();
+    }
 
     /**
      * Returns missing decision fields for a costly-work checkpoint. Accepts compact prose or
      * structured headings in English/Indonesian; task plans are data, not an exact sentence test.
      */
     public static String focusedPlanMissing(String summary) {
+        if (AissistantCoreNative.canUseNative(summary)) {
+            return AissistantCoreNative.callString("runtime-policy-rs", "focusedPlanMissing", summary);
+        }
         String text = normalize(summary);
         if (text.length() < 100) return "a concise decision plan (at least 100 characters)";
         java.util.ArrayList<String> missing = new java.util.ArrayList<String>();
@@ -325,6 +373,9 @@ public final class TaskRunPolicy {
 
     /** A runtime redirect produces no target side effect and must not be counted as a failed tool run. */
     public static boolean wasNotExecuted(String output) {
+        if (AissistantCoreNative.canUseNative(output)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "wasNotExecuted", output);
+        }
         String low = normalize(output);
         if (!low.startsWith("[")) return false;
         int close = low.indexOf(']');
@@ -334,6 +385,9 @@ public final class TaskRunPolicy {
     }
 
     public static boolean failed(String output) {
+        if (AissistantCoreNative.canUseNative(output)) {
+            return AissistantCoreNative.callBoolean("runtime-policy-rs", "failed", output);
+        }
         String low = normalize(output);
         if (wasNotExecuted(output)) return false;
         return low.startsWith("[tool error")
@@ -403,6 +457,9 @@ public final class TaskRunPolicy {
     public boolean progressDue(long now) { return lastProgressAt < 0 || now - lastProgressAt >= 45000; }
 
     public static String toolPhase(String name) {
+        if (AissistantCoreNative.canUseNative(name)) {
+            return AissistantCoreNative.callString("runtime-policy-rs", "toolPhase", name);
+        }
         if ("observe_app".equals(name)) return "observe";
         if ("act_app".equals(name) || "scroll_app".equals(name)) return "operate";
         if ("read_reference".equals(name)) return "reference";
@@ -414,6 +471,9 @@ public final class TaskRunPolicy {
 
     /** Broad work phases keep progress useful without coupling it to one command or product. */
     public static String shellPhase(String command) {
+        if (AissistantCoreNative.canUseNative(command)) {
+            return AissistantCoreNative.callString("runtime-policy-rs", "shellPhase", command);
+        }
         String low = normalize(command);
         if (low.matches("(?s).*\\b(?:cp|mv|sed\\s+-i|patch|apply|install|uninstall|mkdir|rm|chmod|chown|settings\\s+put|setprop)\\b.*"))
             return "change";

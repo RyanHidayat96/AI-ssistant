@@ -1,4 +1,6 @@
-param()
+param(
+  [switch]$DisableRust
+)
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
@@ -16,6 +18,10 @@ if (-not (Test-Path $Json)) {
 New-Item -ItemType Directory -Force -Path $Classes | Out-Null
 
 $sources = @(
+  (Join-Path $Root "app-src\src\rustanything\RustAnythingJson.java"),
+  (Join-Path $Root "app-src\src\rustanything\RustAnythingError.java"),
+  (Join-Path $Root "app-src\src\rustanything\AissistantCoreNative.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\RefusalController.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\security\AppLock.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentDocuments.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ReleaseRollout.java"),
@@ -151,5 +157,15 @@ $sources = @(
 
 & javac --release 11 -cp $Json -d $Classes @sources
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-& java -cp "$Classes;$Json" com.aissistant.app.AgentReliabilityTest
+
+$javaArgs = @()
+$HostDll = Join-Path $Root "rust\aissistant-core\target\release\aissistant_core.dll"
+if ($DisableRust) {
+  $javaArgs += "-Daissistant.rust.disable=true"
+} elseif (Test-Path $HostDll) {
+  $javaArgs += "-Daissistant.rust.lib=$HostDll"
+  $javaArgs += "-Daissistant.rust.require=true"
+}
+$javaArgs += @("-cp", "$Classes;$Json", "com.aissistant.app.AgentReliabilityTest")
+& java @javaArgs
 exit $LASTEXITCODE

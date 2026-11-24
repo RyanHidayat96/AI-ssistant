@@ -1,6 +1,7 @@
 package com.aissistant.app.runtime;
 
 import com.aissistant.app.data.run.ToolInvocation;
+import rustanything.AissistantCoreNative;
 import com.aissistant.app.rea.ReaToolRegistry;
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -343,6 +344,10 @@ public final class TaskStepController {
     }
 
     public static boolean mayHaveSideEffect(String toolName, String action) {
+        if (AissistantCoreNative.canUseNative(toolName, action)) {
+            return AissistantCoreNative.callBoolean(
+                    "runtime-step-rs", "mayHaveSideEffect", toolName, action);
+        }
         String name = safeToolName(toolName);
         if ("rea_dispatch".equals(name)) {
             return ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(

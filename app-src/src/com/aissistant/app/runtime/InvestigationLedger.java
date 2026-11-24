@@ -1,6 +1,7 @@
 package com.aissistant.app.runtime;
 
 import com.aissistant.app.data.run.Evidence;
+import rustanything.AissistantCoreNative;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -84,6 +85,10 @@ public final class InvestigationLedger {
      * HYPOTHESIS -> (verified) -> DERIVED -> (verified) -> DECISION
      */
     public static String transitionTier(String currentTier, boolean verifiedByEvidence) {
+        if (AissistantCoreNative.canUseNative(currentTier)) {
+            return AissistantCoreNative.callString(
+                    "runtime-investigation-rs", "transitionTier", currentTier, verifiedByEvidence);
+        }
         if (currentTier == null) return Evidence.REL_OBSERVED;
         if (Evidence.REL_HYPOTHESIS.equals(currentTier)) {
             return verifiedByEvidence ? Evidence.REL_DERIVED : Evidence.REL_HYPOTHESIS;
@@ -98,6 +103,11 @@ public final class InvestigationLedger {
      * A claim is never accepted as verified without an artifact path, hash, exit code, or explicit verification.
      */
     public static boolean isClaimVerified(String artifactPath, String hash, Integer exitCode, boolean explicitVerified) {
+        if (AissistantCoreNative.canUseNative(artifactPath, hash)) {
+            return AissistantCoreNative.callBoolean(
+                    "runtime-investigation-rs", "isClaimVerified",
+                    artifactPath, hash, exitCode, explicitVerified);
+        }
         if (explicitVerified) return true;
         if (artifactPath != null && !artifactPath.trim().isEmpty()) return true;
         if (hash != null && hash.trim().length() >= 8) return true;
@@ -110,6 +120,10 @@ public final class InvestigationLedger {
      * Failed or ambiguous output remains UNKNOWN until a fresh check reconciles it.
      */
     public static String modelRecord(String action, String output, String evidenceId) {
+        if (AissistantCoreNative.canUseNative(action, output, evidenceId)) {
+            return AissistantCoreNative.callString(
+                    "runtime-investigation-rs", "modelRecord", action, output, evidenceId);
+        }
         String rawAction = compact(action);
         String rawOutput = output == null || output.trim().isEmpty() ? "(no output)" : output.trim();
         boolean failed = TaskRunPolicy.failed(rawOutput);
@@ -129,6 +143,10 @@ public final class InvestigationLedger {
     }
 
     public static String historicalRecord(String output) {
+        if (AissistantCoreNative.canUseNative(output)) {
+            return AissistantCoreNative.callString(
+                    "runtime-investigation-rs", "historicalRecord", output);
+        }
         return excerpt(output == null ? "(no output)" : output, 2400)
                 + "\n[HISTORICAL EVIDENCE RETRIEVED: this retrieval was not saved again. "
                 + "Use its source facts; do not read evidence of this retrieval.]";

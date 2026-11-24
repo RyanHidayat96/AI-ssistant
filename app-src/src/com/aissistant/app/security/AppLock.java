@@ -1,6 +1,7 @@
 package com.aissistant.app.security;
 
 import java.security.GeneralSecurityException;
+import rustanything.AissistantCoreNative;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -84,6 +85,9 @@ public final class AppLock {
 
     /** Deterministic JNI-bridgeable PBKDF2 hex derivation helper. */
     public static String deriveHex(String password, String saltHex, String kdf, int iterations) {
+        if (AissistantCoreNative.canUseNative(password, saltHex, kdf)) {
+            return AissistantCoreNative.callString("security-rs", "deriveHex", password, saltHex, kdf, iterations);
+        }
         if (password == null || password.isEmpty()) {
             throw new IllegalArgumentException("Password is required");
         }
@@ -109,6 +113,9 @@ public final class AppLock {
     /** Deterministic JNI-bridgeable password verification helper. */
     public static boolean verifyPassword(String password, String saltText, String expectedText,
                                          String kdf, int iterations) {
+        if (AissistantCoreNative.canUseNative(password, saltText, expectedText, kdf)) {
+            return AissistantCoreNative.callBoolean("security-rs", "verifyPassword", password, saltText, expectedText, kdf, iterations);
+        }
         if (password == null) return false;
         char[] chars = password.toCharArray();
         try {
