@@ -33,4 +33,5 @@
 | `Hygiene` | Device hygiene `cleanCmd` / `scanCmd` scripts & marker/section extractors (`$TOOLS` kept untouched; `R.string` kept in Java) | `app-hygiene-rs::port` (`clean_cmd`, `clean_found_something`, `scan_cmd`, `section`, `first_line`) |
 | `AgentWindowFilter` | Filters self-owned overlay window blocks from shell dumps | `app-window-filter-rs::port` (`hide_self_overlays`) |
 | `ReleaseRollout` | Rollout flag allowlist validation & defaults | `app-rollout-rs::port` (`is_known`, `default_enabled`) |
+| `AissistantCoreNative` | Unified JNI bridge (`libaissistant_core.so` / `aissistant_core.dll`) routing all 28 crates + 6 typed fast paths | `aissistant-core` (`dispatch_json`, `nativeCall`, `n_*`) |
 | `AgentDocuments` / `AgentPrompt` | Immutable `assets/agent/` (`SOUL.md`, `CORE.md`, `AGENTS.md`) loader & prompt composer | Android AssetManager Java Shell |

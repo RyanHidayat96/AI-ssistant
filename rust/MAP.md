@@ -66,7 +66,9 @@
 ## Wave 6 — Lift & Cutover
 | Task | State | Notes |
 | :--- | :--- | :--- |
-| `rust-anything map --write` & `rust-anything app lift .` | open | Unify into `libaissistant_core.so`, remove kill switches, verify APK |
+| Unified `rust/aissistant-core` (`libaissistant_core.so` + `aissistant_core.dll`) | done | Combines all 28 gated `*-rs` crates via `rlib` (`dispatch_json` + 6 typed fast paths; `arm64-v8a` `3,767,824 B`, `armeabi-v7a` `2,631,320 B`, 16 KB page-aligned) |
+| Live JNI Bridge & Java Cutover Wiring | done | `AissistantCoreNative.java` wired across all 28 units (`RustCoreCutoverTest` `28/28` live JNI PASS, `run-reliability.ps1` `30/30` PASS in Rust-live and `-DisableRust` fallback) |
+| Android APK Build, Compression & Uncensored Audit | done | APK `6,998.4 KB` (down from `87,522.8 KB`), `total_so=2` (`bad_compressed=0`), `zipalign -c -v -p 4` `Verification succesful`, `app-src/assets/agent/` `0` changes |
 
 ## Thin Java Android Shell (`keep` layer)
 - `MainActivity.java` (UI & Activity wiring only after Wave 5 extraction)

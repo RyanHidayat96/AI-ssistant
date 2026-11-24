@@ -1,12 +1,21 @@
 # Rust Migration Handoff
 
-- **Current Phase**: Wave 5 completed (waiting for user go-ahead for Wave 6).
-- **Progress**: 28 of 35 units ported and gated (`format-rs`, `theme-rs`, `execution-rs`, `security-rs`, `rea-rs`, `rea-adapter-rs`, `rea-model-rs`, `rea-engine-rs`, `runtime-policy-rs`, `runtime-boundary-rs`, `runtime-command-rs`, `runtime-investigation-rs`, `runtime-step-rs`, `runtime-plancard-rs`, `data-evidence-rs`, `data-planstep-rs`, `data-run-repo-rs`, `data-session-log-rs`, `data-session-export-rs`, `data-session-search-rs`, `refusal-controller-rs`, `app-aiclient-rs`, `app-rootshell-rs`, `app-tool-policy-rs`, `app-provider-retry-rs`, `app-hygiene-rs`, `app-window-filter-rs`, `app-rollout-rs`), with 56 Android `.so` libraries built for `arm64-v8a` and `armeabi-v7a` in `rust/jniLibs/`.
-- **Next Wave**: Wave 6 (`rust-anything map --write .`, `rust-anything app lift .` into unified `libaissistant_core.so`, cutover verification, final APK check).
+- **Current Phase**: **COMPLETE (Waves 0–6 finished & verified)**.
+- **Unified Native Core**: [aissistant-core](aissistant-core/Cargo.toml) compiles all 28 ported & gated `*-rs` crates into one compact JNI library:
+  - Android `arm64-v8a`: [libaissistant_core.so](jniLibs/arm64-v8a/libaissistant_core.so) (`3,767,824 bytes`, 16 KB page-aligned)
+  - Android `armeabi-v7a`: [libaissistant_core.so](jniLibs/armeabi-v7a/libaissistant_core.so) (`2,631,320 bytes`, 16 KB page-aligned)
+  - Host JVM verification DLL: `rust/aissistant-core/target/release/aissistant_core.dll` (`3,909,120 bytes`)
+- **Live Java Cutover**: [AissistantCoreNative.java](../app-src/src/rustanything/AissistantCoreNative.java) is wired into all 28 ported Java units with zero-JSON typed fast paths (`looksLikeRefusal`, `hideSelfOverlays`, `providerKey`, `relativeLuminance`, `contrastRatio`, `isWcagAaCompliant`), lone-surrogate safety (`canUseNative`), emergency disable flag (`aissistant.rust.disable` / `AISSISTANT_RUST_DISABLE`), and strict requirement enforcement (`aissistant.rust.require=true`).
+- **Verification Results**:
+  - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`: `2/2` PASS (`all_28_crates_dispatch_live`, `adr002_five_layer_uncensored_contract_preserved`).
+  - [verify-native-runtime.ps1](verify-native-runtime.ps1) / [RustCoreCutoverTest.java](../tests/java/com/aissistant/app/RustCoreCutoverTest.java): `28/28` crates verified live via JNI (`43` native calls) -> PASS.
+  - [run-reliability.ps1](../tests/run-reliability.ps1) (Rust Live `-Daissistant.rust.require=true`): `30/30` PASS.
+  - [run-reliability.ps1](../tests/run-reliability.ps1) `-DisableRust` (Java Fallback): `30/30` PASS.
+  - [build.ps1](../build.ps1): `release/AI-ssistant-v1.134.0.apk` = `6,998.4 KB` (reduced from `87,522.8 KB`), `total_so=2` (`bad_compressed=0`), `zipalign -c -v -p 4` `Verification succesful`, `apksigner` verified.
+  - **Uncensored / God Mode Contract (ADR-002)**: All 5 layers verified intact; `git status --porcelain -- app-src/assets/agent/` empty (`0` changes).
 - **Key References**:
   - Plan & claims: [MAP.md](MAP.md)
   - Measured status: [PORT_MAP.md](PORT_MAP.md)
-  - Decisions & uncensored contract: [DECISIONS.md](DECISIONS.md) (see ADR-002!)
+  - Decisions & uncensored contract: [DECISIONS.md](DECISIONS.md) (ADR-001 through ADR-008)
   - Domain terms: [GLOSSARY.md](GLOSSARY.md)
-  - Windows helpers: [env-android-cp.ps1](env-android-cp.ps1) and [build-android-libs.ps1](build-android-libs.ps1)
-- **Skill to load next**: `C:\Users\exery\.agents\skills\rust-anything\whole-app.md` and `SKILL.md`.
+  - Build helpers: [env-android-cp.ps1](env-android-cp.ps1), [build-android-libs.ps1](build-android-libs.ps1), [verify-native-runtime.ps1](verify-native-runtime.ps1)
