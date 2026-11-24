@@ -235,24 +235,3 @@ fn java_string(env: &mut jni::JNIEnv, text: &str) -> jni::sys::jstring {
     // SAFETY: `units` holds `len` UTF-16 code units, read during the call only.
     unsafe { new_string(raw, units.as_ptr(), len) }
 }
-
-/// `com.aissistant.app.data.run.DurableRunRepository.validRunId(String runId)`: typed, no JSON.
-// SAFETY: the JNI symbol of `rustanything.DataRunRepoRsNative.n_validRunId`; nothing else defines it.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_rustanything_DataRunRepoRsNative_n_1validRunId<'local>(
-    mut env: jni::JNIEnv<'local>,
-    _class: jni::objects::JClass<'local>,
-    run_id: jni::objects::JString<'local>,
-    slot: jni::objects::JObjectArray<'local>,
-) -> jni::sys::jboolean {
-    let Some(run_id) = string_arg(&mut env, &run_id) else {
-        return 0;
-    };
-    match run(|| port::valid_run_id(run_id)) {
-        Ok(out) => jni::sys::jboolean::from(out),
-        Err(message) => {
-            report(&mut env, &slot, &message);
-            0
-        }
-    }
-}

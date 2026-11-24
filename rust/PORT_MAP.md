@@ -1,11 +1,17 @@
 # Port map: AI-ssistant
 
-14 of 24 units have a Rust port; no original changed since it was recorded.
+20 of 28 units have a Rust port; no original changed since it was recorded.
 
 ## Ports
 
 | Unit | Crate | In Rust | Kept in the original | Cases | Last diff | Original |
 | --- | --- | --- | --- | ---: | ---: | --- |
+| `app-src/src/com/aissistant/app/data/SessionExport.java` | `rust/data-session-export-rs` | `sanitizeFileNameTitle`, `isSensitiveExportKey`, `sha256Hex` | `create`, `createLegacy`, `fileName`, `read`, `markdown` | 692 | 692/692 | unchanged |
+| `app-src/src/com/aissistant/app/data/SessionLog.java` | `rust/data-session-log-rs` | `safe` | - | 228 | 228/228 | unchanged |
+| `app-src/src/com/aissistant/app/data/SessionSearch.java` | `rust/data-session-search-rs` | `parseScopeName`, `parseTerm`, `matchesBubbleFields` | `parse`, `find` | 752 | 752/752 | unchanged |
+| `app-src/src/com/aissistant/app/data/run/DurableRunRepository.java` | `rust/data-run-repo-rs` | `validRunId` | - | 233 | 233/233 | unchanged |
+| `app-src/src/com/aissistant/app/data/run/Evidence.java` | `rust/data-evidence-rs` | `contentAddressedId`, `boundedSnippet` | `fromJson` | 444 | 444/444 | unchanged |
+| `app-src/src/com/aissistant/app/data/run/PlanStep.java` | `rust/data-planstep-rs` | `isStepDescriptionWordBounded`, `normalizeStepDescription` | `fromJson` | 458 | 458/458 | unchanged |
 | `app-src/src/com/aissistant/app/execution/` | `rust/execution-rs` | `hasBackgroundProcess`, `normalizeKnownToolInvocation`, `bootstrap`, `resolverOverrides`, `truncateOutput`, `truncateOutputWithLimits`, `formatToolError`, `isJobActive`, `markJobTerminated`, `clearJobs` | `classify`, `deleteSelectedEphemeral`, `cleanupCandidates`, `validate`, `curated`, `validateShellPreflight`, `isPathContained`, `createScratchDirectory`, `safeResolve`, `safeReadFile`, `safeWriteFile`, `safeDelete`, `registerJob`, `getJob`, `listJobs` | 1473 | 1473/1473 | unchanged |
 | `app-src/src/com/aissistant/app/rea/` | `rust/rea-rs` | `normalizeToolName`, `totalToolCount`, `hasTool`, `clusterFor`, `effectClassFor`, `descriptionFor`, `toolsForCluster` | `allToolNames`, `schemaFor` | 1301 | 1301/1301 | unchanged |
 | `app-src/src/com/aissistant/app/rea/adapter/` | `rust/rea-adapter-rs` | `launchesTargetApp` | - | 218 | 218/218 | unchanged |
@@ -34,8 +40,6 @@ In the order `analyze` suggests.
 | `app-src/src/com/aissistant/app/ui/composer/` | 286 | 4 | 56 |
 | `app-src/src/com/aissistant/app/runtime/adapter/` | 404 | 3 | 64 |
 | `app-src/src/com/aissistant/app/ui/render/` | 501 | 11 | 25 |
-| `app-src/src/com/aissistant/app/data/` | 1459 | 19 | 0 |
 | `app-src/src/com/aissistant/app/` | 15300 | 21 | 0 |
-| `app-src/src/com/aissistant/app/data/run/` | 1614 | 22 | 1 |
 
 Regenerate with `rust-anything map --write`. Commit this file: when the original changes upstream, the next map marks every port whose recording it outdated.

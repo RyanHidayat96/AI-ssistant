@@ -19,30 +19,6 @@ public final class DataPlanstepRsNative {
     private static native String call(String name, String args);
 
     // Typed methods: primitives and strings cross JNI directly, without JSON.
-    public static native boolean n_isStepDescriptionWordBounded(String description, String[] slot);
-    public static native String n_normalizeStepDescription(String description, int maxWords, String[] slot);
-
-    public static boolean call_isStepDescriptionWordBounded(String description) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            boolean out = n_isStepDescriptionWordBounded(description, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
-
-    public static String call_normalizeStepDescription(String description, int maxWords) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_normalizeStepDescription(description, maxWords, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
 
 
     /** Calls the port of {@code name}; its answer is converted to {@code type}. */

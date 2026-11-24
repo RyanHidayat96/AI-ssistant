@@ -7,7 +7,7 @@ fn java_trim(s: &str) -> &str {
 }
 
 fn split_ascii_ws(s: &str) -> Vec<&str> {
-    s.split(|c: char| matches!(c, ' ' | '\t' | '\n' | '\x0B' | '\x0C' | '\r'))
+    s.split([' ', '\t', '\n', '\x0B', '\x0C', '\r'])
         .filter(|w| !w.is_empty())
         .collect()
 }
@@ -57,8 +57,17 @@ mod tests {
         assert!(!is_step_description_word_bounded(None).unwrap());
         assert!(!is_step_description_word_bounded(Some("only two".into())).unwrap());
         assert!(is_step_description_word_bounded(Some("inspect elf header".into())).unwrap());
-        assert_eq!(normalize_step_description(Some("".into()), 5).unwrap(), "Perform task step");
-        assert_eq!(normalize_step_description(Some("a b c d".into()), 2).unwrap(), "a b");
-        assert_eq!(normalize_step_description(Some("a b c".into()), 0).unwrap(), "");
+        assert_eq!(
+            normalize_step_description(Some("".into()), 5).unwrap(),
+            "Perform task step"
+        );
+        assert_eq!(
+            normalize_step_description(Some("a b c d".into()), 2).unwrap(),
+            "a b"
+        );
+        assert_eq!(
+            normalize_step_description(Some("a b c".into()), 0).unwrap(),
+            ""
+        );
     }
 }

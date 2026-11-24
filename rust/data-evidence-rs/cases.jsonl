@@ -1,0 +1,444 @@
+{"fn":"contentAddressedId","args":["HELLOa:b:c","Hello World./x/**/*.json"],"ok":"ev_5fcb08c176c81749"}
+{"fn":"contentAddressedId","args":["trailing.","ΣΊΣΥΦΟΣ"],"ok":"ev_e87ed43bb0a9f4ff"}
+{"fn":"contentAddressedId","args":[":ünïcödé","a\ud83d\ude00b\ud83d\ude00c"],"ok":"ev_7e4058f3e1847daf"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","./x/**/*.json"],"ok":"ev_d8929e69af358333"}
+{"fn":"contentAddressedId","args":["a","a"],"ok":"ev_9ae6a73ab9effb8f"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","ünïcödé"],"ok":"ev_7f3e6ce5e8afadf1"}
+{"fn":"contentAddressedId","args":["hello worldünïcödé","a\ud83d\ude00b\ud83d\ude00cHello World"],"ok":"ev_042c7f17f66604f7"}
+{"fn":"contentAddressedId","args":["{name} has {count} items","ΣΊΣΥΦΟΣ"],"ok":"ev_76ccee966804245d"}
+{"fn":"contentAddressedId","args":["Hello World","a"],"ok":"ev_59adb91da509caeb"}
+{"fn":"contentAddressedId","args":["İstanbul","Hello Worldemoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"ev_5e48174387b2e571"}
+{"fn":"contentAddressedId","args":["abc","c"],"ok":"ev_f80d73eb1f3b9666"}
+{"fn":"contentAddressedId","args":["é","é"],"ok":"ev_09a87aed88d3082a"}
+{"fn":"contentAddressedId","args":["key_name-1","y"],"ok":"ev_6311dae42b1447d6"}
+{"fn":"contentAddressedId","args":["tab\tseparated","src/a/b.ts"],"ok":"ev_63ab5b7962c563be"}
+{"fn":"contentAddressedId","args":["abc","﻿bom"],"ok":"ev_8393282cf5dc459e"}
+{"fn":"contentAddressedId","args":["a","a.b.c"],"ok":"ev_8bc1434c2650faee"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","a/"],"ok":"ev_9d34de9726be39ef"}
+{"fn":"contentAddressedId","args":["ns:key.path","hello"],"ok":"ev_e588008cc4c50ab1"}
+{"fn":"contentAddressedId","args":["hello worldline1\nline2","ell"],"ok":"ev_ddcdc6f21e21d1c4"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","straße"],"ok":"ev_769bd4657cf8e7ac"}
+{"fn":"contentAddressedId","args":["key_name-1é","a:b:cstraße"],"ok":"ev_d33eb95be0d0bc40"}
+{"fn":"contentAddressedId","args":["abc","İstanbul"],"ok":"ev_c87e07c1561c3e05"}
+{"fn":"contentAddressedId","args":["a:b:c","hello world"],"ok":"ev_e35a6823c94bdffe"}
+{"fn":"contentAddressedId","args":[":","a..b"],"ok":"ev_eb0711d95c7663d8"}
+{"fn":"contentAddressedId","args":["key_name-1","İstanbul"],"ok":"ev_51eedc6bd253b75b"}
+{"fn":"contentAddressedId","args":["a:b:c","HELLO"],"ok":"ev_89f5a0f8ea891da0"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","éa..b"],"ok":"ev_0e9aa04900739ef2"}
+{"fn":"contentAddressedId","args":["abc","abctab\tseparated"],"ok":"ev_aabaa52b704e9b47"}
+{"fn":"contentAddressedId","args":["abcé","a:b:c"],"ok":"ev_cb3b160115ee684c"}
+{"fn":"contentAddressedId","args":["HELLO","a\ud83d\ude00b\ud83d\ude00c"],"ok":"ev_9f0aa0cf76201f3a"}
+{"fn":"contentAddressedId","args":["key_name-1","key_name-1"],"ok":"ev_d36f8d85fb26ea1f"}
+{"fn":"contentAddressedId","args":["o","hello"],"ok":"ev_0d4de32aaa8623d7"}
+{"fn":"contentAddressedId","args":["","a"],"ok":"ev_b5c5cc1fbe8fa86a"}
+{"fn":"contentAddressedId","args":["","abc./x/**/*.json"],"ok":"ev_961648d2f9aa74e9"}
+{"fn":"contentAddressedId","args":["ailing.","trailing."],"ok":"ev_e4b8bb9c06915c68"}
+{"fn":"contentAddressedId","args":[":",":"],"ok":"ev_f1ae2a75ed1f9972"}
+{"fn":"contentAddressedId","args":["﻿bom","﻿"],"ok":"ev_0a0d8d0c8a6bf918"}
+{"fn":"contentAddressedId","args":["hello","./x/**/*.json"],"ok":"ev_4f979d993ab0a8a4"}
+{"fn":"contentAddressedId","args":["","ΣΊΣΥΦΟΣ"],"ok":"ev_3f19cc437b04b27b"}
+{"fn":"contentAddressedId","args":["ΣΊΣΥΦΟΣ","﻿bomΣΊΣΥΦΟΣ"],"ok":"ev_2e598b9b0c45d78b"}
+{"fn":"contentAddressedId","args":["a.b.c","\ud83d\ude00"],"ok":"ev_241aed16ee864ccf"}
+{"fn":"contentAddressedId","args":["\ud83d\ude00","\ud83d\ude00"],"ok":"ev_7823f6c39fddb1d6"}
+{"fn":"contentAddressedId","args":["hello","  padded  "],"ok":"ev_2271ce48e05613d1"}
+{"fn":"contentAddressedId","args":["Hello World","a\ud83d\ude00b\ud83d\ude00c"],"ok":"ev_08767178fbd2eaf4"}
+{"fn":"contentAddressedId","args":["﻿boma.b.c","﻿boma.b.c"],"ok":"ev_e4bc18d4d1a05500"}
+{"fn":"contentAddressedId","args":["ns:key.path","é"],"ok":"ev_72177bf3f676943e"}
+{"fn":"contentAddressedId","args":[":","a"],"ok":"ev_1e980ba558e05771"}
+{"fn":"contentAddressedId","args":[".leadinga..b","key_name-1"],"ok":"ev_12a88d4086f888ad"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","Hello World"],"ok":"ev_bc694e48d64b2cc9"}
+{"fn":"contentAddressedId","args":["HELLO","ELL"],"ok":"ev_1dece2ecc9741ff0"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","ΣΊΣΥΦΟΣ"],"ok":"ev_a8c672925f9b4b0e"}
+{"fn":"contentAddressedId","args":["tab\tseparated","key_name-1"],"ok":"ev_a4a6c383ff76e970"}
+{"fn":"contentAddressedId","args":["tab\tseparated","tab\tsepar"],"ok":"ev_f0224b5b9a060eae"}
+{"fn":"contentAddressedId","args":["hellotab\tseparated","HELLO"],"ok":"ev_cecba9363cd4411a"}
+{"fn":"contentAddressedId","args":["trailing.","a..b"],"ok":"ev_5f90acad71399081"}
+{"fn":"contentAddressedId","args":["日本語のテキスト","\ud83d\ude00"],"ok":"ev_9535bc5606d0b0df"}
+{"fn":"contentAddressedId","args":["emoji \ud83d\udc4d\ud83c\udffd mix","abc"],"ok":"ev_06757ec5319cc5b0"}
+{"fn":"contentAddressedId","args":["a..b",".b"],"ok":"ev_16cefb8843278b23"}
+{"fn":"contentAddressedId","args":["ab","ΣΊΣΥΦΟΣ"],"ok":"ev_f26f7ba7e1ce3ede"}
+{"fn":"contentAddressedId","args":["﻿bom",""],"ok":"ev_ccea20a097309e63"}
+{"fn":"contentAddressedId","args":["straße{name} has {count} items","﻿bomkey_name-1"],"ok":"ev_fbaafbeacf0280b3"}
+{"fn":"contentAddressedId","args":["src/a/b.tsΣΊΣΥΦΟΣ","abc./x/**/*.json"],"ok":"ev_2cde69b970be6dbb"}
+{"fn":"contentAddressedId","args":["a..ba","trailing.ns:key.path"],"ok":"ev_7edd0bb1b8365f35"}
+{"fn":"contentAddressedId","args":["ns:key.path","a\ud83d\ude00b\ud83d\ude00cns:key.path"],"ok":"ev_093f13132b89e43e"}
+{"fn":"contentAddressedId","args":["İstanbul","ΣΊΣΥΦΟΣhello"],"ok":"ev_9dcec3238ecdf883"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00c","b\ud83d\ude00"],"ok":"ev_b84e903c30ddc4f1"}
+{"fn":"contentAddressedId","args":["b\ud83d\ude00c","a\ud83d\ude00b\ud83d\ude00c"],"ok":"ev_c166540fbe64e113"}
+{"fn":"contentAddressedId","args":["trailing.","ünïcödé"],"ok":"ev_4d38e51e24e241b0"}
+{"fn":"contentAddressedId","args":["HELLOİstanbul","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"ev_ad655a46c2c37f2a"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00c",".leading"],"ok":"ev_dd2fe8a54baf107b"}
+{"fn":"contentAddressedId","args":["key_name-1",""],"ok":"ev_dedc59ebc87fb143"}
+{"fn":"contentAddressedId","args":["line1\nline2","\ud83d\ude00"],"ok":"ev_688458767fcfa4ec"}
+{"fn":"contentAddressedId","args":["a:b:c","abline1\nline2"],"ok":"ev_ce276d83b5d26732"}
+{"fn":"contentAddressedId","args":["İstanbulHELLO","trailing."],"ok":"ev_35473b49ef330c2f"}
+{"fn":"contentAddressedId","args":["hello world",""],"ok":"ev_b428736be48e0b84"}
+{"fn":"contentAddressedId","args":["tab\tseparated","trailing.ΣΊΣΥΦΟΣ"],"ok":"ev_fc93b35f0ff3b013"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00c","hello world"],"ok":"ev_79e5f00a71b9259c"}
+{"fn":"contentAddressedId","args":["İstanbul",".leadingstraße"],"ok":"ev_44ae6144587834e8"}
+{"fn":"contentAddressedId","args":["HELLO",":trailing."],"ok":"ev_1cac916a590d5871"}
+{"fn":"contentAddressedId","args":[":","hello"],"ok":"ev_d44b8bc486241f89"}
+{"fn":"contentAddressedId","args":["a:b:c","a\ud83d\ude00"],"ok":"ev_03bd13b206a9002d"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00c","straße"],"ok":"ev_af6cbd317b5d5baf"}
+{"fn":"contentAddressedId","args":["straße","ünïcödé"],"ok":"ev_777b5df4c8b08a30"}
+{"fn":"contentAddressedId","args":["straße","aß"],"ok":"ev_5d25ade7a421bc30"}
+{"fn":"contentAddressedId","args":["key_name-1","ΣΊΣΥΦΟΣ"],"ok":"ev_77c7c86d6f8715bd"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","ab"],"ok":"ev_0ca9b8de49e00e89"}
+{"fn":"contentAddressedId","args":["a.b.c","hello worldİstanbul"],"ok":"ev_dcf872b71a9b0b09"}
+{"fn":"contentAddressedId","args":["trailing.",".leading"],"ok":"ev_9675f5009c8984ac"}
+{"fn":"contentAddressedId","args":["trailing.","abc"],"ok":"ev_29b759b9a630888f"}
+{"fn":"contentAddressedId","args":["ns:key.path","İstanbul"],"ok":"ev_d62ea657042d0fc1"}
+{"fn":"contentAddressedId","args":["ello ","Hello World"],"ok":"ev_5bbd181a5a2442ce"}
+{"fn":"contentAddressedId","args":["hello world./x/**/*.json","key_name-1"],"ok":"ev_7a11120f41b541b5"}
+{"fn":"contentAddressedId","args":["hello",""],"ok":"ev_47cd78ab5f984852"}
+{"fn":"contentAddressedId","args":["hello","ans:key.path"],"ok":"ev_7ad230d33e156544"}
+{"fn":"contentAddressedId","args":["B:","a:b:c"],"ok":"ev_420cdfea7c7444b7"}
+{"fn":"contentAddressedId","args":[".leading","key_name-1"],"ok":"ev_9270702e818a0aba"}
+{"fn":"contentAddressedId","args":["ünïcödé","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"ev_ab80ed95a4fcdb13"}
+{"fn":"contentAddressedId","args":["﻿bom","a\ud83d\ude00b\ud83d\ude00c"],"ok":"ev_8f9e1ebda90eb463"}
+{"fn":"contentAddressedId","args":["","HELLO"],"ok":"ev_da7dbdf40d669aa9"}
+{"fn":"contentAddressedId","args":["rl","Hello World"],"ok":"ev_3200a33868acf2c5"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00c","ΣΊΣΥΦΟΣ"],"ok":"ev_78ed1bcc96d4617d"}
+{"fn":"contentAddressedId","args":["key_name-1ab","hello world"],"ok":"ev_4d3691206c8f0966"}
+{"fn":"contentAddressedId","args":[":","İstanbul"],"ok":"ev_9348727c84d8b6e5"}
+{"fn":"contentAddressedId","args":["a:b:c","Hello World"],"ok":"ev_539d108b75a38ba4"}
+{"fn":"contentAddressedId","args":["trailing.","tab\tseparatedkey_name-1"],"ok":"ev_43b48b7fc226acdd"}
+{"fn":"contentAddressedId","args":["MS","{name} has {count} items"],"ok":"ev_a2df784412209175"}
+{"fn":"contentAddressedId","args":["hello world","tab\tseparated"],"ok":"ev_ad28b3d06fe17619"}
+{"fn":"contentAddressedId","args":["ab","hello worlda..b"],"ok":"ev_0da46cd2286e0e43"}
+{"fn":"contentAddressedId","args":["ΣΊΣΥΦΟΣ","emoji \ud83d\udc4d\ud83c\udffd mix.leading"],"ok":"ev_00bbbe4d56b950bb"}
+{"fn":"contentAddressedId","args":["abc","ΣΊΣΥΦΟΣstraße"],"ok":"ev_c0cf6ac23454c359"}
+{"fn":"contentAddressedId","args":["ns:key.path","key.pa"],"ok":"ev_03a60760cbe29204"}
+{"fn":"contentAddressedId","args":["a:b:ca","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"ev_2957d94390047d92"}
+{"fn":"contentAddressedId","args":["İstanbulemoji \ud83d\udc4d\ud83c\udffd mix","a..b"],"ok":"ev_33f606e3f67dc1d0"}
+{"fn":"contentAddressedId","args":["é./x/**/*.json","n"],"ok":"ev_dd6ab36ca7f668cd"}
+{"fn":"contentAddressedId","args":["trailing.","ns:key.path"],"ok":"ev_dcf0473b689e7872"}
+{"fn":"contentAddressedId","args":["hello","ns:key.pathHELLO"],"ok":"ev_814c8c9d56d7beb1"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","a:b:c"],"ok":"ev_f493765f9c2461b3"}
+{"fn":"contentAddressedId","args":["","tab\tseparated"],"ok":"ev_f4d03d634e6f251b"}
+{"fn":"contentAddressedId","args":["tab\tseparated","a..b"],"ok":"ev_86e074c9a17a34e4"}
+{"fn":"contentAddressedId","args":["﻿bomtab\tseparated","hello"],"ok":"ev_c96fad9bb6aab9bc"}
+{"fn":"contentAddressedId","args":["{name} has {count} items","a:b:c"],"ok":"ev_df7e8fdf58210007"}
+{"fn":"contentAddressedId","args":["İstanbulHello World",".leading"],"ok":"ev_350b91f99ab6c694"}
+{"fn":"contentAddressedId","args":["straße","ra"],"ok":"ev_30080d287c6f2b63"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","{name} has {count} itemsa"],"ok":"ev_bceb677302fc2fd4"}
+{"fn":"contentAddressedId","args":["src/a/b.tsab","日本語のテキスト"],"ok":"ev_4b510b1fb07412e0"}
+{"fn":"contentAddressedId","args":["straße","日本語のテキスト"],"ok":"ev_882826ec476929a2"}
+{"fn":"contentAddressedId","args":["src/a/b.tstab\tseparated","hello"],"ok":"ev_122fbae1d04f735e"}
+{"fn":"contentAddressedId","args":["trailing.","trailing."],"ok":"ev_92664bff078742a2"}
+{"fn":"contentAddressedId","args":[" mix","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"ev_846aefe05a87f9e2"}
+{"fn":"contentAddressedId","args":["a:b:c","trailing.emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"ev_1761b9bc98c68231"}
+{"fn":"contentAddressedId","args":["a","Hello Worldkey_name-1"],"ok":"ev_1c47ff78aa114d89"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00cHello World","a"],"ok":"ev_c6214864ce364443"}
+{"fn":"contentAddressedId","args":["ünïcödé","key_name-1"],"ok":"ev_c1905d69b306e12c"}
+{"fn":"contentAddressedId","args":["a.b.c","hello world"],"ok":"ev_a9f3a7cfa6b62c40"}
+{"fn":"contentAddressedId","args":[".leading",".leading"],"ok":"ev_ab528b5e217722a6"}
+{"fn":"contentAddressedId","args":["raili","trailing."],"ok":"ev_215f3fb95b271fbf"}
+{"fn":"contentAddressedId","args":["İstanbul","ünïcödé"],"ok":"ev_22dbdab0f486f6aa"}
+{"fn":"contentAddressedId","args":["atab\tseparated","a..b"],"ok":"ev_d5802e962efbe873"}
+{"fn":"contentAddressedId","args":["a..b","ΣΊΣΥΦΟΣ"],"ok":"ev_4022d69e05fd742c"}
+{"fn":"contentAddressedId","args":["hello","a..btab\tseparated"],"ok":"ev_304656eb7522aec4"}
+{"fn":"contentAddressedId","args":["﻿bom日本語のテキスト","ns:key.path"],"ok":"ev_e1302dbc239e6758"}
+{"fn":"contentAddressedId","args":["日本語のテキスト","tab\tseparated"],"ok":"ev_7bdc8d902652cb60"}
+{"fn":"contentAddressedId","args":["straße{name} has {count} items","é"],"ok":"ev_5843c5d1a3dc4984"}
+{"fn":"contentAddressedId","args":["\ud83d\ude00","a"],"ok":"ev_dbef35c231fbd65e"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","/a/b.ts"],"ok":"ev_3a0a84e472150e75"}
+{"fn":"contentAddressedId","args":[":é","HELLO"],"ok":"ev_6cbc454cba5249f0"}
+{"fn":"contentAddressedId","args":["key_name-1","{name} has {count} items"],"ok":"ev_0b8454cf9d74fb1b"}
+{"fn":"contentAddressedId","args":["{count} items","{name} has {count} items"],"ok":"ev_2cbf810ff15a8d05"}
+{"fn":"contentAddressedId","args":["abünïcödé","ns:key.path"],"ok":"ev_1499504d04b4867b"}
+{"fn":"contentAddressedId","args":["ΣΊΣΥΦΟΣ","Σ"],"ok":"ev_3a44b2f0c6062c9b"}
+{"fn":"contentAddressedId","args":["CÖDÉ","aünïcödé"],"ok":"ev_ca538cafed841770"}
+{"fn":"contentAddressedId","args":["é",""],"ok":"ev_0a5572f0269c8273"}
+{"fn":"contentAddressedId","args":["","hello"],"ok":"ev_03ca53634ad87b1b"}
+{"fn":"contentAddressedId","args":["a:b:c","hello"],"ok":"ev_dc2375a051387d67"}
+{"fn":"contentAddressedId","args":["日本語のテキスト","HELLO{name} has {count} items"],"ok":"ev_bb51d731c21be816"}
+{"fn":"contentAddressedId","args":["日本語のテキスト","a..bé"],"ok":"ev_b45078072966927d"}
+{"fn":"contentAddressedId","args":["İstanbul",""],"ok":"ev_47698e145b39c209"}
+{"fn":"contentAddressedId","args":[":","tab\tseparated"],"ok":"ev_0fe0bbad13feca15"}
+{"fn":"contentAddressedId","args":["ns:key.path","﻿bomstraße"],"ok":"ev_1434227f9bd863ed"}
+{"fn":"contentAddressedId","args":["HELLOstraße",":"],"ok":"ev_9f785ad2d6be7934"}
+{"fn":"contentAddressedId","args":["日本語のテキスト","ünïcödé"],"ok":"ev_07351ad1caed133e"}
+{"fn":"contentAddressedId","args":["é","  padded  "],"ok":"ev_1a18605521cc0e82"}
+{"fn":"contentAddressedId","args":["a:b:c  padded  ","src/a/b.ts"],"ok":"ev_8523ccdb7dfd4f86"}
+{"fn":"contentAddressedId","args":["a","ns:key.path"],"ok":"ev_184635f3cde12f92"}
+{"fn":"contentAddressedId","args":["{name} has {count} items","hello"],"ok":"ev_8e2ee8d1ed39aea9"}
+{"fn":"contentAddressedId","args":["./x/**/*.json","a"],"ok":"ev_b2a52e78595c8682"}
+{"fn":"contentAddressedId","args":["Hello World","{name} has {count} items"],"ok":"ev_214d40b3a52c44be"}
+{"fn":"contentAddressedId","args":["\ud83d\ude00","src/a/b.ts"],"ok":"ev_e516160a3885e3df"}
+{"fn":"contentAddressedId","args":["a.b.c","é"],"ok":"ev_b94c77e0a9aa3d31"}
+{"fn":"contentAddressedId","args":["Hello World",""],"ok":"ev_1a073e47acd64fbd"}
+{"fn":"contentAddressedId","args":["ns:key.path","src/a/b.ts"],"ok":"ev_24fc8720ddd4e3b3"}
+{"fn":"contentAddressedId","args":["emoji \ud83d\udc4d\ud83c\udffd mix",".leading"],"ok":"ev_ee41b47bc592c239"}
+{"fn":"contentAddressedId","args":["straße","HELLO{name} has {count} items"],"ok":"ev_1ce0ec652322853c"}
+{"fn":"contentAddressedId","args":[".c","日本語のテキストa.b.c"],"ok":"ev_4794a77d239bbd67"}
+{"fn":"contentAddressedId","args":["line1\nline2",".leading"],"ok":"ev_93fa09fc6ef6e522"}
+{"fn":"contentAddressedId","args":["a","  padded  "],"ok":"ev_9e2c68c345818898"}
+{"fn":"contentAddressedId","args":["ns:key.path","日本語のテキスト"],"ok":"ev_57de202f94e26b78"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","trailing.abc"],"ok":"ev_d882b58340e3d325"}
+{"fn":"contentAddressedId","args":["a","line1\nline2"],"ok":"ev_94b5b9baf9a74a00"}
+{"fn":"contentAddressedId","args":["ΣΊΣΥΦΟΣ","line1\nline2"],"ok":"ev_5a59c1df06f1a620"}
+{"fn":"contentAddressedId","args":["\ud83d\ude00","hello"],"ok":"ev_5037fb9807a3afe4"}
+{"fn":"contentAddressedId","args":["ΣΊΣΥΦΟΣ","a..bline1\nline2"],"ok":"ev_ef914bdbe51ac277"}
+{"fn":"contentAddressedId","args":["é","src/a/b.ts"],"ok":"ev_54d659f66939194e"}
+{"fn":"contentAddressedId","args":["e} has {count} it","{name} has {count} items"],"ok":"ev_0c18e90caa29208d"}
+{"fn":"contentAddressedId","args":["abemoji \ud83d\udc4d\ud83c\udffd mix","HELLO"],"ok":"ev_0abd372073df5550"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","ünïcödé"],"ok":"ev_395f15be98e07186"}
+{"fn":"contentAddressedId","args":["emoji \ud83d\udc4d\ud83c\udffd mix","\ud83d\ude00hello"],"ok":"ev_4fb2e2b6ac4e2032"}
+{"fn":"contentAddressedId","args":["é","{name} has {count} items"],"ok":"ev_36e730c9e65a1077"}
+{"fn":"contentAddressedId","args":["{name} has {count} itemsab","\ud83d\ude00"],"ok":"ev_e2b054f2086d2a79"}
+{"fn":"contentAddressedId","args":["emoji \ud83d\udc4d\ud83c\udffd mix","ab:"],"ok":"ev_b215eb1059a8eca8"}
+{"fn":"contentAddressedId","args":["﻿bom","a.b.c"],"ok":"ev_0212a89079b5c281"}
+{"fn":"contentAddressedId","args":["a:b:c","ünïcödé"],"ok":"ev_2903418332028e3a"}
+{"fn":"contentAddressedId","args":[":","a\ud83d\ude00b\ud83d\ude00c\ud83d\ude00"],"ok":"ev_fc39d36dc558d4a7"}
+{"fn":"contentAddressedId","args":["ns:key.pathΣΊΣΥΦΟΣ","İstanbul"],"ok":"ev_c42f4f3d5b0e4991"}
+{"fn":"contentAddressedId","args":["src/a/b.ts","b."],"ok":"ev_6f6040ae1410015a"}
+{"fn":"contentAddressedId","args":["emoji \ud83d\udc4d\ud83c\udffd mix","ΣΊΣΥΦΟΣa.b.c"],"ok":"ev_7b4d9d8e6c7e82de"}
+{"fn":"contentAddressedId","args":["{name} has {count} items","hello\ud83d\ude00"],"ok":"ev_75204ef63b3f5bd5"}
+{"fn":"contentAddressedId","args":["a:b:c","tab\tseparated"],"ok":"ev_7bda42f664164b13"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b\ud83d\ude00c","a..btrailing."],"ok":"ev_a48255cfa59a425d"}
+{"fn":"contentAddressedId","args":["a..b","."],"ok":"ev_82b4183b78c24ef2"}
+{"fn":"contentAddressedId","args":["héllo wörld","Hello World./x/**/*.json"],"ok":"ev_a986e0ea3dcaa147"}
+{"fn":"contentAddressedId","args":["\ud83d\udc4d\ud83c\udffd thumbs","Hello World./x/**/*.json"],"ok":"ev_166e5e803e5c37aa"}
+{"fn":"contentAddressedId","args":["日本語","Hello World./x/**/*.json"],"ok":"ev_705b7a048746f404"}
+{"fn":"contentAddressedId","args":["","Hello World./x/**/*.json"],"ok":"ev_6cb8049d73238962"}
+{"fn":"contentAddressedId","args":["é","Hello World./x/**/*.json"],"ok":"ev_ffc8cbd66882e074"}
+{"fn":"contentAddressedId","args":["İstanbul","Hello World./x/**/*.json"],"ok":"ev_e5caa7247a14584d"}
+{"fn":"contentAddressedId","args":["straße","Hello World./x/**/*.json"],"ok":"ev_566ea3633d056ac9"}
+{"fn":"contentAddressedId","args":["ılık ırmak","Hello World./x/**/*.json"],"ok":"ev_0bc516f3bcd7c50e"}
+{"fn":"contentAddressedId","args":["\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","Hello World./x/**/*.json"],"ok":"ev_af143ad8a81a8161"}
+{"fn":"contentAddressedId","args":["a b","Hello World./x/**/*.json"],"ok":"ev_3e1aba3ddf1036ef"}
+{"fn":"contentAddressedId","args":["ΣΊΣΥΦΟΣ","Hello World./x/**/*.json"],"ok":"ev_8e6712fb9ccd0208"}
+{"fn":"contentAddressedId","args":["a\ud83d\ude00b","Hello World./x/**/*.json"],"ok":"ev_291e8ee9bc8894be"}
+{"fn":"contentAddressedId","args":["﻿bom","Hello World./x/**/*.json"],"ok":"ev_ad790f8a3051071c"}
+{"fn":"contentAddressedId","args":["a²b x½ y①","Hello World./x/**/*.json"],"ok":"ev_33aa3ba85acc45cc"}
+{"fn":"contentAddressedId","args":["aⅠb Ⅻ","Hello World./x/**/*.json"],"ok":"ev_d9b0c92646afc4ee"}
+{"fn":"contentAddressedId","args":["a\ud801\udc00b \ud835\udc00bc","Hello World./x/**/*.json"],"ok":"ev_4452fc03e4ca9c4c"}
+{"fn":"contentAddressedId","args":["कि ٣٤","Hello World./x/**/*.json"],"ok":"ev_457c43e52338911a"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","héllo wörld"],"ok":"ev_c9ed21ecc4988940"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","\ud83d\udc4d\ud83c\udffd thumbs"],"ok":"ev_28a088a47366f58e"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","日本語"],"ok":"ev_4385a8cd91000152"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c",""],"ok":"ev_8ce4accfddc3236e"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","é"],"ok":"ev_5f82ab0c8f2c369f"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","İstanbul"],"ok":"ev_08758909cb675542"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","straße"],"ok":"ev_5a55243bd5580616"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","ılık ırmak"],"ok":"ev_98870d78392e804f"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family"],"ok":"ev_e937ad8aa7cfbc10"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","a b"],"ok":"ev_1ee0f335ff3b56cb"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","ΣΊΣΥΦΟΣ"],"ok":"ev_82f78842ee9c0995"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","a\ud83d\ude00b"],"ok":"ev_0896fb717e31bd5a"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","﻿bom"],"ok":"ev_39921b62376cfef8"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","a²b x½ y①"],"ok":"ev_50d994f51bf3ca2d"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","aⅠb Ⅻ"],"ok":"ev_72ac559629edb52a"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","a\ud801\udc00b \ud835\udc00bc"],"ok":"ev_1d9d8df8cec426b5"}
+{"fn":"contentAddressedId","args":["HELLOa:b:c","कि ٣٤"],"ok":"ev_ff1977142ed7b83e"}
+{"fn":"boundedSnippet","args":["HELLO",-1],"error":"Range [0, -1) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a..b",-1],"error":"Range [0, -1) out of bounds for length 4","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["é",2],"ok":"é"}
+{"fn":"boundedSnippet","args":["İstanbulünïcödé",2],"ok":"İs... [truncated]"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",2],"ok":"./... [truncated]"}
+{"fn":"boundedSnippet","args":["İstanbulHELLO",2],"ok":"İs... [truncated]"}
+{"fn":"boundedSnippet","args":["",2147483647],"ok":""}
+{"fn":"boundedSnippet","args":["trailing.",255],"ok":"trailing."}
+{"fn":"boundedSnippet","args":["abc",2],"ok":"ab... [truncated]"}
+{"fn":"boundedSnippet","args":["Hello Worldİstanbul",42],"ok":"Hello Worldİstanbul"}
+{"fn":"boundedSnippet","args":["hello world",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 11","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["日本語のテキスト",-1],"error":"Range [0, -1) out of bounds for length 8","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",2],"ok":"\ud83d\ude00"}
+{"fn":"boundedSnippet","args":["ab",42],"ok":"ab"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",42],"ok":"\ud83d\ude00"}
+{"fn":"boundedSnippet","args":["ab",2147483647],"ok":"ab"}
+{"fn":"boundedSnippet","args":["Hello World",42],"ok":"Hello World"}
+{"fn":"boundedSnippet","args":["a:b:c",2147483647],"ok":"a:b:c"}
+{"fn":"boundedSnippet","args":["line1\nline2:",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 12","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["é",1],"ok":"e... [truncated]"}
+{"fn":"boundedSnippet","args":["a",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 1","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":[":  padded  ",42],"ok":":  padded  "}
+{"fn":"boundedSnippet","args":["HELLO",255],"ok":"HELLO"}
+{"fn":"boundedSnippet","args":["hello worldHELLO",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["  padded  ",2],"ok":"  ... [truncated]"}
+{"fn":"boundedSnippet","args":["a.b.c",42],"ok":"a.b.c"}
+{"fn":"boundedSnippet","args":["trailing.trailing.",100],"ok":"trailing.trailing."}
+{"fn":"boundedSnippet","args":["straße",255],"ok":"straße"}
+{"fn":"boundedSnippet","args":["line1\nline2",-1],"error":"Range [0, -1) out of bounds for length 11","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["日本語のテキスト",42],"ok":"日本語のテキスト"}
+{"fn":"boundedSnippet","args":["日本語のテキスト:",7],"ok":"日本語のテキス... [truncated]"}
+{"fn":"boundedSnippet","args":["HELLOkey_name-1",2],"ok":"HE... [truncated]"}
+{"fn":"boundedSnippet","args":["日本語のテキスト",1],"ok":"日... [truncated]"}
+{"fn":"boundedSnippet","args":["ns:key.path日本語のテキスト",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 19","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["HELLO",42],"ok":"HELLO"}
+{"fn":"boundedSnippet","args":["a",7],"ok":"a"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",-1],"error":"Range [0, -1) out of bounds for length 7","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["é",2147483647],"ok":"é"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00a.b.c",100],"ok":"\ud83d\ude00a.b.c"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",100],"ok":"ΣΊΣΥΦΟΣ"}
+{"fn":"boundedSnippet","args":["  padded  key_name-1",2],"ok":"  ... [truncated]"}
+{"fn":"boundedSnippet","args":["ns:key.path",7],"ok":"ns:key.... [truncated]"}
+{"fn":"boundedSnippet","args":["{name} has {count} items",2],"ok":"{n... [truncated]"}
+{"fn":"boundedSnippet","args":["ünïcödé",2147483647],"ok":"ünïcödé"}
+{"fn":"boundedSnippet","args":["  padded  ",42],"ok":"  padded  "}
+{"fn":"boundedSnippet","args":["src/a/b.ts",1],"ok":"s... [truncated]"}
+{"fn":"boundedSnippet","args":["hello",2147483647],"ok":"hello"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",-1],"error":"Range [0, -1) out of bounds for length 2","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["straße",1],"ok":"s... [truncated]"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",255],"ok":"ΣΊΣΥΦΟΣ"}
+{"fn":"boundedSnippet","args":["./x/**/*.json﻿bom",-1],"error":"Range [0, -1) out of bounds for length 17","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["Hello World",2147483647],"ok":"Hello World"}
+{"fn":"boundedSnippet","args":["line1\nline2",2],"ok":"li... [truncated]"}
+{"fn":"boundedSnippet","args":["  padded  ",2147483647],"ok":"  padded  "}
+{"fn":"boundedSnippet","args":["ns:key.pathhello world",-1],"error":"Range [0, -1) out of bounds for length 22","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["hello world",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",100],"ok":"\ud83d\ude00"}
+{"fn":"boundedSnippet","args":["Hello World",7],"ok":"Hello W... [truncated]"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣtab\tseparated",2],"ok":"ΣΊ... [truncated]"}
+{"fn":"boundedSnippet","args":["hello",1],"ok":"h... [truncated]"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",255],"ok":"./x/**/*.json"}
+{"fn":"boundedSnippet","args":["ns:key.path",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["İstanbul",7],"ok":"İstanbu... [truncated]"}
+{"fn":"boundedSnippet","args":["İstanbul",1],"ok":"İ... [truncated]"}
+{"fn":"boundedSnippet","args":["a\ud83d\ude00b\ud83d\ude00c",42],"ok":"a\ud83d\ude00b\ud83d\ude00c"}
+{"fn":"boundedSnippet","args":[".leadinga\ud83d\ude00b\ud83d\ude00c",2],"ok":".l... [truncated]"}
+{"fn":"boundedSnippet","args":["日本語のテキスト",2],"ok":"日本... [truncated]"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",42],"ok":"ΣΊΣΥΦΟΣ"}
+{"fn":"boundedSnippet","args":["a.b.c",-100],"error":"Range [0, -100) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["helloa:b:c",-100],"error":"Range [0, -100) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["ab",2],"ok":"ab"}
+{"fn":"boundedSnippet","args":["{name} has {count} items",100],"ok":"{name} has {count} items"}
+{"fn":"boundedSnippet","args":[":",100],"ok":":"}
+{"fn":"boundedSnippet","args":["hello world",42],"ok":"hello world"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",7],"ok":"ΣΊΣΥΦΟΣ"}
+{"fn":"boundedSnippet","args":["  padded  ",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["straße",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 6","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["Hello World",-1],"error":"Range [0, -1) out of bounds for length 11","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",1],"ok":".... [truncated]"}
+{"fn":"boundedSnippet","args":["  padded  ",-100],"error":"Range [0, -100) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["é",-100],"error":"Range [0, -100) out of bounds for length 2","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",-100],"error":"Range [0, -100) out of bounds for length 2","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["  padded  ",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["ünïcödé",100],"ok":"ünïcödé"}
+{"fn":"boundedSnippet","args":["ns:key.pathabc",42],"ok":"ns:key.pathabc"}
+{"fn":"boundedSnippet","args":["trailing.",42],"ok":"trailing."}
+{"fn":"boundedSnippet","args":["a",2],"ok":"a"}
+{"fn":"boundedSnippet","args":["straße",7],"ok":"straße"}
+{"fn":"boundedSnippet","args":["abcns:key.path",42],"ok":"abcns:key.path"}
+{"fn":"boundedSnippet","args":["hello",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",7],"ok":"\ud83d\ude00"}
+{"fn":"boundedSnippet","args":["abc",42],"ok":"abc"}
+{"fn":"boundedSnippet","args":["hello",100],"ok":"hello"}
+{"fn":"boundedSnippet","args":["HELLO",-100],"error":"Range [0, -100) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["tab\tseparated",2],"ok":"ta... [truncated]"}
+{"fn":"boundedSnippet","args":["  padded  ",7],"ok":"  padde... [truncated]"}
+{"fn":"boundedSnippet","args":["﻿bom",2147483647],"ok":"﻿bom"}
+{"fn":"boundedSnippet","args":["straße",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["a..btab\tseparated",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ\ud83d\ude00",-100],"error":"Range [0, -100) out of bounds for length 9","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":[".leadingtab\tseparated",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 21","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":[":",2],"ok":":"}
+{"fn":"boundedSnippet","args":["tab\tseparated",2147483647],"ok":"tab\tseparated"}
+{"fn":"boundedSnippet","args":["{name} has {count} itemsa.b.c",100],"ok":"{name} has {count} itemsa.b.c"}
+{"fn":"boundedSnippet","args":["a:b:c",1],"ok":"a... [truncated]"}
+{"fn":"boundedSnippet","args":["ünïcödé",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["src/a/b.ts",42],"ok":"src/a/b.ts"}
+{"fn":"boundedSnippet","args":[".leadingabc",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 11","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["hello.leading",-100],"error":"Range [0, -100) out of bounds for length 13","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["İstanbulstraße",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["emoji \ud83d\udc4d\ud83c\udffd mix",2147483647],"ok":"emoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"boundedSnippet","args":["ns:key.path",255],"ok":"ns:key.path"}
+{"fn":"boundedSnippet","args":[":",42],"ok":":"}
+{"fn":"boundedSnippet","args":[".leading.leading",7],"ok":".leadin... [truncated]"}
+{"fn":"boundedSnippet","args":["Hello World",1],"ok":"H... [truncated]"}
+{"fn":"boundedSnippet","args":["é",7],"ok":"é"}
+{"fn":"boundedSnippet","args":["ns:key.path",42],"ok":"ns:key.path"}
+{"fn":"boundedSnippet","args":["{name} has {count} items",42],"ok":"{name} has {count} items"}
+{"fn":"boundedSnippet","args":["a",42],"ok":"a"}
+{"fn":"boundedSnippet","args":["ünïcödé",42],"ok":"ünïcödé"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",2147483647],"ok":"./x/**/*.json"}
+{"fn":"boundedSnippet","args":["src/a/b.ts",2147483647],"ok":"src/a/b.ts"}
+{"fn":"boundedSnippet","args":["İstanbul",2147483647],"ok":"İstanbul"}
+{"fn":"boundedSnippet","args":["a..b",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["emoji \ud83d\udc4d\ud83c\udffd mixline1\nline2",2],"ok":"em... [truncated]"}
+{"fn":"boundedSnippet","args":["a..b",1],"ok":"a... [truncated]"}
+{"fn":"boundedSnippet","args":["hellohello world",42],"ok":"hellohello world"}
+{"fn":"boundedSnippet","args":["HELLO",2147483647],"ok":"HELLO"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 13","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["{name} has {count} items",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":[".leading",2],"ok":".l... [truncated]"}
+{"fn":"boundedSnippet","args":["tab\tseparated:",100],"ok":"tab\tseparated:"}
+{"fn":"boundedSnippet","args":["ns:key.path",1],"ok":"n... [truncated]"}
+{"fn":"boundedSnippet","args":["abc",7],"ok":"abc"}
+{"fn":"boundedSnippet","args":["tab\tseparated",1],"ok":"t... [truncated]"}
+{"fn":"boundedSnippet","args":["HELLO",100],"ok":"HELLO"}
+{"fn":"boundedSnippet","args":["trailing.",-100],"error":"Range [0, -100) out of bounds for length 9","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["src/a/b.ts",-100],"error":"Range [0, -100) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 7","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["key_name-1",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["tab\tseparated",255],"ok":"tab\tseparated"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00",255],"ok":"\ud83d\ude00"}
+{"fn":"boundedSnippet","args":["é:",7],"ok":"é:"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00./x/**/*.json",-1],"error":"Range [0, -1) out of bounds for length 15","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["",-100],"error":"Range [0, -100) out of bounds for length 0","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a:b:c",42],"ok":"a:b:c"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣa:b:c",-1],"error":"Range [0, -1) out of bounds for length 12","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a.b.c﻿bom",2147483647],"ok":"a.b.c﻿bom"}
+{"fn":"boundedSnippet","args":["a..bline1\nline2",42],"ok":"a..bline1\nline2"}
+{"fn":"boundedSnippet","args":["hello",-100],"error":"Range [0, -100) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["日本語のテキスト",100],"ok":"日本語のテキスト"}
+{"fn":"boundedSnippet","args":["ns:key.path",2],"ok":"ns... [truncated]"}
+{"fn":"boundedSnippet","args":["hello",-1],"error":"Range [0, -1) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":[".leading",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["İstanbul",255],"ok":"İstanbul"}
+{"fn":"boundedSnippet","args":["trailing.",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 9","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["﻿bom:",100],"ok":"﻿bom:"}
+{"fn":"boundedSnippet","args":["ΣΊΣΥΦΟΣ",2],"ok":"ΣΊ... [truncated]"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",7],"ok":"./x/**/... [truncated]"}
+{"fn":"boundedSnippet","args":["emoji \ud83d\udc4d\ud83c\udffd mixab",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["src/a/b.ts",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["\ud83d\ude00{name} has {count} items",-2147483648],"error":"Range [0, -2147483648) out of bounds for length 26","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["src/a/b.ts",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["a.b.c",1],"ok":"a... [truncated]"}
+{"fn":"boundedSnippet","args":["  padded  ﻿bom",0],"ok":"... [truncated]"}
+{"fn":"boundedSnippet","args":["ab",-100],"error":"Range [0, -100) out of bounds for length 2","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a..b",255],"ok":"a..b"}
+{"fn":"boundedSnippet","args":["hello world",2147483647],"ok":"hello world"}
+{"fn":"boundedSnippet","args":["HELLO日本語のテキスト",2],"ok":"HE... [truncated]"}
+{"fn":"boundedSnippet","args":[".leading",42],"ok":".leading"}
+{"fn":"boundedSnippet","args":["a..b",100],"ok":"a..b"}
+{"fn":"boundedSnippet","args":["./x/**/*.json",100],"ok":"./x/**/*.json"}
+{"fn":"boundedSnippet","args":[".leading",-100],"error":"Range [0, -100) out of bounds for length 8","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["line1\nline2a..b",7],"ok":"line1\nl... [truncated]"}
+{"fn":"boundedSnippet","args":["hello world日本語のテキスト",2],"ok":"he... [truncated]"}
+{"fn":"boundedSnippet","args":["{name} has {count} items",2147483647],"ok":"{name} has {count} items"}
+{"fn":"boundedSnippet","args":["ns:key.path{name} has {count} items",1],"ok":"n... [truncated]"}
+{"fn":"boundedSnippet","args":["ünïcödé",255],"ok":"ünïcödé"}
+{"fn":"boundedSnippet","args":["abcé",255],"ok":"abcé"}
+{"fn":"boundedSnippet","args":["hello",42],"ok":"hello"}
+{"fn":"boundedSnippet","args":["aünïcödé",-1],"error":"Range [0, -1) out of bounds for length 8","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["héllo wörld",-1],"error":"Range [0, -1) out of bounds for length 11","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["\ud83d\udc4d\ud83c\udffd thumbs",-1],"error":"Range [0, -1) out of bounds for length 11","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["日本語",-1],"error":"Range [0, -1) out of bounds for length 3","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["",-1],"error":"Range [0, -1) out of bounds for length 0","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["é",-1],"error":"Range [0, -1) out of bounds for length 2","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["İstanbul",-1],"error":"Range [0, -1) out of bounds for length 8","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["straße",-1],"error":"Range [0, -1) out of bounds for length 6","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["ılık ırmak",-1],"error":"Range [0, -1) out of bounds for length 10","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family",-1],"error":"Range [0, -1) out of bounds for length 15","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a b",-1],"error":"Range [0, -1) out of bounds for length 3","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a\ud83d\ude00b",-1],"error":"Range [0, -1) out of bounds for length 4","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["﻿bom",-1],"error":"Range [0, -1) out of bounds for length 4","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a²b x½ y①",-1],"error":"Range [0, -1) out of bounds for length 9","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["aⅠb Ⅻ",-1],"error":"Range [0, -1) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["a\ud801\udc00b \ud835\udc00bc",-1],"error":"Range [0, -1) out of bounds for length 9","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["कि ٣٤",-1],"error":"Range [0, -1) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["HELLO",-7],"error":"Range [0, -7) out of bounds for length 5","error_type":"StringIndexOutOfBoundsException"}
+{"fn":"boundedSnippet","args":["HELLO",0],"ok":"... [truncated]"}
+{"fn":"contentAddressedId","args":[null,null],"ok":"ev_e7ac0786668e0ff0"}
+{"fn":"contentAddressedId","args":["",""],"ok":"ev_e7ac0786668e0ff0"}
+{"fn":"contentAddressedId","args":["run_shell","uid=0(root) gid=0(root)"],"ok":"ev_7281f39b4b1536c2"}
+{"fn":"contentAddressedId","args":["rea_dispatch","libfoo.so SHA-256 \ud83d\ude0a"],"ok":"ev_f15890ffb9e1c228"}
+{"fn":"boundedSnippet","args":[null,10],"ok":""}
+{"fn":"boundedSnippet","args":["",0],"ok":""}
+{"fn":"boundedSnippet","args":["short",10],"ok":"short"}
+{"fn":"boundedSnippet","args":["exact10chr",10],"ok":"exact10chr"}
+{"fn":"boundedSnippet","args":["0123456789abcdef",8],"ok":"01234567... [truncated]"}
+{"fn":"boundedSnippet","args":["emoji \ud83d\ude00\ud83d\ude01\ud83d\ude02",4],"ok":"emoj... [truncated]"}
+{"fn":"boundedSnippet","args":["abc",-1],"error":"Range [0, -1) out of bounds for length 3","error_type":"StringIndexOutOfBoundsException"}

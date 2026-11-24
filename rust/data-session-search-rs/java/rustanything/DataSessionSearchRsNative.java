@@ -19,42 +19,6 @@ public final class DataSessionSearchRsNative {
     private static native String call(String name, String args);
 
     // Typed methods: primitives and strings cross JNI directly, without JSON.
-    public static native String n_parseScopeName(String raw, String[] slot);
-    public static native String n_parseTerm(String raw, String[] slot);
-    public static native boolean n_matchesBubbleFields(String scopeName, String role, String text, String phase, String latest, String filesStr, int evidenceCount, String needle, String[] slot);
-
-    public static String call_parseScopeName(String raw) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_parseScopeName(raw, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
-
-    public static String call_parseTerm(String raw) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_parseTerm(raw, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
-
-    public static boolean call_matchesBubbleFields(String scopeName, String role, String text, String phase, String latest, String filesStr, int evidenceCount, String needle) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            boolean out = n_matchesBubbleFields(scopeName, role, text, phase, latest, filesStr, evidenceCount, needle, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
 
 
     /** Calls the port of {@code name}; its answer is converted to {@code type}. */

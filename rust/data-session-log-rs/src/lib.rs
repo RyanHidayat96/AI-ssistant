@@ -235,24 +235,3 @@ fn java_string(env: &mut jni::JNIEnv, text: &str) -> jni::sys::jstring {
     // SAFETY: `units` holds `len` UTF-16 code units, read during the call only.
     unsafe { new_string(raw, units.as_ptr(), len) }
 }
-
-/// `com.aissistant.app.data.SessionLog.safe(String id)`: typed, no JSON.
-// SAFETY: the JNI symbol of `rustanything.DataSessionLogRsNative.n_safe`; nothing else defines it.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_rustanything_DataSessionLogRsNative_n_1safe<'local>(
-    mut env: jni::JNIEnv<'local>,
-    _class: jni::objects::JClass<'local>,
-    id: jni::objects::JString<'local>,
-    slot: jni::objects::JObjectArray<'local>,
-) -> jni::sys::jstring {
-    let Some(id) = string_arg(&mut env, &id) else {
-        return std::ptr::null_mut();
-    };
-    match run(|| port::safe(id)) {
-        Ok(out) => java_string(&mut env, &out),
-        Err(message) => {
-            report(&mut env, &slot, &message);
-            std::ptr::null_mut()
-        }
-    }
-}

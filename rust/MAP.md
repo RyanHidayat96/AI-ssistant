@@ -41,10 +41,15 @@
 | `app-src/src/com/aissistant/app/runtime/RunActivitySummary.java` & `runtime/adapter/` | Java Shell (deferred to Wave 6) | kept | — | — | Overloaded `finalResponseIndex` / class-shaped types | — |
 
 ## Wave 4 — Persistence & Durable Run Storage
-| Unit ID | State | Notes |
-| :--- | :--- | :--- |
-| `app-src/src/com/aissistant/app/data/run/` | open | 11 files (`DurableRunRepository`, `TaskRun`, `Plan`, etc.) |
-| `app-src/src/com/aissistant/app/data/` | open | 11 pure files (`Store.java` & `AndroidKeystoreProviderSecretStore.java` stay in Java Shell) |
+| Unit ID | Crate | State | Diff | Gate | Bench (vs Java) | Android `.so` (`arm64-v8a` / `armeabi-v7a`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `app-src/src/com/aissistant/app/data/run/Evidence.java` | `rust/data-evidence-rs` | done | 444/444 | PASS | 0.12x (JNI call-bound) | 750,792 B / 526,424 B |
+| `app-src/src/com/aissistant/app/data/run/PlanStep.java` | `rust/data-planstep-rs` | done | 458/458 | PASS | 0.09x (JNI call-bound) | 744,488 B / 519,444 B |
+| `app-src/src/com/aissistant/app/data/run/DurableRunRepository.java` | `rust/data-run-repo-rs` | done | 233/233 | PASS | 0.05x (JNI call-bound) | 730,008 B / 513,200 B |
+| `app-src/src/com/aissistant/app/data/SessionLog.java` | `rust/data-session-log-rs` | done | 228/228 | PASS | 0.09x (JNI call-bound) | 733,232 B / 514,384 B |
+| `app-src/src/com/aissistant/app/data/SessionExport.java` | `rust/data-session-export-rs` | done | 692/692 | PASS | 0.69x (`sha256Hex` 2.29x) | 763,520 B / 538,376 B |
+| `app-src/src/com/aissistant/app/data/SessionSearch.java` | `rust/data-session-search-rs` | done | 752/752 | PASS | 0.02x (JNI call-bound) | 764,584 B / 533,748 B |
+| `Store.java`, `AndroidKeystoreProviderSecretStore.java` & JSON/File persistence wrappers | Java Shell | kept | — | — | Android Keystore / SharedPreferences / File I/O | — |
 
 ## Wave 5 — Root Pure Modules, `AiClient`, `RootShell`, `RefusalController`
 | Unit / Module | State | Notes |

@@ -7,18 +7,18 @@ public final class SessionExport {
     /** The Rust port of `com.aissistant.app.data.SessionExport.sanitizeFileNameTitle(String title)` (`app-src/src/com/aissistant/app/data/SessionExport.java:81`). */
     @SuppressWarnings("unchecked")
     public static String sanitizeFileNameTitle(String title) {
-        return rustanything.DataSessionExportRsNative.call_sanitizeFileNameTitle(title);
+        return (String) rustanything.DataSessionExportRsNative.invoke("sanitizeFileNameTitle", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), title);
     }
 
     /** The Rust port of `com.aissistant.app.data.SessionExport.isSensitiveExportKey(String key)` (`app-src/src/com/aissistant/app/data/SessionExport.java:294`). */
     @SuppressWarnings("unchecked")
     public static boolean isSensitiveExportKey(String key) {
-        return rustanything.DataSessionExportRsNative.call_isSensitiveExportKey(key);
+        return (Boolean) rustanything.DataSessionExportRsNative.invoke("isSensitiveExportKey", new rustanything.RustAnythingJson.TypeRef<Boolean>() {}.type(), key);
     }
 
     /** The Rust port of `com.aissistant.app.data.SessionExport.sha256Hex(String value)` (`app-src/src/com/aissistant/app/data/SessionExport.java:314`). */
     @SuppressWarnings("unchecked")
     public static String sha256Hex(String value) {
-        return rustanything.DataSessionExportRsNative.call_sha256Hex(value);
+        return (String) rustanything.DataSessionExportRsNative.invoke("sha256Hex", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), value);
     }
 }

@@ -1,0 +1,11 @@
+{"fn":"contentAddressedId","args":[null,null]}
+{"fn":"contentAddressedId","args":["",""]}
+{"fn":"contentAddressedId","args":["run_shell","uid=0(root) gid=0(root)"]}
+{"fn":"contentAddressedId","args":["rea_dispatch","libfoo.so SHA-256 😊"]}
+{"fn":"boundedSnippet","args":[null,10]}
+{"fn":"boundedSnippet","args":["",0]}
+{"fn":"boundedSnippet","args":["short",10]}
+{"fn":"boundedSnippet","args":["exact10chr",10]}
+{"fn":"boundedSnippet","args":["0123456789abcdef",8]}
+{"fn":"boundedSnippet","args":["emoji 😀😁😂",4]}
+{"fn":"boundedSnippet","args":["abc",-1]}

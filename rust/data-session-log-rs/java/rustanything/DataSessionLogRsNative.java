@@ -19,18 +19,6 @@ public final class DataSessionLogRsNative {
     private static native String call(String name, String args);
 
     // Typed methods: primitives and strings cross JNI directly, without JSON.
-    public static native String n_safe(String id, String[] slot);
-
-    public static String call_safe(String id) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_safe(id, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
 
 
     /** Calls the port of {@code name}; its answer is converted to {@code type}. */

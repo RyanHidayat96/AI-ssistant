@@ -19,30 +19,6 @@ public final class DataEvidenceRsNative {
     private static native String call(String name, String args);
 
     // Typed methods: primitives and strings cross JNI directly, without JSON.
-    public static native String n_contentAddressedId(String source, String content, String[] slot);
-    public static native String n_boundedSnippet(String content, int maxChars, String[] slot);
-
-    public static String call_contentAddressedId(String source, String content) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_contentAddressedId(source, content, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
-
-    public static String call_boundedSnippet(String content, int maxChars) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_boundedSnippet(content, maxChars, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
 
 
     /** Calls the port of {@code name}; its answer is converted to {@code type}. */

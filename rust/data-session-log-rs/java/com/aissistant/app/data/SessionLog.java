@@ -7,6 +7,6 @@ public final class SessionLog {
     /** The Rust port of `com.aissistant.app.data.SessionLog.safe(String id)` (`app-src/src/com/aissistant/app/data/SessionLog.java:49`). */
     @SuppressWarnings("unchecked")
     public static String safe(String id) {
-        return rustanything.DataSessionLogRsNative.call_safe(id);
+        return (String) rustanything.DataSessionLogRsNative.invoke("safe", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), id);
     }
 }

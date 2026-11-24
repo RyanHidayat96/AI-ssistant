@@ -36,11 +36,14 @@ pub fn bounded_snippet(content: Option<String>, max_chars: i64) -> Result<String
     let Some(text) = content else {
         return Ok(String::new());
     };
+    let u16_len = text.encode_utf16().count();
     if max_chars < 0 {
-        return Err(format!("Range [0, {max_chars}) out of bounds"));
+        return Err(format!(
+            "StringIndexOutOfBoundsException: Range [0, {max_chars}) out of bounds for length {u16_len}"
+        ));
     }
     let cap = max_chars as usize;
-    if text.encode_utf16().count() <= cap {
+    if u16_len <= cap {
         return Ok(text);
     }
     Ok(format!("{}... [truncated]", utf16_slice(&text, 0, cap)))
@@ -56,7 +59,14 @@ mod tests {
         assert!(id.starts_with("ev_"));
         assert_eq!(id.len(), 19);
         assert_eq!(bounded_snippet(None, 10).unwrap(), "");
-        assert_eq!(bounded_snippet(Some("abcdef".into()), 4).unwrap(), "abcd... [truncated]");
-        assert!(bounded_snippet(Some("abc".into()), -1).is_err());
+        assert_eq!(
+            bounded_snippet(Some("abcdef".into()), 4).unwrap(),
+            "abcd... [truncated]"
+        );
+        assert!(
+            bounded_snippet(Some("abc".into()), -1)
+                .unwrap_err()
+                .contains("StringIndexOutOfBoundsException")
+        );
     }
 }

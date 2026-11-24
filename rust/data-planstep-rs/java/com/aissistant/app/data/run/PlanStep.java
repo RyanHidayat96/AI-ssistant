@@ -7,12 +7,12 @@ public final class PlanStep {
     /** The Rust port of `com.aissistant.app.data.run.PlanStep.isStepDescriptionWordBounded(String description)` (`app-src/src/com/aissistant/app/data/run/PlanStep.java:67`). */
     @SuppressWarnings("unchecked")
     public static boolean isStepDescriptionWordBounded(String description) {
-        return rustanything.DataPlanstepRsNative.call_isStepDescriptionWordBounded(description);
+        return (Boolean) rustanything.DataPlanstepRsNative.invoke("isStepDescriptionWordBounded", new rustanything.RustAnythingJson.TypeRef<Boolean>() {}.type(), description);
     }
 
     /** The Rust port of `com.aissistant.app.data.run.PlanStep.normalizeStepDescription(String description, int maxWords)` (`app-src/src/com/aissistant/app/data/run/PlanStep.java:73`). */
     @SuppressWarnings("unchecked")
     public static String normalizeStepDescription(String description, int maxWords) {
-        return rustanything.DataPlanstepRsNative.call_normalizeStepDescription(description, maxWords);
+        return (String) rustanything.DataPlanstepRsNative.invoke("normalizeStepDescription", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), description, maxWords);
     }
 }

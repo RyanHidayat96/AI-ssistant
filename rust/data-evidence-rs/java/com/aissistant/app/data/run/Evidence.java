@@ -7,12 +7,12 @@ public final class Evidence {
     /** The Rust port of `com.aissistant.app.data.run.Evidence.contentAddressedId(String source, String content)` (`app-src/src/com/aissistant/app/data/run/Evidence.java:65`). */
     @SuppressWarnings("unchecked")
     public static String contentAddressedId(String source, String content) {
-        return rustanything.DataEvidenceRsNative.call_contentAddressedId(source, content);
+        return (String) rustanything.DataEvidenceRsNative.invoke("contentAddressedId", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), source, content);
     }
 
     /** The Rust port of `com.aissistant.app.data.run.Evidence.boundedSnippet(String content, int maxChars)` (`app-src/src/com/aissistant/app/data/run/Evidence.java:80`). */
     @SuppressWarnings("unchecked")
     public static String boundedSnippet(String content, int maxChars) {
-        return rustanything.DataEvidenceRsNative.call_boundedSnippet(content, maxChars);
+        return (String) rustanything.DataEvidenceRsNative.invoke("boundedSnippet", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), content, maxChars);
     }
 }

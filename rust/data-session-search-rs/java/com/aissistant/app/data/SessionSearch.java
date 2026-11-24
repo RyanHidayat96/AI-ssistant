@@ -7,18 +7,18 @@ public final class SessionSearch {
     /** The Rust port of `com.aissistant.app.data.SessionSearch.parseScopeName(String raw)` (`app-src/src/com/aissistant/app/data/SessionSearch.java:21`). */
     @SuppressWarnings("unchecked")
     public static String parseScopeName(String raw) {
-        return rustanything.DataSessionSearchRsNative.call_parseScopeName(raw);
+        return (String) rustanything.DataSessionSearchRsNative.invoke("parseScopeName", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), raw);
     }
 
     /** The Rust port of `com.aissistant.app.data.SessionSearch.parseTerm(String raw)` (`app-src/src/com/aissistant/app/data/SessionSearch.java:31`). */
     @SuppressWarnings("unchecked")
     public static String parseTerm(String raw) {
-        return rustanything.DataSessionSearchRsNative.call_parseTerm(raw);
+        return (String) rustanything.DataSessionSearchRsNative.invoke("parseTerm", new rustanything.RustAnythingJson.TypeRef<String>() {}.type(), raw);
     }
 
     /** The Rust port of `com.aissistant.app.data.SessionSearch.matchesBubbleFields(String scopeName, String role, String text, String phase, String latest, String filesStr, int evidenceCount, String needle)` (`app-src/src/com/aissistant/app/data/SessionSearch.java:84`). */
     @SuppressWarnings("unchecked")
     public static boolean matchesBubbleFields(String scopeName, String role, String text, String phase, String latest, String filesStr, int evidenceCount, String needle) {
-        return rustanything.DataSessionSearchRsNative.call_matchesBubbleFields(scopeName, role, text, phase, latest, filesStr, evidenceCount, needle);
+        return (Boolean) rustanything.DataSessionSearchRsNative.invoke("matchesBubbleFields", new rustanything.RustAnythingJson.TypeRef<Boolean>() {}.type(), scopeName, role, text, phase, latest, filesStr, evidenceCount, needle);
     }
 }

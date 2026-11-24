@@ -7,6 +7,6 @@ public final class DurableRunRepository {
     /** The Rust port of `com.aissistant.app.data.run.DurableRunRepository.validRunId(String runId)` (`app-src/src/com/aissistant/app/data/run/DurableRunRepository.java:219`). */
     @SuppressWarnings("unchecked")
     public static boolean validRunId(String runId) {
-        return rustanything.DataRunRepoRsNative.call_validRunId(runId);
+        return (Boolean) rustanything.DataRunRepoRsNative.invoke("validRunId", new rustanything.RustAnythingJson.TypeRef<Boolean>() {}.type(), runId);
     }
 }

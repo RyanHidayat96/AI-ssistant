@@ -19,18 +19,6 @@ public final class DataRunRepoRsNative {
     private static native String call(String name, String args);
 
     // Typed methods: primitives and strings cross JNI directly, without JSON.
-    public static native boolean n_validRunId(String runId, String[] slot);
-
-    public static boolean call_validRunId(String runId) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            boolean out = n_validRunId(runId, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
 
 
     /** Calls the port of {@code name}; its answer is converted to {@code type}. */

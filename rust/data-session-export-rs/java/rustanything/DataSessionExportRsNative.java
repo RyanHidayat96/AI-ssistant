@@ -19,42 +19,6 @@ public final class DataSessionExportRsNative {
     private static native String call(String name, String args);
 
     // Typed methods: primitives and strings cross JNI directly, without JSON.
-    public static native String n_sanitizeFileNameTitle(String title, String[] slot);
-    public static native boolean n_isSensitiveExportKey(String key, String[] slot);
-    public static native String n_sha256Hex(String value, String[] slot);
-
-    public static String call_sanitizeFileNameTitle(String title) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_sanitizeFileNameTitle(title, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
-
-    public static boolean call_isSensitiveExportKey(String key) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            boolean out = n_isSensitiveExportKey(key, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
-
-    public static String call_sha256Hex(String value) {
-        try {
-            String[] slot = RustAnythingError.slot();
-            String out = n_sha256Hex(value, slot);
-            RustAnythingError.check(slot);
-            return out;
-        } catch (RustAnythingError e) {
-            throw e.real();
-        }
-    }
 
 
     /** Calls the port of {@code name}; its answer is converted to {@code type}. */

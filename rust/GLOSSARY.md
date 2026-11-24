@@ -19,6 +19,12 @@
 | `ReaToolAdapter` | Routes `rea_dispatch` tool calls & activity-launch checks | `rea-adapter-rs::port` (`launches_target_app`) |
 | `ReconstructionLedger` | Obligation/unknown coverage math (`round(resolved/total*1000)/10`) | `rea-model-rs::port` (`compute_coverage_percentage`) |
 | `ReaAndroidEngine` / `ReaBinaryEngine` / `ReaFridaEngine` / `ReaManagedEngine` | Package/PID/activity validation, C++/Swift demangler, ELF/WASM/EVM helpers, Frida templates (`ssl_unpinning`, `keystore_dump`, `root_bypass_audit`, native trace) | `rea-engine-rs::port` (`is_valid_package_name`, `is_valid_process_target`, `is_valid_activity_component`, `command_failed`, `demangle_symbol`, `decode_elf_machine_name`, `template_script`, `build_native_trace_script_static`, `extract_evm_selectors`, `wasm_section_name_by_id`) |
+| `Evidence` (`data/run`) | Content-addressed evidence IDs (`ev_...`) & bounded snippets | `data-evidence-rs::port` (`content_addressed_id`, `bounded_snippet`) |
+| `PlanStep` (`data/run`) | Word-bounded plan step checks & normalization | `data-planstep-rs::port` (`is_step_description_word_bounded`, `normalize_step_description`) |
+| `DurableRunRepository` | Strict `runId` validation (`[A-Za-z0-9][A-Za-z0-9_.-]{0,127}`) | `data-run-repo-rs::port` (`valid_run_id`) |
+| `SessionLog` | Safe session filename sanitizer (`[A-Za-z0-9_.-]`, default `"default"`) | `data-session-log-rs::port` (`safe`) |
+| `SessionExport` | Title sanitizer, sensitive export-key matcher & SHA-256 hex digest | `data-session-export-rs::port` (`sanitize_file_name_title`, `is_sensitive_export_key`, `sha256_hex`) |
+| `SessionSearch` | Scoped search parser (`USER`, `ASSISTANT`, `PLAN`, `COMMAND`, `ARTIFACT`, `EVIDENCE`) & field matcher | `data-session-search-rs::port` (`parse_scope_name`, `parse_term`, `matches_bubble_fields`) |
 | `AgentDocuments` / `AgentPrompt` | Immutable `assets/agent/` (`SOUL.md`, `CORE.md`, `AGENTS.md`) loader & prompt composer | Wave 5 |
 | `AiClient` / `PREFILL_EXECUTING` | OpenAI-compatible SSE client & `"Executing. Step 1 - "` execution prefill | Wave 5 |
 | `RootShell` | Persistent `su` process runner with timeout, sentinel, and output cap | Wave 5 |
