@@ -1,0 +1,16 @@
+{"fn":"posixQuote","args":[null]}
+{"fn":"posixQuote","args":["hello 'world'"]}
+{"fn":"wrapSpawnCommand","args":["/data/local/tmp/.aissistant_pg","id && whoami"]}
+{"fn":"wrapPersistentCommand","args":["ls -la","__AISS_RC_","42"]}
+{"fn":"parseExitMarkerCode","args":[null,"__AISS_RC_42_"]}
+{"fn":"parseExitMarkerCode","args":["__AISS_RC_42_0  ","__AISS_RC_42_"]}
+{"fn":"parseExitMarkerCode","args":["__AISS_RC_42_127","__AISS_RC_42_"]}
+{"fn":"parseExitMarkerCode","args":["__AISS_RC_42_bad","__AISS_RC_42_"]}
+{"fn":"parseExitMarkerCode","args":["other","__AISS_RC_42_"]}
+{"fn":"isRootUnavailableOutput","args":[null]}
+{"fn":"isRootUnavailableOutput","args":["root shell unavailable"]}
+{"fn":"isRootUnavailableOutput","args":["su: not found"]}
+{"fn":"isRootUnavailableOutput","args":["su: Permission denied"]}
+{"fn":"isRootUnavailableOutput","args":["uid=0(root)"]}
+{"fn":"trimOutput","args":[null]}
+{"fn":"trimOutput","args":["short output"]}

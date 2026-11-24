@@ -1,0 +1,327 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "app-provider-retry-rs",
+  "exports": [
+    {
+      "name": "classifyName",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 36,
+      "params": [
+        {
+          "name": "status",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "message",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.classifyName(int status, String message)"
+    },
+    {
+      "name": "providerKey",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 77,
+      "params": [
+        {
+          "name": "baseUrl",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "apiKey",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.providerKey(String baseUrl, String apiKey)"
+    },
+    {
+      "name": "retryAfterBodyMs",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 108,
+      "params": [
+        {
+          "name": "body",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.retryAfterBodyMs(String body)"
+    },
+    {
+      "name": "retryDelayMsByName",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 131,
+      "params": [
+        {
+          "name": "failureName",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "previousFailures",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "hintMs",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "jitter",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false,
+          "native_type": "double"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.retryDelayMsByName(String failureName, int previousFailures, long hintMs, double jitter)"
+    },
+    {
+      "name": "persistentCooldownMs",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 143,
+      "params": [
+        {
+          "name": "previousLimits",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "hintMs",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "jitter",
+          "ts_type": "number",
+          "optional": false,
+          "rest": false,
+          "native_type": "double"
+        }
+      ],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "long",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.persistentCooldownMs(int previousLimits, long hintMs, double jitter)"
+    },
+    {
+      "name": "isDnsOrTlsOutage",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 157,
+      "params": [
+        {
+          "name": "status",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "message",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.isDnsOrTlsOutage(int status, String message)"
+    },
+    {
+      "name": "isContextLimit",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 165,
+      "params": [
+        {
+          "name": "status",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "message",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.isContextLimit(int status, String message)"
+    },
+    {
+      "name": "isOutputLimit",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 172,
+      "params": [
+        {
+          "name": "status",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "message",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.isOutputLimit(int status, String message)"
+    },
+    {
+      "name": "isMalformedStream",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 179,
+      "params": [
+        {
+          "name": "message",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.isMalformedStream(String message)"
+    },
+    {
+      "name": "shouldResumeSameProviderSession",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 192,
+      "params": [
+        {
+          "name": "waitMs",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "long"
+        },
+        {
+          "name": "completedResumes",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.shouldResumeSameProviderSession(long waitMs, int completedResumes)"
+    },
+    {
+      "name": "canRetryPlain",
+      "file": "app-src/src/com/aissistant/app/ProviderRetryPolicy.java",
+      "line": 197,
+      "params": [
+        {
+          "name": "status",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "error",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ProviderRetryPolicy.canRetryPlain(int status, String error)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

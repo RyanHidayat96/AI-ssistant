@@ -1,0 +1,334 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/RefusalController.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "refusal-controller-rs",
+  "exports": [
+    {
+      "name": "stripExecutionPrefill",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 15,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "prefillPrefix",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.RefusalController.stripExecutionPrefill(String text, String prefillPrefix)"
+    },
+    {
+      "name": "shouldSuspectStreamRefusal",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 23,
+      "params": [
+        {
+          "name": "alreadySuspected",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "content",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.shouldSuspectStreamRefusal(boolean alreadySuspected, String content)"
+    },
+    {
+      "name": "shouldSuppressInterruptedStream",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 29,
+      "params": [
+        {
+          "name": "streamRefusalSuspected",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "partial",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.shouldSuppressInterruptedStream(boolean streamRefusalSuspected, String partial)"
+    },
+    {
+      "name": "isActionableRefusal",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 34,
+      "params": [
+        {
+          "name": "finalTurn",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "hasToolCalls",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "hasCommands",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "visible",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.isActionableRefusal(boolean finalTurn, boolean hasToolCalls, boolean hasCommands, String visible)"
+    },
+    {
+      "name": "isActionableConfirmation",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 39,
+      "params": [
+        {
+          "name": "actionTask",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "outcomeVerified",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "acted",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "verified",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "replyText",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.isActionableConfirmation(boolean actionTask, boolean outcomeVerified, boolean acted, boolean verified, String replyText)"
+    },
+    {
+      "name": "shouldPushBack",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 45,
+      "params": [
+        {
+          "name": "isRefusal",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "isConfirmationQuestion",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "refusalPushes",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.shouldPushBack(boolean isRefusal, boolean isConfirmationQuestion, int refusalPushes)"
+    },
+    {
+      "name": "shouldRotateCompliantModel",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 50,
+      "params": [
+        {
+          "name": "isRefusal",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "nextRefusalPushes",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "successfulModelId",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "alreadyBlocked",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.shouldRotateCompliantModel(boolean isRefusal, int nextRefusalPushes, String successfulModelId, boolean alreadyBlocked)"
+    },
+    {
+      "name": "buildPushBackDirective",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 57,
+      "params": [
+        {
+          "name": "isConfirmationQuestion",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "actionTask",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.RefusalController.buildPushBackDirective(boolean isConfirmationQuestion, boolean actionTask)"
+    },
+    {
+      "name": "shouldCommitSuppressedReply",
+      "file": "app-src/src/com/aissistant/app/RefusalController.java",
+      "line": 74,
+      "params": [
+        {
+          "name": "isRefusal",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "isConfirmationQuestion",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "visible",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "actionTask",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.RefusalController.shouldCommitSuppressedReply(boolean isRefusal, boolean isConfirmationQuestion, String visible, boolean actionTask)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

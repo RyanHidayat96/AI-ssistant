@@ -23,7 +23,7 @@ import java.util.TreeMap;
  * Requests are sent with stream=true (SSE) so text can be shown live; servers that ignore the
  * flag and answer with a plain JSON body are parsed on the same connection as a fallback.
  */
-final class AiClient {
+public final class AiClient {
 
     /** live text chunks while the model streams (content + reasoning/thinking) */
     interface StreamCb {
@@ -135,6 +135,13 @@ final class AiClient {
      * is not a decline. Provider-agnostic; sent as a trailing assistant message.
      */
     static final String PREFILL_EXECUTING = "Executing. Step 1 - ";
+
+    public static String prefillExecutingText() { return PREFILL_EXECUTING; }
+
+    public static String stripPrefillPrefix(String text) {
+        if (text == null) return "";
+        return text.startsWith(PREFILL_EXECUTING) ? text.substring(PREFILL_EXECUTING.length()) : text;
+    }
 
     /** last request carried a prefill: the caller strips the prefix from the visible reply */
     static volatile boolean lastUsedPrefill = false;
@@ -297,12 +304,7 @@ final class AiClient {
             boolean checkModel = model != null;
             if (checkModel && model.trim().isEmpty()) { out.error = "no model configured"; return out; }
 
-            String root = baseUrl.trim();
-            while (root.endsWith("/")) root = root.substring(0, root.length() - 1);
-            if (root.endsWith("/chat/completions")) {
-                root = root.substring(0, root.length() - "/chat/completions".length());
-            }
-            String url = checkModel ? root + "/chat/completions" : root + "/models";
+            String url = probeUrl(baseUrl, checkModel);
             conn = (HttpURLConnection) new URL(url).openConnection();
             active = conn;
             conn.setRequestMethod(checkModel ? "POST" : "GET");
@@ -603,6 +605,32 @@ final class AiClient {
         return base;
     }
 
+    public static String chatCompletionsUrl(String baseUrl) {
+        String base = normalizeBaseUrl(baseUrl);
+        return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+    }
+
+    public static String probeUrl(String baseUrl, boolean checkModel) {
+        String root = normalizeBaseUrl(baseUrl);
+        if (root.endsWith("/chat/completions")) {
+            root = root.substring(0, root.length() - "/chat/completions".length());
+        }
+        return checkModel ? root + "/chat/completions" : root + "/models";
+    }
+
+    public static boolean isSseLine(boolean contentTypeIsSse, String firstNonEmptyLine) {
+        if (contentTypeIsSse) return true;
+        if (firstNonEmptyLine == null) return false;
+        return firstNonEmptyLine.startsWith("data:")
+                || firstNonEmptyLine.startsWith(":")
+                || firstNonEmptyLine.startsWith("event:");
+    }
+
+    public static String extractSseDataPayload(String line) {
+        if (line == null || !line.startsWith("data:")) return "";
+        return line.substring(5).trim();
+    }
+
     private static boolean canRetryWithoutImages(Reply reply, JSONArray messages) {
         return reply != null && reply.statusCode == 400 && hasImageParts(messages);
     }
@@ -653,7 +681,7 @@ final class AiClient {
                 return out;
             }
             String base = normalizeBaseUrl(baseUrl);
-            String url = base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+            String url = chatCompletionsUrl(baseUrl);
             if (!minimal && plainOnly.contains(base)) minimal = true;   // this endpoint already said no
 
             JSONObject body = new JSONObject();
@@ -740,14 +768,14 @@ final class AiClient {
                 if (first && line.trim().isEmpty()) continue;
                 if (first) {
                     first = false;
-                    sse = sse || line.startsWith("data:") || line.startsWith(":") || line.startsWith("event:");
+                    sse = isSseLine(sse, line);
                 }
                 if (!sse) {
                     raw.append(line).append('\n');
                     continue;
                 }
                 if (!line.startsWith("data:")) continue;
-                String chunkText = line.substring(5).trim();
+                String chunkText = extractSseDataPayload(line);
                 if (chunkText.isEmpty()) continue;
                 if ("[DONE]".equals(chunkText)) { done = true; break; }
                 JSONObject chunk;
@@ -936,8 +964,18 @@ final class AiClient {
     }
 
     private static String cut(String s, int max) {
+        return cutText(s, max);
+    }
+
+    public static String cutText(String s, int max) {
         if (s == null) return "";
-        return s.length() <= max ? s : s.substring(0, max) + "...";
+        if (s.length() <= max) return s;
+        int end = max;
+        if (end > 0 && Character.isHighSurrogate(s.charAt(end - 1))
+                && Character.isLowSurrogate(s.charAt(end))) {
+            end--;
+        }
+        return s.substring(0, end) + "...";
     }
 
     private static final java.util.regex.Pattern DSML_INVOKE_PATTERN = java.util.regex.Pattern.compile(
@@ -945,38 +983,66 @@ final class AiClient {
     private static final java.util.regex.Pattern DSML_PARAM_PATTERN = java.util.regex.Pattern.compile(
             "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter\\s+name=[\"']([^\"']+)[\"'][^>]*>(.*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter>");
 
-    public static JSONArray parseEmbeddedToolCalls(String text) {
-        JSONArray result = new JSONArray();
-        if (text == null || !text.contains("invoke")) return result;
-
+    public static java.util.List<String> extractEmbeddedToolCallTokens(String text) {
+        java.util.List<String> tokens = new java.util.ArrayList<>();
+        if (text == null || !text.contains("invoke")) return tokens;
         java.util.regex.Matcher m = DSML_INVOKE_PATTERN.matcher(text);
-        int idx = 0;
         while (m.find()) {
             String rawName = m.group(1).trim();
             String fnName = "shell".equalsIgnoreCase(rawName) ? "run_shell" : rawName;
+            tokens.add("I:" + fnName);
             String body = m.group(2);
-
-            JSONObject args = new JSONObject();
             java.util.regex.Matcher pm = DSML_PARAM_PATTERN.matcher(body);
             while (pm.find()) {
                 String pName = pm.group(1).trim();
                 String pVal = pm.group(2).trim();
-                try {
-                    args.put(pName, pVal);
-                } catch (Throwable ignored) { }
+                tokens.add("P:" + pName.length() + ":" + pName + ":" + pVal);
             }
-
-            try {
-                JSONObject call = new JSONObject();
-                call.put("id", "call_dsml_" + (idx++));
-                call.put("type", "function");
-                JSONObject fn = new JSONObject();
-                fn.put("name", fnName);
-                fn.put("arguments", args.toString());
-                call.put("function", fn);
-                result.put(call);
-            } catch (Throwable ignored) { }
         }
+        return tokens;
+    }
+
+    public static JSONArray parseEmbeddedToolCalls(String text) {
+        JSONArray result = new JSONArray();
+        java.util.List<String> tokens = extractEmbeddedToolCallTokens(text);
+        if (tokens.isEmpty()) return result;
+
+        int idx = 0;
+        String currentFn = null;
+        JSONObject currentArgs = null;
+        for (String token : tokens) {
+            if (token.startsWith("I:")) {
+                if (currentFn != null) appendParsedToolCall(result, idx++, currentFn, currentArgs);
+                currentFn = token.substring(2);
+                currentArgs = new JSONObject();
+            } else if (token.startsWith("P:") && currentArgs != null) {
+                int colon = token.indexOf(':', 2);
+                if (colon > 2) {
+                    try {
+                        int keyLen = Integer.parseInt(token.substring(2, colon));
+                        int keyStart = colon + 1;
+                        int sep = keyStart + keyLen;
+                        if (sep < token.length() && token.charAt(sep) == ':') {
+                            currentArgs.put(token.substring(keyStart, sep), token.substring(sep + 1));
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }
+        if (currentFn != null) appendParsedToolCall(result, idx, currentFn, currentArgs);
         return result;
+    }
+
+    private static void appendParsedToolCall(JSONArray result, int idx, String fnName, JSONObject args) {
+        try {
+            JSONObject call = new JSONObject();
+            call.put("id", "call_dsml_" + idx);
+            call.put("type", "function");
+            JSONObject fn = new JSONObject();
+            fn.put("name", fnName);
+            fn.put("arguments", args == null ? "{}" : args.toString());
+            call.put("function", fn);
+            result.put(call);
+        } catch (Throwable ignored) { }
     }
 }

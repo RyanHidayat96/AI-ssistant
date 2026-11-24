@@ -1,0 +1,6 @@
+{"fn":"isKnown","args":[null]}
+{"fn":"isKnown","args":["codex_ledger_v2"]}
+{"fn":"isKnown","args":["codex_export_v2"]}
+{"fn":"isKnown","args":["unknown_flag"]}
+{"fn":"defaultEnabled","args":["codex_diagnostics_v2"]}
+{"fn":"defaultEnabled","args":["foo"]}

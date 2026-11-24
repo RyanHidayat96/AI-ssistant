@@ -1,0 +1,200 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/AiClient.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "app-aiclient-rs",
+  "exports": [
+    {
+      "name": "prefillExecutingText",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 139,
+      "params": [],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AiClient.prefillExecutingText()"
+    },
+    {
+      "name": "stripPrefillPrefix",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 141,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AiClient.stripPrefillPrefix(String text)"
+    },
+    {
+      "name": "chatCompletionsUrl",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 608,
+      "params": [
+        {
+          "name": "baseUrl",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AiClient.chatCompletionsUrl(String baseUrl)"
+    },
+    {
+      "name": "probeUrl",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 613,
+      "params": [
+        {
+          "name": "baseUrl",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "checkModel",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AiClient.probeUrl(String baseUrl, boolean checkModel)"
+    },
+    {
+      "name": "isSseLine",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 621,
+      "params": [
+        {
+          "name": "contentTypeIsSse",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "firstNonEmptyLine",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.AiClient.isSseLine(boolean contentTypeIsSse, String firstNonEmptyLine)"
+    },
+    {
+      "name": "extractSseDataPayload",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 629,
+      "params": [
+        {
+          "name": "line",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AiClient.extractSseDataPayload(String line)"
+    },
+    {
+      "name": "cutText",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 970,
+      "params": [
+        {
+          "name": "s",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "max",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AiClient.cutText(String s, int max)"
+    },
+    {
+      "name": "extractEmbeddedToolCallTokens",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 980,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "java.util.List<String>",
+      "prototype": "com.aissistant.app.AiClient.extractEmbeddedToolCallTokens(String text)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "parseEmbeddedToolCalls",
+      "file": "app-src/src/com/aissistant/app/AiClient.java",
+      "line": 999,
+      "reason": "uses the class `JSONArray`"
+    }
+  ]
+}

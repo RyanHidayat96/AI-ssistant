@@ -15,7 +15,7 @@ import android.content.Context;
  * user-visible sentence is resolved here through R.string, so the triage follows the app language
  * instead of being hardcoded to one language.
  */
-final class Hygiene {
+public final class Hygiene {
 
     /** clean() markers */
     static final String M_SELINUX_RESTORED = "AISS-SELINUX-RESTORED";
@@ -47,7 +47,7 @@ final class Hygiene {
      * The shell reports facts, never prose: counters stay as `key: value`, and each state change
      * is one AISS-* marker that {@link #describeClean} turns into the app's language.
      */
-    static String cleanCmd() {
+    public static String cleanCmd() {
         return "before=$(ps -A 2>/dev/null | grep -icE 'frida|re\\.frida|objection' || true);"
               + " pkill -9 -f frida-server 2>/dev/null;"
               + " pkill -9 -f re.frida.server 2>/dev/null;"
@@ -80,7 +80,7 @@ final class Hygiene {
     }
 
     /** did that cleanup actually kill something? (marker-based, so it survives any language) */
-    static boolean cleanFoundSomething(String cleanOutput) {
+    public static boolean cleanFoundSomething(String cleanOutput) {
         if (cleanOutput == null) return false;
         java.util.regex.Matcher m = java.util.regex.Pattern
                 .compile("frida-proses:\\s*(\\d+)\\s*->\\s*(\\d+)").matcher(cleanOutput);
@@ -138,7 +138,7 @@ final class Hygiene {
     }
 
     /** Section markers with raw values; labels are resolved at render time (see renderScan). */
-    static String scanCmd() {
+    public static String scanCmd() {
         return "echo '" + S_FRIDA + "'; (ps -A 2>/dev/null | grep -iE 'frida|re\\.frida|objection' | grep -v grep || echo '-');"
               + " echo '" + S_PORTS + "'; (ss -ltn 2>/dev/null | grep -E '27042|27043' || echo '-');"
               + " echo '" + S_SELINUX + "'; getenforce;"
@@ -151,7 +151,7 @@ final class Hygiene {
     }
 
     /** section value, "-" means the probe found nothing */
-    private static String section(String scanOutput, String marker) {
+    public static String section(String scanOutput, String marker) {
         if (scanOutput == null) return "";
         int at = scanOutput.indexOf(marker);
         if (at < 0) return "";
@@ -227,7 +227,7 @@ final class Hygiene {
                 : bad.substring(0, bad.length() - 3).toString();
     }
 
-    private static String firstLine(String value) {
+    public static String firstLine(String value) {
         int nl = value.indexOf('\n');
         return nl < 0 ? value : value.substring(0, nl);
     }

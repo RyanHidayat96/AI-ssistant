@@ -1,0 +1,250 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/ToolPolicy.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "app-tool-policy-rs",
+  "exports": [
+    {
+      "name": "usesToolInventory",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 20,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.usesToolInventory(String cmd)"
+    },
+    {
+      "name": "manualToolRouteDiscovery",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 35,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.manualToolRouteDiscovery(String cmd)"
+    },
+    {
+      "name": "toolAcquisitionAttempt",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 49,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.toolAcquisitionAttempt(String cmd)"
+    },
+    {
+      "name": "unavailableExecutable",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 91,
+      "params": [
+        {
+          "name": "output",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.ToolPolicy.unavailableExecutable(String output)"
+    },
+    {
+      "name": "commandProtocolFailure",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 116,
+      "params": [
+        {
+          "name": "command",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "output",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.commandProtocolFailure(String command, String output)"
+    },
+    {
+      "name": "postBaselineArtifactDetour",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 126,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.postBaselineArtifactDetour(String cmd)"
+    },
+    {
+      "name": "directSourceTransformation",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 153,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.directSourceTransformation(String cmd)"
+    },
+    {
+      "name": "targetArtifactStagingOnly",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 161,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.targetArtifactStagingOnly(String cmd)"
+    },
+    {
+      "name": "directDexExtraction",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 175,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.directDexExtraction(String cmd)"
+    },
+    {
+      "name": "expensiveArtifactMaterialization",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 202,
+      "params": [
+        {
+          "name": "cmd",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.expensiveArtifactMaterialization(String cmd)"
+    },
+    {
+      "name": "focusedJobPlanSatisfied",
+      "file": "app-src/src/com/aissistant/app/ToolPolicy.java",
+      "line": 220,
+      "params": [
+        {
+          "name": "checkpoint",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.ToolPolicy.focusedJobPlanSatisfied(String checkpoint)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

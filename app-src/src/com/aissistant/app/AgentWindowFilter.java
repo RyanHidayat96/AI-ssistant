@@ -7,10 +7,10 @@ package com.aissistant.app;
  * entries from shell diagnostics too, including dumps where the package name appears after the
  * block header. Raw visual capture uses its own short exclusive phase.
  */
-final class AgentWindowFilter {
+public final class AgentWindowFilter {
     private AgentWindowFilter() { }
 
-    static String hideSelfOverlays(String raw, String packageName) {
+    public static String hideSelfOverlays(String raw, String packageName) {
         if (raw == null || raw.isEmpty() || packageName == null || packageName.isEmpty()) {
             return raw == null ? "" : raw;
         }

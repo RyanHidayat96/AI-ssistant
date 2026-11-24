@@ -1,0 +1,13 @@
+{"fn":"cleanCmd","args":[]}
+{"fn":"cleanFoundSomething","args":[null]}
+{"fn":"cleanFoundSomething","args":["frida-proses: 2 -> 0\nport-hook: 0\nAISS-STATE-CLEAN"]}
+{"fn":"cleanFoundSomething","args":["frida-proses: 0 -> 0\nAISS-SELINUX-RESTORED\nAISS-STATE-CLEAN"]}
+{"fn":"cleanFoundSomething","args":["frida-proses: 0 -> 0\nport-hook: 0\nAISS-STATE-CLEAN"]}
+{"fn":"scanCmd","args":[]}
+{"fn":"section","args":[null,"##FRIDA"]}
+{"fn":"section","args":["##FRIDA\n-\n##PORTS\n0.0.0.0:27042\n##SELINUX\nEnforcing","##FRIDA"]}
+{"fn":"section","args":["##FRIDA\n-\n##PORTS\n0.0.0.0:27042\n##SELINUX\nEnforcing","##PORTS"]}
+{"fn":"section","args":["##SELINUX\nPermissive","##SELINUX"]}
+{"fn":"firstLine","args":[null]}
+{"fn":"firstLine","args":["first\nsecond"]}
+{"fn":"firstLine","args":["single"]}

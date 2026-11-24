@@ -1,0 +1,40 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/AgentWindowFilter.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "app-window-filter-rs",
+  "exports": [
+    {
+      "name": "hideSelfOverlays",
+      "file": "app-src/src/com/aissistant/app/AgentWindowFilter.java",
+      "line": 13,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "packageName",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.AgentWindowFilter.hideSelfOverlays(String raw, String packageName)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

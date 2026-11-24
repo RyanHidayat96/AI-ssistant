@@ -8,7 +8,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Shared, Android-free command policy for persistent tool reuse and artifact routing. */
-final class ToolPolicy {
+public final class ToolPolicy {
     private static final Pattern MISSING_EXECUTABLE = Pattern.compile(
             "(?im)(?:^|\\s)(?:(?:/bin/)?(?:sh|bash):\\s*)?([A-Za-z][A-Za-z0-9._+-]{0,80}):\\s*"
                     + "(?:not found|inaccessible or not found|command not found)");
@@ -17,7 +17,7 @@ final class ToolPolicy {
 
     private ToolPolicy() { }
 
-    static boolean usesToolInventory(String cmd) {
+    public static boolean usesToolInventory(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         return c.contains("agent_tool_list") || c.contains("agent_tool_find")
@@ -32,7 +32,7 @@ final class ToolPolicy {
      * misses wrapper compatibility, and repeatedly burns tool steps. The resolver is generic: it
      * checks remembered, registered and live paths without hard-coding a specific tool name.
      */
-    static boolean manualToolRouteDiscovery(String cmd) {
+    public static boolean manualToolRouteDiscovery(String cmd) {
         if (cmd == null || usesToolInventory(cmd)) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean runtimeOrCache = c.contains("/data_mirror/") || c.contains("/data/data/")
@@ -46,7 +46,7 @@ final class ToolPolicy {
         return discovery && executableRoute;
     }
 
-    static boolean toolAcquisitionAttempt(String cmd) {
+    public static boolean toolAcquisitionAttempt(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean installer = c.matches("(?s).*\\b(pkg|apt|apt-get|pip|pip3|npm|gem|go)\\s+install\\b.*");
@@ -88,7 +88,7 @@ final class ToolPolicy {
     }
 
     /** Extract only a simple executable name from a shell diagnostic; paths and prose are never commands. */
-    static String unavailableExecutable(String output) {
+    public static String unavailableExecutable(String output) {
         if (output == null || output.isEmpty()) return "";
         Matcher matcher = MISSING_EXECUTABLE.matcher(output);
         if (matcher.find()) {
@@ -113,7 +113,7 @@ final class ToolPolicy {
     }
 
     /** Syntax/argument errors mean the submitted shell unit must be simplified before more work. */
-    static boolean commandProtocolFailure(String command, String output) {
+    public static boolean commandProtocolFailure(String command, String output) {
         if (command == null || output == null) return false;
         String low = output.toLowerCase(Locale.ENGLISH);
         if (!(low.contains("unknown option") || low.contains("incorrect arguments")
@@ -123,7 +123,7 @@ final class ToolPolicy {
                 || script.contains(";") || script.contains("&&") || script.contains("||");
     }
     /** After a target UI gate is visible, block metadata/inventory detours but allow source materialization. */
-    static boolean postBaselineArtifactDetour(String cmd) {
+    public static boolean postBaselineArtifactDetour(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         if (directSourceTransformation(c) || targetArtifactStagingOnly(c) || directDexExtraction(c)) return false;
@@ -150,7 +150,7 @@ final class ToolPolicy {
     }
 
     /** A decompiler/disassembler creates the source branch demanded by the UI gate; it is not inventory. */
-    static boolean directSourceTransformation(String cmd) {
+    public static boolean directSourceTransformation(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         return c.matches("(?s).*\\b(?:apktool(?:\\.jar)?|baksmali)\\b.*(?:^|\\s)d(?:\\s|$).*")
@@ -158,7 +158,7 @@ final class ToolPolicy {
     }
 
     /** Copying the known APK into the session workspace is staging, not analysis, when it stands alone. */
-    static boolean targetArtifactStagingOnly(String cmd) {
+    public static boolean targetArtifactStagingOnly(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         if (!c.matches("(?s).*\\bcp\\b.*\\.apk\\b.*")) return false;
@@ -172,7 +172,7 @@ final class ToolPolicy {
      * A trailing listing on the extracted directory is part of the same step, not inventory detour,
      * so each pipeline segment is judged on its own instead of the whole command string.
      */
-    static boolean directDexExtraction(String cmd) {
+    public static boolean directDexExtraction(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean unzipApk = false;
@@ -199,7 +199,7 @@ final class ToolPolicy {
      * It needs an explicit, evidence-backed decision question before it starts; ordinary builds
      * and small reads remain unaffected.
      */
-    static boolean expensiveArtifactMaterialization(String cmd) {
+    public static boolean expensiveArtifactMaterialization(String cmd) {
         if (cmd == null) return false;
         String c = cmd.toLowerCase(Locale.ENGLISH);
         boolean transform = directSourceTransformation(c)
@@ -217,7 +217,7 @@ final class ToolPolicy {
      * note such as "investigating" used to satisfy the heavy-job gate while contributing no
      * decision, so the agent could still start a long transformation without a useful stop point.
      */
-    static boolean focusedJobPlanSatisfied(String checkpoint) {
+    public static boolean focusedJobPlanSatisfied(String checkpoint) {
         if (checkpoint == null) return false;
         String c = checkpoint.trim().toLowerCase(Locale.ENGLISH);
         if (c.length() < 100) return false;

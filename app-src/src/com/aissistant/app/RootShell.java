@@ -11,7 +11,7 @@ import java.util.concurrent.TimeUnit;
  * (via /dev, insmod, sysfs), other apps' processes - without the app holding any special
  * permission of its own.
  */
-final class RootShell {
+public final class RootShell {
 
     /** hard cap on captured output so a chatty command cannot exhaust memory */
     static final int MAX_OUT = 48 * 1024;
@@ -61,7 +61,26 @@ final class RootShell {
 
     /** POSIX single-quote a string so it can be nested inside another shell command */
     private static String q(String s) {
+        return posixQuote(s);
+    }
+
+    public static String posixQuote(String s) {
         return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
+    }
+
+    public static String wrapSpawnCommand(String pgFile, String script) {
+        return "setsid sh -c " + posixQuote("echo $$ > " + (pgFile == null ? "" : pgFile) + "; " + (script == null ? "" : script));
+    }
+
+    public static String wrapPersistentCommand(String script, String marker, String id) {
+        return "(\n" + (script == null ? "" : script) + "\n) < /dev/null 2>&1; "
+                + "printf '\\n" + (marker == null ? "" : marker) + (id == null ? "" : id) + "_%s\\n' \"$?\"\n";
+    }
+
+    public static int parseExitMarkerCode(String line, String markerPrefix) {
+        if (line == null || markerPrefix == null || !line.startsWith(markerPrefix)) return -1;
+        try { return Integer.parseInt(line.substring(markerPrefix.length()).trim()); }
+        catch (Throwable ignored) { return -1; }
     }
 
     private RootShell() { }
@@ -171,8 +190,7 @@ final class RootShell {
             final String id = String.valueOf(System.nanoTime());
             try {
                 // Marker starts on its own line even when command output has no trailing newline.
-                shellIn.write("(\n" + script + "\n) < /dev/null 2>&1; "
-                        + "printf '\\n" + MARK + id + "_%s\\n' \"$?\"\n");
+                shellIn.write(wrapPersistentCommand(script, MARK, id));
                 shellIn.flush();
             } catch (Throwable t) {
                 closeShell();
@@ -188,9 +206,9 @@ final class RootShell {
                     try {
                         String line;
                         while ((line = r.readLine()) != null) {
-                            if (line.startsWith(MARK + id + "_")) {
-                                try { rc[0] = Integer.parseInt(line.substring((MARK + id + "_").length()).trim()); }
-                                catch (Throwable ignored) { }
+                            String prefix = MARK + id + "_";
+                            if (line.startsWith(prefix)) {
+                                rc[0] = parseExitMarkerCode(line, prefix);
                                 sawMark.set(true);
                                 return;
                             }
@@ -233,6 +251,10 @@ final class RootShell {
     }
 
     private static boolean isRootUnavailable(String output) {
+        return isRootUnavailableOutput(output);
+    }
+
+    public static boolean isRootUnavailableOutput(String output) {
         if (output == null) return true;
         String low = output.toLowerCase(java.util.Locale.US);
         return low.contains("root shell unavailable") || low.contains("su: not found")
@@ -295,8 +317,7 @@ final class RootShell {
     private static String runSpawn(String script, int timeoutSec) {
         Process p = null;
         try {
-            ProcessBuilder pb = new ProcessBuilder("su", "-c",
-                    "setsid sh -c " + q("echo $$ > " + PGFILE + "; " + script));
+            ProcessBuilder pb = new ProcessBuilder("su", "-c", wrapSpawnCommand(PGFILE, script));
             pb.redirectErrorStream(true);
             p = pb.start();
             live = p;
@@ -355,6 +376,10 @@ final class RootShell {
     }
 
     private static String trim(String s) {
+        return trimOutput(s);
+    }
+
+    public static String trimOutput(String s) {
         if (s == null) return "";
         if (s.length() <= MAX_OUT) return s;
         return s.substring(0, MAX_OUT) + "\n[output truncated]";

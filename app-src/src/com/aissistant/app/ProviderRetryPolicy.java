@@ -9,7 +9,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Pure recovery decisions shared by transport, UI classification, and offline tests. */
-final class ProviderRetryPolicy {
+public final class ProviderRetryPolicy {
     enum Failure { NONE, ACCOUNT_LIMIT, UPSTREAM_OVERLOAD, BILLING, AUTH, REQUEST_SIZE, TRANSIENT, OTHER }
     /** Ordinary transport retries never block a live turn longer than this. */
     static final long MAX_AUTOMATIC_WAIT_MS = 20_000L;
@@ -30,6 +30,10 @@ final class ProviderRetryPolicy {
     private ProviderRetryPolicy() { }
 
     static Failure classify(int status, String message) {
+        return Failure.valueOf(classifyName(status, message));
+    }
+
+    public static String classifyName(int status, String message) {
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         if (status == 0) {
             Matcher m = HTTP_CODE.matcher(e);
@@ -37,23 +41,23 @@ final class ProviderRetryPolicy {
         }
         // Permanent account/request problems can be wrapped as HTTP 429 by gateways.
         if (status == 401 || status == 403 || e.contains("invalid_api_key")
-                || e.contains("invalid api key") || e.contains("authentication_error")) return Failure.AUTH;
+                || e.contains("invalid api key") || e.contains("authentication_error")) return "AUTH";
         if (status == 402 || e.contains("insufficient_quota") || e.contains("billing_hard_limit")
                 || e.contains("check your plan and billing") || e.contains("exceeded your current quota")
                 || e.contains("insufficient credit") || e.contains("insufficient balance")
                 || e.contains("credit balance") || e.contains("out of credits")
-                || e.contains("payment required")) return Failure.BILLING;
+                || e.contains("payment required")) return "BILLING";
         if (status == 413 || e.contains("context_length_exceeded") || e.contains("maximum context")
                 || e.contains("context window") || e.contains("context length")
                 || e.contains("prompt too long") || e.contains("request too large")
                 || e.contains("payload too large") || e.contains("request_too_large")
                 || (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large"))))
-            return Failure.REQUEST_SIZE;
-        if (isUpstreamOverload(status, e)) return Failure.UPSTREAM_OVERLOAD;
+            return "REQUEST_SIZE";
+        if (isUpstreamOverload(status, e)) return "UPSTREAM_OVERLOAD";
         if (status == 429 || e.contains("rate limit") || e.contains("rate_limit")
                 || e.contains("too many requests") || e.contains("requests per minute")
                 || e.contains("tokens per minute") || e.contains("requests per day")
-                || e.contains("quota exceeded")) return Failure.ACCOUNT_LIMIT;
+                || e.contains("quota exceeded")) return "ACCOUNT_LIMIT";
         if ((status >= 500 && status <= 599 && status != 501 && status != 503 && status != 505)
                 || status == 408
                 || e.contains("connection reset") || e.contains("connection refused")
@@ -65,12 +69,12 @@ final class ProviderRetryPolicy {
                 || e.contains("unexpected end of stream") || e.contains("eofexception")
                 || e.contains("malformed stream") || e.contains("corrupt stream")
                 || e.contains("stream format error"))
-            return Failure.TRANSIENT;
-        return e.isEmpty() && status < 400 ? Failure.NONE : Failure.OTHER;
+            return "TRANSIENT";
+        return e.isEmpty() && status < 400 ? "NONE" : "OTHER";
     }
 
     /** Endpoint plus credential: duplicate model cards share a cooldown, new credentials do not. */
-    static String providerKey(String baseUrl, String apiKey) {
+    public static String providerKey(String baseUrl, String apiKey) {
         String base = baseUrl == null ? "" : baseUrl.trim();
         while (base.endsWith("/")) base = base.substring(0, base.length() - 1);
         if (base.endsWith("/chat/completions"))
@@ -82,7 +86,7 @@ final class ProviderRetryPolicy {
             for (byte b : digest) out.append(String.format(Locale.ROOT, "%02x", b & 255));
             return out.toString();
         } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new IllegalStateException("SHA-256 is required", impossible);
+            return "";
         }
     }
 
@@ -101,7 +105,7 @@ final class ProviderRetryPolicy {
         } catch (RuntimeException ignored) { return -1L; }
     }
 
-    static long retryAfterBodyMs(String body) {
+    public static long retryAfterBodyMs(String body) {
         if (body == null) return -1L;
         Matcher retry = RETRY_VALUE.matcher(body);
         if (retry.find()) {
@@ -121,10 +125,14 @@ final class ProviderRetryPolicy {
 
     /** Retry delay for an upstream outage. Account limits use persistentCooldownMs instead. */
     static long retryDelayMs(Failure failure, int previousFailures, long hintMs, double jitter) {
+        return retryDelayMsByName(failure == null ? "" : failure.name(), previousFailures, hintMs, jitter);
+    }
+
+    public static long retryDelayMsByName(String failureName, int previousFailures, long hintMs, double jitter) {
         if (hintMs >= 0L) return Math.max(1000L, hintMs);
         int exponent = Math.max(0, Math.min(10, previousFailures));
         long base = Math.min(MAX_AUTOMATIC_WAIT_MS,
-                (failure == Failure.UPSTREAM_OVERLOAD ? 2_000L : 1_000L) * (1L << exponent));
+                ("UPSTREAM_OVERLOAD".equals(failureName) ? 2_000L : 1_000L) * (1L << exponent));
         return Math.min(MAX_AUTOMATIC_WAIT_MS, withJitter(base, jitter));
     }
 
@@ -132,7 +140,7 @@ final class ProviderRetryPolicy {
      * Durable account throttling: 60s, 2m, 4m ... up to 4h. A server hint can only extend it.
      * Jitter starts on the first unhinted cooldown so concurrent sessions do not retry together.
      */
-    static long persistentCooldownMs(int previousLimits, long hintMs, double jitter) {
+    public static long persistentCooldownMs(int previousLimits, long hintMs, double jitter) {
         int exponent = Math.max(0, Math.min(16, previousLimits));
         long base = 60_000L;
         for (int i = 0; i < exponent && base < MAX_PROVIDER_COOLDOWN_MS; i++) {
@@ -146,7 +154,7 @@ final class ProviderRetryPolicy {
         return failure == Failure.ACCOUNT_LIMIT;
     }
 
-    static boolean isDnsOrTlsOutage(int status, String message) {
+    public static boolean isDnsOrTlsOutage(int status, String message) {
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return e.contains("unable to resolve host") || e.contains("unknownhostexception")
                 || e.contains("sslhandshakeexception") || e.contains("certpathvalidatorexception")
@@ -154,21 +162,21 @@ final class ProviderRetryPolicy {
                 || e.contains("network is unreachable") || e.contains("connection refused");
     }
 
-    static boolean isContextLimit(int status, String message) {
+    public static boolean isContextLimit(int status, String message) {
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return status == 413 || e.contains("context_length_exceeded") || e.contains("maximum context")
                 || e.contains("context window") || e.contains("context length")
                 || e.contains("prompt too long");
     }
 
-    static boolean isOutputLimit(int status, String message) {
+    public static boolean isOutputLimit(int status, String message) {
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large")))
                 || e.contains("maximum output") || e.contains("output token limit")
                 || e.contains("max output tokens");
     }
 
-    static boolean isMalformedStream(String message) {
+    public static boolean isMalformedStream(String message) {
         String e = message == null ? "" : message.toLowerCase(Locale.ROOT);
         return e.contains("unexpected end of stream") || e.contains("eofexception")
                 || e.contains("malformed stream") || e.contains("corrupt stream")
@@ -181,12 +189,12 @@ final class ProviderRetryPolicy {
     }
 
     /** Never keep a foreground session alive indefinitely or turn a rate limit into a request storm. */
-    static boolean shouldResumeSameProviderSession(long waitMs, int completedResumes) {
+    public static boolean shouldResumeSameProviderSession(long waitMs, int completedResumes) {
         return waitMs > MAX_AUTOMATIC_WAIT_MS && waitMs <= MAX_SESSION_COOLDOWN_RESUME_MS
                 && completedResumes < MAX_SESSION_COOLDOWN_RESUMES;
     }
 
-    static boolean canRetryPlain(int status, String error) {
+    public static boolean canRetryPlain(int status, String error) {
         if (status != 400 || classify(status, error) != Failure.OTHER) return false;
         String e = error == null ? "" : error.toLowerCase(Locale.ROOT);
         boolean optionalField = e.contains("thinking") || e.contains("reasoning") || e.contains("stream_options");
