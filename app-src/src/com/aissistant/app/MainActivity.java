@@ -6159,7 +6159,8 @@ public class MainActivity extends Activity {
                 // committing a decline to `messages` anchors the next turn on the model's own
                 // refusal, and rendering it shows the user a dead end that is not the result.
                 boolean isRefusal = RefusalController.isActionableRefusal(
-                        finalTurn, hasToolCalls, !cmds.isEmpty(), visible);
+                        finalTurn, hasToolCalls, !cmds.isEmpty(), visible)
+                        && TaskRunPolicy.looksLikeRefusal(visible);
                 // A repair task may report evidence before its required completion review. Keep
                 // that report in provider context, not as a duplicate final user-facing bubble.
                 String reviewBeforeFinal = !finalTurn && !hasToolCalls && cmds.isEmpty()

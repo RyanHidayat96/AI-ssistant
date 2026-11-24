@@ -124,21 +124,7 @@ mod tests {
         assert!(cmd.contains("AISS-STATE-CLEAN"));
         assert!(!cmd.contains("rm -rf $TOOLS"));
         assert!(clean_found_something(Some("frida-proses: 2 -> 0".into())).unwrap());
-        assert_eq!(
-            section(
-                Some("##FRIDA\n-\n##PORTS\n0.0.0.0:27042".into()),
-                Some("##FRIDA".into())
-            )
-            .unwrap(),
-            ""
-        );
-        assert_eq!(
-            section(
-                Some("##FRIDA\n-\n##PORTS\n0.0.0.0:27042".into()),
-                Some("##PORTS".into())
-            )
-            .unwrap(),
-            "0.0.0.0:27042"
-        );
+        assert_eq!(section(Some("##FRIDA\n-\n##PORTS\n0.0.0.0:27042".into()), Some("##FRIDA".into())).unwrap(), "");
+        assert_eq!(section(Some("##FRIDA\n-\n##PORTS\n0.0.0.0:27042".into()), Some("##PORTS".into())).unwrap(), "0.0.0.0:27042");
     }
 }

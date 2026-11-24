@@ -18,10 +18,7 @@ pub fn posix_quote(s: Option<String>) -> Result<String, String> {
 }
 
 /// Port of `wrapSpawnCommand` (`app-src/src/com/aissistant/app/RootShell.java:71`).
-pub fn wrap_spawn_command(
-    pg_file: Option<String>,
-    script: Option<String>,
-) -> Result<String, String> {
+pub fn wrap_spawn_command(pg_file: Option<String>, script: Option<String>) -> Result<String, String> {
     let inner = format!(
         "echo $$ > {}; {}",
         pg_file.as_deref().unwrap_or(""),
@@ -78,10 +75,7 @@ pub fn trim_output(s: Option<String>) -> Result<String, String> {
     if raw.encode_utf16().count() <= MAX_OUT {
         Ok(raw)
     } else {
-        Ok(format!(
-            "{}\n[output truncated]",
-            utf16_slice(&raw, 0, MAX_OUT)
-        ))
+        Ok(format!("{}\n[output truncated]", utf16_slice(&raw, 0, MAX_OUT)))
     }
 }
 
@@ -93,8 +87,7 @@ mod tests {
     fn root_shell_wrappers_match_java() {
         assert_eq!(posix_quote(Some("a'b".into())).unwrap(), "'a'\\''b'");
         assert_eq!(
-            parse_exit_marker_code(Some("__AISS_RC_1_0  ".into()), Some("__AISS_RC_1_".into()))
-                .unwrap(),
+            parse_exit_marker_code(Some("__AISS_RC_1_0  ".into()), Some("__AISS_RC_1_".into())).unwrap(),
             0
         );
         assert_eq!(

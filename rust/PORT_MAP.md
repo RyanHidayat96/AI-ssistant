@@ -1,11 +1,19 @@
 # Port map: AI-ssistant
 
-20 of 28 units have a Rust port; no original changed since it was recorded.
+28 of 35 units have a Rust port; no original changed since it was recorded.
 
 ## Ports
 
 | Unit | Crate | In Rust | Kept in the original | Cases | Last diff | Original |
 | --- | --- | --- | --- | ---: | ---: | --- |
+| `app-src/src/com/aissistant/app/AgentWindowFilter.java` | `rust/app-window-filter-rs` | `hideSelfOverlays` | - | 262 | 262/262 | unchanged |
+| `app-src/src/com/aissistant/app/AiClient.java` | `rust/app-aiclient-rs` | `prefillExecutingText`, `stripPrefillPrefix`, `chatCompletionsUrl`, `probeUrl`, `isSseLine`, `extractSseDataPayload`, `cutText`, `extractEmbeddedToolCallTokens` | `parseEmbeddedToolCalls` | 1573 | 1573/1573 | unchanged |
+| `app-src/src/com/aissistant/app/Hygiene.java` | `rust/app-hygiene-rs` | `cleanCmd`, `cleanFoundSomething`, `scanCmd`, `section`, `firstLine` | - | 719 | 719/719 | unchanged |
+| `app-src/src/com/aissistant/app/ProviderRetryPolicy.java` | `rust/app-provider-retry-rs` | `classifyName`, `providerKey`, `retryAfterBodyMs`, `retryDelayMsByName`, `persistentCooldownMs`, `isDnsOrTlsOutage`, `isContextLimit`, `isOutputLimit`, `isMalformedStream`, `shouldResumeSameProviderSession`, `canRetryPlain` | - | 2357 | 2357/2357 | unchanged |
+| `app-src/src/com/aissistant/app/RefusalController.java` | `rust/refusal-controller-rs` | `stripExecutionPrefill`, `shouldSuspectStreamRefusal`, `shouldSuppressInterruptedStream`, `isActionableRefusal`, `isActionableConfirmation`, `shouldPushBack`, `shouldRotateCompliantModel`, `buildPushBackDirective`, `shouldCommitSuppressedReply` | - | 1576 | 1576/1576 | unchanged |
+| `app-src/src/com/aissistant/app/ReleaseRollout.java` | `rust/app-rollout-rs` | `isKnown`, `defaultEnabled` | `knownFlags`, `migrationFrom` | 428 | 428/428 | unchanged |
+| `app-src/src/com/aissistant/app/RootShell.java` | `rust/app-rootshell-rs` | `posixQuote`, `wrapSpawnCommand`, `wrapPersistentCommand`, `parseExitMarkerCode`, `isRootUnavailableOutput`, `trimOutput` | - | 1367 | 1367/1367 | unchanged |
+| `app-src/src/com/aissistant/app/ToolPolicy.java` | `rust/app-tool-policy-rs` | `usesToolInventory`, `manualToolRouteDiscovery`, `toolAcquisitionAttempt`, `unavailableExecutable`, `commandProtocolFailure`, `postBaselineArtifactDetour`, `directSourceTransformation`, `targetArtifactStagingOnly`, `directDexExtraction`, `expensiveArtifactMaterialization`, `focusedJobPlanSatisfied` | - | 2519 | 2519/2519 | unchanged |
 | `app-src/src/com/aissistant/app/data/SessionExport.java` | `rust/data-session-export-rs` | `sanitizeFileNameTitle`, `isSensitiveExportKey`, `sha256Hex` | `create`, `createLegacy`, `fileName`, `read`, `markdown` | 692 | 692/692 | unchanged |
 | `app-src/src/com/aissistant/app/data/SessionLog.java` | `rust/data-session-log-rs` | `safe` | - | 228 | 228/228 | unchanged |
 | `app-src/src/com/aissistant/app/data/SessionSearch.java` | `rust/data-session-search-rs` | `parseScopeName`, `parseTerm`, `matchesBubbleFields` | `parse`, `find` | 752 | 752/752 | unchanged |
@@ -40,6 +48,5 @@ In the order `analyze` suggests.
 | `app-src/src/com/aissistant/app/ui/composer/` | 286 | 4 | 56 |
 | `app-src/src/com/aissistant/app/runtime/adapter/` | 404 | 3 | 64 |
 | `app-src/src/com/aissistant/app/ui/render/` | 501 | 11 | 25 |
-| `app-src/src/com/aissistant/app/` | 15300 | 21 | 0 |
 
 Regenerate with `rust-anything map --write`. Commit this file: when the original changes upstream, the next map marks every port whose recording it outdated.

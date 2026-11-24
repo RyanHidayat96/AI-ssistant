@@ -179,10 +179,7 @@ pub fn provider_key(base_url: Option<String>, api_key: Option<String>) -> Result
     if let Some(stripped) = base.strip_suffix("/chat/completions") {
         base = stripped.to_string();
     }
-    let combined = format!(
-        "{base}\n{}",
-        api_key.as_deref().map(java_trim).unwrap_or("")
-    );
+    let combined = format!("{base}\n{}", api_key.as_deref().map(java_trim).unwrap_or(""));
     let digest = Sha256::digest(combined.as_bytes());
     let mut out = String::with_capacity(64);
     for byte in digest {
@@ -299,12 +296,10 @@ pub fn is_context_limit(status: i64, message: Option<String>) -> Result<bool, St
 /// Port of `isOutputLimit` (`app-src/src/com/aissistant/app/ProviderRetryPolicy.java:172`).
 pub fn is_output_limit(_status: i64, message: Option<String>) -> Result<bool, String> {
     let e = message.as_deref().unwrap_or("").to_lowercase();
-    Ok(
-        (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large")))
-            || e.contains("maximum output")
-            || e.contains("output token limit")
-            || e.contains("max output tokens"),
-    )
+    Ok((e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large")))
+        || e.contains("maximum output")
+        || e.contains("output token limit")
+        || e.contains("max output tokens"))
 }
 
 /// Port of `isMalformedStream` (`app-src/src/com/aissistant/app/ProviderRetryPolicy.java:179`).

@@ -51,13 +51,17 @@
 | `app-src/src/com/aissistant/app/data/SessionSearch.java` | `rust/data-session-search-rs` | done | 752/752 | PASS | 0.02x (JNI call-bound) | 764,584 B / 533,748 B |
 | `Store.java`, `AndroidKeystoreProviderSecretStore.java` & JSON/File persistence wrappers | Java Shell | kept | — | — | Android Keystore / SharedPreferences / File I/O | — |
 
-## Wave 5 — Root Pure Modules, `AiClient`, `RootShell`, `RefusalController`
-| Unit / Module | State | Notes |
-| :--- | :--- | :--- |
-| Pure root package (`AgentDocuments`, `AgentPrompt`, `AgentSkills`, `AgentTools`, `ToolPolicy`, etc.) | open | Split before bridging |
-| `AiClient` (SSE + `PREFILL_EXECUTING` + `plainOnly`) | open | `ureq` + `rustls` |
-| `RootShell` + `Hygiene` non-UI commands/parsers | open | `std::process::Command`; `Hygiene` `R.string` stays in Java Shell |
-| `RefusalController` + `AgentTurnStateMachine` | open | Extracted from `MainActivity.java` |
+## Wave 5 — Root Core, `AiClient`, `RootShell`, `Hygiene`, & Extracted `RefusalController`
+| Unit ID | Crate | State | Diff | Gate | Bench (vs Java) | Android `.so` (`arm64-v8a` / `armeabi-v7a`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `app-src/src/com/aissistant/app/RefusalController.java` | `rust/refusal-controller-rs` | done | 1576/1576 | PASS | 0.09x (`shouldSuppressInterruptedStream` 4.30x, `shouldSuspectStreamRefusal` 2.25x, `isActionableRefusal` 1.50x) | 3,656,784 B / 2,489,536 B |
+| `app-src/src/com/aissistant/app/AiClient.java` | `rust/app-aiclient-rs` | done | 1573/1573 | PASS | 0.01x (JNI call-bound) | 3,034,640 B / 2,062,088 B |
+| `app-src/src/com/aissistant/app/RootShell.java` | `rust/app-rootshell-rs` | done | 1367/1367 | PASS | 0.01x (JNI call-bound) | 762,680 B / 531,420 B |
+| `app-src/src/com/aissistant/app/ToolPolicy.java` | `rust/app-tool-policy-rs` | done | 2519/2519 | PASS | 0.37x (`postBaselineArtifactDetour` 3.50x, `toolAcquisitionAttempt` 2.18x, `directDexExtraction` 1.29x) | 3,100,072 B / 2,112,848 B |
+| `app-src/src/com/aissistant/app/ProviderRetryPolicy.java` | `rust/app-provider-retry-rs` | done | 2357/2357 | PASS | 0.29x (`providerKey` 10.42x, `persistentCooldownMs` 1.60x) | 3,080,048 B / 2,102,984 B |
+| `app-src/src/com/aissistant/app/Hygiene.java` | `rust/app-hygiene-rs` | done | 719/719 | PASS | 0.01x (JNI call-bound) | 3,023,480 B / 2,052,860 B |
+| `app-src/src/com/aissistant/app/AgentWindowFilter.java` | `rust/app-window-filter-rs` | done | 262/262 | PASS | 16.69x (`hideSelfOverlays` 16.69x) | 754,416 B / 529,000 B |
+| `app-src/src/com/aissistant/app/ReleaseRollout.java` | `rust/app-rollout-rs` | done | 428/428 | PASS | 0.00x (JNI call-bound) | 731,784 B / 514,688 B |
 
 ## Wave 6 — Lift & Cutover
 | Task | State | Notes |
