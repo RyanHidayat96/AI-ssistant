@@ -104,6 +104,7 @@ public final class AgentReliabilityTest {
         ReaToolLoopIntegrationTest.run();
         UiThemeAndModelTest.run();
         BubbleLayoutAndRenderTest.run();
+        MarkdownAstAndStreamTest.run();
         SessionDrawerTest.run();
         SessionHistoryAndExportTest.run();
         ComposerIntentQueueTest.run();

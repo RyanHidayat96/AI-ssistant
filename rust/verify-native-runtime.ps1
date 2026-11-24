@@ -80,6 +80,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\rea\engine\ReaNetworkEngine.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\rea\adapter\ReaToolAdapter.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ui\theme\AppTheme.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\ui\render\MarkdownBlockParser.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ui\format\ResponseStyleFormatter.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\RustCoreCutoverTest.java")

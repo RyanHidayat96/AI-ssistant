@@ -4,9 +4,12 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 
 /** Owns loading, recovery, ordering, and durable persistence of chat-session records. */
 public final class SessionRepository {
+
+    private static final AtomicLong NEXT_SESSION_ID = new AtomicLong(0L);
 
     public static final class State {
         public final JSONArray sessions;
@@ -50,6 +53,9 @@ public final class SessionRepository {
     /** Moves current session to the front before persisting it, preserving all other records. */
     public State persist(JSONArray sessions, JSONObject current, String title) {
         if (sessions == null || current == null) return new State(sessions == null ? new JSONArray() : sessions, current);
+        if (current.optBoolean("temporary", false)) {
+            return new State(sessions, current);
+        }
         try {
             current.put("title", title == null ? "" : title);
             current.put("updated", System.currentTimeMillis());
@@ -110,10 +116,35 @@ public final class SessionRepository {
         if (session != null) store.setActiveId(session.optString("id", ""));
     }
 
+    public State forkSession(JSONArray sessions, JSONObject source, int inclusiveEndIndex, String branchPrefix) {
+        JSONArray base = sessions == null ? new JSONArray() : sessions;
+        if (source == null) return new State(base, null);
+        String srcTitle = source.optString("title", "").trim();
+        String prefix = branchPrefix == null ? "" : branchPrefix.trim();
+        String nextTitle = srcTitle.isEmpty()
+                ? (prefix.isEmpty() ? "Branch" : prefix)
+                : (prefix.isEmpty() ? srcTitle : (prefix + " " + srcTitle));
+        if (nextTitle.length() > 48) nextTitle = nextTitle.substring(0, 48);
+        JSONObject forked = newSession(nextTitle);
+        try {
+            JSONArray srcBubbles = bubblesOf(source);
+            JSONArray copied = new JSONArray();
+            int limit = Math.min(inclusiveEndIndex, srcBubbles.length() - 1);
+            for (int i = 0; i <= limit; i++) {
+                JSONObject row = srcBubbles.optJSONObject(i);
+                if (row != null) copied.put(new JSONObject(row.toString()));
+            }
+            forked.put("bubbles", copied);
+            forked.put("branchedFrom", source.optString("id", ""));
+        } catch (Throwable ignored) { }
+        return persist(base, forked, nextTitle);
+    }
+
     public static JSONObject newSession(String untitledTitle) {
         JSONObject session = new JSONObject();
         try {
-            session.put("id", String.valueOf(System.currentTimeMillis()));
+            long idNum = NEXT_SESSION_ID.updateAndGet(prev -> Math.max(System.currentTimeMillis(), prev + 1L));
+            session.put("id", String.valueOf(idNum));
             session.put("title", untitledTitle == null ? "" : untitledTitle);
             session.put("updated", System.currentTimeMillis());
             session.put("bubbles", new JSONArray());

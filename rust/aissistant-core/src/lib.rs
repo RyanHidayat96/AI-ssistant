@@ -1,8 +1,8 @@
-//! Unified native Rust core for AI-ssistant, combining all 28 gated units into one JNI library.
+//! Unified native Rust core for AI-ssistant, combining all 29 gated units into one JNI library.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const CRATE_COUNT: usize = 28;
+pub const CRATE_COUNT: usize = 29;
 
 static CALL_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -35,6 +35,7 @@ pub fn dispatch_json(crate_name: &str, fn_name: &str, args_json: &str) -> String
         "data-session-search-rs" => data_session_search_rs::call_json(fn_name, args_json),
         "execution-rs" => execution_rs::call_json(fn_name, args_json),
         "format-rs" => format_rs::call_json(fn_name, args_json),
+        "markdown-ast-rs" => markdown_ast_rs::call_json(fn_name, args_json),
         "rea-adapter-rs" => rea_adapter_rs::call_json(fn_name, args_json),
         "rea-engine-rs" => rea_engine_rs::call_json(fn_name, args_json),
         "rea-model-rs" => rea_model_rs::call_json(fn_name, args_json),
@@ -228,4 +229,52 @@ pub extern "system" fn Java_rustanything_AissistantCoreNative_n_1isWcagAaComplia
         theme_rs::port::is_wcag_aa_compliant(i64::from(fg), i64::from(bg)).unwrap_or(false)
     });
     jni::sys::jboolean::from(compliant)
+}
+
+/// Typed zero-JSON fast path for `MarkdownBlockParser.parseBlocks`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rustanything_AissistantCoreNative_n_1parseMarkdownBlocks<'local>(
+    mut env: jni::JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    markdown: jni::objects::JString<'local>,
+) -> jni::sys::jstring {
+    CALL_COUNT.fetch_add(1, Ordering::Relaxed);
+    let md = opt_string_arg(&mut env, &markdown);
+    let out = run_catch(|| {
+        markdown_ast_rs::port::parse_blocks_json(md).unwrap_or_else(|_| "[]".to_string())
+    });
+    java_string(&mut env, &out)
+}
+
+/// Typed zero-JSON fast path for `MarkdownBlockParser.highlightCode`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rustanything_AissistantCoreNative_n_1highlightCode<'local>(
+    mut env: jni::JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    lang: jni::objects::JString<'local>,
+    code: jni::objects::JString<'local>,
+) -> jni::sys::jstring {
+    CALL_COUNT.fetch_add(1, Ordering::Relaxed);
+    let lang = opt_string_arg(&mut env, &lang);
+    let code = opt_string_arg(&mut env, &code);
+    let out = run_catch(|| {
+        markdown_ast_rs::port::highlight_code_json(lang, code).unwrap_or_else(|_| "[]".to_string())
+    });
+    java_string(&mut env, &out)
+}
+
+/// Typed zero-JSON fast path for `MarkdownBlockParser.formatThinkingDuration`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_rustanything_AissistantCoreNative_n_1formatThinkingDuration<'local>(
+    mut env: jni::JNIEnv<'local>,
+    _class: jni::objects::JClass<'local>,
+    duration_ms: jni::sys::jlong,
+    active: jni::sys::jboolean,
+) -> jni::sys::jstring {
+    CALL_COUNT.fetch_add(1, Ordering::Relaxed);
+    let out = run_catch(|| {
+        markdown_ast_rs::port::format_thinking_duration(duration_ms, active != 0)
+            .unwrap_or_default()
+    });
+    java_string(&mut env, &out)
 }

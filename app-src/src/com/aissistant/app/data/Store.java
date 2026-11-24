@@ -108,6 +108,52 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
                 .apply();
     }
 
+    // ---- theme, haptics & personalization ------------------------------------------------
+
+    public String themeMode() {
+        String m = sp.getString("themeMode", "oled");
+        return "light".equals(m) ? "light" : "oled";
+    }
+
+    public void setThemeMode(String mode) {
+        sp.edit().putString("themeMode", "light".equalsIgnoreCase(mode) ? "light" : "oled").apply();
+    }
+
+    public String accentPreset() {
+        String a = sp.getString("accentPreset", "emerald");
+        return (a == null || a.trim().isEmpty()) ? "emerald" : a.trim();
+    }
+
+    public void setAccentPreset(String preset) {
+        sp.edit().putString("accentPreset", preset == null || preset.trim().isEmpty() ? "emerald" : preset.trim()).apply();
+    }
+
+    public boolean hapticsEnabled() {
+        return sp.getBoolean("hapticsEnabled", true);
+    }
+
+    public void setHapticsEnabled(boolean enabled) {
+        sp.edit().putBoolean("hapticsEnabled", enabled).apply();
+    }
+
+    public String customInstructions() {
+        return sp.getString("customInstructions", "");
+    }
+
+    public void setCustomInstructions(String text) {
+        String clean = text == null ? "" : text.trim();
+        if (clean.length() > 2000) clean = clean.substring(0, 2000);
+        sp.edit().putString("customInstructions", clean).apply();
+    }
+
+    public boolean referenceChatHistory() {
+        return sp.getBoolean("referenceChatHistory", false);
+    }
+
+    public void setReferenceChatHistory(boolean enabled) {
+        sp.edit().putBoolean("referenceChatHistory", enabled).apply();
+    }
+
     // ---- language -----------------------------------------------------------------------
 
     public String languageMode() {

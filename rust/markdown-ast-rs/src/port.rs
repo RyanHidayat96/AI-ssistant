@@ -1,0 +1,895 @@
+//! Pure-Rust deterministic Markdown block AST parser, UTF-16 syntax highlighter,
+//! and thinking-duration formatter for AI-ssistant.
+
+#![forbid(unsafe_code)]
+
+use serde::Serialize;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Block {
+    Prose {
+        text: String,
+    },
+    Heading {
+        level: u8,
+        text: String,
+    },
+    Code {
+        lang: String,
+        code: String,
+        lines: usize,
+        shell: bool,
+    },
+    Table {
+        headers: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Quote {
+        text: String,
+    },
+    Hr,
+}
+
+fn is_shell_lang(lang: &str) -> bool {
+    matches!(
+        lang.trim().to_ascii_lowercase().as_str(),
+        "sh" | "bash" | "zsh" | "shell"
+    )
+}
+
+fn is_hr_line(trimmed: &str) -> bool {
+    if trimmed.len() < 3 {
+        return false;
+    }
+    let ch = trimmed.chars().next().unwrap_or(' ');
+    if !matches!(ch, '-' | '*' | '_') {
+        return false;
+    }
+    let count = trimmed.chars().filter(|&c| c == ch).count();
+    count >= 3 && trimmed.chars().all(|c| c == ch || c == ' ' || c == '\t')
+}
+
+fn parse_heading_line(trimmed_start: &str) -> Option<(u8, &str)> {
+    let mut level: usize = 0;
+    for b in trimmed_start.as_bytes() {
+        if *b == b'#' {
+            level += 1;
+        } else {
+            break;
+        }
+    }
+    if level == 0 || level > 6 {
+        return None;
+    }
+    let rest = &trimmed_start[level..];
+    if rest.is_empty() || !rest.starts_with([' ', '\t']) {
+        return None;
+    }
+    Some((level as u8, rest.trim()))
+}
+
+fn parse_fence_open(trimmed_start: &str) -> Option<(char, usize, String)> {
+    let first = trimmed_start.chars().next()?;
+    if first != '`' && first != '~' {
+        return None;
+    }
+    let count = trimmed_start.chars().take_while(|&c| c == first).count();
+    if count < 3 {
+        return None;
+    }
+    let info = trimmed_start[count * first.len_utf8()..].trim();
+    if first == '`' && info.contains('`') {
+        return None;
+    }
+    let lang = info
+        .split(|c: char| c.is_whitespace())
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    Some((first, count, lang))
+}
+
+fn is_fence_close(trimmed: &str, fence_char: char, min_len: usize) -> bool {
+    let count = trimmed.chars().take_while(|&c| c == fence_char).count();
+    count >= min_len && trimmed[count * fence_char.len_utf8()..].trim().is_empty()
+}
+
+fn split_table_cells(line: &str) -> Vec<String> {
+    let mut s = line.trim();
+    if s.starts_with('|') {
+        s = &s[1..];
+    }
+    if s.ends_with('|') {
+        let mut bs = 0usize;
+        for b in s[..s.len() - 1].bytes().rev() {
+            if b == b'\\' {
+                bs += 1;
+            } else {
+                break;
+            }
+        }
+        if bs.is_multiple_of(2) {
+            s = &s[..s.len() - 1];
+        }
+    }
+    let mut cells = Vec::new();
+    let mut cur = String::new();
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' && chars.peek() == Some(&'|') {
+            chars.next();
+            cur.push('|');
+        } else if c == '|' {
+            cells.push(cur.trim().to_string());
+            cur.clear();
+        } else {
+            cur.push(c);
+        }
+    }
+    cells.push(cur.trim().to_string());
+    cells
+}
+
+fn is_table_separator_cell(cell: &str) -> bool {
+    let t = cell.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let t = t.strip_prefix(':').unwrap_or(t);
+    let t = t.strip_suffix(':').unwrap_or(t);
+    !t.is_empty() && t.chars().all(|c| c == '-')
+}
+
+fn is_table_separator_line(line: &str) -> bool {
+    let t = line.trim();
+    if !t.contains('|') {
+        return false;
+    }
+    let cells = split_table_cells(t);
+    !cells.is_empty() && cells.iter().all(|c| is_table_separator_cell(c))
+}
+
+fn looks_like_table_row(line: &str) -> bool {
+    let t = line.trim();
+    !t.is_empty() && t.contains('|')
+}
+
+fn flush_prose(blocks: &mut Vec<Block>, prose: &mut Vec<String>) {
+    while prose.first().is_some_and(|s| s.trim().is_empty()) {
+        prose.remove(0);
+    }
+    while prose.last().is_some_and(|s| s.trim().is_empty()) {
+        prose.pop();
+    }
+    if !prose.is_empty() {
+        blocks.push(Block::Prose {
+            text: prose.join("\n"),
+        });
+        prose.clear();
+    }
+}
+
+pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
+    let Some(raw) = markdown else {
+        return Ok(Vec::new());
+    };
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
+    let normalized = raw.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    let mut blocks = Vec::new();
+    let mut prose: Vec<String> = Vec::new();
+    let mut i = 0usize;
+
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed_start = line.trim_start();
+        let trimmed = trimmed_start.trim_end();
+
+        // 1. Fenced code block (closed or unclosed while streaming)
+        if let Some((fchar, flen, lang)) = parse_fence_open(trimmed_start) {
+            flush_prose(&mut blocks, &mut prose);
+            let mut code_lines = Vec::new();
+            i += 1;
+            while i < lines.len() {
+                let inner = lines[i];
+                if is_fence_close(inner.trim(), fchar, flen) {
+                    i += 1;
+                    break;
+                }
+                code_lines.push(inner);
+                i += 1;
+            }
+            let code = code_lines.join("\n");
+            let count = if code.is_empty() { 0 } else { code_lines.len() };
+            let clean_lang = if lang.is_empty() {
+                "text".to_string()
+            } else {
+                lang
+            };
+            let shell = is_shell_lang(&clean_lang);
+            blocks.push(Block::Code {
+                lang: clean_lang,
+                code,
+                lines: count,
+                shell,
+            });
+            continue;
+        }
+
+        // 2. GFM Table (header + separator + data rows)
+        if i + 1 < lines.len()
+            && looks_like_table_row(line)
+            && is_table_separator_line(lines[i + 1])
+        {
+            flush_prose(&mut blocks, &mut prose);
+            let headers = split_table_cells(line);
+            let col_count = headers.len().max(1);
+            let mut rows = Vec::new();
+            i += 2;
+            while i < lines.len() && looks_like_table_row(lines[i]) && !is_hr_line(lines[i].trim())
+            {
+                let mut row = split_table_cells(lines[i]);
+                row.resize(col_count, String::new());
+                if row.len() > col_count {
+                    row.truncate(col_count);
+                }
+                rows.push(row);
+                i += 1;
+            }
+            blocks.push(Block::Table { headers, rows });
+            continue;
+        }
+
+        // 3. Heading
+        if let Some((level, text)) = parse_heading_line(trimmed_start) {
+            flush_prose(&mut blocks, &mut prose);
+            blocks.push(Block::Heading {
+                level,
+                text: text.to_string(),
+            });
+            i += 1;
+            continue;
+        }
+
+        // 4. Horizontal rule
+        if is_hr_line(trimmed) {
+            flush_prose(&mut blocks, &mut prose);
+            blocks.push(Block::Hr);
+            i += 1;
+            continue;
+        }
+
+        // 5. Blockquote (merge contiguous > lines)
+        if let Some(after) = trimmed_start.strip_prefix('>') {
+            flush_prose(&mut blocks, &mut prose);
+            let mut q_lines = Vec::new();
+            q_lines.push(after.strip_prefix(' ').unwrap_or(after).to_string());
+            i += 1;
+            while i < lines.len() {
+                let next_trim = lines[i].trim_start();
+                if let Some(next_after) = next_trim.strip_prefix('>') {
+                    q_lines.push(
+                        next_after
+                            .strip_prefix(' ')
+                            .unwrap_or(next_after)
+                            .to_string(),
+                    );
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            blocks.push(Block::Quote {
+                text: q_lines.join("\n"),
+            });
+            continue;
+        }
+
+        // 6. Prose line
+        prose.push(line.to_string());
+        i += 1;
+    }
+
+    flush_prose(&mut blocks, &mut prose);
+    Ok(blocks)
+}
+
+pub fn parse_blocks_json(markdown: Option<String>) -> Result<String, String> {
+    let blocks = parse_blocks(markdown)?;
+    serde_json::to_string(&blocks).map_err(|e| e.to_string())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LangKind {
+    Shell,
+    JavaKt,
+    Rust,
+    Python,
+    JsTs,
+    Json,
+    XmlSmali,
+    CCpp,
+    Plain,
+}
+
+fn classify_lang(lang: Option<&str>) -> LangKind {
+    match lang.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "sh" | "bash" | "zsh" | "shell" => LangKind::Shell,
+        "java" | "kotlin" | "kt" | "kts" => LangKind::JavaKt,
+        "rust" | "rs" => LangKind::Rust,
+        "python" | "py" => LangKind::Python,
+        "js" | "jsx" | "ts" | "tsx" | "javascript" | "typescript" => LangKind::JsTs,
+        "json" | "jsonc" => LangKind::Json,
+        "xml" | "html" | "smali" => LangKind::XmlSmali,
+        "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" => LangKind::CCpp,
+        _ => LangKind::Plain,
+    }
+}
+
+fn is_keyword(lang: LangKind, word: &str) -> bool {
+    match lang {
+        LangKind::Shell => matches!(
+            word,
+            "if" | "then"
+                | "else"
+                | "elif"
+                | "fi"
+                | "for"
+                | "while"
+                | "do"
+                | "done"
+                | "case"
+                | "esac"
+                | "in"
+                | "function"
+                | "export"
+                | "local"
+                | "return"
+                | "exit"
+                | "sudo"
+                | "su"
+                | "echo"
+                | "adb"
+                | "am"
+                | "pm"
+                | "grep"
+                | "sed"
+                | "awk"
+                | "find"
+                | "chmod"
+                | "chown"
+                | "cat"
+                | "ls"
+                | "rm"
+                | "cp"
+                | "mv"
+                | "mkdir"
+                | "curl"
+                | "true"
+                | "false"
+        ),
+        LangKind::JavaKt => matches!(
+            word,
+            "package"
+                | "import"
+                | "public"
+                | "private"
+                | "protected"
+                | "class"
+                | "interface"
+                | "enum"
+                | "extends"
+                | "implements"
+                | "static"
+                | "final"
+                | "void"
+                | "return"
+                | "if"
+                | "else"
+                | "for"
+                | "while"
+                | "switch"
+                | "case"
+                | "default"
+                | "break"
+                | "continue"
+                | "try"
+                | "catch"
+                | "finally"
+                | "throw"
+                | "throws"
+                | "new"
+                | "this"
+                | "super"
+                | "null"
+                | "true"
+                | "false"
+                | "fun"
+                | "val"
+                | "var"
+                | "object"
+                | "when"
+                | "suspend"
+                | "override"
+                | "boolean"
+                | "int"
+                | "long"
+                | "double"
+                | "float"
+        ),
+        LangKind::Rust => matches!(
+            word,
+            "fn" | "let"
+                | "mut"
+                | "pub"
+                | "use"
+                | "mod"
+                | "crate"
+                | "struct"
+                | "enum"
+                | "impl"
+                | "trait"
+                | "for"
+                | "while"
+                | "loop"
+                | "if"
+                | "else"
+                | "match"
+                | "return"
+                | "break"
+                | "continue"
+                | "where"
+                | "async"
+                | "await"
+                | "unsafe"
+                | "const"
+                | "static"
+                | "type"
+                | "self"
+                | "Self"
+                | "true"
+                | "false"
+                | "as"
+                | "in"
+                | "ref"
+                | "move"
+        ),
+        LangKind::Python => matches!(
+            word,
+            "def"
+                | "class"
+                | "import"
+                | "from"
+                | "as"
+                | "if"
+                | "elif"
+                | "else"
+                | "for"
+                | "while"
+                | "in"
+                | "return"
+                | "yield"
+                | "try"
+                | "except"
+                | "finally"
+                | "raise"
+                | "with"
+                | "pass"
+                | "break"
+                | "continue"
+                | "lambda"
+                | "async"
+                | "await"
+                | "and"
+                | "or"
+                | "not"
+                | "is"
+                | "None"
+                | "True"
+                | "False"
+        ),
+        LangKind::JsTs => matches!(
+            word,
+            "const"
+                | "let"
+                | "var"
+                | "function"
+                | "return"
+                | "if"
+                | "else"
+                | "for"
+                | "while"
+                | "switch"
+                | "case"
+                | "break"
+                | "continue"
+                | "try"
+                | "catch"
+                | "finally"
+                | "throw"
+                | "new"
+                | "class"
+                | "extends"
+                | "import"
+                | "export"
+                | "from"
+                | "default"
+                | "async"
+                | "await"
+                | "type"
+                | "interface"
+                | "null"
+                | "undefined"
+                | "true"
+                | "false"
+                | "this"
+                | "typeof"
+        ),
+        LangKind::Json => matches!(word, "true" | "false" | "null"),
+        LangKind::XmlSmali => matches!(
+            word,
+            "method"
+                | "end"
+                | "class"
+                | "super"
+                | "field"
+                | "locals"
+                | "registers"
+                | "return"
+                | "invoke"
+                | "const"
+                | "if"
+                | "goto"
+                | "public"
+                | "private"
+                | "static"
+                | "final"
+                | "void"
+        ),
+        LangKind::CCpp => matches!(
+            word,
+            "if" | "else"
+                | "for"
+                | "while"
+                | "do"
+                | "switch"
+                | "case"
+                | "break"
+                | "continue"
+                | "return"
+                | "struct"
+                | "class"
+                | "enum"
+                | "typedef"
+                | "const"
+                | "static"
+                | "void"
+                | "int"
+                | "long"
+                | "char"
+                | "float"
+                | "double"
+                | "bool"
+                | "auto"
+                | "nullptr"
+                | "NULL"
+                | "true"
+                | "false"
+                | "include"
+                | "define"
+                | "namespace"
+                | "using"
+        ),
+        LangKind::Plain => false,
+    }
+}
+
+fn is_type_name(lang: LangKind, word: &str) -> bool {
+    if lang == LangKind::Shell || lang == LangKind::Json || lang == LangKind::Plain {
+        return false;
+    }
+    let first = word.chars().next().unwrap_or('a');
+    if first.is_ascii_uppercase() && word.chars().any(|c| c.is_ascii_lowercase()) {
+        return true;
+    }
+    matches!(
+        word,
+        "u8" | "u16"
+            | "u32"
+            | "u64"
+            | "usize"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "isize"
+            | "f32"
+            | "f64"
+            | "str"
+            | "size_t"
+            | "uint32_t"
+            | "int32_t"
+            | "uint64_t"
+            | "int64_t"
+    )
+}
+
+pub fn highlight_code_spans(
+    lang: Option<String>,
+    code: Option<String>,
+) -> Result<Vec<(usize, usize, &'static str)>, String> {
+    let Some(text) = code else {
+        return Ok(Vec::new());
+    };
+    if text.is_empty() {
+        return Ok(Vec::new());
+    }
+    let lk = classify_lang(lang.as_deref());
+    if lk == LangKind::Plain {
+        return Ok(Vec::new());
+    }
+
+    let bytes = text.as_bytes();
+    let len = bytes.len();
+
+    // Precompute byte_idx -> utf16_offset only at char boundaries so every span fits Android Spannable.
+    let mut utf16_map = vec![0usize; len + 1];
+    let mut u16_pos = 0usize;
+    for (bidx, ch) in text.char_indices() {
+        utf16_map[bidx] = u16_pos;
+        u16_pos += ch.len_utf16();
+    }
+    utf16_map[len] = u16_pos;
+
+    let mut spans: Vec<(usize, usize, &'static str)> = Vec::new();
+    let mut i = 0usize;
+    let hash_comments = matches!(lk, LangKind::Shell | LangKind::Python | LangKind::XmlSmali);
+    let slash_comments = matches!(
+        lk,
+        LangKind::JavaKt | LangKind::Rust | LangKind::JsTs | LangKind::CCpp
+    );
+
+    while i < len {
+        let b = bytes[i];
+
+        // 1. Line comments (# or //)
+        if (hash_comments && b == b'#')
+            || (slash_comments && b == b'/' && i + 1 < len && bytes[i + 1] == b'/')
+        {
+            let start = i;
+            while i < len && bytes[i] != b'\n' {
+                i += 1;
+            }
+            spans.push((utf16_map[start], utf16_map[i], "cmt"));
+            continue;
+        }
+
+        // 2. Block comments (/* ... */ or <!-- ... -->)
+        if slash_comments && b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+            let start = i;
+            i += 2;
+            while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = if i + 1 < len { i + 2 } else { len };
+            spans.push((utf16_map[start], utf16_map[i], "cmt"));
+            continue;
+        }
+        if lk == LangKind::XmlSmali && text[i..].starts_with("<!--") {
+            let start = i;
+            i += 4;
+            if let Some(rel) = text[i..].find("-->") {
+                i += rel + 3;
+            } else {
+                i = len;
+            }
+            spans.push((utf16_map[start], utf16_map[i], "cmt"));
+            continue;
+        }
+
+        // 3. Strings ("..." / '...')
+        if b == b'"' || (b == b'\'' && lk != LangKind::Rust) {
+            let quote = b;
+            let start = i;
+            i += 1;
+            while i < len {
+                if bytes[i] == b'\\' && i + 1 < len {
+                    i += 2;
+                    continue;
+                }
+                if bytes[i] == quote {
+                    i += 1;
+                    break;
+                }
+                if bytes[i] == b'\n' {
+                    break;
+                }
+                i += 1;
+            }
+            spans.push((utf16_map[start], utf16_map[i], "str"));
+            continue;
+        }
+
+        // 4. Shell / Smali variables ($VAR, ${VAR}, p0, v1)
+        if lk == LangKind::Shell && b == b'$' && i + 1 < len {
+            let next = bytes[i + 1];
+            if next == b'{' || next.is_ascii_alphanumeric() || next == b'_' {
+                let start = i;
+                i += 1;
+                if bytes[i] == b'{' {
+                    i += 1;
+                    while i < len && bytes[i] != b'}' && bytes[i] != b'\n' {
+                        i += 1;
+                    }
+                    if i < len && bytes[i] == b'}' {
+                        i += 1;
+                    }
+                } else {
+                    while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                        i += 1;
+                    }
+                }
+                spans.push((utf16_map[start], utf16_map[i], "var"));
+                continue;
+            }
+        }
+
+        // 5. Numbers (hex 0x... or decimal)
+        let prev_ident = i > 0 && (bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_');
+        if !prev_ident && b.is_ascii_digit() {
+            let start = i;
+            if b == b'0' && i + 1 < len && (bytes[i + 1] == b'x' || bytes[i + 1] == b'X') {
+                i += 2;
+                while i < len && (bytes[i].is_ascii_hexdigit() || bytes[i] == b'_') {
+                    i += 1;
+                }
+            } else {
+                while i < len
+                    && (bytes[i].is_ascii_digit()
+                        || bytes[i] == b'_'
+                        || (bytes[i] == b'.' && i + 1 < len && bytes[i + 1].is_ascii_digit()))
+                {
+                    i += 1;
+                }
+            }
+            spans.push((utf16_map[start], utf16_map[i], "num"));
+            continue;
+        }
+
+        // 6. Identifiers -> keywords, types, or function calls (`ident(`)
+        if b.is_ascii_alphabetic() || b == b'_' {
+            let start = i;
+            i += 1;
+            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+                i += 1;
+            }
+            let word = &text[start..i];
+            if is_keyword(lk, word) {
+                spans.push((utf16_map[start], utf16_map[i], "kw"));
+            } else if is_type_name(lk, word) {
+                spans.push((utf16_map[start], utf16_map[i], "typ"));
+            } else if i < len && bytes[i] == b'(' {
+                spans.push((utf16_map[start], utf16_map[i], "fn"));
+            }
+            continue;
+        }
+
+        // Advance cleanly to next UTF-8 char boundary
+        let ch_len = text[i..].chars().next().map_or(1, char::len_utf8);
+        i += ch_len;
+    }
+
+    Ok(spans)
+}
+
+pub fn highlight_code_json(lang: Option<String>, code: Option<String>) -> Result<String, String> {
+    let spans = highlight_code_spans(lang, code)?;
+    serde_json::to_string(&spans).map_err(|e| e.to_string())
+}
+
+pub fn format_thinking_duration(duration_ms: i64, active: bool) -> Result<String, String> {
+    let ms = duration_ms.max(0);
+    if active {
+        if ms < 1_000 {
+            return Ok("Thinking".to_string());
+        }
+        let secs = ms / 1_000;
+        if secs < 60 {
+            return Ok(format!("Thinking \u{00B7} {secs}s"));
+        }
+        let mins = secs / 60;
+        let rem = secs % 60;
+        return Ok(format!("Thinking \u{00B7} {mins}m {rem}s"));
+    }
+    if ms == 0 {
+        return Ok("Thought".to_string());
+    }
+    if ms < 1_500 {
+        return Ok("Thought for a second".to_string());
+    }
+    let secs = (ms + 500) / 1_000;
+    if secs < 60 {
+        return Ok(format!("Thought for {secs}s"));
+    }
+    let mins = secs / 60;
+    let rem = secs % 60;
+    Ok(format!("Thought for {mins}m {rem}s"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_interleaved_blocks_in_order() {
+        let md = "# Title\n\nIntro paragraph.\n\n```sh\necho hi\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n> quoted line\n\n---\n\nOutro.";
+        let blocks = parse_blocks(Some(md.to_string())).unwrap();
+        assert_eq!(blocks.len(), 7);
+        assert!(matches!(&blocks[0], Block::Heading { level: 1, text } if text == "Title"));
+        assert!(matches!(&blocks[1], Block::Prose { text } if text == "Intro paragraph."));
+        assert!(
+            matches!(&blocks[2], Block::Code { lang, shell: true, lines: 1, .. } if lang == "sh")
+        );
+        assert!(
+            matches!(&blocks[3], Block::Table { headers, rows } if headers.len() == 2 && rows.len() == 1)
+        );
+        assert!(matches!(&blocks[4], Block::Quote { text } if text == "quoted line"));
+        assert!(matches!(&blocks[5], Block::Hr));
+        assert!(matches!(&blocks[6], Block::Prose { text } if text == "Outro."));
+    }
+
+    #[test]
+    fn parses_unclosed_streaming_fence() {
+        let md = "Working:\n```rust\nfn main() {}";
+        let blocks = parse_blocks(Some(md.to_string())).unwrap();
+        assert_eq!(blocks.len(), 2);
+        assert!(
+            matches!(&blocks[1], Block::Code { lang, code, shell: false, .. } if lang == "rust" && code == "fn main() {}")
+        );
+    }
+
+    #[test]
+    fn highlights_with_utf16_offsets_around_emoji() {
+        // '😀' is 4 UTF-8 bytes and 2 UTF-16 code units.
+        let code = "// 😀\nfn demo() { let x = 42; }";
+        let spans = highlight_code_spans(Some("rust".to_string()), Some(code.to_string())).unwrap();
+        let utf16_len: usize = code.encode_utf16().count();
+        assert!(!spans.is_empty());
+        for (start, end, kind) in &spans {
+            assert!(
+                start < end && *end <= utf16_len,
+                "invalid span {start}..{end} {kind}"
+            );
+        }
+        // Comment "// 😀" spans 0..5 in UTF-16 ("// " = 3, "😀" = 2)
+        assert_eq!(spans[0], (0, 5, "cmt"));
+        assert!(spans.iter().any(|&(_, _, k)| k == "kw"));
+        assert!(spans.iter().any(|&(_, _, k)| k == "fn"));
+        assert!(spans.iter().any(|&(_, _, k)| k == "num"));
+    }
+
+    #[test]
+    fn formats_thinking_durations() {
+        assert_eq!(format_thinking_duration(400, true).unwrap(), "Thinking");
+        assert_eq!(
+            format_thinking_duration(5_200, true).unwrap(),
+            "Thinking \u{00B7} 5s"
+        );
+        assert_eq!(format_thinking_duration(0, false).unwrap(), "Thought");
+        assert_eq!(
+            format_thinking_duration(900, false).unwrap(),
+            "Thought for a second"
+        );
+        assert_eq!(
+            format_thinking_duration(12_000, false).unwrap(),
+            "Thought for 12s"
+        );
+        assert_eq!(
+            format_thinking_duration(75_000, false).unwrap(),
+            "Thought for 1m 15s"
+        );
+    }
+}

@@ -51,6 +51,7 @@ fn all_28_crates_dispatch_live() {
         ("data-session-search-rs", "parseScopeName", r#"["ALL"]"#),
         ("execution-rs", "hasBackgroundProcess", r#"["sleep 5 &"]"#),
         ("format-rs", "stripAiSlop", r#"["Certainly! Done."]"#),
+        ("markdown-ast-rs", "formatThinkingDuration", "[5000,false]"),
         (
             "rea-adapter-rs",
             "launchesTargetApp",

@@ -23,6 +23,7 @@ import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.ui.format.ResponseStyleFormatter;
+import com.aissistant.app.ui.render.MarkdownBlockParser;
 import com.aissistant.app.ui.theme.AppTheme;
 import java.util.Arrays;
 import java.util.List;
@@ -51,8 +52,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 28,
-                "Expected 28 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 29,
+                "Expected 29 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -191,9 +192,17 @@ public final class RustCoreCutoverTest {
         verifyUnit("app-rollout-rs", () -> {
             check(ReleaseRollout.isKnown(ReleaseRollout.LEDGER), "ReleaseRollout.isKnown");
         });
+        // 29. markdown-ast-rs
+        verifyUnit("markdown-ast-rs", () -> {
+            List<MarkdownBlockParser.Block> blocks = MarkdownBlockParser.parseBlocks("# H1\n```sh\necho hi\n```");
+            check(blocks.size() == 2 && blocks.get(1).shell, "markdown-ast-rs parseBlocks");
+            check(!MarkdownBlockParser.highlightCode("sh", "echo \"$HOME\"").isEmpty(), "highlightCode");
+            check("Thought for 5s".equals(MarkdownBlockParser.formatThinkingDuration(5000L, false)),
+                    "formatThinkingDuration");
+        });
 
-        check(verifiedUnits == 28, "Expected 28 verified units, got " + verifiedUnits);
-        System.out.println("28/28 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 29, "Expected 29 verified units, got " + verifiedUnits);
+        System.out.println("29/29 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

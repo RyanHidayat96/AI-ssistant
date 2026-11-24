@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 publish = false
-description = "Unified native Rust core for AI-ssistant combining all 28 gated units behind one JNI library"
+description = "Unified native Rust core for AI-ssistant combining all 29 gated units behind one JNI library"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -27,6 +27,7 @@ data-session-log-rs = { path = "../data-session-log-rs" }
 data-session-search-rs = { path = "../data-session-search-rs" }
 execution-rs = { path = "../execution-rs" }
 format-rs = { path = "../format-rs" }
+markdown-ast-rs = { path = "../markdown-ast-rs" }
 rea-adapter-rs = { path = "../rea-adapter-rs" }
 rea-engine-rs = { path = "../rea-engine-rs" }
 rea-model-rs = { path = "../rea-model-rs" }

@@ -38,6 +38,7 @@ import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
@@ -60,6 +61,8 @@ import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.LiveStreamBuffer;
+import android.view.HapticFeedbackConstants;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
 import com.aissistant.app.runtime.AgentRunCoordinator;
@@ -77,6 +80,9 @@ import com.aissistant.app.runtime.RuntimeDiagnostics;
 import com.aissistant.app.runtime.RunActivityShadow;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.render.AndroidBubbleRenderer;
+import com.aissistant.app.ui.render.CanvasArtifactSheet;
+import com.aissistant.app.ui.theme.AppTheme;
+import android.view.WindowInsetsController;
 import com.aissistant.app.ui.drawer.SessionItem;
 import com.aissistant.app.ui.drawer.SessionTimeGrouper;
 
@@ -115,24 +121,66 @@ public class MainActivity extends Activity {
     private static final int GUTTER = 20;
     private static final int ROW_MIN = 56;
 
-    private static final int BG        = Color.rgb(14, 15, 17);
-    private static final int SURFACE   = Color.rgb(30, 34, 40);
-    private static final int TOOL_BG   = Color.rgb(22, 25, 30);
-    private static final int LINE      = Color.rgb(112, 119, 128);
-    private static final int FG        = Color.rgb(231, 233, 236);
-    private static final int MUTED     = Color.rgb(155, 161, 169);
-    private static final int STAMP     = Color.rgb(150, 163, 186);
-    private static final int ACCENT    = Color.rgb(140, 163, 197);
-    private static final int COMMAND   = Color.rgb(134, 239, 172);
-    private static final int OUTPUT    = Color.rgb(203, 213, 225);
-    private static final int CODE_BG   = Color.rgb(30, 41, 59);
-    private static final int CODE_FG   = Color.rgb(226, 232, 240);
-    private static final int OK        = Color.rgb(34, 197, 94);
-    private static final int WARN      = Color.rgb(245, 158, 11);
-    private static final int DANGER    = Color.rgb(248, 113, 113);
-    private static final int ON_ACCENT = Color.rgb(14, 15, 17);
-    /** filled accent surfaces (buttons, active chips): same weight as the old accent */
-    private static final int ACCENT_BG = Color.rgb(62, 78, 104);
+    private AppTheme.ThemePalette themePalette =
+            AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, AppTheme.AccentPreset.EMERALD.id());
+    private int BG        = themePalette.bg;
+    private int SURFACE   = themePalette.surfaceUser;
+    private int TOOL_BG   = themePalette.toolBg;
+    private int LINE      = themePalette.border;
+    private int FG        = themePalette.fg;
+    private int MUTED     = themePalette.muted;
+    private int STAMP     = themePalette.stamp;
+    private int ACCENT    = themePalette.accent;
+    private int COMMAND   = themePalette.command;
+    private int OUTPUT    = themePalette.output;
+    private int CODE_BG   = themePalette.codeBg;
+    private int CODE_FG   = themePalette.codeFg;
+    private int OK        = themePalette.ok;
+    private int WARN      = themePalette.warn;
+    private int DANGER    = themePalette.danger;
+    private int ON_ACCENT = themePalette.onAccent;
+    /** filled accent surfaces (buttons, active chips) */
+    private int ACCENT_BG = themePalette.accentBg;
+
+    private void applyThemePalette() {
+        String mode = store == null ? AppTheme.MODE_OLED : store.themeMode();
+        String accent = store == null ? AppTheme.AccentPreset.EMERALD.id() : store.accentPreset();
+        AppTheme.ThemePalette pal = AppTheme.ThemePalette.forMode(mode, accent);
+        themePalette = pal;
+        BG = pal.bg;
+        SURFACE = pal.surfaceUser;
+        TOOL_BG = pal.toolBg;
+        LINE = pal.border;
+        FG = pal.fg;
+        MUTED = pal.muted;
+        STAMP = pal.stamp;
+        ACCENT = pal.accent;
+        COMMAND = pal.command;
+        OUTPUT = pal.output;
+        CODE_BG = pal.codeBg;
+        CODE_FG = pal.codeFg;
+        OK = pal.ok;
+        WARN = pal.warn;
+        DANGER = pal.danger;
+        ON_ACCENT = pal.onAccent;
+        ACCENT_BG = pal.accentBg;
+        try {
+            getWindow().setStatusBarColor(BG);
+            getWindow().setNavigationBarColor(BG);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController wc = getWindow().getInsetsController();
+                if (wc != null) {
+                    int lightFlags = pal.dark ? 0
+                            : (WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                    wc.setSystemBarsAppearance(lightFlags,
+                            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                                    | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+                }
+            }
+            if (root != null) root.setBackgroundColor(BG);
+        } catch (Throwable ignored) { }
+    }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final Object lock = new Object();
@@ -147,6 +195,11 @@ public class MainActivity extends Activity {
     private FrameLayout chatScrollWrap;
     private TextView barTitle, subtitle;
     private TextView composerModelChip;
+    private View topBarDivider;
+    private TextView tempToggleChip;
+    private TextView tempBanner;
+    private int regeneratingBubbleIndex = -1;
+    private boolean temporaryChat;
     /** Session navigation remains layered over chat; it must never replace an active transcript. */
     private PopupWindow sessionDrawer;
     /** Current root state appears inside the overflow menu, keeping chat header compact. */
@@ -171,6 +224,12 @@ public class MainActivity extends Activity {
     private int lastIme = -1;
     private int lastNavigationInset = -1;
     private TextView streamView;
+    private LinearLayout liveStreamContainer;
+    private TextView liveStreamThinkingHeader;
+    private TextView liveStreamThinkingDetail;
+    private boolean liveStreamThinkingExpanded;
+    private boolean liveStreamHapticFired;
+    private final LiveStreamBuffer liveStreamBuffer = new LiveStreamBuffer();
     /** Latest user-visible streaming text. It survives an interrupted provider reply. */
     private final Object streamStateLock = new Object();
     private String streamedContent = "";
@@ -473,6 +532,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         initializeAgentDocuments();
         store = new Store(this);
+        applyThemePalette();
         store.migrateReleaseState();
         AiClient.setCooldownStore(store);
         modelRepository = new ModelRepository(store);
@@ -1508,6 +1568,124 @@ public class MainActivity extends Activity {
         mglp.setMargins(0, dp(10), 0, 0);
         panel.addView(manage, mglp);
 
+        LinearLayout.LayoutParams appHeaderLp = new LinearLayout.LayoutParams(-1, -2);
+        appHeaderLp.setMargins(0, dp(22), 0, dp(6));
+        panel.addView(sectionLabel(uiText(R.string.settings_section_appearance)), appHeaderLp);
+
+        String curThemeMode = store.themeMode();
+        String[] themeModes = { AppTheme.MODE_OLED, AppTheme.MODE_LIGHT };
+        int[] themeLabels = { R.string.settings_theme_oled, R.string.settings_theme_light };
+        LinearLayout themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams themeRowLp = new LinearLayout.LayoutParams(-1, dp(48));
+        themeRowLp.setMargins(0, dp(6), 0, 0);
+        for (int i = 0; i < themeModes.length; i++) {
+            final String tm = themeModes[i];
+            Button tb = new Button(this);
+            tb.setText(uiText(themeLabels[i]));
+            tb.setAllCaps(false);
+            tb.setTextSize(13);
+            tb.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            styleThinking(tb, tm.equals(curThemeMode));
+            tb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    store.setThemeMode(tm);
+                    applyThemePalette();
+                    buildChatScreen();
+                    updateSubtitle();
+                    showSettings();
+                }
+            });
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -1, 1);
+            blp.setMargins(0, 0, i == 0 ? dp(8) : 0, 0);
+            themeRow.addView(tb, blp);
+        }
+        panel.addView(themeRow, themeRowLp);
+
+        TextView accentLabel = tv(12, MUTED, Typeface.NORMAL);
+        accentLabel.setText(uiText(R.string.settings_accent_color));
+        LinearLayout.LayoutParams aclp = new LinearLayout.LayoutParams(-1, -2);
+        aclp.setMargins(0, dp(10), 0, dp(6));
+        panel.addView(accentLabel, aclp);
+
+        LinearLayout swatchRow = new LinearLayout(this);
+        swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+        swatchRow.setGravity(Gravity.CENTER_VERTICAL);
+        String curAccent = store.accentPreset();
+        AppTheme.AccentPreset[] presets = AppTheme.AccentPreset.values();
+        for (int i = 0; i < presets.length; i++) {
+            final AppTheme.AccentPreset preset = presets[i];
+            View dot = new View(this);
+            boolean active = preset.id().equals(curAccent);
+            GradientDrawable gd = new GradientDrawable();
+            gd.setShape(GradientDrawable.OVAL);
+            gd.setColor(preset.color());
+            gd.setStroke(active ? dp(3) : dp(1), active ? FG : LINE);
+            dot.setBackground(gd);
+            setButtonA11y(dot, preset.id());
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    store.setAccentPreset(preset.id());
+                    applyThemePalette();
+                    buildChatScreen();
+                    updateSubtitle();
+                    showSettings();
+                }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            dlp.setMargins(0, 0, i < presets.length - 1 ? dp(10) : 0, 0);
+            swatchRow.addView(dot, dlp);
+        }
+        panel.addView(swatchRow, new LinearLayout.LayoutParams(-1, dp(44)));
+
+        final Switch hapticsSwitch = new Switch(this);
+        hapticsSwitch.setText(uiText(R.string.settings_haptics));
+        hapticsSwitch.setTextColor(FG);
+        hapticsSwitch.setTextSize(14);
+        hapticsSwitch.setChecked(store.hapticsEnabled());
+        hapticsSwitch.setMinHeight(dp(48));
+        hapticsSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                store.setHapticsEnabled(checked);
+            }
+        });
+        LinearLayout.LayoutParams hapLp = new LinearLayout.LayoutParams(-1, -2);
+        hapLp.setMargins(0, dp(6), 0, 0);
+        panel.addView(hapticsSwitch, hapLp);
+
+        LinearLayout.LayoutParams persHeaderLp = new LinearLayout.LayoutParams(-1, -2);
+        persHeaderLp.setMargins(0, dp(22), 0, dp(6));
+        panel.addView(sectionLabel(uiText(R.string.settings_section_personalization)), persHeaderLp);
+
+        final EditText customInstr = field(panel,
+                uiText(R.string.settings_custom_instructions_label),
+                store.customInstructions(),
+                uiText(R.string.settings_custom_instructions_hint), false);
+        customInstr.setSingleLine(false);
+        customInstr.setMinLines(2);
+        customInstr.setMaxLines(5);
+        customInstr.setGravity(Gravity.TOP | Gravity.START);
+
+        final Switch recallSwitch = new Switch(this);
+        recallSwitch.setText(uiText(R.string.settings_reference_chat_history));
+        recallSwitch.setTextColor(FG);
+        recallSwitch.setTextSize(14);
+        recallSwitch.setChecked(store.referenceChatHistory());
+        recallSwitch.setMinHeight(dp(48));
+        recallSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                store.setReferenceChatHistory(checked);
+            }
+        });
+        LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(-1, -2);
+        recLp.setMargins(0, dp(10), 0, 0);
+        panel.addView(recallSwitch, recLp);
+        TextView recallHelp = tv(12, MUTED, Typeface.NORMAL);
+        recallHelp.setText(uiText(R.string.settings_reference_chat_history_help));
+        LinearLayout.LayoutParams recHelpLp = new LinearLayout.LayoutParams(-1, -2);
+        recHelpLp.setMargins(0, dp(2), 0, 0);
+        panel.addView(recallHelp, recHelpLp);
+
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
         hlp.setMargins(0, dp(22), 0, 0);
         panel.addView(sectionLabel(uiText(R.string.settings_section_agent)), hlp);
@@ -1692,6 +1870,9 @@ public class MainActivity extends Activity {
                 if (tempValue == null || timeoutValue == null) return;
                 store.save(tempValue, timeoutValue,
                         auto.isChecked(), thinking[0], modelFallback.isChecked());
+                store.setCustomInstructions(customInstr.getText().toString());
+                store.setReferenceChatHistory(recallSwitch.isChecked());
+                store.setHapticsEnabled(hapticsSwitch.isChecked());
                 refreshStatus();
                 toast(uiText(R.string.settings_saved));
             }
@@ -2016,25 +2197,67 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(GUTTER), statusBarHeight() + dp(6), dp(12), dp(6));
+        bar.setPadding(dp(12), statusBarHeight() + dp(6), dp(8), dp(6));
         bar.addView(iconBtn("\u2630", new View.OnClickListener() {
             @Override public void onClick(View x) { openSessionDrawer(); }
         }));
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
-        barTitle = tv(17, FG, Typeface.BOLD);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+
+        composerModelChip = new TextView(this);
+        composerModelChip.setTextSize(14);
+        composerModelChip.setTextColor(FG);
+        composerModelChip.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        composerModelChip.setSingleLine(true);
+        composerModelChip.setEllipsize(TextUtils.TruncateAt.END);
+        composerModelChip.setGravity(Gravity.CENTER_VERTICAL);
+        composerModelChip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        composerModelChip.setMinimumHeight(dp(36));
+        composerModelChip.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 18));
+        composerModelChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showComposerModelPicker(); }
+        });
+        setButtonA11y(composerModelChip, uiText(R.string.chat_choose_model_a11y));
+        head.addView(composerModelChip, new LinearLayout.LayoutParams(-2, -2));
+
+        barTitle = tv(11, MUTED, Typeface.NORMAL);
         barTitle.setSingleLine(true);
         barTitle.setEllipsize(TextUtils.TruncateAt.END);
+        barTitle.setVisibility(View.GONE);
         barTitle.setText(uiText(R.string.app_name));
-        subtitle = tv(12, MUTED, Typeface.NORMAL);
+        head.addView(barTitle);
+
+        subtitle = tv(11, MUTED, Typeface.NORMAL);
         subtitle.setSingleLine(true);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
-        head.addView(barTitle);
-        head.addView(subtitle);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.setMargins(dp(4), dp(2), 0, 0);
+        head.addView(subtitle, subLp);
+
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, -2, 1);
-        hlp.setMargins(dp(8), 0, 0, 0);
+        hlp.setMargins(dp(6), 0, dp(4), 0);
         bar.addView(head, hlp);
+
+        tempToggleChip = tv(11, MUTED, Typeface.BOLD);
+        tempToggleChip.setText("\u25CC " + uiText(R.string.temp_pill_label));
+        tempToggleChip.setGravity(Gravity.CENTER);
+        tempToggleChip.setPadding(dp(10), 0, dp(10), 0);
+        tempToggleChip.setMinimumHeight(dp(36));
+        setButtonA11y(tempToggleChip, uiText(R.string.a11y_temp_chat_toggle));
+        tempToggleChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleTemporaryChat(); }
+        });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, dp(36));
+        tlp.setMargins(0, 0, dp(4), 0);
+        bar.addView(tempToggleChip, tlp);
+
+        Button newBtn = iconBtn("\u270E", new View.OnClickListener() {
+            @Override public void onClick(View x) { newChat(); }
+        });
+        setButtonA11y(newBtn, uiText(R.string.a11y_new_chat));
+        bar.addView(newBtn);
 
         final Button more = iconBtn("\u22EE", null);
         more.setOnClickListener(new View.OnClickListener() {
@@ -2043,8 +2266,25 @@ public class MainActivity extends Activity {
         bar.addView(more);
         chatScreen.addView(bar);
 
+        topBarDivider = new View(this);
+        topBarDivider.setBackgroundColor(themePalette.divider);
+        topBarDivider.setVisibility(View.GONE);
+        chatScreen.addView(topBarDivider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+
+        tempBanner = tv(12, themePalette.accent, Typeface.BOLD);
+        tempBanner.setText(uiText(R.string.temp_chat_banner));
+        tempBanner.setGravity(Gravity.CENTER);
+        tempBanner.setBackgroundColor(themePalette.accentBg);
+        tempBanner.setPadding(dp(12), dp(6), dp(12), dp(6));
+        tempBanner.setVisibility(View.GONE);
+        chatScreen.addView(tempBanner, new LinearLayout.LayoutParams(-1, -2));
+
+        refreshTopBarChips();
+
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
+        chatScroll.setVerticalFadingEdgeEnabled(true);
+        chatScroll.setFadingEdgeLength(dp(16));
         chatLog = new LinearLayout(this);
         chatLog.setOrientation(LinearLayout.VERTICAL);
         chatLog.setPadding(dp(GUTTER), dp(4), dp(GUTTER), dp(8));
@@ -2108,66 +2348,24 @@ public class MainActivity extends Activity {
         pendingBar.setPadding(dp(GUTTER), 0, dp(GUTTER), dp(8));
         chatScreen.addView(pendingBar);
 
-        // Composer follows the compact ChatGPT pattern: a small safety mode above one full-width bar.
-        // Keeping every action inside the bar leaves the prompt enough room on narrow phones.
+        // Single floating pill composer: [+] action sheet button, prompt input, mic, and send.
         LinearLayout composer = new LinearLayout(this);
         composer.setOrientation(LinearLayout.VERTICAL);
         composer.setClipToPadding(false);
-        composer.setPadding(dp(GUTTER), dp(4), dp(GUTTER), navigationBarHeight() + dp(12));
+        composer.setPadding(dp(GUTTER), dp(6), dp(GUTTER), navigationBarHeight() + dp(12));
 
-        autoBtn = new TextView(this);
-        autoBtn.setText(uiText(R.string.chat_review));
-        autoBtn.setTextSize(10);
-        autoBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        autoBtn.setLetterSpacing(0.05f);
-        autoBtn.setGravity(Gravity.CENTER);
-        autoBtn.setIncludeFontPadding(false);
-        autoBtn.setPadding(dp(10), 0, dp(10), 0);
-        setButtonA11y(autoBtn, uiText(R.string.chat_review));
-        autoBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                if (!store.autoRun()) {
-                    toast(uiText(R.string.chat_automatic_off));
-                } else if (autoApprove) {
-                    autoApprove = false;
-                    styleAutoBtn();
-                    toast(uiText(R.string.chat_review_again));
-                } else {
-                    confirmAutoApproval();
-                }
-            }
-        });
-        LinearLayout.LayoutParams reviewLp = new LinearLayout.LayoutParams(dp(62), dp(28));
-        reviewLp.setMargins(0, 0, 0, dp(5));
-        composer.addView(autoBtn, reviewLp);
-        styleAutoBtn();
-        refreshAutoApprovalVisibility();
-
-        composerModelChip = new TextView(this);
-        composerModelChip.setTextSize(12);
-        composerModelChip.setTextColor(FG);
-        composerModelChip.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        composerModelChip.setGravity(Gravity.CENTER_VERTICAL);
-        composerModelChip.setPadding(dp(10), 0, dp(10), 0);
-        composerModelChip.setBackground(ripple(TOOL_BG, LINE, 16));
-        composerModelChip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { showComposerModelPicker(); }
-        });
-        setButtonA11y(composerModelChip, uiText(R.string.chat_choose_model_a11y));
-        LinearLayout.LayoutParams chipLp = new LinearLayout.LayoutParams(-2, dp(32));
-        chipLp.setMargins(0, 0, 0, dp(5));
-        composer.addView(composerModelChip, chipLp);
+        autoBtn = null;
         refreshComposerModelChip();
 
         LinearLayout field = new LinearLayout(this);
         field.setOrientation(LinearLayout.HORIZONTAL);
         field.setGravity(Gravity.CENTER_VERTICAL);
-        field.setPadding(dp(2), dp(2), dp(3), dp(2));
-        field.setBackground(round(SURFACE, LINE, 28));
+        field.setPadding(dp(4), dp(4), dp(4), dp(4));
+        field.setBackground(round(themePalette.surfaceElevated, LINE, 26));
         field.setMinimumHeight(dp(52));
 
-        ImageButton attach = composerIcon(R.drawable.ic_add_24, FG, uiText(R.string.a11y_add_attachment), new View.OnClickListener() {
-            @Override public void onClick(View x) { openAttachPicker(); }
+        ImageButton attach = composerIcon(R.drawable.ic_add_24, FG, uiText(R.string.composer_action_sheet_title), new View.OnClickListener() {
+            @Override public void onClick(View x) { openComposerActionSheet(); }
         });
         LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(dp(44), dp(48));
         alp.setMargins(0, 0, dp(2), 0);
@@ -2995,15 +3193,31 @@ public class MainActivity extends Activity {
         } else {
             String shown = text.length() > 6000
                     ? text.substring(0, 6000) + "\n" + uiText(R.string.chat_truncated) : text;
+            JSONObject srcBubble = bubbleAtIndex(bubbleIndex);
+            String reasoningText = srcBubble == null ? "" : srcBubble.optString("reasoning", "");
+            String bubbleModel = srcBubble == null ? "" : srcBubble.optString("model", "");
+            long thinkingMs = srcBubble == null ? 0L : srcBubble.optLong("thinking_ms", 0L);
+            JSONObject uiMeta = new JSONObject();
+            try {
+                if (thinkingMs > 0L) uiMeta.put("thinking_ms", thinkingMs);
+            } catch (Throwable ignored) { }
             UiMessageItem item = new UiMessageItem("bubble_" + bubbleIndex, user
                     ? UiMessageItem.ROLE_USER : UiMessageItem.ROLE_ASSISTANT, shown, t,
-                    false, "", "", null);
-            View bubble = AndroidBubbleRenderer.create(this, item,
+                    false, bubbleModel, reasoningText, uiMeta);
+            View bubble = AndroidBubbleRenderer.create(this, item, themePalette,
                     new AndroidBubbleRenderer.TextFormatter() {
                         @Override public CharSequence format(String value) { return markdownText(value); }
                     },
                     new AndroidBubbleRenderer.CopyHandler() {
                         @Override public void copy(String value) { copyMessage(value); }
+                    },
+                    new AndroidBubbleRenderer.ExpandHandler() {
+                        @Override public void expand(String title, String content, String lang, boolean isCode) {
+                            openCanvasViewer(title, content, lang, isCode);
+                        }
+                    },
+                    new AndroidBubbleRenderer.RunShellHandler() {
+                        @Override public void runShell(String command) { runCodeCardShell(command); }
                     });
             LinearLayout.LayoutParams bubbleLp = new LinearLayout.LayoutParams(user ? -2 : -1, -2);
             row.addView(bubble, bubbleLp);
@@ -3026,6 +3240,9 @@ public class MainActivity extends Activity {
     /** Timestamp and actions share one compact footer immediately below each chat bubble. */
     private void addBubbleMeta(LinearLayout row, boolean user, String stamp,
                                final String text, final int bubbleIndex) {
+        HorizontalScrollView scrollMeta = new HorizontalScrollView(this);
+        scrollMeta.setHorizontalScrollBarEnabled(false);
+
         LinearLayout meta = new LinearLayout(this);
         meta.setOrientation(LinearLayout.HORIZONTAL);
         meta.setGravity((user ? Gravity.END : Gravity.START) | Gravity.CENTER_VERTICAL);
@@ -3034,7 +3251,7 @@ public class MainActivity extends Activity {
             time.setText(stamp);
             LinearLayout.LayoutParams timeLp = new LinearLayout.LayoutParams(-2, -2);
             timeLp.gravity = Gravity.CENTER_VERTICAL;
-            timeLp.setMargins(user ? 0 : dp(2), 0, dp(3), 0);
+            timeLp.setMargins(user ? 0 : dp(2), 0, dp(6), 0);
             meta.addView(time, timeLp);
         }
         if (user && !busy) {
@@ -3047,10 +3264,209 @@ public class MainActivity extends Activity {
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { copyMessage(text); }
                 }));
+
+        if (!user && !busy) {
+            final JSONObject bubbleObj = bubbleAtIndex(bubbleIndex);
+            int totalVariants = ChatBranch.variantCount(bubbleObj);
+            if (totalVariants > 1) {
+                final int curIdx = ChatBranch.activeVariantIndex(bubbleObj);
+                TextView prevVar = compactMetaBtn("\u2039", curIdx > 0 ? FG : MUTED,
+                        uiText(R.string.a11y_variant_prev), new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                switchAssistantVariant(bubbleIndex, curIdx - 1);
+                            }
+                        });
+                meta.addView(prevVar);
+                TextView pageLabel = tv(11, MUTED, Typeface.BOLD);
+                pageLabel.setText(uiText(R.string.variant_pager, curIdx + 1, totalVariants));
+                pageLabel.setPadding(dp(2), 0, dp(2), 0);
+                meta.addView(pageLabel);
+                TextView nextVar = compactMetaBtn("\u203A", curIdx + 1 < totalVariants ? FG : MUTED,
+                        uiText(R.string.a11y_variant_next), new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                switchAssistantVariant(bubbleIndex, curIdx + 1);
+                            }
+                        });
+                meta.addView(nextVar);
+            }
+            meta.addView(compactMetaBtn("\u21BB", MUTED, uiText(R.string.action_regenerate),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) { regenerateAssistantBubble(bubbleIndex, null); }
+                    }));
+            meta.addView(compactMetaBtn("\u21C4", MUTED, uiText(R.string.action_switch_model),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) { pickModelAndRegenerate(bubbleIndex); }
+                    }));
+            meta.addView(compactMetaBtn("\u2442", MUTED, uiText(R.string.action_branch_chat),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) { branchSessionAt(bubbleIndex); }
+                    }));
+            meta.addView(compactMetaBtn("\u2922", MUTED, uiText(R.string.action_expand_canvas),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            openCanvasViewer(uiText(R.string.canvas_title_default), text, "", false);
+                        }
+                    }));
+        }
+
+        scrollMeta.addView(meta);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
         lp.gravity = user ? Gravity.END : Gravity.START;
         lp.setMargins(user ? 0 : dp(2), 0, user ? dp(2) : 0, 0);
-        row.addView(meta, lp);
+        row.addView(scrollMeta, lp);
+    }
+
+    private TextView compactMetaBtn(String symbol, int color, String a11y, View.OnClickListener listener) {
+        TextView btn = tv(14, color, Typeface.BOLD);
+        btn.setText(symbol);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(ripple(Color.TRANSPARENT, 0, 20));
+        btn.setOnClickListener(listener);
+        setButtonA11y(btn, a11y);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(dp(40), dp(44)));
+        return btn;
+    }
+
+    private void switchAssistantVariant(int bubbleIndex, int targetVariant) {
+        if (busy || cur == null) return;
+        synchronized (lock) {
+            JSONObject obj = bubbleAtIndex(bubbleIndex);
+            if (!ChatBranch.selectVariant(obj, targetVariant)) return;
+        }
+        performHaptic(chatLog, HapticFeedbackConstants.KEYBOARD_TAP);
+        rebuildModelMessages();
+        persist();
+        renderTranscript();
+    }
+
+    private void branchSessionAt(int bubbleIndex) {
+        if (busy || cur == null) return;
+        SessionRepository.State next;
+        synchronized (lock) {
+            next = sessionRepository.forkSession(sessions, cur, bubbleIndex, uiText(R.string.branch_prefix));
+            sessions = next.sessions;
+            cur = next.current;
+            temporaryChat = false;
+        }
+        refreshTopBarChips();
+        messages.clear();
+        clearMessageEdit();
+        allowInChat.clear();
+        rebuildModelMessages();
+        showChat();
+        toast(uiText(R.string.toast_branched_chat));
+    }
+
+    private void pickModelAndRegenerate(final int bubbleIndex) {
+        JSONArray all = models();
+        final ArrayList<JSONObject> enabled = new ArrayList<>();
+        final ArrayList<String> labels = new ArrayList<>();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject model = all.optJSONObject(i);
+            if (model == null || !model.optBoolean("enabled", true)) continue;
+            enabled.add(model);
+            labels.add(shortLabel(model));
+        }
+        if (enabled.isEmpty()) { toast(uiText(R.string.chat_no_model)); return; }
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.action_switch_model))
+                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        JSONObject choice = enabled.get(which);
+                        store.setActiveModelId(choice.optString("id", ""));
+                        updateSubtitle();
+                        regenerateAssistantBubble(bubbleIndex, choice);
+                    }
+                })
+                .show();
+    }
+
+    private void regenerateAssistantBubble(int bubbleIndex, JSONObject overrideModel) {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        if (cur == null || bubbleIndex < 0) return;
+        if (!hasActiveModel()) { toast(uiText(R.string.runtime_no_model)); return; }
+        int prevUserIdx = -1;
+        String userPrompt = "";
+        synchronized (lock) {
+            JSONArray bubbles = bubblesOf(cur);
+            for (int i = Math.min(bubbleIndex - 1, bubbles.length() - 1); i >= 0; i--) {
+                JSONObject b = bubbles.optJSONObject(i);
+                if (b != null && "user".equals(b.optString("role", ""))) {
+                    prevUserIdx = i;
+                    userPrompt = b.optString("text", "");
+                    break;
+                }
+            }
+            if (prevUserIdx < 0) {
+                toast(uiText(R.string.toast_no_user_turn_to_retry));
+                return;
+            }
+            synchronized (messages) {
+                messages.clear();
+                try {
+                    messages.addAll(AgentMemory.restore(ChatBranch.forkPrefix(bubbles, prevUserIdx)));
+                } catch (Exception ignored) { }
+            }
+        }
+        clearRuntimeStateForNewTask();
+        regeneratingBubbleIndex = bubbleIndex;
+        activeRunModel = overrideModel;
+        runTaskText = userPrompt;
+        lastPrompt = userPrompt;
+        fastPathText = userPrompt;
+        AiClient.resetCancel();
+        RootShell.resetCancel();
+        busy = true;
+        stop = false;
+        chatAtBottom = true;
+        runStartMs = System.currentTimeMillis();
+        stepNow = 0;
+        setBusyUi(true);
+        startAgentService();
+        renderTranscript();
+        worker = new Thread(new Runnable() {
+            @Override public void run() { agentLoop(); }
+        });
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    private JSONObject bubbleAtIndex(int index) {
+        if (cur == null || index < 0) return null;
+        synchronized (lock) {
+            JSONArray b = bubblesOf(cur);
+            return (index < b.length()) ? b.optJSONObject(index) : null;
+        }
+    }
+
+    private void openCanvasViewer(String title, String content, String lang, boolean isCode) {
+        CanvasArtifactSheet.show(this, themePalette, title, content, lang, isCode,
+                new AndroidBubbleRenderer.TextFormatter() {
+                    @Override public CharSequence format(String value) { return markdownText(value); }
+                },
+                new AndroidBubbleRenderer.CopyHandler() {
+                    @Override public void copy(String value) { copyMessage(value); }
+                });
+    }
+
+    private void runCodeCardShell(final String command) {
+        final String clean = command == null ? "" : command.trim();
+        if (clean.isEmpty()) return;
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        if (autoApprove) {
+            beginReviewedRun(java.util.Collections.singletonList(clean), true);
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.code_run_confirm_title))
+                .setMessage(clean)
+                .setPositiveButton(uiText(R.string.code_run), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        beginReviewedRun(java.util.Collections.singletonList(clean), true);
+                    }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .show();
     }
 
     private ImageButton bubbleAction(int drawable, String label, View.OnClickListener listener) {
@@ -3067,6 +3483,7 @@ public class MainActivity extends Activity {
     }
 
     private void copyMessage(String text) {
+        performHaptic(root, HapticFeedbackConstants.KEYBOARD_TAP);
         try {
             android.content.ClipboardManager clipboard =
                     (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -3471,7 +3888,7 @@ public class MainActivity extends Activity {
         jumpChip.setMinWidth(dp(48));
         jumpChip.setText("\u2193");
         setButtonA11y(jumpChip, uiText(R.string.a11y_jump_end));
-        jumpChip.setBackground(ripple(TOOL_BG, LINE, 24));
+        jumpChip.setBackground(ripple(themePalette.surfaceElevated, LINE, 24));
         jumpChip.setVisibility(View.GONE);
         FrameLayout.LayoutParams arrowLp = new FrameLayout.LayoutParams(dp(48), dp(48),
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -3533,6 +3950,9 @@ public class MainActivity extends Activity {
     /** keep track of whether we are pinned to the newest message */
     private void onChatScrolled() {
         if (chatScroll == null || chatLog == null) return;
+        if (topBarDivider != null) {
+            topBarDivider.setVisibility(chatScroll.getScrollY() > dp(2) ? View.VISIBLE : View.GONE);
+        }
         int remain = chatLog.getMeasuredHeight() - (chatScroll.getScrollY() + chatScroll.getHeight());
         boolean atBottom = remain <= dp(48);
         if (atBottom) {
@@ -3684,17 +4104,28 @@ public class MainActivity extends Activity {
     private void buildEmptyState() {
         LinearLayout v = new LinearLayout(this);
         v.setOrientation(LinearLayout.VERTICAL);
-        v.setPadding(0, dp(18), 0, dp(8));
+        v.setGravity(Gravity.CENTER_HORIZONTAL);
+        v.setPadding(dp(8), dp(28), dp(8), dp(12));
+
+        TextView badge = tv(18, ON_ACCENT, Typeface.BOLD);
+        badge.setText("\u2726");
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(circle(ACCENT));
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(44), dp(44));
+        badgeLp.setMargins(0, 0, 0, dp(12));
+        v.addView(badge, badgeLp);
 
         TextView t = tv(21, FG, Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
         t.setText(hasActiveModel() ? uiText(R.string.chat_empty_title) : uiText(R.string.chat_setup_title));
         TextView s = tv(13, MUTED, Typeface.NORMAL);
+        s.setGravity(Gravity.CENTER);
         s.setText(hasActiveModel()
                 ? uiText(R.string.chat_empty_description)
                 : uiText(R.string.chat_setup_description));
         s.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-        slp.setMargins(0, dp(6), 0, dp(18));
+        slp.setMargins(dp(8), dp(6), dp(8), dp(20));
         v.addView(t);
         v.addView(s, slp);
 
@@ -3717,7 +4148,7 @@ public class MainActivity extends Activity {
     private View suggestion(String title, String desc, final String prompt) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ripple(SURFACE, LINE, 16));
+        card.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 16));
         card.setPadding(dp(16), dp(13), dp(16), dp(13));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, 0, 0, dp(9));
@@ -3919,8 +4350,115 @@ public class MainActivity extends Activity {
     private void refreshComposerModelChip() {
         if (composerModelChip == null) return;
         String label = activeLabel();
-        composerModelChip.setText(label == null || label.trim().isEmpty()
-                ? uiText(R.string.chat_choose_model) : "⚡ " + label);
+        composerModelChip.setText((label == null || label.trim().isEmpty()
+                ? uiText(R.string.chat_choose_model) : label) + " \u25BE");
+    }
+
+    private void refreshTopBarChips() {
+        if (tempToggleChip != null) {
+            tempToggleChip.setTextColor(temporaryChat ? ON_ACCENT : MUTED);
+            tempToggleChip.setBackground(round(
+                    temporaryChat ? ACCENT : themePalette.surfaceCard,
+                    temporaryChat ? ACCENT : themePalette.border, 18));
+        }
+        if (tempBanner != null) {
+            tempBanner.setVisibility(temporaryChat ? View.VISIBLE : View.GONE);
+        }
+    }
+
+    private void toggleTemporaryChat() {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        performHaptic(root, HapticFeedbackConstants.KEYBOARD_TAP);
+        if (!temporaryChat) {
+            persist();
+            temporaryChat = true;
+            cur = SessionRepository.newSession(NEW_CHAT_TITLE);
+            try { cur.put("temporary", true); } catch (Throwable ignored) { }
+            messages.clear();
+            clearMessageEdit();
+            pending.clear();
+            allowInChat.clear();
+            regeneratingBubbleIndex = -1;
+            refreshTopBarChips();
+            showChat();
+            toast(uiText(R.string.temp_on_toast));
+        } else {
+            temporaryChat = false;
+            synchronized (lock) {
+                cur = sessions.length() > 0 ? sessions.optJSONObject(0) : null;
+                if (cur == null) {
+                    cur = newSessionObj();
+                    sessions.put(cur);
+                }
+                sessionRepository.activate(cur);
+                sessionRepository.save(sessions);
+            }
+            messages.clear();
+            clearMessageEdit();
+            allowInChat.clear();
+            regeneratingBubbleIndex = -1;
+            rebuildModelMessages();
+            refreshTopBarChips();
+            showChat();
+            toast(uiText(R.string.temp_off_toast));
+        }
+    }
+
+    private void openComposerActionSheet() {
+        final String[] thinkingNames = {
+                uiText(R.string.thinking_off),
+                uiText(R.string.thinking_low),
+                uiText(R.string.thinking_high),
+                uiText(R.string.thinking_auto)
+        };
+        int tMode = store == null ? 3 : Math.max(0, Math.min(3, store.thinking()));
+        String thinkingState = thinkingNames[tMode];
+        String reviewState = autoApprove ? uiText(R.string.chat_auto) : uiText(R.string.chat_review);
+        String tempState = temporaryChat ? uiText(R.string.state_on) : uiText(R.string.state_off);
+        String[] items = new String[] {
+                uiText(R.string.composer_attach_file),
+                uiText(R.string.composer_thinking_effort, thinkingState),
+                uiText(R.string.composer_temp_chat, tempState),
+                uiText(R.string.composer_direct_shell),
+                uiText(R.string.composer_review_mode, reviewState)
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.composer_action_sheet_title))
+                .setItems(items, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            openAttachPicker();
+                        } else if (which == 1) {
+                            if (store != null) {
+                                int nextThink = (store.thinking() + 1) % 4;
+                                store.save(store.temperature(), store.timeoutSec(),
+                                        store.autoRun(), nextThink, store.modelFallbackEnabled());
+                                toast(uiText(R.string.composer_thinking_effort, thinkingNames[nextThink]));
+                            }
+                        } else if (which == 2) {
+                            toggleTemporaryChat();
+                        } else if (which == 3) {
+                            if (input != null) {
+                                String curText = input.getText().toString();
+                                if (!curText.startsWith("$")) {
+                                    input.setText(uiText(R.string.shell_prefix) + curText);
+                                }
+                                input.setSelection(input.getText().length());
+                                showComposerKeyboard();
+                            }
+                        } else if (which == 4) {
+                            if (store != null && !store.autoRun()) {
+                                toast(uiText(R.string.chat_automatic_off));
+                            } else if (autoApprove) {
+                                autoApprove = false;
+                                toast(uiText(R.string.chat_review_again));
+                            } else {
+                                confirmAutoApproval();
+                            }
+                        }
+                    }
+                })
+                .show();
     }
 
     /** Lightweight picker stays in chat; it does not navigate away to model settings. */
@@ -4184,15 +4722,24 @@ public class MainActivity extends Activity {
 
     private void newChat() {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
-        // New chat on an already empty chat reuses it instead of stacking empty entries in history
-        try { if (cur != null && bubblesOf(cur).length() == 0) { showChat(); return; } } catch (Throwable ignored) { }
+        regeneratingBubbleIndex = -1;
+        // New chat on an already empty saved chat reuses it instead of stacking empty entries in history
+        try {
+            if (!temporaryChat && cur != null && bubblesOf(cur).length() == 0) {
+                refreshTopBarChips();
+                showChat();
+                return;
+            }
+        } catch (Throwable ignored) { }
         persist();
+        temporaryChat = false;
         synchronized (lock) {
             cur = newSessionObj();
             sessions.put(cur);
             sessionRepository.activate(cur);
             sessionRepository.save(sessions);
         }
+        refreshTopBarChips();
         messages.clear();
         clearMessageEdit();
         pending.clear();
@@ -4205,7 +4752,9 @@ public class MainActivity extends Activity {
 
     private void openSession(String id) {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        regeneratingBubbleIndex = -1;
         persist();
+        temporaryChat = false;
         for (int i = 0; i < sessions.length(); i++) {
             JSONObject o = sessions.optJSONObject(i);
             if (o != null && id.equals(o.optString("id"))) {
@@ -4213,6 +4762,7 @@ public class MainActivity extends Activity {
                 SessionMetadata.markOpened(cur, Math.max(-1, bubblesOf(cur).length() - 1), -1, System.currentTimeMillis());
                 synchronized (lock) { sessionRepository.activate(cur); }
                 sessionRepository.save(sessions);
+                refreshTopBarChips();
                 messages.clear();
                 clearMessageEdit();
                 allowInChat.clear();
@@ -4302,6 +4852,7 @@ public class MainActivity extends Activity {
 
     private void persist() {
         synchronized (lock) {
+            if (temporaryChat || (cur != null && cur.optBoolean("temporary", false))) return;
             if (cur != null && input != null && editingBubbleIndex < 0) {
                 SessionMetadata.setDraft(cur, input.getText().toString());
             }
@@ -4542,7 +5093,8 @@ public class MainActivity extends Activity {
                     }
                 }
                 bubblesOf(cur).put(o);
-                if (jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), o);
+                boolean isTemp = temporaryChat || (cur != null && cur.optBoolean("temporary", false));
+                if (!isTemp && jrnl != null && cur != null) jrnl.append(cur.optString("id", ""), o);
             } catch (Throwable ignored) { }
         }
         boolean autosave = false;
@@ -5155,28 +5707,125 @@ public class MainActivity extends Activity {
      * become chat bubbles: they have no stable user-facing wording and used to flash then vanish.
      */
     private void streamUpdate(final String contentText, final String reasoning) {
-        final String content = contentText == null ? "" : contentText;
-        synchronized (streamStateLock) { streamedContent = content; }
-        // A decline must never be painted live. Judge the head of the stream once enough text
-        // exists to be decisive, then hold it back for the post-turn refusal check instead.
-        if (RefusalController.shouldSuspectStreamRefusal(streamRefusalSuspected, content)) {
-            streamRefusalSuspected = true;
-            streamReset();
+        final long now = System.currentTimeMillis();
+        final LiveStreamBuffer.Snapshot snap = liveStreamBuffer.onDelta(contentText, reasoning, now);
+        synchronized (streamStateLock) {
+            streamedContent = snap.refusalSuspected ? "" : (contentText == null ? "" : contentText);
         }
-        if (streamRefusalSuspected) return;
-        taskPolicy.modelProgress(System.currentTimeMillis());
-        // Do not commit raw chunks. A complete reply below becomes either durable progress or
-        // a final assistant bubble; interruption has a separate, one-time recovery path.
+        streamRefusalSuspected = snap.refusalSuspected;
+        if (snap.refusalSuspected) {
+            streamReset();
+            ui.post(new Runnable() {
+                @Override public void run() {
+                    if (busyLabel != null) busyLabel.setText(uiText(R.string.stream_rerouting));
+                }
+            });
+            return;
+        }
+        taskPolicy.modelProgress(now);
+        if (!snap.shouldPaint) return;
+
+        ui.post(new Runnable() {
+            @Override public void run() {
+                if (!busy || chatLog == null || liveStreamBuffer.isRefusalSuspected()) return;
+                if (!liveStreamHapticFired) {
+                    liveStreamHapticFired = true;
+                    performHaptic(chatLog, HapticFeedbackConstants.CONTEXT_CLICK);
+                }
+                ensureLiveStreamContainer();
+                if (!snap.displayThinking.isEmpty()) {
+                    boolean activeThinking = snap.displayContent.isEmpty();
+                    String dur = com.aissistant.app.ui.render.MarkdownBlockParser
+                            .formatThinkingDuration(snap.thinkingMs, activeThinking);
+                    liveStreamThinkingHeader.setText(dur + "  " + (liveStreamThinkingExpanded ? "\u25BE" : "\u25B8"));
+                    liveStreamThinkingHeader.setVisibility(View.VISIBLE);
+                    liveStreamThinkingDetail.setText(snap.displayThinking);
+                    liveStreamThinkingDetail.setVisibility(liveStreamThinkingExpanded ? View.VISIBLE : View.GONE);
+                } else {
+                    liveStreamThinkingHeader.setVisibility(View.GONE);
+                    liveStreamThinkingDetail.setVisibility(View.GONE);
+                }
+                if (!snap.displayContent.isEmpty()) {
+                    liveStreamContainer.setVisibility(View.VISIBLE);
+                    streamView.setVisibility(View.VISIBLE);
+                    streamView.setText(markdownText(snap.displayContent));
+                } else if (!snap.displayThinking.isEmpty()) {
+                    liveStreamContainer.setVisibility(View.VISIBLE);
+                    streamView.setVisibility(View.GONE);
+                }
+                if (chatAtBottom) scrollToBottom(false);
+            }
+        });
+    }
+
+    private void ensureLiveStreamContainer() {
+        if (liveStreamContainer != null && liveStreamContainer.getParent() == chatLog) return;
+        liveStreamThinkingExpanded = false;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+        rlp.setMargins(0, dp(12), 0, dp(4));
+        box.setLayoutParams(rlp);
+
+        final TextView thHeader = tv(12, MUTED, Typeface.BOLD);
+        thHeader.setPadding(dp(12), dp(6), dp(12), dp(6));
+        thHeader.setBackground(round(themePalette.surfaceCard, themePalette.border, 18));
+        thHeader.setVisibility(View.GONE);
+
+        final TextView thDetail = tv(12, MUTED, Typeface.NORMAL);
+        thDetail.setPadding(dp(12), dp(6), dp(8), dp(6));
+        thDetail.setLineSpacing(dp(2), 1f);
+        thDetail.setVisibility(View.GONE);
+
+        thHeader.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                liveStreamThinkingExpanded = !liveStreamThinkingExpanded;
+                thDetail.setVisibility(liveStreamThinkingExpanded ? View.VISIBLE : View.GONE);
+                CharSequence curLabel = thHeader.getText();
+                if (curLabel != null) {
+                    String s = curLabel.toString().replace("\u25B8", "").replace("\u25BE", "").trim();
+                    thHeader.setText(s + "  " + (liveStreamThinkingExpanded ? "\u25BE" : "\u25B8"));
+                }
+            }
+        });
+
+        TextView prose = tv(15, FG, Typeface.NORMAL);
+        prose.setTextIsSelectable(true);
+        prose.setLineSpacing(dp(3), 1f);
+        prose.setPadding(dp(2), dp(4), dp(2), dp(2));
+        prose.setVisibility(View.GONE);
+
+        box.addView(thHeader, new LinearLayout.LayoutParams(-2, -2));
+        box.addView(thDetail, new LinearLayout.LayoutParams(-1, -2));
+        box.addView(prose, new LinearLayout.LayoutParams(-1, -2));
+
+        int insertIdx = chatLog.getChildCount();
+        if (busyView != null && busyView.getParent() == chatLog) {
+            int busyIdx = chatLog.indexOfChild(busyView);
+            if (busyIdx >= 0) insertIdx = busyIdx;
+        }
+        chatLog.addView(box, insertIdx);
+        liveStreamContainer = box;
+        liveStreamThinkingHeader = thHeader;
+        liveStreamThinkingDetail = thDetail;
+        streamView = prose;
     }
 
     /** Compatibility cleanup for sessions created before durable streaming existed. */
     private void streamReset() {
         ui.post(new Runnable() {
             @Override public void run() {
+                if (liveStreamContainer != null && liveStreamContainer.getParent() == chatLog) {
+                    chatLog.removeView(liveStreamContainer);
+                }
                 if (streamView != null) {
                     View p = (View) streamView.getParent();
                     if (p != null && p.getParent() == chatLog) chatLog.removeView(p);
                 }
+                liveStreamContainer = null;
+                liveStreamThinkingHeader = null;
+                liveStreamThinkingDetail = null;
+                liveStreamThinkingExpanded = false;
                 streamView = null;
             }
         });
@@ -5186,6 +5835,8 @@ public class MainActivity extends Activity {
     private void beginStreamAttempt() {
         synchronized (streamStateLock) { streamedContent = ""; }
         streamRefusalSuspected = false;
+        liveStreamHapticFired = false;
+        liveStreamBuffer.beginAttempt(System.currentTimeMillis());
     }
 
     /** A provider can disconnect after emitting prose; keep that displayed progress in the transcript. */
@@ -5202,10 +5853,21 @@ public class MainActivity extends Activity {
 
     private void clearStreamProgress() {
         synchronized (streamStateLock) { streamedContent = ""; }
+        liveStreamBuffer.beginAttempt(System.currentTimeMillis());
+    }
+
+    private void performHaptic(View v, int feedbackConstant) {
+        try {
+            if (v != null && store != null && store.hapticsEnabled()) {
+                v.performHapticFeedback(feedbackConstant);
+            }
+        } catch (Throwable ignored) { }
     }
 
     private void send(String text) {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        regeneratingBubbleIndex = -1;
+        performHaptic(root, HapticFeedbackConstants.KEYBOARD_TAP);
         chatAtBottom = true;
         jumpCount = 0;
         jumpAnnounced = false;
@@ -6170,13 +6832,43 @@ public class MainActivity extends Activity {
                         && !awaitingCompletionReview
                         && taskPolicy.mode() == TaskRunPolicy.Mode.REPAIR
                         && !outcomeVerified && !taskSteps.verified();
+                LiveStreamBuffer.Result streamMeta = liveStreamBuffer.finish(System.currentTimeMillis());
                 if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview
                         && !unverifiedActionConclusion) {
                     if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) {
                         // Complete model narration becomes a durable phase entry. Raw chunks never flash.
                         retainStreamingProgress(visible, true);
                     } else {
-                        addBubble("assistant", visible);
+                        String rs = reply.reasoning == null ? "" : reply.reasoning.trim();
+                        if (rs.isEmpty()) rs = streamMeta.reasoning;
+                        String mLabel = shortLabel(requestModel);
+                        if (regeneratingBubbleIndex >= 0) {
+                            synchronized (lock) {
+                                JSONObject target = bubbleAtIndex(regeneratingBubbleIndex);
+                                if (target != null && "assistant".equals(target.optString("role", ""))) {
+                                    ChatBranch.recordVariant(target, visible, rs, streamMeta.thinkingMs, mLabel);
+                                } else {
+                                    JSONObject meta = new JSONObject();
+                                    try {
+                                        if (!rs.isEmpty()) meta.put("reasoning", rs);
+                                        if (streamMeta.thinkingMs > 0L) meta.put("thinking_ms", streamMeta.thinkingMs);
+                                        if (mLabel != null && !mLabel.isEmpty()) meta.put("model", mLabel);
+                                    } catch (Throwable ignored) { }
+                                    addBubble("assistant", visible, meta);
+                                }
+                            }
+                            regeneratingBubbleIndex = -1;
+                            ui.post(new Runnable() { @Override public void run() { renderTranscript(); } });
+                        } else {
+                            JSONObject meta = new JSONObject();
+                            try {
+                                if (!rs.isEmpty()) meta.put("reasoning", rs);
+                                if (streamMeta.thinkingMs > 0L) meta.put("thinking_ms", streamMeta.thinkingMs);
+                                if (mLabel != null && !mLabel.isEmpty()) meta.put("model", mLabel);
+                            } catch (Throwable ignored) { }
+                            addBubble("assistant", visible, meta);
+                        }
+                        performHaptic(root, HapticFeedbackConstants.KEYBOARD_TAP);
                     }
                     lastAssistantSaid = visible;
                 }
@@ -6505,6 +7197,7 @@ public class MainActivity extends Activity {
             busy = false;
             stop = false;
             stepNow = 0;
+            regeneratingBubbleIndex = -1;
             persist();
             stopAgentService();
             if (restart) {
@@ -7734,8 +8427,21 @@ public class MainActivity extends Activity {
         }
         String selectedSkills = AgentSkills.contextForTask(runTaskText);
         String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
+        StringBuilder userPrefs = new StringBuilder();
+        String customInst = store == null ? "" : store.customInstructions();
+        if (customInst != null && !customInst.trim().isEmpty()) {
+            userPrefs.append("Custom instructions: ").append(customInst.trim());
+        }
+        if (store != null && store.referenceChatHistory() && !temporaryChat) {
+            String curId = cur == null ? "" : cur.optString("id", "");
+            String recall = AgentPrompt.buildCrossSessionRecall(sessions, curId, runTaskText, 800);
+            if (!recall.isEmpty()) {
+                if (userPrefs.length() > 0) userPrefs.append("\n\n");
+                userPrefs.append("Relevant saved chats:\n").append(recall);
+            }
+        }
         String prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
-                learnings, selectedSkills, knownTools);
+                learnings, selectedSkills, knownTools, userPrefs.toString());
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
                 + " stableHeadEnd=" + prompt.lastIndexOf("COMPLETION STATUS")

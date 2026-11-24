@@ -115,6 +115,9 @@ public final class AissistantCoreNative {
     private static native double n_relativeLuminance(int color);
     private static native double n_contrastRatio(int fg, int bg);
     private static native boolean n_isWcagAaCompliant(int fg, int bg);
+    private static native String n_parseMarkdownBlocks(String markdown);
+    private static native String n_highlightCode(String lang, String code);
+    private static native String n_formatThinkingDuration(long durationMs, boolean active);
 
     public static int crateCount() {
         return LOADED ? nativeCrateCount() : 0;
@@ -152,6 +155,18 @@ public final class AissistantCoreNative {
 
     public static boolean isWcagAaCompliant(int fg, int bg) {
         return n_isWcagAaCompliant(fg, bg);
+    }
+
+    public static String parseMarkdownBlocks(String markdown) {
+        return n_parseMarkdownBlocks(markdown);
+    }
+
+    public static String highlightCode(String lang, String code) {
+        return n_highlightCode(lang, code);
+    }
+
+    public static String formatThinkingDuration(long durationMs, boolean active) {
+        return n_formatThinkingDuration(durationMs, active);
     }
 
     public static Object invoke(String crateName, String fnName, Type returnType, Object... args) {

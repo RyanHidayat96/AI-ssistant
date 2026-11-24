@@ -2,12 +2,176 @@ package com.aissistant.app.ui.theme;
 
 import rustanything.AissistantCoreNative;
 
+import java.util.Locale;
+
 /**
  * Visual design system tokens for AI-ssistant mobile UI:
  * Dark mode palette (OLED Black, Surface, Elevated, Accent),
  * touch target geometry (min 48dp), radius scales, and WCAG AA contrast helpers.
  */
 public final class AppTheme {
+
+    public static final String MODE_OLED = "oled";
+    public static final String MODE_LIGHT = "light";
+
+    public enum AccentPreset {
+        EMERALD("emerald", 0xFF10A37F, 0xFF0E3A2F, 0xFFE6F6F1),
+        SLATE("slate", 0xFF8CA3C5, 0xFF283548, 0xFFEDF2F8),
+        INDIGO("indigo", 0xFF6366F1, 0xFF23254D, 0xFFEEF0FE),
+        AMBER("amber", 0xFFF59E0B, 0xFF3E2D0F, 0xFFFEF6E6),
+        ROSE("rose", 0xFFF43F5E, 0xFF421923, 0xFFFEECEE),
+        VIOLET("violet", 0xFF8B5CF6, 0xFF2E224C, 0xFFF3EEFE);
+
+        private final String id;
+        private final int color;
+        private final int darkSurfaceTint;
+        private final int lightSurfaceTint;
+
+        AccentPreset(String id, int color, int darkSurfaceTint, int lightSurfaceTint) {
+            this.id = id;
+            this.color = color;
+            this.darkSurfaceTint = darkSurfaceTint;
+            this.lightSurfaceTint = lightSurfaceTint;
+        }
+
+        public String id() { return id; }
+        public int color() { return color; }
+        public int surfaceTint(boolean dark) { return dark ? darkSurfaceTint : lightSurfaceTint; }
+
+        public static AccentPreset fromId(String raw) {
+            if (raw != null) {
+                String norm = raw.trim().toLowerCase(Locale.ROOT);
+                for (AccentPreset p : values()) {
+                    if (p.id.equals(norm)) return p;
+                }
+            }
+            return EMERALD;
+        }
+    }
+
+    public static final class ThemePalette {
+        public final boolean dark;
+        public final String mode;
+        public final AccentPreset accentPreset;
+        public final int bg;
+        public final int drawer;
+        public final int surfaceUser;
+        public final int surfaceCard;
+        public final int surfaceElevated;
+        public final int toolBg;
+        public final int border;
+        public final int divider;
+        public final int fg;
+        public final int muted;
+        public final int stamp;
+        public final int accent;
+        public final int accentBg;
+        public final int onAccent;
+        public final int command;
+        public final int output;
+        public final int codeBg;
+        public final int codeHeaderBg;
+        public final int codeFg;
+        public final int tableHeaderBg;
+        public final int tableBorder;
+        public final int ok;
+        public final int warn;
+        public final int danger;
+        public final int synKeyword;
+        public final int synString;
+        public final int synComment;
+        public final int synNumber;
+        public final int synType;
+        public final int synFunction;
+        public final int synVar;
+
+        private ThemePalette(boolean dark, String mode, AccentPreset preset) {
+            this.dark = dark;
+            this.mode = mode;
+            this.accentPreset = preset;
+            this.accent = preset.color();
+            this.accentBg = preset.surfaceTint(dark);
+            this.onAccent = dark ? 0xFFFFFFFF : 0xFF111318;
+            if (dark) {
+                this.bg = 0xFF000000;
+                this.drawer = 0xFF141414;
+                this.surfaceUser = 0xFF262626;
+                this.surfaceCard = 0xFF1A1A1A;
+                this.surfaceElevated = 0xFF212121;
+                this.toolBg = 0xFF16181C;
+                this.border = 0xFF333333;
+                this.divider = 0xFF242424;
+                this.fg = 0xFFECECEC;
+                this.muted = 0xFF9B9B9B;
+                this.stamp = 0xFF8E97A4;
+                this.command = 0xFF86EFAC;
+                this.output = 0xFFCBD5E1;
+                this.codeBg = 0xFF16181D;
+                this.codeHeaderBg = 0xFF1F2229;
+                this.codeFg = 0xFFE2E8F0;
+                this.tableHeaderBg = 0xBF262626;
+                this.tableBorder = 0xFF414141;
+                this.ok = 0xFF22C55E;
+                this.warn = 0xFFF59E0B;
+                this.danger = 0xFFF87171;
+                this.synKeyword = 0xFFC084FC;
+                this.synString = 0xFF86EFAC;
+                this.synComment = 0xFF7B8494;
+                this.synNumber = 0xFFFBBF24;
+                this.synType = 0xFF67E8F9;
+                this.synFunction = 0xFF60A5FA;
+                this.synVar = 0xFF34D399;
+            } else {
+                this.bg = 0xFFFFFFFF;
+                this.drawer = 0xFFF7F7F8;
+                this.surfaceUser = 0xFFECEEF1;
+                this.surfaceCard = 0xFFF4F5F7;
+                this.surfaceElevated = 0xFFFFFFFF;
+                this.toolBg = 0xFFF2F4F7;
+                this.border = 0xFFD9DCE1;
+                this.divider = 0xFFE5E7EB;
+                this.fg = 0xFF111318;
+                this.muted = 0xFF5F6672;
+                this.stamp = 0xFF6B7280;
+                this.command = 0xFF15803D;
+                this.output = 0xFF334155;
+                this.codeBg = 0xFFF6F8FA;
+                this.codeHeaderBg = 0xFFEAEEF2;
+                this.codeFg = 0xFF1F2937;
+                this.tableHeaderBg = 0xFFEFF1F5;
+                this.tableBorder = 0xFFD1D5DB;
+                this.ok = 0xFF16A34A;
+                this.warn = 0xFFD97706;
+                this.danger = 0xFFDC2626;
+                this.synKeyword = 0xFF7C3AED;
+                this.synString = 0xFF047857;
+                this.synComment = 0xFF6B7280;
+                this.synNumber = 0xFFB45309;
+                this.synType = 0xFF0E7490;
+                this.synFunction = 0xFF1D4ED8;
+                this.synVar = 0xFF0F766E;
+            }
+        }
+
+        public static ThemePalette forMode(String modeRaw, String accentRaw) {
+            boolean light = MODE_LIGHT.equalsIgnoreCase(modeRaw == null ? "" : modeRaw.trim());
+            return new ThemePalette(!light, light ? MODE_LIGHT : MODE_OLED, AccentPreset.fromId(accentRaw));
+        }
+
+        public int syntaxColor(String kind) {
+            if (kind == null) return codeFg;
+            switch (kind) {
+                case "kw": return synKeyword;
+                case "str": return synString;
+                case "cmt": return synComment;
+                case "num": return synNumber;
+                case "typ": return synType;
+                case "fn": return synFunction;
+                case "var": return synVar;
+                default: return codeFg;
+            }
+        }
+    }
 
     private AppTheme() { }
 
