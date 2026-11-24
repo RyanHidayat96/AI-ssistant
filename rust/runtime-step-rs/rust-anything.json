@@ -1,0 +1,53 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/runtime/TaskStepController.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "runtime-step-rs",
+  "exports": [
+    {
+      "name": "mayHaveSideEffect",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskStepController.java",
+      "line": 345,
+      "params": [
+        {
+          "name": "toolName",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "action",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskStepController.mayHaveSideEffect(String toolName, String action)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "fromJson",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskStepController.java",
+      "line": 142,
+      "reason": "uses the class `JSONObject`"
+    },
+    {
+      "name": "validateToolCall",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskStepController.java",
+      "line": 165,
+      "reason": "uses the class `JSONObject`"
+    }
+  ]
+}

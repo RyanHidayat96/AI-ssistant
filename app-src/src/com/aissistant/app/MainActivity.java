@@ -370,6 +370,7 @@ public class MainActivity extends Activity {
     /** Current task contract; shared by prompt, progress UI, guard and final verification. */
     /** how many refusal push-backs this run used (bounded; resets on any real action) */
     private int refusalPushes;
+    private int evidenceLoopStops;
     /** live stream currently looks like a decline: do not paint it, let the turn check decide */
     private boolean streamRefusalSuspected;
     private static final int REFUSAL_PUSH_LIMIT = 4;
@@ -4589,6 +4590,7 @@ public class MainActivity extends Activity {
     /** A new user task must not inherit an unresolved effect marker from an older task. */
     private void clearRuntimeStateForNewTask() {
         refusalBlockedModels.clear();
+        evidenceLoopStops = 0;
         try {
             if (taskMemory == null) {
                 taskMemory = new AgentMemory(getFilesDir(), cur == null ? "default" : cur.optString("id", "default"));
@@ -6259,11 +6261,17 @@ public class MainActivity extends Activity {
                                     result = "[RUNTIME NOT_EXECUTED: IDEMPOTENT_ACTION_ALREADY_VERIFIED. "
                                             + "This exact effect already completed in this run; observe current target state before deciding another action.]";
                                 } else if (("read_evidence".equals(toolName) || "list_evidence".equals(toolName))
-                                        && (++evidenceCallsThisTurn > 8 || !taskSteps.consumeHistoricalEvidence(toolName))) {
-                                    loopBroken = true;
-                                    reportOnly = true;
-                                    result = "[EVIDENCE LOOP STOPPED: historical evidence budget exhausted. "
-                                            + "No more history reads this run; synthesize current facts and choose one concrete next action.]";
+                                        && (++evidenceCallsThisTurn > 12 || !taskSteps.consumeHistoricalEvidence(toolName))) {
+                                    evidenceLoopStops++;
+                                    if (evidenceLoopStops >= 3) {
+                                        loopBroken = true;
+                                        reportOnly = true;
+                                        result = "[EVIDENCE LOOP STOPPED: historical evidence budget exhausted. "
+                                                + "No more history reads this run; synthesize current facts and choose one concrete next action.]";
+                                    } else {
+                                        result = "[RUNTIME: historical evidence is already in this conversation. "
+                                                + "Do not re-read it. Use the facts you hold and execute the next concrete action now.]";
+                                    }
                                 } else {
                                     try {
                                         String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, lifecycleAction);

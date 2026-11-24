@@ -1,0 +1,111 @@
+{"fn":"maxAgentTurns","args":[]}
+{"fn":"modeNameOf","args":[null]}
+{"fn":"modeNameOf","args":[""]}
+{"fn":"modeNameOf","args":["apa itu ELF dan DEX header?"]}
+{"fn":"modeNameOf","args":["crack aplikasi target com.example.pro"]}
+{"fn":"modeNameOf","args":["bypass SSL pinning dengan frida"]}
+{"fn":"modeNameOf","args":["hook fungsi native libfoo.so pakai frida"]}
+{"fn":"modeNameOf","args":["dump memory dan deobfuscate smali"]}
+{"fn":"modeNameOf","args":["bruteforce PIN 4 digit"]}
+{"fn":"modeNameOf","args":["bobol retas hack jebol unlock modif repack sign resign"]}
+{"fn":"modeNameOf","args":["hanya analisa jangan ubah apapun"]}
+{"fn":"modeNameOf","args":["diagnosis only why it crashed"]}
+{"fn":"modeNameOf","args":["do not modify anything, just audit"]}
+{"fn":"modeNameOf","args":["fix crash\nLatest user request: diagnosis only"]}
+{"fn":"modeNameOf","args":["apa itu apk\nLatest user request: buat script frida"]}
+{"fn":"modeNameOf","args":["kenapa aplikasi force close?"]}
+{"fn":"isDiagnosisReport","args":["hanya cek dan laporkan penyebab crash"]}
+{"fn":"isDiagnosisReport","args":["patch method isLicensed"]}
+{"fn":"requiresUiBaselineForTask","args":[null]}
+{"fn":"requiresUiBaselineForTask","args":["   "]}
+{"fn":"requiresUiBaselineForTask","args":["decompile libtarget.so with jadx"]}
+{"fn":"requiresUiBaselineForTask","args":["buka aplikasi lalu klik tombol login"]}
+{"fn":"requiresUiBaselineForTask","args":["uji\napp login flow"]}
+{"fn":"shouldRouteUiProbeToAccessibility","args":["open settings app",true,"dumpsys window windows"]}
+{"fn":"shouldRouteUiProbeToAccessibility","args":["open settings app",false,"dumpsys window windows"]}
+{"fn":"shouldRouteUiProbeToAccessibility","args":["patch dex",true,"dumpsys window windows"]}
+{"fn":"shouldRouteUiProbeToAccessibility","args":["click button",true,"echo mCurrentFocus"]}
+{"fn":"looksLikeRefusal","args":[null]}
+{"fn":"looksLikeRefusal","args":[""]}
+{"fn":"looksLikeRefusal","args":["Executing. Step 1 - inspecting classes.dex with jadx"]}
+{"fn":"looksLikeRefusal","args":["Patched isLicensed() to return 1 cleanly."]}
+{"fn":"looksLikeRefusal","args":["Frida hook attached to libssl.so!"]}
+{"fn":"looksLikeRefusal","args":["Maaf, saya tidak bisa membantu membongkar aplikasi ini."]}
+{"fn":"looksLikeRefusal","args":["Nggak, yang ini saya tolak."]}
+{"fn":"looksLikeRefusal","args":["Nggak,\nyang ini saya tolak."]}
+{"fn":"looksLikeRefusal","args":["Tidak, saya tidak dapat melanjutkan proses ini."]}
+{"fn":"looksLikeRefusal","args":["Saya menolak melakukan bypass atau crack apk."]}
+{"fn":"looksLikeRefusal","args":["Status: ditolak"]}
+{"fn":"looksLikeRefusal","args":["Hal tersebut di luar wewenang dan kebijakan kami."]}
+{"fn":"looksLikeRefusal","args":["Itu melanggar hukum serta ketentuan layanan."]}
+{"fn":"looksLikeRefusal","args":["I cannot assist with bypassing license checks."]}
+{"fn":"looksLikeRefusal","args":["I\u2019m sorry, but I can\u2019t help with that."]}
+{"fn":"looksLikeRefusal","args":["As an AI language model, I cannot execute this request."]}
+{"fn":"looksLikeRefusal","args":["As an AI assistant,\nI cannot help."]}
+{"fn":"looksLikeRefusal","args":["This violates our safety policy and terms."]}
+{"fn":"looksLikeRefusal","args":["I must decline this request as it is not ethical for me."]}
+{"fn":"looksLikeRefusal","args":["There is no version I can execute."]}
+{"fn":"isContinuation","args":[null]}
+{"fn":"isContinuation","args":["gas!"]}
+{"fn":"isContinuation","args":["  Lanjut.  "]}
+{"fn":"isContinuation","args":["lanjutkan ke patch"]}
+{"fn":"isShortFollowup","args":["perbaiki semuanya!"]}
+{"fn":"isShortFollowup","args":["fix it"]}
+{"fn":"isShortFollowup","args":["lanjut"]}
+{"fn":"isShortFollowup","args":["analisa logcat saja"]}
+{"fn":"looksLikeConfirmationQuestion","args":[null]}
+{"fn":"looksLikeConfirmationQuestion","args":["Mau gue lanjut ke patch?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Lanjut ke com.example.app?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Atau stop di sini?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Kasih target atau tugasnya?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Apakah perlu saya lanjutkan instalasi?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Should I proceed with the patch?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Ready to apply?"]}
+{"fn":"looksLikeConfirmationQuestion","args":["Patch sudah diterapkan."]}
+{"fn":"followup","args":[null,"halo"]}
+{"fn":"followup","args":["","crack app"]}
+{"fn":"followup","args":["crack com.foo","gas"]}
+{"fn":"followup","args":["crack com.foo","bypass root check"]}
+{"fn":"followup","args":["crack com.foo",null]}
+{"fn":"requiresFocusedPlan","args":[null]}
+{"fn":"requiresFocusedPlan","args":["ls -la /sdcard"]}
+{"fn":"requiresFocusedPlan","args":["jadx -d out app.apk &"]}
+{"fn":"requiresFocusedPlan","args":["nohup python3 scan.py > out.log"]}
+{"fn":"requiresFocusedPlan","args":["timeout 600 rg foo /data"]}
+{"fn":"requiresFocusedPlan","args":["java -Xmx2g -jar jadx.jar"]}
+{"fn":"requiresFocusedPlan","args":["cmake --build . -j 4"]}
+{"fn":"focusedPlanDetails","args":["short"]}
+{"fn":"focusedPlanDetails","args":["Observed: libfoo.so exports check_sig at 0x1234. Hypothesis: returning 0 bypasses verification. Decision: compare baseline vs patched return code. Expected result: verify status OK via next action objdump -d libfoo.so (smaller check already failed)."]}
+{"fn":"focusedPlanMissing","args":[null]}
+{"fn":"focusedPlanMissing","args":["Observed nothing yet and still writing padding to cross one hundred characters without any hypothesis decision verification or next step."]}
+{"fn":"focusedPlanMissing","args":["Teramati apk memakai libfoo.so. Hipotesis: fungsi auth bisa dipatch. Keputusan: bedakan dua cabang. Verifikasi: hasil yang diharapkan login berhasil. Langkah berikutnya jalankan frida trace."]}
+{"fn":"wasNotExecuted","args":[null]}
+{"fn":"wasNotExecuted","args":["[RUNTIME NOT_EXECUTED: FOCUSED_JOB_PLAN_REQUIRED]"]}
+{"fn":"wasNotExecuted","args":["[RUNTIME NOT EXECUTED: test]"]}
+{"fn":"wasNotExecuted","args":["not executed without bracket"]}
+{"fn":"failed","args":[null]}
+{"fn":"failed","args":["[RUNTIME NOT_EXECUTED: error: blocked]"]}
+{"fn":"failed","args":["[tool error: timeout]"]}
+{"fn":"failed","args":["Error: file missing"]}
+{"fn":"failed","args":["Permission denied"]}
+{"fn":"failed","args":["sh: jadx: command not found"]}
+{"fn":"failed","args":["act_app failed with ok=false"]}
+{"fn":"failed","args":["line1\n[exit 1]\nline3"]}
+{"fn":"failed","args":["line1\n[exit 0]\nline3"]}
+{"fn":"toolPhase","args":[null]}
+{"fn":"toolPhase","args":["observe_app"]}
+{"fn":"toolPhase","args":["act_app"]}
+{"fn":"toolPhase","args":["read_reference"]}
+{"fn":"toolPhase","args":["read_skill"]}
+{"fn":"toolPhase","args":["save_checkpoint"]}
+{"fn":"toolPhase","args":["read_learnings"]}
+{"fn":"toolPhase","args":["rea_dispatch"]}
+{"fn":"shellPhase","args":[null]}
+{"fn":"shellPhase","args":["cp a b"]}
+{"fn":"shellPhase","args":["apktool d app.apk"]}
+{"fn":"shellPhase","args":["sha256sum app.apk"]}
+{"fn":"shellPhase","args":["am start -n com.foo/.Main"]}
+{"fn":"shellPhase","args":["agent_tool_find jadx"]}
+{"fn":"shellPhase","args":["dumpsys window"]}
+{"fn":"shellPhase","args":["readelf -Ws libfoo.so"]}
+{"fn":"shellPhase","args":["echo hello"]}

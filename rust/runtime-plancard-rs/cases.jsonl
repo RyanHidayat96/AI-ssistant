@@ -1,0 +1,255 @@
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["日本語のテキスト","","﻿bom日本語のテキスト"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]**\n> ﻿bom日本語のテキスト"}
+{"fn":"renderReaCard","args":["日本語のテキスト","a..b","abc"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `a..b`\n> abc"}
+{"fn":"renderReaCard","args":["line1\nline2ab","straße","./x/**/*.json"],"ok":"\ud83d\udd2c **REA [LINE1\nLINE2AB]** `straße`\n> ./x/**/*.json"}
+{"fn":"renderReaCard","args":["İstanbul","llo","hello"],"ok":"\ud83d\udd2c **REA [İSTANBUL]** `llo`\n> hello"}
+{"fn":"renderReaCard","args":["\ud83d\ude00",".leading","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `.leading`\n> emoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["a","Hello World","hello world:"],"ok":"\ud83d\udd2c **REA [A]** `Hello World`\n> hello world:"}
+{"fn":"renderReaCard","args":["a..b","Hello Worldsrc/a/b.ts",":./x/**/*.json"],"ok":"\ud83d\udd2c **REA [A..B]** `Hello Worldsrc/a/b.ts`\n> :./x/**/*.json"}
+{"fn":"renderReaCard","args":["a","a","line1\nline2"],"ok":"\ud83d\udd2c **REA [A]** `a`\n> line1\n> line2"}
+{"fn":"renderReaCard","args":["tab\tseparated","hello","日本語のテキスト"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATED]** `hello`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","\ud83d\ude00","  padded  emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `\ud83d\ude00`\n>   padded  emoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["hello ","hello worldé","a..b"],"ok":"\ud83d\udd2c **REA [HELLO ]** `hello worldé`\n> a..b"}
+{"fn":"renderReaCard","args":["ns:key.pathabc","日本語のテキスト","スト"],"ok":"\ud83d\udd2c **REA [NS:KEY.PATHABC]** `日本語のテキスト`\n> スト"}
+{"fn":"renderReaCard","args":["src/a/b.ts  padded  ","a..b","hello world"],"ok":"\ud83d\udd2c **REA [SRC/A/B.TS  PADDED  ]** `a..b`\n> hello world"}
+{"fn":"renderReaCard","args":[":a.b.c","ünïcödé","a.b.c"],"ok":"\ud83d\udd2c **REA [:A.B.C]** `ünïcödé`\n> a.b.c"}
+{"fn":"renderReaCard","args":["éa","İstanbul","l"],"ok":"\ud83d\udd2c **REA [ÉA]** `İstanbul`\n> l"}
+{"fn":"renderReaCard","args":["","﻿bom","hello world"],"ok":"\ud83d\udd2c **REA []** `﻿bom`\n> hello world"}
+{"fn":"renderReaCard","args":["ello","hello","  padded  "],"ok":"\ud83d\udd2c **REA [ELLO]** `hello`\n>   padded"}
+{"fn":"renderReaCard","args":["{name} has {count} items","ns:key.path",".leading"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMS]** `ns:key.path`\n> .leading"}
+{"fn":"renderReaCard","args":["straße","straßeabc","a.b.c"],"ok":"\ud83d\udd2c **REA [STRASSE]** `straßeabc`\n> a.b.c"}
+{"fn":"renderReaCard","args":["日本語のテキスト","a","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `a`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["hello","line1\nline2","a:b:c"],"ok":"\ud83d\udd2c **REA [HELLO]** `line1\nline2`\n> a:b:c"}
+{"fn":"renderReaCard","args":["{name} has {count} items","a..babc","a"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMS]** `a..babc`\n> a"}
+{"fn":"renderReaCard","args":["c","{name} has {count} items","abc"],"ok":"\ud83d\udd2c **REA [C]** `{name} has {count} items`\n> abc"}
+{"fn":"renderReaCard","args":["İstanbul","u","hello world"],"ok":"\ud83d\udd2c **REA [İSTANBUL]** `u`\n> hello world"}
+{"fn":"renderReaCard","args":["\ud83d\ude00",".leading","a"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `.leading`\n> a"}
+{"fn":"renderReaCard","args":["﻿bom","{name} has {count} items",":"],"ok":"\ud83d\udd2c **REA [﻿BOM]** `{name} has {count} items`\n> :"}
+{"fn":"renderReaCard","args":["Σ","line1\nline2","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [Σ]** `line1\nline2`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","trailing.",":"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `trailing.`\n> :"}
+{"fn":"renderReaCard","args":["","./x/**/*.json","HELLO"],"ok":"\ud83d\udd2c **REA []** `./x/**/*.json`\n> HELLO"}
+{"fn":"renderReaCard","args":["abc","key_name-1","c"],"ok":"\ud83d\udd2c **REA [ABC]** `key_name-1`\n> c"}
+{"fn":"renderReaCard","args":["日本語のテキスト","trailing.","İstanbul"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `trailing.`\n> İstanbul"}
+{"fn":"renderReaCard","args":["hello world","ab","ab"],"ok":"\ud83d\udd2c **REA [HELLO WORLD]** `ab`\n> ab"}
+{"fn":"renderReaCard","args":["a","a\ud83d\ude00b\ud83d\ude00c﻿bom","straße"],"ok":"\ud83d\udd2c **REA [A]** `a\ud83d\ude00b\ud83d\ude00c﻿bom`\n> straße"}
+{"fn":"renderReaCard","args":["a..b","trailing.a\ud83d\ude00b\ud83d\ude00c","key_name-1"],"ok":"\ud83d\udd2c **REA [A..B]** `trailing.a\ud83d\ude00b\ud83d\ude00c`\n> key_name-1"}
+{"fn":"renderReaCard","args":["ns:key.path",":","﻿bomline1\nline2"],"ok":"\ud83d\udd2c **REA [NS:KEY.PATH]** `:`\n> ﻿bomline1\n> line2"}
+{"fn":"renderReaCard","args":["key_name-1",".leading","IN"],"ok":"\ud83d\udd2c **REA [KEY_NAME-1]** `.leading`\n> IN"}
+{"fn":"renderReaCard","args":["abc","ab","a:b:c"],"ok":"\ud83d\udd2c **REA [ABC]** `ab`\n> a:b:c"}
+{"fn":"renderReaCard","args":["ab","b","日本語のテキスト"],"ok":"\ud83d\udd2c **REA [AB]** `b`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","line1\nline2",""],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `line1\nline2`"}
+{"fn":"renderReaCard","args":["a.b.c","ΣΊΣΥΦΟΣ","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [A.B.C]** `ΣΊΣΥΦΟΣ`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["a","a\ud83d\ude00b\ud83d\ude00c","line1\nline2"],"ok":"\ud83d\udd2c **REA [A]** `a\ud83d\ude00b\ud83d\ude00c`\n> line1\n> line2"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","Hello Worldhello","ello"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `Hello Worldhello`\n> ello"}
+{"fn":"renderReaCard","args":["a..b","src/a/b.ts","hello world\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [A..B]** `src/a/b.ts`\n> hello world\ud83d\ude00"}
+{"fn":"renderReaCard","args":["HELLO","a","L"],"ok":"\ud83d\udd2c **REA [HELLO]** `a`\n> L"}
+{"fn":"renderReaCard","args":["tab\tseparateda..b","a..b","  padded  "],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATEDA..B]** `a..b`\n>   padded"}
+{"fn":"renderReaCard","args":["﻿bom","a:","{name} has {count} items"],"ok":"\ud83d\udd2c **REA [﻿BOM]** `a:`\n> {name} has {count} items"}
+{"fn":"renderReaCard","args":["key_name-1","a..b","a.b.c"],"ok":"\ud83d\udd2c **REA [KEY_NAME-1]** `a..b`\n> a.b.c"}
+{"fn":"renderReaCard","args":["straße","\ud83d\ude00","tab\tseparated"],"ok":"\ud83d\udd2c **REA [STRASSE]** `\ud83d\ude00`\n> tab\tseparated"}
+{"fn":"renderReaCard","args":["HELLO","Hello World","or"],"ok":"\ud83d\udd2c **REA [HELLO]** `Hello World`\n> or"}
+{"fn":"renderReaCard","args":["src/a/b.tsab","ünïcödé","ns:key.path"],"ok":"\ud83d\udd2c **REA [SRC/A/B.TSAB]** `ünïcödé`\n> ns:key.path"}
+{"fn":"renderReaCard","args":["a:b:c","İstanbul","{name} has {count} itemsé"],"ok":"\ud83d\udd2c **REA [A:B:C]** `İstanbul`\n> {name} has {count} itemsé"}
+{"fn":"renderReaCard","args":["é","./x/**/*.json","n"],"ok":"\ud83d\udd2c **REA [É]** `./x/**/*.json`\n> n"}
+{"fn":"renderReaCard","args":["","straße","日本語のテキスト"],"ok":"\ud83d\udd2c **REA []** `straße`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["tab\tseparatedİstanbul","a..b","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATEDİSTANBUL]** `a..b`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["hello","tab\tseparated","ésrc/a/b.ts"],"ok":"\ud83d\udd2c **REA [HELLO]** `tab\tseparated`\n> ésrc/a/b.ts"}
+{"fn":"renderReaCard","args":["﻿bom","日本語のテキスト","trailing."],"ok":"\ud83d\udd2c **REA [﻿BOM]** `日本語のテキスト`\n> trailing."}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","İstanbul","a..b"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `İstanbul`\n> a..b"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","trailing.","key_name-1"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `trailing.`\n> key_name-1"}
+{"fn":"renderReaCard","args":["src/a/b.ts","hello world","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [SRC/A/B.TS]** `hello world`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":[".leading","straße","line1\nline2"],"ok":"\ud83d\udd2c **REA [.LEADING]** `straße`\n> line1\n> line2"}
+{"fn":"renderReaCard","args":["日本語のテキスト","ünïcödé","NÏ"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `ünïcödé`\n> NÏ"}
+{"fn":"renderReaCard","args":["straße","{name} has {count} items","ame} has {count} i"],"ok":"\ud83d\udd2c **REA [STRASSE]** `{name} has {count} items`\n> ame} has {count} i"}
+{"fn":"renderReaCard","args":["emoji \ud83d\udc4d\ud83c\udffd mix",":","hello world"],"ok":"\ud83d\udd2c **REA [EMOJI \ud83d\udc4d\ud83c\udffd MIX]** `:`\n> hello world"}
+{"fn":"renderReaCard","args":["a..b","G.HEL","trailing.HELLO"],"ok":"\ud83d\udd2c **REA [A..B]** `G.HEL`\n> trailing.HELLO"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ日本語のテキスト",".leadingline1\nline2","a.b.c"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ日本語のテキスト]** `.leadingline1\nline2`\n> a.b.c"}
+{"fn":"renderReaCard","args":["a\ud83d\ude00b\ud83d\ude00c","a:b:c",""],"ok":"\ud83d\udd2c **REA [A\ud83d\ude00B\ud83d\ude00C]** `a:b:c`"}
+{"fn":"renderReaCard","args":["","line1\nline2.leading","  padded  "],"ok":"\ud83d\udd2c **REA []** `line1\nline2.leading`\n>   padded"}
+{"fn":"renderReaCard","args":["ns:key.path",".PATH","src/a/b.ts"],"ok":"\ud83d\udd2c **REA [NS:KEY.PATH]** `.PATH`\n> src/a/b.ts"}
+{"fn":"renderReaCard","args":["  padded  ","a:b:c","key_name-1"],"ok":"\ud83d\udd2c **REA [  PADDED  ]** `a:b:c`\n> key_name-1"}
+{"fn":"renderReaCard","args":["ünïcödé","é","a.b.c"],"ok":"\ud83d\udd2c **REA [ÜNÏCÖDÉ]** `é`\n> a.b.c"}
+{"fn":"renderReaCard","args":["hello","ΣΊΣΥΦΟΣ",":HELLO"],"ok":"\ud83d\udd2c **REA [HELLO]** `ΣΊΣΥΦΟΣ`\n> :HELLO"}
+{"fn":"renderReaCard","args":[":","c","abc"],"ok":"\ud83d\udd2c **REA [:]** `c`\n> abc"}
+{"fn":"renderReaCard","args":["a.b.c","ünïcödétrailing.","a.b"],"ok":"\ud83d\udd2c **REA [A.B.C]** `ünïcödétrailing.`\n> a.b"}
+{"fn":"renderReaCard","args":[":","日本語のテキスト",":"],"ok":"\ud83d\udd2c **REA [:]** `日本語のテキスト`\n> :"}
+{"fn":"renderReaCard","args":["a:b:c","ns:key.path","HELLO"],"ok":"\ud83d\udd2c **REA [A:B:C]** `ns:key.path`\n> HELLO"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","emoji \ud83d\udc4d\ud83c\udffd mixline1\nline2","a.b.c"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `emoji \ud83d\udc4d\ud83c\udffd mixline1\nline2`\n> a.b.c"}
+{"fn":"renderReaCard","args":["",".leading  padded  ","İstanbula:b:c"],"ok":"\ud83d\udd2c **REA []** `.leading  padded  `\n> İstanbula:b:c"}
+{"fn":"renderReaCard","args":["L","HELLO",".leading./x/**/*.json"],"ok":"\ud83d\udd2c **REA [L]** `HELLO`\n> .leading./x/**/*.json"}
+{"fn":"renderReaCard","args":["a\ud83d\ude00b\ud83d\ude00c","éns:key.path","a.b.c"],"ok":"\ud83d\udd2c **REA [A\ud83d\ude00B\ud83d\ude00C]** `éns:key.path`\n> a.b.c"}
+{"fn":"renderReaCard","args":["ünïcödé","straße","a:b:chello world"],"ok":"\ud83d\udd2c **REA [ÜNÏCÖDÉ]** `straße`\n> a:b:chello world"}
+{"fn":"renderReaCard","args":["é","","src/a/b.tsns:key.path"],"ok":"\ud83d\udd2c **REA [É]**\n> src/a/b.tsns:key.path"}
+{"fn":"renderReaCard","args":[":ab","hello world",""],"ok":"\ud83d\udd2c **REA [:AB]** `hello world`"}
+{"fn":"renderReaCard","args":["O","hello","abc"],"ok":"\ud83d\udd2c **REA [O]** `hello`\n> abc"}
+{"fn":"renderReaCard","args":["İstanbula..b","ΣΊΣΥΦΟΣ",":"],"ok":"\ud83d\udd2c **REA [İSTANBULA..B]** `ΣΊΣΥΦΟΣ`\n> :"}
+{"fn":"renderReaCard","args":["a","u","İstanbul"],"ok":"\ud83d\udd2c **REA [A]** `u`\n> İstanbul"}
+{"fn":"renderReaCard","args":["abc","﻿bom","./x/**/*.json"],"ok":"\ud83d\udd2c **REA [ABC]** `﻿bom`\n> ./x/**/*.json"}
+{"fn":"renderReaCard","args":["tab\tseparated",":","d"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATED]** `:`\n> d"}
+{"fn":"renderReaCard","args":["a\ud83d\ude00b\ud83d\ude00c","ΊΣΥ","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [A\ud83d\ude00B\ud83d\ude00C]** `ΊΣΥ`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["  padded  ","hello","a.b.c"],"ok":"\ud83d\udd2c **REA [  PADDED  ]** `hello`\n> a.b.c"}
+{"fn":"renderReaCard","args":["hello","abca","日本語のテキスト"],"ok":"\ud83d\udd2c **REA [HELLO]** `abca`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["e-1","key_name-1","Hello World"],"ok":"\ud83d\udd2c **REA [E-1]** `key_name-1`\n> Hello World"}
+{"fn":"renderReaCard","args":["./x/**/*.json","ns:key.pathsrc/a/b.ts","{name} has {count} itemsabc"],"ok":"\ud83d\udd2c **REA [./X/**/*.JSON]** `ns:key.pathsrc/a/b.ts`\n> {name} has {count} itemsabc"}
+{"fn":"renderReaCard","args":["key_name-1","straße",""],"ok":"\ud83d\udd2c **REA [KEY_NAME-1]** `straße`"}
+{"fn":"renderReaCard","args":["日本語のテキスト","line1\nline2","ab"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `line1\nline2`\n> ab"}
+{"fn":"renderReaCard","args":[":","\ud83d\ude00./x/**/*.json","a"],"ok":"\ud83d\udd2c **REA [:]** `\ud83d\ude00./x/**/*.json`\n> a"}
+{"fn":"renderReaCard","args":["ns:key.path","ab",".leadingns:key.path"],"ok":"\ud83d\udd2c **REA [NS:KEY.PATH]** `ab`\n> .leadingns:key.path"}
+{"fn":"renderReaCard","args":["日本語のテキスト","y_name-","key_name-1"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `y_name-`\n> key_name-1"}
+{"fn":"renderReaCard","args":["{name} has {count} items","trailing.","a..b"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMS]** `trailing.`\n> a..b"}
+{"fn":"renderReaCard","args":["Hello World","ünïcödé",".leading"],"ok":"\ud83d\udd2c **REA [HELLO WORLD]** `ünïcödé`\n> .leading"}
+{"fn":"renderReaCard","args":["﻿bom","hello world","orl"],"ok":"\ud83d\udd2c **REA [﻿BOM]** `hello world`\n> orl"}
+{"fn":"renderReaCard","args":["HELLO","key_name-1ünïcödé","éünïcödé"],"ok":"\ud83d\udd2c **REA [HELLO]** `key_name-1ünïcödé`\n> éünïcödé"}
+{"fn":"renderReaCard","args":["N","tab\tseparated","hello world./x/**/*.json"],"ok":"\ud83d\udd2c **REA [N]** `tab\tseparated`\n> hello world./x/**/*.json"}
+{"fn":"renderReaCard","args":["a","key_name-1","a"],"ok":"\ud83d\udd2c **REA [A]** `key_name-1`\n> a"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","line1\nline2a.b.c","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `line1\nline2a.b.c`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["hello{name} has {count} items","\ud83d\ude00","日本語のテキストsrc/a/b.ts"],"ok":"\ud83d\udd2c **REA [HELLO{NAME} HAS {COUNT} ITEMS]** `\ud83d\ude00`\n> 日本語のテキストsrc/a/b.ts"}
+{"fn":"renderReaCard","args":["emoji \ud83d\udc4d\ud83c\udffd mix","tab\tseparated","src/a/b.ts"],"ok":"\ud83d\udd2c **REA [EMOJI \ud83d\udc4d\ud83c\udffd MIX]** `tab\tseparated`\n> src/a/b.ts"}
+{"fn":"renderReaCard","args":["﻿bomline1\nline2","a.b.ckey_name-1","key_name-1"],"ok":"\ud83d\udd2c **REA [﻿BOMLINE1\nLINE2]** `a.b.ckey_name-1`\n> key_name-1"}
+{"fn":"renderReaCard","args":["a..b",":","tab\tseparated"],"ok":"\ud83d\udd2c **REA [A..B]** `:`\n> tab\tseparated"}
+{"fn":"renderReaCard","args":["emoji \ud83d\udc4d\ud83c\udffd mix"," mix","a:b:c"],"ok":"\ud83d\udd2c **REA [EMOJI \ud83d\udc4d\ud83c\udffd MIX]** ` mix`\n> a:b:c"}
+{"fn":"renderReaCard","args":["a\ud83d\ude00b\ud83d\ude00c","key_name-1","tab\tseparated"],"ok":"\ud83d\udd2c **REA [A\ud83d\ude00B\ud83d\ude00C]** `key_name-1`\n> tab\tseparated"}
+{"fn":"renderReaCard","args":["a.b.c","A","a"],"ok":"\ud83d\udd2c **REA [A.B.C]** `A`\n> a"}
+{"fn":"renderReaCard","args":[".leading","é","lead"],"ok":"\ud83d\udd2c **REA [.LEADING]** `é`\n> lead"}
+{"fn":"renderReaCard","args":["a\ud83d\ude00b\ud83d\ude00c","﻿bom","﻿bom"],"ok":"\ud83d\udd2c **REA [A\ud83d\ude00B\ud83d\ude00C]** `﻿bom`\n> ﻿bom"}
+{"fn":"renderReaCard","args":["﻿bom","é","  padded  "],"ok":"\ud83d\udd2c **REA [﻿BOM]** `é`\n>   padded"}
+{"fn":"renderReaCard","args":["abc﻿bom","emoji \ud83d\udc4d\ud83c\udffd mix./x/**/*.json","trailing."],"ok":"\ud83d\udd2c **REA [ABC﻿BOM]** `emoji \ud83d\udc4d\ud83c\udffd mix./x/**/*.json`\n> trailing."}
+{"fn":"renderReaCard","args":["ünïcödé","Hello Worldemoji \ud83d\udc4d\ud83c\udffd mix","Hello World"],"ok":"\ud83d\udd2c **REA [ÜNÏCÖDÉ]** `Hello Worldemoji \ud83d\udc4d\ud83c\udffd mix`\n> Hello World"}
+{"fn":"renderReaCard","args":["hello",".leading","İstanbul"],"ok":"\ud83d\udd2c **REA [HELLO]** `.leading`\n> İstanbul"}
+{"fn":"renderReaCard","args":["ünïcödé","  padded  İstanbul","trailing.ab"],"ok":"\ud83d\udd2c **REA [ÜNÏCÖDÉ]** `  padded  İstanbul`\n> trailing.ab"}
+{"fn":"renderReaCard","args":["./x/**/*.json","line1\nline2","so"],"ok":"\ud83d\udd2c **REA [./X/**/*.JSON]** `line1\nline2`\n> so"}
+{"fn":"renderReaCard","args":["line1\nline2","a","İstanbulemoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [LINE1\nLINE2]** `a`\n> İstanbulemoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["ünïcödé","﻿bom","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [ÜNÏCÖDÉ]** `﻿bom`\n> emoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["a","a","ns:key.path"],"ok":"\ud83d\udd2c **REA [A]** `a`\n> ns:key.path"}
+{"fn":"renderReaCard","args":["é","  padded  ","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [É]** `  padded  `\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","﻿bom","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `﻿bom`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["./x/**/*.jsona..b","trailing.","HELLOtab\tseparated"],"ok":"\ud83d\udd2c **REA [./X/**/*.JSONA..B]** `trailing.`\n> HELLOtab\tseparated"}
+{"fn":"renderReaCard","args":["HELLOhello world",".leading","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [HELLOHELLO WORLD]** `.leading`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["emoji \ud83d\udc4d\ud83c\udffd mix","ab","m"],"ok":"\ud83d\udd2c **REA [EMOJI \ud83d\udc4d\ud83c\udffd MIX]** `ab`\n> m"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","{name} has {count} items","Σ"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `{name} has {count} items`\n> Σ"}
+{"fn":"renderReaCard","args":["ab","abc","c"],"ok":"\ud83d\udd2c **REA [AB]** `abc`\n> c"}
+{"fn":"renderReaCard","args":["straßea..b","src/a/b.ts","./x/**/*.json"],"ok":"\ud83d\udd2c **REA [STRASSEA..B]** `src/a/b.ts`\n> ./x/**/*.json"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ:","a\ud83d\ude00b\ud83d\ude00chello world","hello worl"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ:]** `a\ud83d\ude00b\ud83d\ude00chello world`\n> hello worl"}
+{"fn":"renderReaCard","args":["src/a/b.tssrc/a/b.ts","abc","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [SRC/A/B.TSSRC/A/B.TS]** `abc`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["hello worldé",".leadingabc","abc"],"ok":"\ud83d\udd2c **REA [HELLO WORLDÉ]** `.leadingabc`\n> abc"}
+{"fn":"renderReaCard","args":["abc","hellosrc/a/b.ts","straße"],"ok":"\ud83d\udd2c **REA [ABC]** `hellosrc/a/b.ts`\n> straße"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","\ud83d\ude00","é"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `\ud83d\ude00`\n> é"}
+{"fn":"renderReaCard","args":["a.b.c","a.b.c","日本語のテキスト\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [A.B.C]** `a.b.c`\n> 日本語のテキスト\ud83d\ude00"}
+{"fn":"renderReaCard","args":["","İstanbul","a..b"],"ok":"\ud83d\udd2c **REA []** `İstanbul`\n> a..b"}
+{"fn":"renderReaCard","args":["trailing.","ab","straße"],"ok":"\ud83d\udd2c **REA [TRAILING.]** `ab`\n> straße"}
+{"fn":"renderReaCard","args":["ab","A","a"],"ok":"\ud83d\udd2c **REA [AB]** `A`\n> a"}
+{"fn":"renderReaCard","args":["日本語のテキスト","line1\nline2","a.b.c"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `line1\nline2`\n> a.b.c"}
+{"fn":"renderReaCard","args":["  padded  ","a\ud83d\ude00b\ud83d\ude00c","D "],"ok":"\ud83d\udd2c **REA [  PADDED  ]** `a\ud83d\ude00b\ud83d\ude00c`\n> D"}
+{"fn":"renderReaCard","args":[":",":","ab"],"ok":"\ud83d\udd2c **REA [:]** `:`\n> ab"}
+{"fn":"renderReaCard","args":["{name} has {count} items","a","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMS]** `a`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["a.b.c","STR","straße"],"ok":"\ud83d\udd2c **REA [A.B.C]** `STR`\n> straße"}
+{"fn":"renderReaCard","args":["hello","hello world","  padded  emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [HELLO]** `hello world`\n>   padded  emoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["é","straße","﻿bom"],"ok":"\ud83d\udd2c **REA [É]** `straße`\n> ﻿bom"}
+{"fn":"renderReaCard","args":["trailing.日本語のテキスト","  padded  hello","テキス"],"ok":"\ud83d\udd2c **REA [TRAILING.日本語のテキスト]** `  padded  hello`\n> テキス"}
+{"fn":"renderReaCard","args":["./x/**/*.json","a","ΣΊΣΥΦΟΣa..b"],"ok":"\ud83d\udd2c **REA [./X/**/*.JSON]** `a`\n> ΣΊΣΥΦΟΣa..b"}
+{"fn":"renderReaCard","args":["key_name-1","trailing.abc",""],"ok":"\ud83d\udd2c **REA [KEY_NAME-1]** `trailing.abc`"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa\ud83d\ude00b\ud83d\ude00c","\ud83d\ude00","éemoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA\ud83d\ude00B\ud83d\ude00C]** `\ud83d\ude00`\n> éemoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["ab","ns:key.pathns:key.path","./x/**/*.json"],"ok":"\ud83d\udd2c **REA [AB]** `ns:key.pathns:key.path`\n> ./x/**/*.json"}
+{"fn":"renderReaCard","args":["é","trailing.","src/a/b.ts"],"ok":"\ud83d\udd2c **REA [É]** `trailing.`\n> src/a/b.ts"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","\ud83d\ude00straße","İstanbul"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `\ud83d\ude00straße`\n> İstanbul"}
+{"fn":"renderReaCard","args":[".leading","a.b.c","éa\ud83d\ude00b\ud83d\ude00c"],"ok":"\ud83d\udd2c **REA [.LEADING]** `a.b.c`\n> éa\ud83d\ude00b\ud83d\ude00c"}
+{"fn":"renderReaCard","args":[".leadingabc","b","src/a/b.ts"],"ok":"\ud83d\udd2c **REA [.LEADINGABC]** `b`\n> src/a/b.ts"}
+{"fn":"renderReaCard","args":["ab","ab","ünïcödé"],"ok":"\ud83d\udd2c **REA [AB]** `ab`\n> ünïcödé"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ﻿bom","ns:key.path",""],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ﻿BOM]** `ns:key.path`"}
+{"fn":"renderReaCard","args":["abc","./x/**/*.jsonİstanbul","日本語のテキスト"],"ok":"\ud83d\udd2c **REA [ABC]** `./x/**/*.jsonİstanbul`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["日本語のテキスト","./x/**/*.jsonΣΊΣΥΦΟΣ","a..bünïcödé"],"ok":"\ud83d\udd2c **REA [日本語のテキスト]** `./x/**/*.jsonΣΊΣΥΦΟΣ`\n> a..bünïcödé"}
+{"fn":"renderReaCard","args":[".leadingé","  padded  ","HELLO"],"ok":"\ud83d\udd2c **REA [.LEADINGÉ]** `  padded  `\n> HELLO"}
+{"fn":"renderReaCard","args":["./x/**/*.json","tab\tseparateda:b:c","ateda:b"],"ok":"\ud83d\udd2c **REA [./X/**/*.JSON]** `tab\tseparateda:b:c`\n> ateda:b"}
+{"fn":"renderReaCard","args":["İstanbulé","{name} has {count} items","key_name-1:"],"ok":"\ud83d\udd2c **REA [İSTANBULÉ]** `{name} has {count} items`\n> key_name-1:"}
+{"fn":"renderReaCard","args":["a..b","./x/**/*.json",".leading"],"ok":"\ud83d\udd2c **REA [A..B]** `./x/**/*.json`\n> .leading"}
+{"fn":"renderReaCard","args":["","a.b.c  padded  ","ns:key.path"],"ok":"\ud83d\udd2c **REA []** `a.b.c  padded  `\n> ns:key.path"}
+{"fn":"renderReaCard","args":[":","é","Hello World"],"ok":"\ud83d\udd2c **REA [:]** `é`\n> Hello World"}
+{"fn":"renderReaCard","args":["","﻿bom","line1\nline2"],"ok":"\ud83d\udd2c **REA []** `﻿bom`\n> line1\n> line2"}
+{"fn":"renderReaCard","args":["Hello World","emoji \ud83d\udc4d\ud83c\udffd mix","tab\tseparated"],"ok":"\ud83d\udd2c **REA [HELLO WORLD]** `emoji \ud83d\udc4d\ud83c\udffd mix`\n> tab\tseparated"}
+{"fn":"renderReaCard","args":["hello world","ΣΊΣΥΦΟΣ","HELLO"],"ok":"\ud83d\udd2c **REA [HELLO WORLD]** `ΣΊΣΥΦΟΣ`\n> HELLO"}
+{"fn":"renderReaCard","args":["ünïcödé","ab","ünïcödé"],"ok":"\ud83d\udd2c **REA [ÜNÏCÖDÉ]** `ab`\n> ünïcödé"}
+{"fn":"renderReaCard","args":["abc","emoji \ud83d\udc4d\ud83c\udffd mixa..b","bc"],"ok":"\ud83d\udd2c **REA [ABC]** `emoji \ud83d\udc4d\ud83c\udffd mixa..b`\n> bc"}
+{"fn":"renderReaCard","args":["﻿bom","é",":"],"ok":"\ud83d\udd2c **REA [﻿BOM]** `é`\n> :"}
+{"fn":"renderReaCard","args":["tab\tseparated",":",":"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATED]** `:`\n> :"}
+{"fn":"renderReaCard","args":["straße","trailing.","HELLO{name} has {count} items"],"ok":"\ud83d\udd2c **REA [STRASSE]** `trailing.`\n> HELLO{name} has {count} items"}
+{"fn":"renderReaCard","args":["ト",".leading","日本語のテキスト"],"ok":"\ud83d\udd2c **REA [ト]** `.leading`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["hello","key_name-1﻿bom","tab\tseparated"],"ok":"\ud83d\udd2c **REA [HELLO]** `key_name-1﻿bom`\n> tab\tseparated"}
+{"fn":"renderReaCard","args":["ab","Hello World","a..b"],"ok":"\ud83d\udd2c **REA [AB]** `Hello World`\n> a..b"}
+{"fn":"renderReaCard","args":["i",".leading.leading","a\ud83d\ude00b\ud83d\ude00chello"],"ok":"\ud83d\udd2c **REA [I]** `.leading.leading`\n> a\ud83d\ude00b\ud83d\ude00chello"}
+{"fn":"renderReaCard","args":["line1\nline2","ΣΊΣΥΦΟΣ","\nlin"],"ok":"\ud83d\udd2c **REA [LINE1\nLINE2]** `ΣΊΣΥΦΟΣ`\n> \n> lin"}
+{"fn":"renderReaCard","args":["a.b.c","abline1\nline2","\nline"],"ok":"\ud83d\udd2c **REA [A.B.C]** `abline1\nline2`\n> \n> line"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣa..b","{name} has {count} items","ab"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣA..B]** `{name} has {count} items`\n> ab"}
+{"fn":"renderReaCard","args":["src/a/b.ts","b.ts","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [SRC/A/B.TS]** `b.ts`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["key_name-1","a:b:c","line1\nline2"],"ok":"\ud83d\udd2c **REA [KEY_NAME-1]** `a:b:c`\n> line1\n> line2"}
+{"fn":"renderReaCard","args":["İstanbul","İstanbul","straße"],"ok":"\ud83d\udd2c **REA [İSTANBUL]** `İstanbul`\n> straße"}
+{"fn":"renderReaCard","args":["tab\tseparated","tab\tseparated","é"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATED]** `tab\tseparated`\n> é"}
+{"fn":"renderReaCard","args":["Hello World","trailing.","hello"],"ok":"\ud83d\udd2c **REA [HELLO WORLD]** `trailing.`\n> hello"}
+{"fn":"renderReaCard","args":["EL","ΣΊΣΥΦΟΣ","HELLO"],"ok":"\ud83d\udd2c **REA [EL]** `ΣΊΣΥΦΟΣ`\n> HELLO"}
+{"fn":"renderReaCard","args":["\ud83d\ude00","a","\ud83d\ude00"],"ok":"\ud83d\udd2c **REA [\ud83d\ude00]** `a`\n> \ud83d\ude00"}
+{"fn":"renderReaCard","args":["tab\tseparated","é","src/a/b.ts"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATED]** `é`\n> src/a/b.ts"}
+{"fn":"renderReaCard","args":["trailing.","İstanbul","İstanbul"],"ok":"\ud83d\udd2c **REA [TRAILING.]** `İstanbul`\n> İstanbul"}
+{"fn":"renderReaCard","args":["ns:key.path","p","emoji \ud83d\udc4d\ud83c\udffd mix"],"ok":"\ud83d\udd2c **REA [NS:KEY.PATH]** `p`\n> emoji \ud83d\udc4d\ud83c\udffd mix"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","ns:key.path","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `ns:key.path`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["ab","{name} has {count} items","abc"],"ok":"\ud83d\udd2c **REA [AB]** `{name} has {count} items`\n> abc"}
+{"fn":"renderReaCard","args":["","ünïcödé./x/**/*.json","日本語のテキストa"],"ok":"\ud83d\udd2c **REA []** `ünïcödé./x/**/*.json`\n> 日本語のテキストa"}
+{"fn":"renderReaCard","args":["{name} has {count} items","a.b.csrc/a/b.ts","trailing."],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMS]** `a.b.csrc/a/b.ts`\n> trailing."}
+{"fn":"renderReaCard","args":["dded  ","  padded  ",".leading"],"ok":"\ud83d\udd2c **REA [DDED  ]** `  padded  `\n> .leading"}
+{"fn":"renderReaCard","args":["﻿bom","o","日本語のテキスト"],"ok":"\ud83d\udd2c **REA [﻿BOM]** `o`\n> 日本語のテキスト"}
+{"fn":"renderReaCard","args":["tab\tseparated","abc","c"],"ok":"\ud83d\udd2c **REA [TAB\tSEPARATED]** `abc`\n> c"}
+{"fn":"renderReaCard","args":[":","é","key_name-1:"],"ok":"\ud83d\udd2c **REA [:]** `é`\n> key_name-1:"}
+{"fn":"renderReaCard","args":["İstanbul","key_name-1","a"],"ok":"\ud83d\udd2c **REA [İSTANBUL]** `key_name-1`\n> a"}
+{"fn":"renderReaCard","args":["héllo wörld","ABC","abc"],"ok":"\ud83d\udd2c **REA [HÉLLO WÖRLD]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["\ud83d\udc4d\ud83c\udffd thumbs","ABC","abc"],"ok":"\ud83d\udd2c **REA [\ud83d\udc4d\ud83c\udffd THUMBS]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["日本語","ABC","abc"],"ok":"\ud83d\udd2c **REA [日本語]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["","ABC","abc"],"ok":"\ud83d\udd2c **REA []** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["é","ABC","abc"],"ok":"\ud83d\udd2c **REA [É]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["İstanbul","ABC","abc"],"ok":"\ud83d\udd2c **REA [İSTANBUL]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["straße","ABC","abc"],"ok":"\ud83d\udd2c **REA [STRASSE]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["ılık ırmak","ABC","abc"],"ok":"\ud83d\udd2c **REA [ILIK IRMAK]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","ABC","abc"],"ok":"\ud83d\udd2c **REA [\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 FAMILY]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["a b","ABC","abc"],"ok":"\ud83d\udd2c **REA [A B]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["ΣΊΣΥΦΟΣ","ABC","abc"],"ok":"\ud83d\udd2c **REA [ΣΊΣΥΦΟΣ]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["a\ud83d\ude00b","ABC","abc"],"ok":"\ud83d\udd2c **REA [A\ud83d\ude00B]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["﻿bom","ABC","abc"],"ok":"\ud83d\udd2c **REA [﻿BOM]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["a²b x½ y①","ABC","abc"],"ok":"\ud83d\udd2c **REA [A²B X½ Y①]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["aⅠb Ⅻ","ABC","abc"],"ok":"\ud83d\udd2c **REA [AⅠB Ⅻ]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["a\ud801\udc00b \ud835\udc00bc","ABC","abc"],"ok":"\ud83d\udd2c **REA [A\ud801\udc00B \ud835\udc00BC]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["कि ٣٤","ABC","abc"],"ok":"\ud83d\udd2c **REA [कि ٣٤]** `ABC`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","héllo wörld","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `héllo wörld`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","\ud83d\udc4d\ud83c\udffd thumbs","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `\ud83d\udc4d\ud83c\udffd thumbs`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","日本語","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `日本語`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]**\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","é","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `é`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","İstanbul","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `İstanbul`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","straße","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `straße`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ılık ırmak","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ılık ırmak`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","a b","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `a b`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ΣΊΣΥΦΟΣ","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ΣΊΣΥΦΟΣ`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","a\ud83d\ude00b","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `a\ud83d\ude00b`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","﻿bom","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `﻿bom`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","a²b x½ y①","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `a²b x½ y①`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","aⅠb Ⅻ","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `aⅠb Ⅻ`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","a\ud801\udc00b \ud835\udc00bc","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `a\ud801\udc00b \ud835\udc00bc`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","कि ٣٤","abc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `कि ٣٤`\n> abc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","héllo wörld"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> héllo wörld"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","\ud83d\udc4d\ud83c\udffd thumbs"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> \ud83d\udc4d\ud83c\udffd thumbs"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","日本語"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> 日本語"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC",""],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","é"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> é"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","İstanbul"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> İstanbul"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","straße"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> straße"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","ılık ırmak"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> ılık ırmak"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> \ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","a b"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> a b"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","ΣΊΣΥΦΟΣ"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> ΣΊΣΥΦΟΣ"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","a\ud83d\ude00b"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> a\ud83d\ude00b"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","﻿bom"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> ﻿bom"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","a²b x½ y①"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> a²b x½ y①"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","aⅠb Ⅻ"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> aⅠb Ⅻ"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","a\ud801\udc00b \ud835\udc00bc"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> a\ud801\udc00b \ud835\udc00bc"}
+{"fn":"renderReaCard","args":["{name} has {count} itemsa.b.c","ABC","कि ٣٤"],"ok":"\ud83d\udd2c **REA [{NAME} HAS {COUNT} ITEMSA.B.C]** `ABC`\n> कि ٣٤"}
+{"fn":"renderReaCard","args":[null,null,null],"ok":"\ud83d\udd2c **REA [TOOL]**"}
+{"fn":"renderReaCard","args":["inspect_elf","",""],"ok":"\ud83d\udd2c **REA [INSPECT_ELF]**"}
+{"fn":"renderReaCard","args":["decompile_jadx","com.target.app","Found checkLicense() returning false.\nNeeds patch at 0x1024."],"ok":"\ud83d\udd2c **REA [DECOMPILE_JADX]** `com.target.app`\n> Found checkLicense() returning false.\n> Needs patch at 0x1024."}
+{"fn":"renderReaCard","args":["frida_trace","libtarget.so","  line1\nline2  "],"ok":"\ud83d\udd2c **REA [FRIDA_TRACE]** `libtarget.so`\n>   line1\n> line2"}

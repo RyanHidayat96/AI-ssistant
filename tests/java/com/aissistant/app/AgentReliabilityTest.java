@@ -558,7 +558,8 @@ public final class AgentReliabilityTest {
         check(!failed.effectStateUncertain(), "fresh observation reconciles uncertain effect");
 
         TaskStepController evidenceBudget = new TaskStepController();
-        for (int i = 0; i < 12; i++) check(evidenceBudget.consumeHistoricalEvidence("read_evidence"),
+        int cap = TaskStepController.MAX_HISTORICAL_EVIDENCE_READS;
+        for (int i = 0; i < cap; i++) check(evidenceBudget.consumeHistoricalEvidence("read_evidence"),
                 "bounded historical evidence remains available before cap");
         check(!evidenceBudget.consumeHistoricalEvidence("list_evidence"),
                 "historical evidence cap prevents a cross-turn replay loop");

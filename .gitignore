@@ -35,3 +35,9 @@ __pycache__/
 *.py[cod]
 /codex-brain/
 /codexApk/
+
+# Rust build artifacts
+target/
+rust/**/target/
+rust/jniLibs/
+rust/.record-cp/

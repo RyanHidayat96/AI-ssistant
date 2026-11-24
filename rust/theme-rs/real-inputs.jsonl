@@ -1,0 +1,13 @@
+{"fn": "relativeLuminance", "args": [-15592942]}
+{"fn": "relativeLuminance", "args": [-1250068]}
+{"fn": "relativeLuminance", "args": [-15703169]}
+{"fn": "relativeLuminance", "args": [-6447715]}
+{"fn": "relativeLuminance", "args": [0]}
+{"fn": "relativeLuminance", "args": [-1]}
+{"fn": "contrastRatio", "args": [-1250068, -15592942]}
+{"fn": "contrastRatio", "args": [-15703169, -15592942]}
+{"fn": "contrastRatio", "args": [-6447715, -15592942]}
+{"fn": "contrastRatio", "args": [-1, 0]}
+{"fn": "isWcagAaCompliant", "args": [-1250068, -15592942]}
+{"fn": "isWcagAaCompliant", "args": [-6447715, -15592942]}
+{"fn": "isWcagAaCompliant", "args": [-15703169, -15592942]}

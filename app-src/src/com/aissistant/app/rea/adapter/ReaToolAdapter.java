@@ -244,6 +244,11 @@ public final class ReaToolAdapter implements ToolAdapter {
                 String cls = options.optString("class", options.optString("class_name", target));
                 return androidEngine.inspectClass(targetFile, cls);
             }
+            if ("inspect_android_method".equals(tool)) {
+                String cls = options.optString("class", options.optString("class_name", target));
+                String method = options.optString("method", options.optString("name", ""));
+                return androidEngine.inspectMethod(targetFile, cls, method);
+            }
             if ("trace_android_references".equals(tool)) {
                 return androidEngine.traceReferences(targetFile, options.optString("query", target));
             }

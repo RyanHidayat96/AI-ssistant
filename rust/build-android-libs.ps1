@@ -1,0 +1,53 @@
+param(
+  [string[]]$Crates,
+  [string]$Ndk = "C:\Users\exery\Documents\MyProject\Causentry\tools\sdk\ndk\26.1.10909125"
+)
+
+$ErrorActionPreference = "Stop"
+$RustRoot = $PSScriptRoot
+$JniLibs = Join-Path $RustRoot "jniLibs"
+$ToolchainBin = Join-Path $Ndk "toolchains\llvm\prebuilt\windows-x86_64\bin"
+
+$Aarch64Linker = Join-Path $ToolchainBin "aarch64-linux-android26-clang.cmd"
+$Armv7Linker = Join-Path $ToolchainBin "armv7a-linux-androideabi26-clang.cmd"
+
+foreach ($f in @($Aarch64Linker, $Armv7Linker)) {
+  if (-not (Test-Path $f)) { throw "Missing NDK linker wrapper: $f" }
+}
+
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER = $Aarch64Linker
+$env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER = $Armv7Linker
+$env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+$env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
+
+if (-not $Crates -or $Crates.Count -eq 0) {
+  $Crates = @(Get-ChildItem -LiteralPath $RustRoot -Directory -Filter "*-rs" | Sort-Object Name | ForEach-Object { $_.FullName })
+}
+
+$Targets = @(
+  @{ Triple = "aarch64-linux-android"; Abi = "arm64-v8a" },
+  @{ Triple = "armv7-linux-androideabi"; Abi = "armeabi-v7a" }
+)
+
+foreach ($crateArg in $Crates) {
+  $crateDir = if ([IO.Path]::IsPathRooted($crateArg)) { $crateArg } else { Join-Path (Split-Path -Parent $RustRoot) $crateArg }
+  $manifest = Join-Path $crateDir "Cargo.toml"
+  if (-not (Test-Path $manifest)) { throw "Missing Cargo.toml: $manifest" }
+  $meta = (& cargo metadata --manifest-path $manifest --no-deps --format-version 1) | ConvertFrom-Json
+  if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed for $manifest" }
+  $pkgName = $meta.packages[0].name
+  $libFileName = "lib" + ($pkgName -replace "-", "_") + ".so"
+  $targetDir = $meta.target_directory
+
+  foreach ($t in $Targets) {
+    Write-Host "Building $pkgName ($($t.Abi))..." -ForegroundColor Cyan
+    & cargo build --release --manifest-path $manifest --target $t.Triple
+    if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $pkgName ($($t.Triple))" }
+    $builtSo = Join-Path $targetDir "$($t.Triple)\release\$libFileName"
+    if (-not (Test-Path $builtSo)) { throw "Built .so not found: $builtSo" }
+    $outDir = Join-Path $JniLibs $t.Abi
+    New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+    Copy-Item -LiteralPath $builtSo -Destination (Join-Path $outDir $libFileName) -Force
+    Write-Host "  -> $outDir\$libFileName ($((Get-Item $builtSo).Length) bytes)" -ForegroundColor Green
+  }
+}

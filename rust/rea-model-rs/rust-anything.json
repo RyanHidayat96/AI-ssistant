@@ -1,0 +1,61 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/rea/model/ReconstructionLedger.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "rea-model-rs",
+  "exports": [
+    {
+      "name": "computeCoveragePercentage",
+      "file": "app-src/src/com/aissistant/app/rea/model/ReconstructionLedger.java",
+      "line": 77,
+      "params": [
+        {
+          "name": "totalObligations",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "resolvedObligations",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "totalUnknowns",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "resolvedUnknowns",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double",
+      "prototype": "com.aissistant.app.rea.model.ReconstructionLedger.computeCoveragePercentage(int totalObligations, int resolvedObligations, int totalUnknowns, int resolvedUnknowns)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "fromJson",
+      "file": "app-src/src/com/aissistant/app/rea/model/ReconstructionLedger.java",
+      "line": 137,
+      "reason": "uses the class `JSONObject`"
+    }
+  ]
+}

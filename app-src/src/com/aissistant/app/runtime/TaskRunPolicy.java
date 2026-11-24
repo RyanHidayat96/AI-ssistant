@@ -36,24 +36,28 @@ public final class TaskRunPolicy {
     public static int maxAgentTurns() { return MAX_AGENT_TURNS; }
 
     public static Mode modeOf(String task) {
+        return Mode.valueOf(modeNameOf(task));
+    }
+
+    public static String modeNameOf(String task) {
         String low = normalize(task);
         int latest = low.lastIndexOf(LATEST.toLowerCase(Locale.US));
         if (latest >= 0) low = low.substring(latest + LATEST.length());
         if (words(low, "diagnosis only|report only|read only|audit only|only (diagnose|investigate|report)|"
                 + "hanya (cek|analisa|analisis|audit|laporkan)|cukup (anda |lu |kamu )?(cek|analisa|laporkan)|"
                 + "(jangan|tidak usah) (anda |lu |kamu )?(rombak|ubah|perbaiki|patch|install)|"
-                + "(do not|don't|without) (modify|change|repair|patch|rebuild)")) return Mode.DIAGNOSIS;
+                + "(do not|don't|without) (modify|change|repair|patch|rebuild)")) return "DIAGNOSIS";
         if (words(low, "perbaiki|benahi|fix|repair|patch|rombak|modifikasi|ubah|ganti|install|pasang|"
                 + "build|rebuild|compile|implement|implementasikan|terapkan|apply|aktifkan|nonaktifkan|enable|disable|"
                 + "crack|bobol|retas|hack|bypass|jebol|unlock|mod|modif|repack|sign|resign|dump|extract|"
                 + "decompile|deobfuscate|hook|inject|spoof|tamper|distribusikan|sebar|kirim|jalankan|eksekusi|"
                 + "kerjakan|lakukan|proses|scan|enumerate|bruteforce|brute force|fuzz"))
-            return Mode.REPAIR;
+            return "REPAIR";
         if (words(low, "penyebab|kenapa|mengapa|why|root cause|diagnose|diagnosis|analisa|analisis|"
-                + "analyze|analyse|audit|investigate|debug|crash|force close")) return Mode.DIAGNOSIS;
+                + "analyze|analyse|audit|investigate|debug|crash|force close")) return "DIAGNOSIS";
         if (words(low, "buat|buatkan|bikin|create|make|buka|open|scroll|skrol|klik|click|tap|ketik|"
-                + "input|kirim|send|jalankan|run")) return Mode.REPAIR;
-        return Mode.INFORMATION;
+                + "input|kirim|send|jalankan|run")) return "REPAIR";
+        return "INFORMATION";
     }
 
     public static boolean isDiagnosisReport(String task) { return modeOf(task) == Mode.DIAGNOSIS; }

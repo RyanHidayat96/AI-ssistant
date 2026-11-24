@@ -72,17 +72,33 @@ function Write-ReleaseProvenance {
   # successful signed build into a false failure. `--version` is stdout-oriented.
   $javaVersion = ((& $Java --version 2>$null) | Select-Object -First 1).ToString()
   if ([string]::IsNullOrWhiteSpace($javaVersion)) { $javaVersion = "unknown" }
+  $jniRoot = Join-Path $Root "rust\jniLibs"
+  $bundledAbis = @()
+  $nativeLibs = @()
+  if (Test-Path $jniRoot) {
+    $bundledAbis = @(Get-ChildItem -LiteralPath $jniRoot -Directory | Sort-Object Name | ForEach-Object { $_.Name })
+    $nativeLibs = @(Get-ChildItem -LiteralPath $jniRoot -File -Filter "*.so" -Recurse | Sort-Object FullName | ForEach-Object {
+      $rel = $_.FullName.Substring($jniRoot.Length).TrimStart('\', '/').Replace('\', '/')
+      [pscustomobject]@{
+        path = "lib/$rel"
+        sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+        bytes = $_.Length
+      }
+    })
+  }
+  $abiLabel = if ($bundledAbis.Count -gt 0) { $bundledAbis -join "," } else { "universal" }
   $provenance = [ordered]@{
     schema_version = 1
     built_at_utc = [DateTime]::UtcNow.ToString("o")
     source = [ordered]@{ revision = $revision; dirty = $dirty; assets_sha256 = Get-TextSha256 (($assets | ConvertTo-Json -Compress -Depth 4)) }
     artifact = [ordered]@{ path = [IO.Path]::GetFileName($Apk); sha256 = (Get-FileHash -LiteralPath $Apk -Algorithm SHA256).Hash.ToLowerInvariant(); bytes = (Get-Item -LiteralPath $Apk).Length }
-    android = [ordered]@{ package = "com.aissistant.app"; version = $Version; min_sdk = 26; target_sdk = 35; abi = "universal" }
+    android = [ordered]@{ package = "com.aissistant.app"; version = $Version; min_sdk = 26; target_sdk = 35; abi = $abiLabel }
     rollout = [ordered]@{ migration_version = 1; feature_flags = @(Get-ReleaseRolloutFlags) }
     toolchain = [ordered]@{ java = $Java; java_version = $javaVersion; sdk = $Sdk; build_tools = "35.0.0" }
     signing = [ordered]@{ mode = "local-keystore"; alias = $KsAlias; verified = ($SignatureResult -match "Verified"); key_reference = [IO.Path]::GetFileName($Ks) }
     verification = [ordered]@{ install = $InstallResult; smoke_test = "not_run" }
     assets = $assets
+    native_libs = $nativeLibs
   }
   $path = [IO.Path]::ChangeExtension($Apk, ".provenance.json")
   [IO.File]::WriteAllText($path, ($provenance | ConvertTo-Json -Depth 8), [Text.UTF8Encoding]::new($false))
@@ -143,6 +159,7 @@ if (-not $Version) { $Version = Read-Version }
 $Java = Find-Java
 $JavaBin = Split-Path -Parent $Java
 $Javac = Join-Path $JavaBin "javac.exe"
+$Jar = Join-Path $JavaBin "jar.exe"
 $Keytool = Join-Path $JavaBin "keytool.exe"
 function Invoke-Keytool {
   param([string[]]$KeytoolArgs)
@@ -270,7 +287,30 @@ try {
       try { $assetInput.CopyTo($assetOutput) } finally { $assetOutput.Dispose(); $assetInput.Dispose() }
     }
   }
+
+  # Remove any stale lib/ entries via ZipFile; actual STORED injection happens below via `jar -0M`.
+  $jniRoot = Join-Path $Root "rust\jniLibs"
+  if (Test-Path $jniRoot) {
+    @($za.Entries | Where-Object { $_.FullName -like "lib/*" }) | ForEach-Object { $_.Delete() }
+  }
 } finally { $za.Dispose() }
+
+if (Test-Path $jniRoot) {
+  # .NET Framework ZipFile CompressionLevel.NoCompression still uses Deflate (method 8);
+  # Android targetSdk 35 requires true ZIP_STORED (method 0) for direct mmap via zipalign -p 4.
+  $jniStage = Join-Path $Build "jni_stage"
+  $jniStageLib = Join-Path $jniStage "lib"
+  if (Test-Path $jniStage) { Remove-Item -Recurse -Force $jniStage }
+  New-Item -ItemType Directory -Force -Path $jniStageLib | Out-Null
+  Get-ChildItem -LiteralPath $jniRoot -File -Filter "*.so" -Recurse | ForEach-Object {
+    $relative = $_.FullName.Substring($jniRoot.Length).TrimStart('\', '/')
+    $dest = Join-Path $jniStageLib $relative
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+    Copy-Item -LiteralPath $_.FullName -Destination $dest -Force
+  }
+  & $Jar --update --file=$dexed --no-manifest --no-compress -C $jniStage lib
+  if ($LASTEXITCODE -ne 0) { Die "jar native lib injection failed" }
+}
 
 Say "[5/6] zipalign"
 $aligned = Join-Path $Build "apk\aligned.apk"
@@ -292,8 +332,12 @@ $outApk = Select-OutputApkPath $Release "AI-ssistant-v$Version" (Join-Path $env:
 & $Java -jar $signerJar sign --ks $Ks --ks-key-alias $KsAlias `
   --ks-pass "pass:$KsPass" --key-pass "pass:$KsPass" --out $outApk $aligned
 if ($LASTEXITCODE -ne 0) { Die "apksigner failed" }
+$prevEap = $ErrorActionPreference
+$ErrorActionPreference = "Continue"
 $signatureResult = (& $Java -jar $signerJar verify --verbose $outApk 2>&1 | Out-String)
-if ($LASTEXITCODE -ne 0) { Die "apk verification failed" }
+$verifyExit = $LASTEXITCODE
+$ErrorActionPreference = $prevEap
+if ($verifyExit -ne 0) { Die "apk verification failed" }
 
 $size = (Get-Item $outApk).Length
 Say "APK : $outApk ($([math]::Round($size/1KB,1)) KB)" "Green"

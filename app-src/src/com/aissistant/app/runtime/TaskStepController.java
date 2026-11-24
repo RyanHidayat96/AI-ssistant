@@ -325,9 +325,11 @@ public final class TaskStepController {
     }
 
     /** Historical output is for a decision, never an unbounded substitute for a new action. */
+    public static final int MAX_HISTORICAL_EVIDENCE_READS = 40;
+
     public boolean consumeHistoricalEvidence(String toolName) {
         if (!"read_evidence".equals(toolName) && !"list_evidence".equals(toolName)) return true;
-        return ++historicalEvidenceReads <= 12;
+        return ++historicalEvidenceReads <= MAX_HISTORICAL_EVIDENCE_READS;
     }
 
     /** Called only by a runtime outcome matcher backed by a fresh post-effect observation. */

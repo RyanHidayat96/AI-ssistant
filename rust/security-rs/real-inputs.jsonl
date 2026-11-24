@@ -1,0 +1,13 @@
+{"fn": "deriveHex", "args": ["secret123", "00112233445566778899aabbccddeeff", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "deriveHex", "args": ["secret123", "00112233445566778899aabbccddeeff", "PBKDF2WithHmacSHA1", 10000]}
+{"fn": "deriveHex", "args": ["pass🔑", "0102030405060708090a0b0c0d0e0f10", "PBKDF2WithHmacSHA256", 180000]}
+{"fn": "deriveHex", "args": [null, "0011", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "deriveHex", "args": ["", "0011", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "deriveHex", "args": ["abcd", "0011", "PBKDF2WithHmacSHA256", 9999]}
+{"fn": "deriveHex", "args": ["abcd", "0011", "UNKNOWN", 10000]}
+{"fn": "deriveHex", "args": ["abcd", "001", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "deriveHex", "args": ["abcd", "zz", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "verifyPassword", "args": ["secret123", "00112233445566778899aabbccddeeff", "928492c1", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "verifyPassword", "args": [null, "0011", "0011", "PBKDF2WithHmacSHA256", 10000]}
+{"fn": "verifyPassword", "args": ["abcd", "0011", "0011", "UNKNOWN", 10000]}
+{"fn": "verifyPassword", "args": ["abcd", "0011", "0011", "PBKDF2WithHmacSHA256", 9999]}

@@ -1,0 +1,33 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/data/SessionLog.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "data-session-log-rs",
+  "exports": [
+    {
+      "name": "safe",
+      "file": "app-src/src/com/aissistant/app/data/SessionLog.java",
+      "line": 49,
+      "params": [
+        {
+          "name": "id",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.data.SessionLog.safe(String id)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

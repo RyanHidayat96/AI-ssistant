@@ -38,6 +38,7 @@ android {
             java.srcDirs = ['../app-src/src']
             res.srcDirs = ['../app-src/res']
             assets.srcDirs = ['../app-src/assets']
+            jniLibs.srcDirs = ['../rust/jniLibs']
         }
     }
 

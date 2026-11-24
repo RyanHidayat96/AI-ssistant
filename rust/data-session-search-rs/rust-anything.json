@@ -1,0 +1,137 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/data/SessionSearch.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "data-session-search-rs",
+  "exports": [
+    {
+      "name": "parseScopeName",
+      "file": "app-src/src/com/aissistant/app/data/SessionSearch.java",
+      "line": 21,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.data.SessionSearch.parseScopeName(String raw)"
+    },
+    {
+      "name": "parseTerm",
+      "file": "app-src/src/com/aissistant/app/data/SessionSearch.java",
+      "line": 31,
+      "params": [
+        {
+          "name": "raw",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.data.SessionSearch.parseTerm(String raw)"
+    },
+    {
+      "name": "matchesBubbleFields",
+      "file": "app-src/src/com/aissistant/app/data/SessionSearch.java",
+      "line": 84,
+      "params": [
+        {
+          "name": "scopeName",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "role",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "phase",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "latest",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "filesStr",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "evidenceCount",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "needle",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.data.SessionSearch.matchesBubbleFields(String scopeName, String role, String text, String phase, String latest, String filesStr, int evidenceCount, String needle)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "parse",
+      "file": "app-src/src/com/aissistant/app/data/SessionSearch.java",
+      "line": 17,
+      "reason": "uses the class `Query`"
+    },
+    {
+      "name": "find",
+      "file": "app-src/src/com/aissistant/app/data/SessionSearch.java",
+      "line": 40,
+      "reason": "uses the class `JSONArray`"
+    }
+  ]
+}

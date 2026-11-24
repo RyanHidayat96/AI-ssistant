@@ -1,0 +1,31 @@
+{"fn": "hasBackgroundProcess", "args": ["nohup cmd"]}
+{"fn": "hasBackgroundProcess", "args": ["setsid foo"]}
+{"fn": "hasBackgroundProcess", "args": ["disown"]}
+{"fn": "hasBackgroundProcess", "args": ["a && b"]}
+{"fn": "hasBackgroundProcess", "args": ["cmd 2>&1"]}
+{"fn": "hasBackgroundProcess", "args": ["echo \"a & b\""]}
+{"fn": "hasBackgroundProcess", "args": ["echo 'a & b'"]}
+{"fn": "hasBackgroundProcess", "args": ["echo a \\& b"]}
+{"fn": "hasBackgroundProcess", "args": ["sleep 10 &"]}
+{"fn": "hasBackgroundProcess", "args": ["&"]}
+{"fn": "hasBackgroundProcess", "args": [null]}
+{"fn": "normalizeKnownToolInvocation", "args": ["jadx-run -d out app.apk"]}
+{"fn": "normalizeKnownToolInvocation", "args": ["/tools/jadx-run app.apk"]}
+{"fn": "normalizeKnownToolInvocation", "args": ["jadx -d out app.apk"]}
+{"fn": "normalizeKnownToolInvocation", "args": ["cd $WD && jadx -d out app.apk"]}
+{"fn": "normalizeKnownToolInvocation", "args": ["java -jar /tools/jadx-1.5.1-all.jar -d out app.apk"]}
+{"fn": "normalizeKnownToolInvocation", "args": ["/usr/bin/java -cp /tools/jadx-1.5.1-all.jar jadx.cli.JadxCLI -d out app.apk"]}
+{"fn": "normalizeKnownToolInvocation", "args": ["pm path com.example"]}
+{"fn": "bootstrap", "args": ["/data/local/tmp/wd", "/data/local/tmp/tools"]}
+{"fn": "bootstrap", "args": ["/data/local/tmp/my 'wd'", ""]}
+{"fn": "bootstrap", "args": [null, null]}
+{"fn": "resolverOverrides", "args": []}
+{"fn": "truncateOutputWithLimits", "args": ["hello world", 3, 3]}
+{"fn": "truncateOutputWithLimits", "args": ["🚀🌟🔥💧⚡🎯", 2, 2]}
+{"fn": "truncateOutputWithLimits", "args": ["abc", -1, 1]}
+{"fn": "truncateOutputWithLimits", "args": ["abc", 1, -1]}
+{"fn": "formatToolError", "args": ["INTEGRITY_REQUIRED", "missing sha256", "fetch digest"]}
+{"fn": "formatToolError", "args": [null, null, null]}
+{"fn": "isJobActive", "args": [42]}
+{"fn": "markJobTerminated", "args": [42]}
+{"fn": "clearJobs", "args": []}

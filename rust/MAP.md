@@ -1,0 +1,65 @@
+# AI-ssistant Whole-App Rust Port Map
+
+**Goal**: Port AI-ssistant's portable Java core to Rust via `rust-anything` (`jni` -> `libaissistant_core.so`), keeping a Thin Android Java Shell for OS/UI framework components and strictly preserving all 5 layers of uncensored / God Mode behavior.
+
+- **ADRs**: [DECISIONS.md](DECISIONS.md)
+- **Glossary**: [GLOSSARY.md](GLOSSARY.md)
+- **Measured Port Map**: [PORT_MAP.md](PORT_MAP.md) (generated via `rust-anything map --write`)
+- **Handoff**: [HANDOFF.md](HANDOFF.md)
+- **Research Notes**: `rust/research/`
+
+## Wave 0 — Workspace & Android Native Build Plumbing
+- [x] `DECISIONS.md`, `GLOSSARY.md`, `MAP.md`, `rust/research/*.md`
+- [x] `.gitignore`, `app/build.gradle`, `build.ps1` (`jniLibs` uncompressed `.so` injection)
+- [x] Windows helper scripts: `rust/env-android-cp.ps1` (`JDK_JAVAC_OPTIONS`), `rust/build-android-libs.ps1` (`*.cmd` NDK 26 linkers + 16 KB page alignment)
+
+## Wave 1 — Leaf `start_here` Units
+| Unit ID | Crate | State | Diff | Gate | Bench (vs Java) | Android `.so` (`arm64-v8a` / `armeabi-v7a`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `app-src/src/com/aissistant/app/ui/format/` | `rust/format-rs` | done | 780/780 | PASS | 0.10x (JNI call-bound) | 3,023,464 B / 2,054,052 B |
+| `app-src/src/com/aissistant/app/ui/theme/` | `rust/theme-rs` | done | 271/271 | PASS | 1.22x (3/3 faster) | 743,952 B / 522,320 B |
+| `app-src/src/com/aissistant/app/execution/` | `rust/execution-rs` | done | 1473/1473 | PASS | 0.06x (`1.67x` JADX norm, `1.09x` bg) | 3,522,024 B / 2,394,776 B |
+| `app-src/src/com/aissistant/app/security/` | `rust/security-rs` | done | 496/496 | PASS | 1.20x (`1.62x` deriveHex) | 760,040 B / 540,160 B |
+
+## Wave 2 — Reverse-Engineering Anything (`rea/*`) Stack
+| Unit ID | Crate | State | Diff | Gate | Bench (vs Java) | Android `.so` (`arm64-v8a` / `armeabi-v7a`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `app-src/src/com/aissistant/app/rea/` | `rust/rea-rs` | done | 1301/1301 | PASS | 0.01x (JNI call-bound) | 796,936 B / 550,964 B |
+| `app-src/src/com/aissistant/app/rea/adapter/` | `rust/rea-adapter-rs` | done | 218/218 | PASS | 0.01x (JNI call-bound) | 733,048 B / 514,016 B |
+| `app-src/src/com/aissistant/app/rea/model/ReconstructionLedger.java` | `rust/rea-model-rs` | done | 155/155 | PASS | 0.65x (JNI call-bound) | 734,840 B / 514,876 B |
+| `app-src/src/com/aissistant/app/rea/engine/` | `rust/rea-engine-rs` | done | 1829/1829 | PASS | 0.07x (JNI call-bound) | 3,045,800 B / 2,068,528 B |
+
+## Wave 3 — Agent Runtime & Uncensored Policy Core
+| Unit ID | Crate | State | Diff | Gate | Bench (vs Java) | Android `.so` (`arm64-v8a` / `armeabi-v7a`) |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java` | `rust/runtime-policy-rs` | done | 3749/3749 | PASS | 0.51x (`looksLikeRefusal` 5.33x, `modeNameOf` 5.15x, `requiresUiBaselineForTask` 4.77x, `shellPhase` 3.08x) | 3,553,400 B / 2,419,852 B |
+| `app-src/src/com/aissistant/app/runtime/UntrustedDataBoundary.java` | `rust/runtime-boundary-rs` | done | 1158/1158 | PASS | 0.22x (JNI call-bound) | 3,061,952 B / 2,082,640 B |
+| `app-src/src/com/aissistant/app/runtime/CommandText.java` | `rust/runtime-command-rs` | done | 908/908 | PASS | 0.24x (`display` 2.88x) | 3,066,928 B / 2,089,764 B |
+| `app-src/src/com/aissistant/app/runtime/InvestigationLedger.java` | `rust/runtime-investigation-rs` | done | 995/995 | PASS | 0.02x (JNI call-bound) | 3,054,008 B / 2,074,360 B |
+| `app-src/src/com/aissistant/app/runtime/TaskStepController.java` | `rust/runtime-step-rs` | done | 277/277 | PASS | 0.17x (JNI call-bound) | 3,026,080 B / 2,060,196 B |
+| `app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java` | `rust/runtime-plancard-rs` | done | 255/255 | PASS | 0.03x (JNI call-bound) | 742,184 B / 521,152 B |
+| `app-src/src/com/aissistant/app/runtime/RunActivitySummary.java` & `runtime/adapter/` | Java Shell (deferred to Wave 6) | kept | — | — | Overloaded `finalResponseIndex` / class-shaped types | — |
+
+## Wave 4 — Persistence & Durable Run Storage
+| Unit ID | State | Notes |
+| :--- | :--- | :--- |
+| `app-src/src/com/aissistant/app/data/run/` | open | 11 files (`DurableRunRepository`, `TaskRun`, `Plan`, etc.) |
+| `app-src/src/com/aissistant/app/data/` | open | 11 pure files (`Store.java` & `AndroidKeystoreProviderSecretStore.java` stay in Java Shell) |
+
+## Wave 5 — Root Pure Modules, `AiClient`, `RootShell`, `RefusalController`
+| Unit / Module | State | Notes |
+| :--- | :--- | :--- |
+| Pure root package (`AgentDocuments`, `AgentPrompt`, `AgentSkills`, `AgentTools`, `ToolPolicy`, etc.) | open | Split before bridging |
+| `AiClient` (SSE + `PREFILL_EXECUTING` + `plainOnly`) | open | `ureq` + `rustls` |
+| `RootShell` + `Hygiene` non-UI commands/parsers | open | `std::process::Command`; `Hygiene` `R.string` stays in Java Shell |
+| `RefusalController` + `AgentTurnStateMachine` | open | Extracted from `MainActivity.java` |
+
+## Wave 6 — Lift & Cutover
+| Task | State | Notes |
+| :--- | :--- | :--- |
+| `rust-anything map --write` & `rust-anything app lift .` | open | Unify into `libaissistant_core.so`, remove kill switches, verify APK |
+
+## Thin Java Android Shell (`keep` layer)
+- `MainActivity.java` (UI & Activity wiring only after Wave 5 extraction)
+- `OverlayView.java`, `AgentBorder.java`, `AgentA11y.java`, `AgentService.java`
+- `AndroidBubbleRenderer.java`, `Store.java`, `AndroidKeystoreProviderSecretStore.java`, `Hygiene.java` (`R.string` i18n formatting)

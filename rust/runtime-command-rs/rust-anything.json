@@ -1,0 +1,96 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/runtime/CommandText.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "runtime-command-rs",
+  "exports": [
+    {
+      "name": "extractCommands",
+      "file": "app-src/src/com/aissistant/app/runtime/CommandText.java",
+      "line": 36,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "List<String>",
+      "prototype": "com.aissistant.app.runtime.CommandText.extractCommands(String text)"
+    },
+    {
+      "name": "stripFences",
+      "file": "app-src/src/com/aissistant/app/runtime/CommandText.java",
+      "line": 74,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.CommandText.stripFences(String text)"
+    },
+    {
+      "name": "display",
+      "file": "app-src/src/com/aissistant/app/runtime/CommandText.java",
+      "line": 85,
+      "params": [
+        {
+          "name": "command",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.CommandText.display(String command)"
+    },
+    {
+      "name": "firstLine",
+      "file": "app-src/src/com/aissistant/app/runtime/CommandText.java",
+      "line": 112,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.CommandText.firstLine(String text)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

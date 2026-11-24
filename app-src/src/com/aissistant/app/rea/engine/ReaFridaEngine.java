@@ -434,6 +434,10 @@ public final class ReaFridaEngine {
      * Returns built-in instrumentation script templates.
      */
     public String getTemplate(String templateName) {
+        return templateScript(templateName);
+    }
+
+    public static String templateScript(String templateName) {
         if (TEMPLATE_SSL_UNPINNING.equalsIgnoreCase(templateName)) {
             return "// Universal Android SSL Unpinning\n"
                     + "Java.perform(function() {\n"
@@ -483,6 +487,10 @@ public final class ReaFridaEngine {
     }
 
     private String buildNativeTraceScript(String symbol, int limit) {
+        return buildNativeTraceScriptStatic(symbol, limit);
+    }
+
+    public static String buildNativeTraceScriptStatic(String symbol, int limit) {
         return "// Native function trace for " + symbol + "\n"
                 + "var target = Module.findExportByName(null, '" + symbol + "');\n"
                 + "if (target) {\n"

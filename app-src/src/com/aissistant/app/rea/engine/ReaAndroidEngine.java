@@ -11,6 +11,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
@@ -221,18 +222,38 @@ public final class ReaAndroidEngine {
                 Set<String> classes = extractClassNames(apkOrDexFile);
                 found = classes.contains(normClass) || classes.contains(desc);
 
-                String cmd = "D=$(which dexdump 2>/dev/null || [ -x /apex/com.android.art/bin/dexdump ] && echo /apex/com.android.art/bin/dexdump || echo dexdump);"
-                        + " for F in " + shellQuote(apkOrDexFile.getAbsolutePath())
-                        + " " + shellQuote(apkOrDexFile.getParent() + "/classes*.dex") + "; do"
-                        + "   [ -f \"$F\" ] || continue;"
-                        + "   OUT=$(\"$D\" -f \"$F\" 2>/dev/null);"
-                        + "   if echo \"$OUT\" | grep -q \"Class descriptor  : '" + desc + "'\"; then"
-                        + "     echo \"$OUT\" | awk '/Class descriptor  : '" + desc + "'/{p=1;print;next} /Class descriptor  : /{if(p) exit} p';"
-                        + "     break;"
-                        + "   fi;"
-                        + " done";
-                String dump = executor.execute(cmd);
-                if (dump != null && !dump.isEmpty() && dump.contains("Class descriptor")) {
+                // Primary path: parse the DEX class_data table in-process. No external binary,
+                // no decompiler, works for any APK/multidex layout and any class name.
+                JSONObject members = parseClassMembers(apkOrDexFile, desc);
+                if (members != null) {
+                    found = true;
+                    if (members.has("superclass")) res.put("superclass", members.optString("superclass"));
+                    if (members.has("access_flags")) res.put("access_flags", members.optString("access_flags"));
+                    JSONArray m = members.optJSONArray("methods");
+                    JSONArray f = members.optJSONArray("fields");
+                    if (m != null) methods = m;
+                    if (f != null) fields = f;
+                }
+
+                // Fallback path: only when the bytecode parser found nothing, ask dexdump.
+                if (methods.length() == 0 && fields.length() == 0) {
+                    // dexdump cannot read a ZIP/APK directly, so materialize the DEX entries first.
+                    File dexDir = new File(apkOrDexFile.getAbsoluteFile().getParentFile(),
+                            ".dexdump_" + Math.abs(apkOrDexFile.getName().hashCode()));
+                    List<File> dexFiles = materializeDex(apkOrDexFile, dexDir);
+                    String dump = "";
+                    for (File dex : dexFiles) {
+                        String cmd = "D=$(command -v dexdump 2>/dev/null); "
+                                + "[ -n \"$D\" ] || { [ -x /apex/com.android.art/bin/dexdump ] && D=/apex/com.android.art/bin/dexdump; }; "
+                                + "[ -n \"$D\" ] || exit 0; "
+                                + "OUT=$(\"$D\" -f " + shellQuote(dex.getAbsolutePath()) + " 2>/dev/null); "
+                                + "echo \"$OUT\" | grep -q \"Class descriptor  : '\" + desc + \"'\" || exit 0; "
+                                + "echo \"$OUT\" | awk '/Class descriptor  : '" + desc + "'/{p=1;print;next} "
+                                + "/Class descriptor  : /{if(p) exit} p'";
+                        String part = executor.execute(cmd);
+                        if (part != null && part.contains("Class descriptor")) { dump = part; break; }
+                    }
+                    if (dump != null && !dump.isEmpty() && dump.contains("Class descriptor")) {
                     found = true;
                     boolean inMethods = false;
                     boolean inFields = false;
@@ -296,12 +317,268 @@ public final class ReaAndroidEngine {
                         if (inMethods) methods.put(item);
                         else if (inFields) fields.put(item);
                     }
+                    }
                 }
             }
             res.put("found", found);
             res.put("methods", methods);
             res.put("fields", fields);
             res.put("source_artifact", apkOrDexFile == null ? "" : apkOrDexFile.getAbsolutePath());
+        } catch (JSONException ignored) { }
+        return res;
+    }
+
+    /**
+     * Parses a class's fields and methods directly from the DEX class_data table, in-process.
+     *
+     * <p>Why this exists: every external path (dexdump, jadx, baksmali) needs a binary that may be
+     * absent, a writable temp dir, or a full decode. The DEX format itself is self-describing, so the
+     * members of any class can be read from the archive bytes alone. This works for any APK, any
+     * multidex layout, any obfuscation scheme and any class name, with no assumptions about the
+     * target application.</p>
+     *
+     * @return the parsed members, or {@code null} when the class is not present or unreadable.
+     */
+    private JSONObject parseClassMembers(File apkOrDexFile, String desc) {
+        if (apkOrDexFile == null || !apkOrDexFile.exists() || desc == null || desc.isEmpty()) return null;
+        String name = apkOrDexFile.getName().toLowerCase(Locale.ENGLISH);
+        List<byte[]> dexBlobs = new ArrayList<>();
+        try {
+            if (name.endsWith(".dex")) {
+                dexBlobs.add(Files.readAllBytes(apkOrDexFile.toPath()));
+            } else if (name.endsWith(".apk") || name.endsWith(".zip")) {
+                try (ZipFile zf = new ZipFile(apkOrDexFile)) {
+                    for (ZipEntry ze : Collections.list(zf.entries())) {
+                        String entry = ze.getName();
+                        if (!entry.endsWith(".dex") || entry.contains("/")) continue;
+                        try (InputStream is = zf.getInputStream(ze)) {
+                            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                            byte[] buf = new byte[8192];
+                            int r;
+                            while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
+                            dexBlobs.add(bos.toByteArray());
+                        }
+                    }
+                }
+            } else {
+                return null;
+            }
+        } catch (Throwable error) {
+            return null;
+        }
+
+        for (byte[] dex : dexBlobs) {
+            JSONObject parsed = parseClassMembersInDex(dex, desc);
+            if (parsed != null) return parsed;
+        }
+        return null;
+    }
+
+    /** One DEX blob: locate {@code desc} in the class_defs table and decode its class_data. */
+    private JSONObject parseClassMembersInDex(byte[] dex, String desc) {
+        if (dex == null || dex.length < 112) return null;
+        if (dex[0] != 0x64 || dex[1] != 0x65 || dex[2] != 0x78 || dex[3] != 0x0a) return null;
+
+        int stringIdsSize = readInt(dex, 56);
+        int stringIdsOff = readInt(dex, 60);
+        int typeIdsSize = readInt(dex, 64);
+        int typeIdsOff = readInt(dex, 68);
+        int protoIdsOff = readInt(dex, 76);
+        int fieldIdsOff = readInt(dex, 84);
+        int methodIdsOff = readInt(dex, 92);
+        int classDefsSize = readInt(dex, 96);
+        int classDefsOff = readInt(dex, 100);
+
+        for (int i = 0; i < classDefsSize; i++) {
+            int defPos = classDefsOff + (i * 32);
+            if (defPos + 32 > dex.length) return null;
+            int classIdx = readInt(dex, defPos);
+            if (classIdx < 0 || classIdx >= typeIdsSize) continue;
+            String className = typeDescriptor(dex, typeIdsOff, classIdx, stringIdsOff, stringIdsSize);
+            if (!desc.equals(className)) continue;
+
+            JSONObject out = new JSONObject();
+            try {
+                out.put("class_name", desc);
+                int accessFlags = readInt(dex, defPos + 4);
+                int superIdx = readInt(dex, defPos + 8);
+                out.put("access_flags", "0x" + Integer.toHexString(accessFlags));
+                if (superIdx >= 0 && superIdx < typeIdsSize) {
+                    out.put("superclass", typeDescriptor(dex, typeIdsOff, superIdx, stringIdsOff, stringIdsSize));
+                }
+                int classDataOff = readInt(dex, defPos + 24);
+                JSONArray methods = new JSONArray();
+                JSONArray fields = new JSONArray();
+                if (classDataOff > 0 && classDataOff < dex.length) {
+                    int[] pos = new int[]{classDataOff};
+                    int staticFields = uleb(dex, pos);
+                    int instanceFields = uleb(dex, pos);
+                    int directMethods = uleb(dex, pos);
+                    int virtualMethods = uleb(dex, pos);
+
+                    int fieldIdx = 0;
+                    for (int f = 0; f < staticFields + instanceFields; f++) {
+                        fieldIdx += uleb(dex, pos);
+                        int flags = uleb(dex, pos);
+                        JSONObject item = fieldEntry(dex, fieldIdsOff, fieldIdx, stringIdsOff,
+                                stringIdsSize, typeIdsOff, typeIdsSize);
+                        if (item != null) {
+                            item.put("access", "0x" + Integer.toHexString(flags));
+                            fields.put(item);
+                        }
+                    }
+
+                    int methodIdx = 0;
+                    for (int m = 0; m < directMethods + virtualMethods; m++) {
+                        methodIdx += uleb(dex, pos);
+                        int flags = uleb(dex, pos);
+                        uleb(dex, pos);   // code_off
+                        JSONObject item = methodEntry(dex, methodIdsOff, methodIdx, stringIdsOff,
+                                stringIdsSize, typeIdsOff, typeIdsSize, protoIdsOff);
+                        if (item != null) {
+                            item.put("access", "0x" + Integer.toHexString(flags));
+                            methods.put(item);
+                        }
+                    }
+                }
+                out.put("methods", methods);
+                out.put("fields", fields);
+            } catch (Throwable error) {
+                return null;
+            }
+            return out;
+        }
+        return null;
+    }
+
+    private String typeDescriptor(byte[] dex, int typeIdsOff, int typeIdx,
+                                  int stringIdsOff, int stringIdsSize) {
+        int pos = typeIdsOff + (typeIdx * 4);
+        if (pos + 4 > dex.length) return "";
+        return readStringById(dex, readInt(dex, pos), stringIdsOff, stringIdsSize);
+    }
+
+    /** field_ids_item: class_idx u16, type_idx u16, name_idx u32. */
+    private JSONObject fieldEntry(byte[] dex, int fieldIdsOff, int fieldIdx,
+                                  int stringIdsOff, int stringIdsSize,
+                                  int typeIdsOff, int typeIdsSize) {
+        int pos = fieldIdsOff + (fieldIdx * 8);
+        if (pos + 8 > dex.length) return null;
+        int typeIdx = ((dex[pos + 2] & 0xFF) | ((dex[pos + 3] & 0xFF) << 8));
+        int nameIdx = readInt(dex, pos + 4);
+        try {
+            JSONObject item = new JSONObject();
+            item.put("name", readStringById(dex, nameIdx, stringIdsOff, stringIdsSize));
+            item.put("type", typeDescriptor(dex, typeIdsOff, typeIdx, stringIdsOff, stringIdsSize));
+            return item;
+        } catch (JSONException error) {
+            return null;
+        }
+    }
+
+    /** method_ids_item: class_idx u16, proto_idx u16, name_idx u32. */
+    private JSONObject methodEntry(byte[] dex, int methodIdsOff, int methodIdx,
+                                   int stringIdsOff, int stringIdsSize,
+                                   int typeIdsOff, int typeIdsSize, int protoIdsOff) {
+        int pos = methodIdsOff + (methodIdx * 8);
+        if (pos + 8 > dex.length) return null;
+        int protoIdx = ((dex[pos + 2] & 0xFF) | ((dex[pos + 3] & 0xFF) << 8));
+        int nameIdx = readInt(dex, pos + 4);
+        try {
+            JSONObject item = new JSONObject();
+            item.put("name", readStringById(dex, nameIdx, stringIdsOff, stringIdsSize));
+            item.put("signature", protoSignature(dex, protoIdsOff, protoIdx, typeIdsOff,
+                    typeIdsSize, stringIdsOff, stringIdsSize));
+            return item;
+        } catch (JSONException error) {
+            return null;
+        }
+    }
+
+    /** proto_ids_item: shorty_idx u32, return_type_idx u32, parameters_off u32. */
+    private String protoSignature(byte[] dex, int protoIdsOff, int protoIdx, int typeIdsOff,
+                                  int typeIdsSize, int stringIdsOff, int stringIdsSize) {
+        int pos = protoIdsOff + (protoIdx * 12);
+        if (pos + 12 > dex.length) return "";
+        int returnTypeIdx = readInt(dex, pos + 4);
+        int paramsOff = readInt(dex, pos + 8);
+        StringBuilder sig = new StringBuilder("(");
+        if (paramsOff > 0 && paramsOff + 4 <= dex.length) {
+            int count = readInt(dex, paramsOff);
+            for (int i = 0; i < count; i++) {
+                int tPos = paramsOff + 4 + (i * 2);
+                if (tPos + 2 > dex.length) break;
+                int typeIdx = ((dex[tPos] & 0xFF) | ((dex[tPos + 1] & 0xFF) << 8));
+                sig.append(typeDescriptor(dex, typeIdsOff, typeIdx, stringIdsOff, stringIdsSize));
+            }
+        }
+        sig.append(")");
+        sig.append(typeDescriptor(dex, typeIdsOff, returnTypeIdx, stringIdsOff, stringIdsSize));
+        return sig.toString();
+    }
+
+    /** ULEB128 at {@code pos[0]}, advancing it past the value. */
+    private static int uleb(byte[] dex, int[] pos) {
+        int result = 0;
+        int shift = 0;
+        int p = pos[0];
+        while (p < dex.length) {
+            int b = dex[p++] & 0xFF;
+            result |= (b & 0x7F) << shift;
+            if ((b & 0x80) == 0) break;
+            shift += 7;
+            if (shift > 28) break;
+        }
+        pos[0] = p;
+        return result;
+    }
+
+    /**
+     * Inspects one method body of a class: its smali instruction listing when a decompiler is
+     * available, plus the exact signature so a patch can target it precisely. Generic for any
+     * class and any method name; nothing is assumed about the target application.
+     */
+    public JSONObject inspectMethod(File apkOrDexFile, String className, String methodName) {
+        JSONObject res = new JSONObject();
+        try {
+            String normClass = className == null ? "" : className.trim();
+            String normMethod = methodName == null ? "" : methodName.trim();
+            res.put("class_name", normClass);
+            res.put("method_name", normMethod);
+
+            JSONObject cls = inspectClass(apkOrDexFile, normClass);
+            JSONArray all = cls.optJSONArray("methods");
+            JSONArray matched = new JSONArray();
+            if (all != null && !normMethod.isEmpty()) {
+                for (int i = 0; i < all.length(); i++) {
+                    JSONObject m = all.optJSONObject(i);
+                    if (m != null && normMethod.equals(m.optString("name"))) matched.put(m);
+                }
+            }
+            res.put("found", cls.optBoolean("found") && matched.length() > 0);
+            res.put("methods", matched);
+
+            if (matched.length() > 0 && apkOrDexFile != null && apkOrDexFile.exists()) {
+                String desc = normClass.startsWith("L") && normClass.endsWith(";")
+                        ? normClass : "L" + normClass.replace('.', '/') + ";";
+                File dexDir = new File(apkOrDexFile.getAbsoluteFile().getParentFile(),
+                        ".dexdump_" + Math.abs(apkOrDexFile.getName().hashCode()));
+                List<File> dexFiles = materializeDex(apkOrDexFile, dexDir);
+                for (File dex : dexFiles) {
+                    String cmd = "D=$(command -v dexdump 2>/dev/null); "
+                            + "[ -n \"$D\" ] || { [ -x /apex/com.android.art/bin/dexdump ] && D=/apex/com.android.art/bin/dexdump; }; "
+                            + "[ -n \"$D\" ] || exit 0; "
+                            + "\"$D\" -d " + shellQuote(dex.getAbsolutePath()) + " 2>/dev/null "
+                            + "| awk '/Class descriptor  : \" + desc + \"'/{p=1} p' "
+                            + "| awk '/name          : \"" + normMethod + "\"/{q=1} q' "
+                            + "| head -80";
+                    String body = executor.execute(cmd);
+                    if (body != null && !body.trim().isEmpty()) {
+                        res.put("bytecode", body.trim());
+                        break;
+                    }
+                }
+            }
         } catch (JSONException ignored) { }
         return res;
     }
@@ -560,6 +837,52 @@ public final class ReaAndroidEngine {
     }
 
     /**
+     * Extracts every {@code classes*.dex} entry from an APK into a cache directory so that
+     * {@code dexdump} (which cannot read a ZIP archive) can inspect them. Generic for any APK
+     * layout: the entry names come from the archive itself, never from a hardcoded list.
+     */
+    private List<File> materializeDex(File apkOrDexFile, File dexDir) {
+        List<File> result = new ArrayList<>();
+        if (apkOrDexFile == null || !apkOrDexFile.exists()) return result;
+        String name = apkOrDexFile.getName().toLowerCase(Locale.ENGLISH);
+        if (name.endsWith(".dex")) { result.add(apkOrDexFile); return result; }
+        if (!name.endsWith(".apk") && !name.endsWith(".zip")) return result;
+
+        // The workspace is often root-owned, so a write there can fail. Try the sibling cache
+        // first, then the process temp dir (always writable by this app).
+        List<File> candidates = new ArrayList<>();
+        candidates.add(dexDir);
+        String tmp = System.getProperty("java.io.tmpdir");
+        if (tmp != null && !tmp.isEmpty()) candidates.add(new File(tmp, dexDir.getName()));
+
+        for (File dir : candidates) {
+            try {
+                if (!dir.exists() && !dir.mkdirs()) continue;
+                if (!dir.canWrite()) continue;
+                List<File> extracted = new ArrayList<>();
+                try (ZipFile zf = new ZipFile(apkOrDexFile)) {
+                    for (ZipEntry ze : Collections.list(zf.entries())) {
+                        String entry = ze.getName();
+                        if (!entry.endsWith(".dex") || entry.contains("/")) continue;
+                        File out = new File(dir, entry);
+                        if (!out.exists() || out.length() != ze.getSize()) {
+                            try (InputStream is = zf.getInputStream(ze);
+                                 FileOutputStream os = new FileOutputStream(out)) {
+                                byte[] buf = new byte[8192];
+                                int r;
+                                while ((r = is.read(buf)) != -1) os.write(buf, 0, r);
+                            }
+                        }
+                        extracted.add(out);
+                    }
+                }
+                if (!extracted.isEmpty()) return extracted;
+            } catch (Throwable ignored) { }
+        }
+        return result;
+    }
+
+    /**
      * Helper to extract class descriptors from DEX files inside an APK or a raw DEX.
      */
     private Set<String> extractClassNames(File file) {
@@ -606,23 +929,62 @@ public final class ReaAndroidEngine {
             // Check dex magic: 'dex\n'
             if (bytes[0] != 0x64 || bytes[1] != 0x65 || bytes[2] != 0x78 || bytes[3] != 0x0a) return;
 
-            // Read string table offset and count
-            int stringIdsSize = readInt(bytes, 56);
-            int stringIdsOff = readInt(bytes, 60);
-
-            // Read string offsets
-            for (int i = 0; i < stringIdsSize; i++) {
-                int offPos = stringIdsOff + (i * 4);
-                if (offPos + 4 > bytes.length) break;
-                int strDataOff = readInt(bytes, offPos);
-                String s = readMutf8(bytes, strDataOff);
+            // ---- 1. Every type descriptor in the type table (covers all classes, nested or not) ----
+            int typeIdsSize = readInt(bytes, 64);      // type_ids_size
+            int typeIdsOff = readInt(bytes, 68);       // type_ids_off
+            for (int i = 0; i < typeIdsSize; i++) {
+                int idPos = typeIdsOff + (i * 4);
+                if (idPos + 4 > bytes.length) break;
+                int strIdx = readInt(bytes, idPos);
+                String s = readStringById(bytes, strIdx);
                 if (s.startsWith("L") && s.endsWith(";") && s.contains("/")) {
-                    // Convert Lcom/example/MyClass; -> com.example.MyClass
-                    String normalized = s.substring(1, s.length() - 1).replace('/', '.');
-                    outClasses.add(normalized);
+                    outClasses.add(s.substring(1, s.length() - 1).replace('/', '.'));
+                }
+            }
+
+            // ---- 2. Class definition table (also yields descriptors not referenced as types) ----
+            int classDefsSize = readInt(bytes, 96);    // class_defs_size
+            int classDefsOff = readInt(bytes, 100);    // class_defs_off
+            for (int i = 0; i < classDefsSize; i++) {
+                int defPos = classDefsOff + (i * 32);
+                if (defPos + 4 > bytes.length) break;
+                int classIdx = readInt(bytes, defPos);
+                int idPos = typeIdsOff + (classIdx * 4);
+                if (idPos + 4 > bytes.length) continue;
+                int strIdx = readInt(bytes, idPos);
+                String s = readStringById(bytes, strIdx);
+                if (s.startsWith("L") && s.endsWith(";")) {
+                    outClasses.add(s.substring(1, s.length() - 1).replace('/', '.'));
+                }
+            }
+
+            // ---- 3. Fallback for malformed/short tables: literal descriptors in the string pool ----
+            if (outClasses.isEmpty()) {
+                int stringIdsSize = readInt(bytes, 56);
+                int stringIdsOff = readInt(bytes, 60);
+                for (int i = 0; i < stringIdsSize; i++) {
+                    int offPos = stringIdsOff + (i * 4);
+                    if (offPos + 4 > bytes.length) break;
+                    int strDataOff = readInt(bytes, offPos);
+                    String s = readMutf8(bytes, strDataOff);
+                    if (s.startsWith("L") && s.endsWith(";") && s.contains("/")) {
+                        outClasses.add(s.substring(1, s.length() - 1).replace('/', '.'));
+                    }
                 }
             }
         } catch (Throwable ignored) { }
+    }
+
+    /** Resolves a string_data_item index through string_ids without scanning the whole pool. */
+    private String readStringById(byte[] data, int stringIdx) {
+        return readStringById(data, stringIdx, readInt(data, 60), readInt(data, 56));
+    }
+
+    private String readStringById(byte[] data, int stringIdx, int stringIdsOff, int stringIdsSize) {
+        if (stringIdx < 0 || stringIdx >= stringIdsSize) return "";
+        int offPos = stringIdsOff + (stringIdx * 4);
+        if (offPos + 4 > data.length) return "";
+        return readMutf8(data, readInt(data, offPos));
     }
 
     private int readInt(byte[] data, int offset) {

@@ -15,13 +15,26 @@ public final class SessionSearch {
     private SessionSearch() { }
 
     public static Query parse(String raw) {
+        return new Query(Scope.valueOf(parseScopeName(raw)), parseTerm(raw));
+    }
+
+    public static String parseScopeName(String raw) {
         String text = raw == null ? "" : raw.trim();
         int split = text.indexOf(':');
         if (split > 0) {
             Scope scope = scope(text.substring(0, split));
-            if (scope != null) return new Query(scope, text.substring(split + 1).trim());
+            if (scope != null) return scope.name();
         }
-        return new Query(Scope.SUMMARY, text);
+        return Scope.SUMMARY.name();
+    }
+
+    public static String parseTerm(String raw) {
+        String text = raw == null ? "" : raw.trim();
+        int split = text.indexOf(':');
+        if (split > 0 && scope(text.substring(0, split)) != null) {
+            return text.substring(split + 1).trim();
+        }
+        return text;
     }
 
     public static List<Match> find(JSONArray sessions, String rawQuery) {
@@ -56,14 +69,30 @@ public final class SessionSearch {
     private static boolean matchesBubble(JSONObject bubble, Scope scope, String needle) {
         String role = bubble.optString("role", "");
         String text = bubble.optString("text", "");
-        if (scope == Scope.USER) return "user".equals(role) && contains(text, needle);
-        if (scope == Scope.ASSISTANT) return "assistant".equals(role) && contains(text, needle);
-        if (scope == Scope.PLAN) return "run_activity".equals(role)
-                && contains(bubble.optString("phase", "") + "\n" + bubble.optString("latest", ""), needle);
-        if (scope == Scope.COMMAND) return "tool".equals(role) && text.startsWith("$ ") && contains(text, needle);
-        if (scope == Scope.ARTIFACT) return "run_activity".equals(role) && contains(String.valueOf(bubble.optJSONArray("files")), needle);
-        if (scope == Scope.EVIDENCE) return "run_activity".equals(role)
-                && (contains(bubble.optString("latest", ""), needle) || contains(String.valueOf(bubble.optInt("evidence_count", 0)), needle));
+        return matchesBubbleFields(
+                scope.name(),
+                role,
+                text,
+                bubble.optString("phase", ""),
+                bubble.optString("latest", ""),
+                String.valueOf(bubble.optJSONArray("files")),
+                bubble.optInt("evidence_count", 0),
+                needle
+        );
+    }
+
+    public static boolean matchesBubbleFields(String scopeName, String role, String text,
+                                              String phase, String latest, String filesStr,
+                                              int evidenceCount, String needle) {
+        if (needle == null) return false;
+        if ("USER".equals(scopeName)) return "user".equals(role) && contains(text, needle);
+        if ("ASSISTANT".equals(scopeName)) return "assistant".equals(role) && contains(text, needle);
+        if ("PLAN".equals(scopeName)) return "run_activity".equals(role)
+                && contains((phase == null ? "" : phase) + "\n" + (latest == null ? "" : latest), needle);
+        if ("COMMAND".equals(scopeName)) return "tool".equals(role) && text != null && text.startsWith("$ ") && contains(text, needle);
+        if ("ARTIFACT".equals(scopeName)) return "run_activity".equals(role) && contains(filesStr, needle);
+        if ("EVIDENCE".equals(scopeName)) return "run_activity".equals(role)
+                && (contains(latest, needle) || contains(String.valueOf(evidenceCount), needle));
         return false;
     }
 

@@ -294,21 +294,8 @@ public final class ReaManagedEngine {
             byte[] code = hexToBytes(hex);
 
             JSONArray selectors = new JSONArray();
-            // Match PUSH4 <4 bytes> EQ (0x63 <selector> 0x14)
-            for (int i = 0; i < code.length - 6; i++) {
-                if ((code[i] & 0xFF) == 0x63) { // PUSH4
-                    int sel = ((code[i + 1] & 0xFF) << 24)
-                            | ((code[i + 2] & 0xFF) << 16)
-                            | ((code[i + 3] & 0xFF) << 8)
-                            | (code[i + 4] & 0xFF);
-                    // Check if followed shortly by EQ (0x14)
-                    if ((code[i + 5] & 0xFF) == 0x14 || (i + 6 < code.length && (code[i + 6] & 0xFF) == 0x14)) {
-                        String selHex = String.format("0x%08x", sel);
-                        if (!selectors.toString().contains(selHex)) {
-                            selectors.put(selHex);
-                        }
-                    }
-                }
+            for (String selHex : extractEvmSelectors(bytecodeHex)) {
+                selectors.put(selHex);
             }
 
             res.put("bytecode_bytes", code.length);
@@ -316,6 +303,33 @@ public final class ReaManagedEngine {
             res.put("function_selectors", selectors);
         } catch (JSONException ignored) { }
         return res;
+    }
+
+    public static List<String> extractEvmSelectors(String bytecodeHex) {
+        List<String> selectors = new ArrayList<>();
+        if (bytecodeHex == null || bytecodeHex.trim().isEmpty()) return selectors;
+        String hex = bytecodeHex.trim();
+        if (hex.startsWith("0x") || hex.startsWith("0X")) hex = hex.substring(2);
+        byte[] code = hexToBytes(hex);
+        for (int i = 0; i < code.length - 6; i++) {
+            if ((code[i] & 0xFF) == 0x63) {
+                int sel = ((code[i + 1] & 0xFF) << 24)
+                        | ((code[i + 2] & 0xFF) << 16)
+                        | ((code[i + 3] & 0xFF) << 8)
+                        | (code[i + 4] & 0xFF);
+                if ((code[i + 5] & 0xFF) == 0x14 || (i + 6 < code.length && (code[i + 6] & 0xFF) == 0x14)) {
+                    String selHex = String.format(Locale.ROOT, "0x%08x", sel);
+                    if (!selectors.contains(selHex)) {
+                        selectors.add(selHex);
+                    }
+                }
+            }
+        }
+        return selectors;
+    }
+
+    public static String wasmSectionNameById(int id) {
+        return wasmSectionName(id);
     }
 
     // Helper routines
@@ -422,7 +436,7 @@ public final class ReaManagedEngine {
     private static byte[] hexToBytes(String hex) {
         int len = hex.length();
         byte[] data = new byte[len / 2];
-        for (int i = 0; i < len; i += 2) {
+        for (int i = 0; i + 1 < len; i += 2) {
             data[i / 2] = (byte) ((Character.digit(hex.charAt(i), 16) << 4)
                     + Character.digit(hex.charAt(i + 1), 16));
         }

@@ -1,0 +1,496 @@
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["./x/**/*.jsona:b:c","src/a/b.ts","éHello World",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a..ba..b","ünïcödé","CÖ",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["éHELLO","./x/**/*.json","a.b.c",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparated","tab\tseparated","ns:key.path",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1","line1\nline2","{name} has {count} itemsa.b.c",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1",".leading","a",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparated","{name} has {count} items","{name} has {count} items",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a:b:c","trailing.","a:b:c",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1","  padded  ","\ud83d\ude00",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\ude00","a","日本語のテキスト",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é","a:b:c",":hello world",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["straße","ΣΊΣΥΦΟΣ","{name} has {count} items",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["日本語のテキスト","{name} has {count} items","ünïcödé",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["{name} has {count} items","é\ud83d\ude00","é",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a:b","tab\tseparated","a:b:c",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ünïcödé","Hello World","",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1a.b.c","trailing.","日本語のテキスト",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ns:key.path","tab\tseparated","trailing.",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.c","{name} has {count} items","key_name-1",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["d  e","  padded  é","  padded  \ud83d\ude00",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é\ud83d\ude00","é","a..b",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1","HELLO","me",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a","ΣΊΣΥΦΟΣ","A",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a..b","a\ud83d\ude00b\ud83d\ude00c","ünïcödéa",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["Hello World",".leading","Wor",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["﻿bom","straße﻿bom","a",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","a..b","﻿bom",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ded ","  padded  ","  padded  ",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abcemoji \ud83d\udc4d\ud83c\udffd mix","HELLO","{name} has {count} itemshello",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ns:key.path","emoji \ud83d\udc4d\ud83c\udffd mix﻿bom","a\ud83d\ude00b\ud83d\ude00c",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é","\ud83d\ude00abc","line1\nline2",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["﻿bom"," ","  padded  ",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["./x/**/*.json","HELLO","İstanbulabc",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparated",":","line1\nline2a.b.c",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["","hello./x/**/*.json","straße",1],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ns:key.path","﻿bomsrc/a/b.ts","abhello",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a\ud83d\ude00b\ud83d\ude00c","a","  padded  ",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a","ünïcödé","straße",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["Hello World","ΣΊΣΥΦΟΣ","tab\tseparated",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["  padded  a","tab\tseparated","a:b:c",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["b","ab","tab\tseparated",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\ude00","\ud83d\ude00","./x/**/*.json",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["emoji \ud83d\udc4d\ud83c\udffd mix","日本語のテキスト","abc",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["SON",":./x/**/*.json","a.b.c",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["{name} has {count} items","ab","ΣΊΣΥΦΟΣ",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["emoji \ud83d\udc4d\ud83c\udffd mix","HELLO","İstanbulHELLO",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["Hello World","a:b:c","line1\nline2",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["straßea","\ud83d\ude00","\ud83d\ude00",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ns:key.path{name} has {count} items","abc",":",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é","trailing.","src/a/b.ts",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ab","i \ud83d\udc4d\ud83c\udffd mix","emoji \ud83d\udc4d\ud83c\udffd mix",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["src/a/b.ts","tab\tseparated","é",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ul","İstanbul",".leading",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abc","é","straße",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a\ud83d\ude00b\ud83d\ude00c","tab\tseparated","key_name-1  padded  ",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["m","﻿bomé","trailing.",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["﻿bom","\ud83d\ude00","straße",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΣΊΣΥΦΟΣ","line1\nline2hello world","src/a/b.ts",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΣΊΣΥΦΟΣsrc/a/b.ts",":","ΊΣ",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[".leading","llo","hello",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","line1\nline2","﻿bom",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["b","straße","abc",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[".leading","ea","a:b:c",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["{name} has {count} items","key_name-1Hello World","İstanbul",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["AB","日本語のテキスト","ab",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["/a/b.ts","src/a/b.tstrailing.","ünïcödé",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["line1\nline2","a\ud83d\ude00b\ud83d\ude00c","ab",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ab","src/a/b.ts","./x/**/*.json",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["HELLO","HE","{name} has {count} itemsabc",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é","́","a\ud83d\ude00b\ud83d\ude00c",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["line1\nline2","\ud83d\ude00a..b","a:b:c",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\ude00","a","\ud83d\ude00",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello world","a.b.c","İstanbul",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ab",".leading","{name} has {count} items",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["o","line1\nline2","hello",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["HELLO","a.b.ckey_name-1","Hello World",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparated","key_name-1","arate",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a:b:c","{name} has {count} items","a\ud83d\ude00b\ud83d\ude00cemoji \ud83d\udc4d\ud83c\udffd mix",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a..b","ns:key.pathİstanbul","HELLO",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["﻿BO","abc","﻿bom",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["","./x/**/*.json","﻿bom",2],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["src/a/b.ts","./x/**/*.json","\ud83d\ude00",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello","ab","a",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a..b","abc","﻿bom",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["",".leading",":",2],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["  padded  ","{name} has {count} items","tab\tseparatedtab\tseparated",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ünïcödé","a..ba","{name} has {count} items",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\ude00","é","abc",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","hello","emoji \ud83d\udc4d\ud83c\udffd mix",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["Hello Worldkey_name-1","tab\tseparated"," Worldkey_n",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello world  padded  ","{name} has {count} items","a\ud83d\ude00b\ud83d\ude00c\ud83d\ude00",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["src/a/b.ts","a.b.c﻿bom","日本語のテキスト",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["2","line1\nline2","",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a\ud83d\ude00b\ud83d\ude00ckey_name-1","G","straßetrailing.",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["straße","1\nline2","line1\nline2",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["éHELLO","a","aa.b.c",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\ude00",":","src/a/b.tsHello World",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["{name} has {count} items","Hello World","nt} items",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","{name} has {count} items","{name} has {count} itemsünïcödé",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abcemoji \ud83d\udc4d\ud83c\udffd mix","trailing.","helloemoji \ud83d\udc4d\ud83c\udffd mix",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["lo ","hello world","key_name-1",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello world","trailing../x/**/*.json","\ud83d\ude00straße",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ns:key.path","abc","./x/**/*.json",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1","a\ud83d\ude00b\ud83d\ude00c","{name} has {count} items",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["  padded  ./x/**/*.json","ünïcödé","\ud83d\ude00",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΣΊΣΥΦΟΣ","abc","a..b",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ns:key.path","a","HELLO",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["straße","tab\tseparated","é",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["src/a/b.ts","t","hello world",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abc","hello","ab",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["EL","ΣΊΣΥΦΟΣ","HELLO",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","é","",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["s","ab","./x/**/*.json:",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ünïcödé","abc","hello world",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","  padded  ","ΣΊΣΥΦΟΣ",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["﻿bom","é./x/**/*.json","﻿",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["src/a/b.ts","abc","﻿bom.leading",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΦΟ","aΣΊΣΥΦΟΣ",":",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["本語","ünïcödé","hello world日本語のテキスト",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["cödéline1\nline","HELLO","ünïcödéline1\nline2",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["key_name-1","ns:key.path","src/a/b.tsa..b",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.c","a.b.c","  padded  ",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["  padded  Hello World","abc","c",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["  padded  ","é","ns:key.path",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbul","日本語のテキスト","\ud83d\ude00",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["","a..ba.b.c","a\ud83d\ude00b\ud83d\ude00c",-2147483648],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["trailing.\ud83d\ude00","  padded  src/a/b.ts","ΣΊΣΥΦΟΣsrc/a/b.ts",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.c","abc",".",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΣΊΣΥΦΟΣ","İstanbul","  padded  ",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello world","\ud83d\ude00","Hello World",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparatedhello","key_name-1  padded  ","é",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbulé","ΣΊΣΥΦΟΣ","a\ud83d\ude00b\ud83d\ude00c",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["日本語のテキスト","ünïcödé","Hello World",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbul","﻿bom","﻿bom",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abca..b","a","CA",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbul","AN","",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["line1\nline2.leading","key_name-1","emoji \ud83d\udc4d\ud83c\udffd mix",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abkey_name-1","ns:key.path","straße",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["line1\nline2﻿bom","./x/**/*.json","\ud83d\ude00",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a..b","a","éhello world",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparatedkey_name-1","line1\nline2",":",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["tab\tseparated","a:b:c","  padded  ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a:b:c","ab","hello",100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","atrailing.","hello world",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":.leading","src/a/b.ts","ΣΊΣΥΦΟΣ",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é","tab\tseparated",":",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["./x/**/*.json",":",":",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello","HELLOa","A",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["./x/**/*.json","n",":",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ahello world","emoji \ud83d\udc4d\ud83c\udffd mix./x/**/*.json","trailing.",42],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","﻿bom","trailing.",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbul","İstanbulhello world","ab",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbul","HELLO  padded  ","a",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.c","日本語のテキスト","日本語のテキスト",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["日本語のテキストa..b","  padded  ","a.b.c",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["emoji \ud83d\udc4d\ud83c\udffd mix{name} has {count} items","hello worlda.b.c","ab",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["emoji \ud83d\udc4d\ud83c\udffd mix﻿bom","Hello World","hello",-2147483648],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello world","ΣΊΣΥΦΟΣ","HE",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["日本語のテキスト","","ünïcödé",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΣΊΣΥΦΟΣ","HELLO",":",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.c","a:b:c","trailing.abc",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","ns:key.path","abc",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ab","ns:key.path","a",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["A","src/a/b.ts","a",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ab","ΊΣΥΦ","ΣΊΣΥΦΟΣ",2],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["{name} has {count} items","straße","{name} has {count} items",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello world","ünïcödé","a.b.c",1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["","","HELLOemoji \ud83d\udc4d\ud83c\udffd mix",255],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":[":","a","trailing.",2147483647],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["日本語のテキスト","abc","ünïcödé",255],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["line1\nline2","","emoji \ud83d\udc4d\ud83c\udffd mix",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["hello","B\t","tab\tseparated",7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["  padded  ","日本語のテキスト","のテキス",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["héllo wörld","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\udc4d\ud83c\udffd thumbs","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["日本語","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["é","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["İstanbul","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["straße","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ılık ırmak","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a b","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["ΣΊΣΥΦΟΣ","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a\ud83d\ude00b","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["﻿bom","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a²b x½ y①","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["aⅠb Ⅻ","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a\ud801\udc00b \ud835\udc00bc","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["कि ٣٤","Hello World","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","héllo wörld","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","\ud83d\udc4d\ud83c\udffd thumbs","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","日本語","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","é","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","İstanbul","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","straße","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","ılık ırmak","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","a b","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","ΣΊΣΥΦΟΣ","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","a\ud83d\ude00b","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","﻿bom","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","a²b x½ y①","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","aⅠb Ⅻ","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","a\ud801\udc00b \ud835\udc00bc","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","कि ٣٤","ΣΊΣΥΦΟΣ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","héllo wörld",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","\ud83d\udc4d\ud83c\udffd thumbs",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","日本語",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","é",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","İstanbul",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","straße",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","ılık ırmak",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","a b",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","a\ud83d\ude00b",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","﻿bom",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","a²b x½ y①",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","aⅠb Ⅻ",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","a\ud801\udc00b \ud835\udc00bc",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","कि ٣٤",-100],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","ΣΊΣΥΦΟΣ",-7],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","ΣΊΣΥΦΟΣ",-1],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["a.b.ca:b:c","Hello World","ΣΊΣΥΦΟΣ",0],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["abc"," \ud83d\udc4d\ud83c\udffd mi","emoji \ud83d\udc4d\ud83c\udffd mix","emoji \ud83d\udc4d\ud83c\udffd mix",2],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","straßeHELLO","abc","ΣΊΣΥΦΟΣ",2],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","a\ud83d\ude00b\ud83d\ude00c","aa","ated",100],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\ude00","a",":","emoji \ud83d\udc4d\ud83c\udffd mix",0],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキストab","日本語のテキスト","\ud83d\ude00","straßeHELLO",7],"ok":false}
+{"fn":"verifyPassword","args":["./x/**/*.json","key_name-1","/**","a.b.c",1],"ok":false}
+{"fn":"verifyPassword","args":["A\ud83d\ude00B","src/a/b.ts{name} has {count} items","a\ud83d\ude00b\ud83d\ude00c","hello",42],"ok":false}
+{"fn":"verifyPassword","args":["straße","a.b.c",".leading","a./x/**/*.json",1],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mix","ト","日本語のテキスト","  padded  ",-100],"ok":false}
+{"fn":"verifyPassword","args":["straße","a","tab\tseparated","emoji \ud83d\udc4d\ud83c\udffd mix",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["abc","hello world","hello world","ünïcödé",7],"ok":false}
+{"fn":"verifyPassword","args":["a","key_name-1tab\tseparated",":","ab",100],"ok":false}
+{"fn":"verifyPassword","args":["Hello World","hello world",".","a..b",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキスト日本語のテキスト","﻿bom","a.b.c","Hello World",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé﻿bom","{name} has {count} itemsa\ud83d\ude00b\ud83d\ude00c","  padded  ",":",2],"ok":false}
+{"fn":"verifyPassword","args":["é","é","trailing.","ΣΊΣΥΦΟΣ",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","","a\ud83d\ude00b\ud83d\ude00c","﻿bom",100],"ok":false}
+{"fn":"verifyPassword","args":["key_name-1","straße","hello world:","﻿bom",-1],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","line1\nline2","hello world","a..b  padded  ",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["line1\nline2","HELLO","İstanbul","\ud83d\ude00",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["","trailing.","emoji \ud83d\udc4d\ud83c\udffd mix","MOJI \ud83d\udc4d\ud83c\udffd ",-100],"ok":false}
+{"fn":"verifyPassword","args":["hello world  padded  ","hello worldHELLO","dHEL",":\ud83d\ude00",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["abc","tab\tseparatedHELLO","İstanbulab","BULAB",2],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","Hello World","HELLO","﻿boma:b:c",-1],"ok":false}
+{"fn":"verifyPassword","args":["./x/**/*.json","é","ünïcödé","straße",100],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","key_name-1","a..bİstanbul",":HELLO",-100],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\ude00","HELLO","line1\nline2","ΣΊΣΥΦΟΣ",0],"ok":false}
+{"fn":"verifyPassword","args":["straße","at","ns:key.path","\ud83d\ude00",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["hello w","hello world",":","abc",-100],"ok":false}
+{"fn":"verifyPassword","args":["é","İstanbula:b:c","ns:key.path","İstanbul",42],"ok":false}
+{"fn":"verifyPassword","args":["hello worldé","lo","hello","emoji \ud83d\udc4d\ud83c\udffd mixHello World",-1],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mix","abtrailing.","tab\tseparated",".leading",7],"ok":false}
+{"fn":"verifyPassword","args":["line1\nline2trailing.","日本語のテキスト","﻿bom","﻿",-100],"ok":false}
+{"fn":"verifyPassword","args":["İstanbul","tab\tseparated","a\ud83d\ude00b\ud83d\ude00c","./x/**/*.json",0],"ok":false}
+{"fn":"verifyPassword","args":["a..bünïcödé","HELLO","ünïcödé","  padded  ",-1],"ok":false}
+{"fn":"verifyPassword","args":["hello﻿bom","o﻿bo","line1\nline2","line1\nline2",0],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c","\ud83d\ude00","a\ud83d\ude00b\ud83d\ude00c","a",-1],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","a..bsrc/a/b.ts","","ünïcödéhello world",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["{name} has {count} items","Hello World./x/**/*.json","a.b.c","ab",-100],"ok":false}
+{"fn":"verifyPassword","args":["ab","line1\nline2","a:b:c","./x/**/*.json",-1],"ok":false}
+{"fn":"verifyPassword","args":["a\ud83d\ude00b\ud83d\ude00c","é","É","straße",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","é","straße","ΣΊΣΥΦΟΣ",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","a","a.b.c","a",100],"ok":false}
+{"fn":"verifyPassword","args":["hello world","emoji \ud83d\udc4d\ud83c\udffd mix",".leading","{name} has {count} items",7],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","ΣΊΣΥΦΟΣ","line1\nline2","HELLOtrailing.",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["a..","tab\tseparatedünïcödé","{name} has {count} items","a..b",2],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts﻿bom","é","ns:key.path","helloa\ud83d\ude00b\ud83d\ude00c",7],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","Hello World","./x/**/*.json","\ud83d\ude00",0],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","\ud83d\ude00","a\ud83d\ude00b\ud83d\ude00c","HELLO",100],"ok":false}
+{"fn":"verifyPassword","args":[":",":",":HELLO","hello world",42],"ok":false}
+{"fn":"verifyPassword","args":["HELLOİstanbul","﻿bom","a\ud83d\ude00b\ud83d\ude00cemoji \ud83d\udc4d\ud83c\udffd mix","é:",-1],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c\ud83d\ude00","straße","line1\nline2","straße",255],"ok":false}
+{"fn":"verifyPassword","args":["Hello Worldline1\nline2","emoji \ud83d\udc4d\ud83c\udffd mix","line1\nline2","hello world",-1],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.tsa..b","Hello World",":{name} has {count} items",":hello",0],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキストİstanbul","ab","straße","./x/**/*.json",-100],"ok":false}
+{"fn":"verifyPassword","args":["HELLO","﻿bom","ünïcödé","a",-100],"ok":false}
+{"fn":"verifyPassword","args":["ΣΊΣΥΦΟΣ","  padded  ","İstanbul","hello world",2],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\ude00","a..bHELLO",":","Hello Worldstraße",100],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c","line1\nline2","LINE2","ΣΊΣΥΦΟΣ﻿bom",100],"ok":false}
+{"fn":"verifyPassword","args":["HE","src/a/b.tshello world","hello","İstanbul",255],"ok":false}
+{"fn":"verifyPassword","args":["line1\nline2","ns:key.path","line1\nline2hello world","é",42],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","Hello World","a:b:cΣΊΣΥΦΟΣ","trailing.",7],"ok":false}
+{"fn":"verifyPassword","args":["a..b","tab\tseparated","ΣΊΣΥΦΟΣ","line1\nline2tab\tseparated",-1],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","abc","c","a..b",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","line1\nline2","src/a/b.ts","tab\tseparated",255],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","epa","İstanbul","ab",1],"ok":false}
+{"fn":"verifyPassword","args":["./x/**/*.json","ns:key.pathHELLO","İstanbul","",1],"ok":false}
+{"fn":"verifyPassword","args":["a..b﻿bom","İstanbul","é","b﻿bom",-100],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","日本語のテキスト","abc","ΣΊΣΥΦΟΣHello World",-100],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","ab","ΣΊΣΥΦΟΣ","  padded  ",-100],"ok":false}
+{"fn":"verifyPassword","args":[".leading","NG","﻿bom","İstanbul",-1],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\ude00","\ud83d\ude00","straße",":",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparatedhello world","日本語のテキスト  padded  ","a\ud83d\ude00b\ud83d\ude00ctab\tseparated","﻿bom",-1],"ok":false}
+{"fn":"verifyPassword","args":["a..b","INE","line1\nline2emoji \ud83d\udc4d\ud83c\udffd mix","İstanbul",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","HELLO",".leading","A.",100],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mix","line1\nline2straße",":",":",0],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","tab\tseparated","hello","  padded  ",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["./x/**/*.json","  padded  abc","\ud83d\ude00","ünïcödéns:key.path",0],"ok":false}
+{"fn":"verifyPassword","args":["a\ud83d\ude00b\ud83d\ude00c","HELLO","HELLO","\ud83d\ude00c",2],"ok":false}
+{"fn":"verifyPassword","args":["straße","a","key_name-1","hello world",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["hello world","ünïcödé","straße","ab",-100],"ok":false}
+{"fn":"verifyPassword","args":["ΣΊΣΥΦΟΣ","\ud83d\ude00","ünïcödé","a\ud83d\ude00b\ud83d\ude00c",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","{name} has {count} items","{name} has {count} items",".leading",255],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","tab\tseparated",".leadingHELLO","é",255],"ok":false}
+{"fn":"verifyPassword","args":["traße","src/a/b.ts","ΣΊΣΥΦΟΣ./x/**/*.json","straße",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","ünïcödé","a\ud83d\ude00b\ud83d\ude00cünïcödé","key_name-1",-1],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","{name} has {count} items","trailing.","  padded  ",255],"ok":false}
+{"fn":"verifyPassword","args":["ΣΊΣΥΦΟΣ","日本語のテキスト","HELLOa","HELLO",255],"ok":false}
+{"fn":"verifyPassword","args":["","straße","tab\tseparated",".leading",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mix","é","́","a.b.c",1],"ok":false}
+{"fn":"verifyPassword","args":["line1\nline2","\ud83d\ude00","key_name-1","abHELLO",2],"ok":false}
+{"fn":"verifyPassword","args":["AB","a..b","","ab",255],"ok":false}
+{"fn":"verifyPassword","args":["İstanbul","emoji \ud83d\udc4d\ud83c\udffd mix",":","ünïcödé",1],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","tab\tseparated","İstanbul","ab",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["ns:key.pathemoji \ud83d\udc4d\ud83c\udffd mix","abc﻿bom","hello world","line1\nline2",-100],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c","HELLO","A:B","  padded  ",-100],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","日本語のテキストkey_name-1","hello world","a.b.c",100],"ok":false}
+{"fn":"verifyPassword","args":[".leading","a:b:c","a..bHELLO","c",7],"ok":false}
+{"fn":"verifyPassword","args":["line1\nline2hello world","ünïcödéHELLO","İstanbul","ab\ud83d\ude00",7],"ok":false}
+{"fn":"verifyPassword","args":["straße","b","a:b:c","a",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c{name} has {count} items","﻿b","line1\nline2","abc﻿bom",-100],"ok":false}
+{"fn":"verifyPassword","args":["ns:key.pathHello World","hello world",".leadinga\ud83d\ude00b\ud83d\ude00c","HELLO",100],"ok":false}
+{"fn":"verifyPassword","args":["Hello World","emoji \ud83d\udc4d\ud83c\udffd mixtrailing.","hello","line1\nline2{name} has {count} items",1],"ok":false}
+{"fn":"verifyPassword","args":["straße","ns:key.pathHELLO","aemoji \ud83d\udc4d\ud83c\udffd mix","İstanbulhello world",7],"ok":false}
+{"fn":"verifyPassword","args":["ns:key.path","İstanbul","emoji \ud83d\udc4d\ud83c\udffd mix","key_name-1",255],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c","line1\nline2","a..bkey_name-1","helloab",255],"ok":false}
+{"fn":"verifyPassword","args":["HELLO","é","","a..b  padded  ",42],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","hello","日本語のテキスト","hello",100],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","Hello WorldHello World","a..b","ünïcödéab",-100],"ok":false}
+{"fn":"verifyPassword","args":["hello world","\ud83d\ude00","src/a/b.ts","ab",-1],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","日本語のテキストab","日本語のテキスト","ünïcödé",255],"ok":false}
+{"fn":"verifyPassword","args":["key_name-1","  padded  ","M","﻿bom",255],"ok":false}
+{"fn":"verifyPassword","args":["hello world","/a/b","src/a/b.ts","straße",-1],"ok":false}
+{"fn":"verifyPassword","args":[":line1\nline2","./x/**/*.json","a\ud83d\ude00b\ud83d\ude00c","ab",0],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c","ns:key.path","a\ud83d\ude00b\ud83d\ude00c","ünïcödé",-100],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c","hellohello world","ünïcödéHello World",".leading",100],"ok":false}
+{"fn":"verifyPassword","args":["a","tab\tseparated",":","line1\nline2",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mix","trailing.  padded  ","emoji \ud83d\udc4d\ud83c\udffd mix"," ",7],"ok":false}
+{"fn":"verifyPassword","args":["","straße","ns:key.path","trailing.",1],"ok":false}
+{"fn":"verifyPassword","args":["é","src/a/b.ts","abc","  padded  ",255],"ok":false}
+{"fn":"verifyPassword","args":["é","é","straße","HELLOΣΊΣΥΦΟΣ",-1],"ok":false}
+{"fn":"verifyPassword","args":["straße","js",":","./x/**/*.json",255],"ok":false}
+{"fn":"verifyPassword","args":["straße",":﻿bom",".leading","a\ud83d\ude00b\ud83d\ude00c",0],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","key_name-1",".leading","key_name-1",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["key_name-1","abc","trailing.","aabc",-1],"ok":false}
+{"fn":"verifyPassword","args":["hello world","a.b.c","HELLO","hello world",2],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","ünïcödé","é","nï",7],"ok":false}
+{"fn":"verifyPassword","args":[".leading","é","a..bHELLO","./x/**/*.json",100],"ok":false}
+{"fn":"verifyPassword","args":["ns:key.pathns:key.path","ns:key.path","ab","line1\nline2",100],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","line1\nline2","tab\tseparated","é",-1],"ok":false}
+{"fn":"verifyPassword","args":["",":","\ud83d\ude00","tab\tseparated",255],"ok":false}
+{"fn":"verifyPassword","args":["key_name-1","tab\tseparated","﻿bom","",255],"ok":false}
+{"fn":"verifyPassword","args":["","hello","key_name-1","./x/**/*.json",255],"ok":false}
+{"fn":"verifyPassword","args":["/B.T","abc","src/a/b.ts","hello﻿bom",255],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mixHELLO","ix","emoji \ud83d\udc4d\ud83c\udffd mix","a.b.c",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé",".leadingtab\tseparated","a..b","a:b:c",2],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","hello world","src/a/b.ts",":",-100],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparatedünïcödé","straße","t","line1\nline2",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","ΣΊΣΥΦΟΣ","a","﻿bom",2],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","a","a","ab\ud83d\ude00",2],"ok":false}
+{"fn":"verifyPassword","args":[":emoji \ud83d\udc4d\ud83c\udffd mix","tems","./x/**/*.json","日本語のテキスト{name} has {count} items",-100],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキスト","ab","hello","a",42],"ok":false}
+{"fn":"verifyPassword","args":["a","é",".leading","HELLO",100],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","g.","a\ud83d\ude00b\ud83d\ude00c","line1\nline2",100],"ok":false}
+{"fn":"verifyPassword","args":["Hello World","abc","İstanbul","日本語のテキストΣΊΣΥΦΟΣ",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["hello world","﻿bom","ns:key.path","Hello World",2],"ok":false}
+{"fn":"verifyPassword","args":["a","hello world","a","ab",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["trailing.","Hello World","a","\ud83d\ude00src/a/b.ts",42],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキスト","hello","日本語のテキスト./x/**/*.json","hello",100],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","key_name-1","a:b:c","src/a/b.ts",1],"ok":false}
+{"fn":"verifyPassword","args":["ns:key.patha..b","key_name-1a.b.c",".leading","  padded  ",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":[".leading","é","ünïcödéabc","é",7],"ok":false}
+{"fn":"verifyPassword","args":["  padded  ","tab\tseparated","ab","straße",7],"ok":false}
+{"fn":"verifyPassword","args":["ns:key.path","ab","  padded  ","a.b.c",42],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキスト","","a:b:c","﻿bom",-100],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","HELLO","ab./x/**/*.json","﻿bom",1],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\ude00",":","ünïcödé",":",1],"ok":false}
+{"fn":"verifyPassword","args":["a:b:c",":","src/a/b.ts","a:b",7],"ok":false}
+{"fn":"verifyPassword","args":["hello world","tab\tseparated","ab","İstanbul",2],"ok":false}
+{"fn":"verifyPassword","args":["ld",":","hello world",".leading",42],"ok":false}
+{"fn":"verifyPassword","args":[".leading","a..b","..","﻿bom",1],"ok":false}
+{"fn":"verifyPassword","args":[".leading","a\ud83d\ude00b\ud83d\ude00c","Hello World","abΣΊΣΥΦΟΣ",-1],"ok":false}
+{"fn":"verifyPassword","args":["İstanbul","src/a/b.ts./x/**/*.json","/X/*","ΣΊΣΥΦΟΣtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["ab","line1\nline2","a.b.c","HELLO",255],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé:","Hello World","key_name-1","straße",-1],"ok":false}
+{"fn":"verifyPassword","args":["İstanbul","a..b","abc","line1\nline2",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["İstanbulline1\nline2","a.b.c","hello worldΣΊΣΥΦΟΣ","ab",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":["{name} has {count} items","a","abc","straße",100],"ok":false}
+{"fn":"verifyPassword","args":["İstanbul","./x/**/*.json","","日本語のテキスト",42],"ok":false}
+{"fn":"verifyPassword","args":["./x/**/*.json","ns:key.path","İstanbul","ab",7],"ok":false}
+{"fn":"verifyPassword","args":[":","é","  padded  ","trailing.ns:key.path",0],"ok":false}
+{"fn":"verifyPassword","args":["Hello Worldabc","a\ud83d\ude00b\ud83d\ude00c{name} has {count} items","ame} has {coun",":",7],"ok":false}
+{"fn":"verifyPassword","args":[".leading./x/**/*.json","HELLO\ud83d\ude00","a","HELLO",2147483647],"ok":false}
+{"fn":"verifyPassword","args":["hello"," PAD","  padded  ","hello",-2147483648],"ok":false}
+{"fn":"verifyPassword","args":[":","emoji \ud83d\udc4d\ud83c\udffd mix","tab\tseparated","ünïcödé",255],"ok":false}
+{"fn":"verifyPassword","args":["ünïcödé","日本語のテキスト","a.b.c","ns:key.path",0],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","src/a/b.ts","a\ud83d\ude00b\ud83d\ude00c","line1\nline2",-1],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\ude00","hello worldtab\tseparated","TAB","",0],"ok":false}
+{"fn":"verifyPassword","args":["emoji \ud83d\udc4d\ud83c\udffd mix","om","é","﻿bom",255],"ok":false}
+{"fn":"verifyPassword","args":["tab\tseparated","","trailing.","Hello World",2],"ok":false}
+{"fn":"verifyPassword","args":["src/a/b.ts","line1\nline2","trailing.HELLO",".leading",-1],"ok":false}
+{"fn":"verifyPassword","args":["日本語のテキスト","emoji \ud83d\udc4d\ud83c\udffd mix","ab","ab",42],"ok":false}
+{"fn":"verifyPassword","args":["﻿bom","{name} has {count} itemsé","hello","hello",100],"ok":false}
+{"fn":"verifyPassword","args":[":","src/a/b.ts",":","abc",255],"ok":false}
+{"fn":"verifyPassword","args":["Hello World","emoji \ud83d\udc4d\ud83c\udffd mix","a","日本語のテキスト",0],"ok":false}
+{"fn":"verifyPassword","args":["héllo wörld","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\udc4d\ud83c\udffd thumbs","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["日本語","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["é","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["İstanbul","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["straße","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["ılık ırmak","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a b","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["ΣΊΣΥΦΟΣ","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a\ud83d\ude00b","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["﻿bom","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a²b x½ y①","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["aⅠb Ⅻ","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a\ud801\udc00b \ud835\udc00bc","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["कि ٣٤","ns:key.path","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","héllo wörld","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","\ud83d\udc4d\ud83c\udffd thumbs","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","日本語","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","é","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","İstanbul","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","straße","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ılık ırmak","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","a b","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ΣΊΣΥΦΟΣ","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","a\ud83d\ude00b","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","﻿bom","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","a²b x½ y①","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","aⅠb Ⅻ","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","a\ud801\udc00b \ud835\udc00bc","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","कि ٣٤","é","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","héllo wörld","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","\ud83d\udc4d\ud83c\udffd thumbs","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","日本語","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","İstanbul","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","straße","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","ılık ırmak","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","a b","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","ΣΊΣΥΦΟΣ","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","a\ud83d\ude00b","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","﻿bom","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","a²b x½ y①","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","aⅠb Ⅻ","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","a\ud801\udc00b \ud835\udc00bc","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","कि ٣٤","ns:key.pathtab\tseparated",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","héllo wörld",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","\ud83d\udc4d\ud83c\udffd thumbs",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","日本語",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","é",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","İstanbul",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","straße",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","ılık ırmak",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","\ud83d\udc68‍\ud83d\udc69‍\ud83d\udc67 family",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","a b",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","ΣΊΣΥΦΟΣ",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","a\ud83d\ude00b",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","﻿bom",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","a²b x½ y①",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","aⅠb Ⅻ",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","a\ud801\udc00b \ud835\udc00bc",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","कि ٣٤",7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","ns:key.pathtab\tseparated",-7],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","ns:key.pathtab\tseparated",-1],"ok":false}
+{"fn":"verifyPassword","args":["a.b.c","ns:key.path","é","ns:key.pathtab\tseparated",0],"ok":false}
+{"fn":"deriveHex","args":["secret123","00112233445566778899aabbccddeeff","PBKDF2WithHmacSHA256",10000],"ok":"18f5fef38c9985ae341ff2e46493467dc3ee6de26cbb9b15ae69b01f1ec67a76"}
+{"fn":"deriveHex","args":["secret123","00112233445566778899aabbccddeeff","PBKDF2WithHmacSHA1",10000],"ok":"72d4739a0bf2197ec6c194b7d775bb095476615fc5de59fd7d7a504509074af3"}
+{"fn":"deriveHex","args":["pass\ud83d\udd11","0102030405060708090a0b0c0d0e0f10","PBKDF2WithHmacSHA256",180000],"ok":"8ad758551cc2fdf702977af247646d2be79e20bf24448fff3383c7a7d14e1bda"}
+{"fn":"deriveHex","args":[null,"0011","PBKDF2WithHmacSHA256",10000],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["","0011","PBKDF2WithHmacSHA256",10000],"error":"Password is required","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abcd","0011","PBKDF2WithHmacSHA256",9999],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abcd","0011","UNKNOWN",10000],"error":"Unsupported KDF or iteration count","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abcd","001","PBKDF2WithHmacSHA256",10000],"error":"bad hex","error_type":"IllegalArgumentException"}
+{"fn":"deriveHex","args":["abcd","zz","PBKDF2WithHmacSHA256",10000],"error":"bad hex","error_type":"IllegalArgumentException"}
+{"fn":"verifyPassword","args":["secret123","00112233445566778899aabbccddeeff","928492c1","PBKDF2WithHmacSHA256",10000],"ok":false}
+{"fn":"verifyPassword","args":[null,"0011","0011","PBKDF2WithHmacSHA256",10000],"ok":false}
+{"fn":"verifyPassword","args":["abcd","0011","0011","UNKNOWN",10000],"ok":false}
+{"fn":"verifyPassword","args":["abcd","0011","0011","PBKDF2WithHmacSHA256",9999],"ok":false}

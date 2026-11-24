@@ -1,0 +1,122 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/security/",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "security-rs",
+  "exports": [
+    {
+      "name": "deriveHex",
+      "file": "app-src/src/com/aissistant/app/security/AppLock.java",
+      "line": 86,
+      "params": [
+        {
+          "name": "password",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "saltHex",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "kdf",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "iterations",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.security.AppLock.deriveHex(String password, String saltHex, String kdf, int iterations)"
+    },
+    {
+      "name": "verifyPassword",
+      "file": "app-src/src/com/aissistant/app/security/AppLock.java",
+      "line": 110,
+      "params": [
+        {
+          "name": "password",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "saltText",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "expectedText",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "kdf",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "iterations",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.security.AppLock.verifyPassword(String password, String saltText, String expectedText, String kdf, int iterations)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "create",
+      "file": "app-src/src/com/aissistant/app/security/AppLock.java",
+      "line": 36,
+      "reason": "uses `char`, a UTF-16 code unit"
+    },
+    {
+      "name": "verify",
+      "file": "app-src/src/com/aissistant/app/security/AppLock.java",
+      "line": 62,
+      "reason": "uses `char`, a UTF-16 code unit"
+    },
+    {
+      "name": "wipe",
+      "file": "app-src/src/com/aissistant/app/security/AppLock.java",
+      "line": 81,
+      "reason": "uses `char`, a UTF-16 code unit"
+    }
+  ]
+}

@@ -72,12 +72,17 @@ public final class SessionExport {
     }
 
     public static String fileName(String title, long exportedAtMs) {
-        String clean = safe(title).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("_+", "_");
-        if (clean.isEmpty()) clean = "session";
-        if (clean.length() > 48) clean = clean.substring(0, 48);
+        String clean = sanitizeFileNameTitle(title);
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
                 .format(new Date(exportedAtMs));
         return "ai-ssistant-" + clean + "-" + stamp + ".json";
+    }
+
+    public static String sanitizeFileNameTitle(String title) {
+        String clean = safe(title).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("_+", "_");
+        if (clean.isEmpty()) clean = "session";
+        if (clean.length() > 48) clean = clean.substring(0, 48);
+        return clean;
     }
 
     /** Parses a portable bundle and validates v2 immutable payload hashes. */
@@ -276,7 +281,7 @@ public final class SessionExport {
         while (keys.hasNext()) {
             String key = keys.next(); Object value = input.opt(key);
             try {
-                if (key.toLowerCase(Locale.US).matches(".*(?:api.?key|password|secret|token|credential|draft).*")) out.put(key, "[REDACTED]");
+                if (isSensitiveExportKey(key)) out.put(key, "[REDACTED]");
                 else if (value instanceof JSONObject) out.put(key, redactObject((JSONObject) value));
                 else if (value instanceof JSONArray) out.put(key, redactArray((JSONArray) value));
                 else if (value instanceof String) out.put(key, UntrustedDataBoundary.redactSensitiveData((String) value));
@@ -284,6 +289,10 @@ public final class SessionExport {
             } catch (Throwable ignored) { }
         }
         return out;
+    }
+
+    public static boolean isSensitiveExportKey(String key) {
+        return key != null && key.toLowerCase(Locale.US).matches(".*(?:api.?key|password|secret|token|credential|draft).*");
     }
 
     private static JSONArray redactArray(JSONArray input) {
@@ -299,6 +308,10 @@ public final class SessionExport {
     }
 
     private static String sha256(String value) {
+        return sha256Hex(value);
+    }
+
+    public static String sha256Hex(String value) {
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest((value == null ? "" : value).getBytes(StandardCharsets.UTF_8));
             StringBuilder out = new StringBuilder();

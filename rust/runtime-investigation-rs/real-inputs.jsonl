@@ -1,0 +1,20 @@
+{"fn":"transitionTier","args":[null,true]}
+{"fn":"transitionTier","args":["HYPOTHESIS",true]}
+{"fn":"transitionTier","args":["HYPOTHESIS",false]}
+{"fn":"transitionTier","args":["DERIVED",true]}
+{"fn":"transitionTier","args":["DERIVED",false]}
+{"fn":"transitionTier","args":["DECISION",true]}
+{"fn":"transitionTier","args":["OBSERVED",true]}
+{"fn":"isClaimVerified","args":[null,null,null,false]}
+{"fn":"isClaimVerified","args":[null,null,null,true]}
+{"fn":"isClaimVerified","args":["/data/out.apk",null,1,false]}
+{"fn":"isClaimVerified","args":["   ","deadbeef",null,false]}
+{"fn":"isClaimVerified","args":[null,"short",null,false]}
+{"fn":"isClaimVerified","args":[null,null,0,false]}
+{"fn":"isClaimVerified","args":[null,null,1,false]}
+{"fn":"modelRecord","args":[null,null,null]}
+{"fn":"modelRecord","args":["readelf   -h\n  libfoo.so","Magic: 7f 45 4c 46","ev_12345678"]}
+{"fn":"modelRecord","args":["apktool b","Exception in thread\n[exit 1]","ev_fail"]}
+{"fn":"modelRecord","args":["run_shell","[RUNTIME NOT_EXECUTED: guarded]","ev_skip"]}
+{"fn":"historicalRecord","args":[null]}
+{"fn":"historicalRecord","args":["  preserved leading spaces\nline2  "]}

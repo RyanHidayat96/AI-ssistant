@@ -216,7 +216,7 @@ public final class DurableRunRepository {
         return (runsDir.exists() || runsDir.mkdirs()) && (backupDir.exists() || backupDir.mkdirs());
     }
 
-    private static boolean validRunId(String runId) {
+    public static boolean validRunId(String runId) {
         return runId != null && runId.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
     }
 

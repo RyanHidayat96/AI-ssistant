@@ -348,6 +348,10 @@ public final class ReaBinaryEngine {
      * Demangles C++ (_Z...) and Swift ($s..., _T...) symbols into human-readable signatures.
      */
     public String demangle(String symbol) {
+        return demangleSymbol(symbol);
+    }
+
+    public static String demangleSymbol(String symbol) {
         if (symbol == null || symbol.isEmpty()) return "";
         if (symbol.startsWith("_Z")) {
             return demangleCpp(symbol);
@@ -357,7 +361,7 @@ public final class ReaBinaryEngine {
         return symbol;
     }
 
-    private String demangleCpp(String s) {
+    private static String demangleCpp(String s) {
         try {
             int pos = 2;
             StringBuilder sb = new StringBuilder();
@@ -407,7 +411,7 @@ public final class ReaBinaryEngine {
         return s;
     }
 
-    private String demangleSwift(String s) {
+    private static String demangleSwift(String s) {
         String clean = s.startsWith("$s") ? s.substring(2) : (s.startsWith("_T") ? s.substring(2) : s);
         StringBuilder sb = new StringBuilder("swift::");
         int pos = 0;
@@ -468,7 +472,7 @@ public final class ReaBinaryEngine {
         return BinaryMetadata.FORMAT_UNKNOWN;
     }
 
-    private static String decodeElfMachine(int machine) {
+    public static String decodeElfMachineName(int machine) {
         switch (machine) {
             case 0x03: return "x86";
             case 0x28: return "arm";
@@ -476,6 +480,10 @@ public final class ReaBinaryEngine {
             case 0xB7: return "aarch64";
             default: return "unknown_0x" + Integer.toHexString(machine);
         }
+    }
+
+    private static String decodeElfMachine(int machine) {
+        return decodeElfMachineName(machine);
     }
 
     private static int readShort(byte[] data, int offset, boolean littleEndian) {

@@ -82,6 +82,42 @@ public final class AppLock {
         if (password != null) Arrays.fill(password, '\0');
     }
 
+    /** Deterministic JNI-bridgeable PBKDF2 hex derivation helper. */
+    public static String deriveHex(String password, String saltHex, String kdf, int iterations) {
+        if (password == null || password.isEmpty()) {
+            throw new IllegalArgumentException("Password is required");
+        }
+        if (iterations < 10000 || !knownKdf(kdf)) {
+            throw new IllegalArgumentException("Unsupported KDF or iteration count");
+        }
+        char[] chars = password.toCharArray();
+        byte[] salt = null;
+        byte[] hash = null;
+        try {
+            salt = unhex(saltHex);
+            hash = derive(chars, salt, kdf, iterations);
+            return hex(hash);
+        } catch (GeneralSecurityException error) {
+            throw new IllegalArgumentException(error.getMessage(), error);
+        } finally {
+            Arrays.fill(chars, '\0');
+            if (salt != null) Arrays.fill(salt, (byte) 0);
+            if (hash != null) Arrays.fill(hash, (byte) 0);
+        }
+    }
+
+    /** Deterministic JNI-bridgeable password verification helper. */
+    public static boolean verifyPassword(String password, String saltText, String expectedText,
+                                         String kdf, int iterations) {
+        if (password == null) return false;
+        char[] chars = password.toCharArray();
+        try {
+            return verify(chars, saltText, expectedText, kdf, iterations);
+        } finally {
+            Arrays.fill(chars, '\0');
+        }
+    }
+
     private static boolean knownKdf(String value) {
         for (String candidate : KDFS) if (candidate.equals(value)) return true;
         return false;

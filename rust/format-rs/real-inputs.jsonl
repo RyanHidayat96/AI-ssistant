@@ -1,0 +1,19 @@
+{"fn": "stripAiSlop", "args": ["Tentu saja, saya akan bantu:\nHasilnya siap dijalankan.\nSemoga membantu!"]}
+{"fn": "stripAiSlop", "args": ["Baiklah, berikut ini adalah langkah perbaikannya:\npm path com.example\nJangan ragu untuk bertanya lagi!"]}
+{"fn": "stripAiSlop", "args": ["Sure! Here is the fix:\npm path com.example\nHope this helps!"]}
+{"fn": "stripAiSlop", "args": ["Certainly, I can do that.\nExecuting.\nFeel free to ask if you need anything else."]}
+{"fn": "stripAiSlop", "args": ["Halo, hai\nReal output"]}
+{"fn": "stripAiSlop", "args": ["As an AI assistant, here is the command:\nls -la"]}
+{"fn": "stripAiSlop", "args": ["Sebagai seorang asisten AI, berikut adalah:\nls -la"]}
+{"fn": "stripAiSlop", "args": ["Great question!\nStatus: DONE"]}
+{"fn": "stripAiSlop", "args": ["\u0001  Executing. Step 1 - ls -la  \u0002"]}
+{"fn": "stripAiSlop", "args": [null]}
+{"fn": "stripAiSlop", "args": [""]}
+{"fn": "isZeroSlopCompliant", "args": ["Status: DONE\n`pm path com.example`"]}
+{"fn": "isZeroSlopCompliant", "args": ["Tentu saja! Berikut perintahnya:\nls -la"]}
+{"fn": "isZeroSlopCompliant", "args": ["Hasilnya ada di /data/local/tmp/out.txt\n\nSemoga membantu!"]}
+{"fn": "isZeroSlopCompliant", "args": [null]}
+{"fn": "isZeroSlopCompliant", "args": ["   "]}
+{"fn": "formatActionableReport", "args": ["Tentu, berhasil patch.", "apktool b out -o patched.apk", "| Target | Status |\n|---|---|\n| app | OK |", "SHA256: abc123"]}
+{"fn": "formatActionableReport", "args": ["Done.", "```sh\nid\n```", "", ""]}
+{"fn": "formatActionableReport", "args": [null, null, null, null]}

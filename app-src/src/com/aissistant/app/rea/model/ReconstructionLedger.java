@@ -74,14 +74,21 @@ public final class ReconstructionLedger {
         }
     }
 
-    public synchronized double coveragePercentage() {
-        int total = obligations.size() + unknowns.size();
+    public static double computeCoveragePercentage(int totalObligations, int resolvedObligations,
+                                                   int totalUnknowns, int resolvedUnknowns) {
+        int total = Math.max(0, totalObligations) + Math.max(0, totalUnknowns);
         if (total == 0) return 100.0;
-        int resolved = resolvedObligations.size();
-        for (JSONObject u : unknowns.values()) {
-            if ("RESOLVED".equals(u.optString("status"))) resolved++;
-        }
+        int resolved = Math.max(0, resolvedObligations) + Math.max(0, resolvedUnknowns);
         return Math.round(((double) resolved / (double) total) * 1000.0) / 10.0;
+    }
+
+    public synchronized double coveragePercentage() {
+        int resolvedUnknowns = 0;
+        for (JSONObject u : unknowns.values()) {
+            if ("RESOLVED".equals(u.optString("status"))) resolvedUnknowns++;
+        }
+        return computeCoveragePercentage(obligations.size(), resolvedObligations.size(),
+                unknowns.size(), resolvedUnknowns);
     }
 
     public synchronized Map<String, String> obligations() {

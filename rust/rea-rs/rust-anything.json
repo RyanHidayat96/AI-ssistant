@@ -1,0 +1,164 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/rea/",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "rea-rs",
+  "exports": [
+    {
+      "name": "normalizeToolName",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 286,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.normalizeToolName(String name)"
+    },
+    {
+      "name": "totalToolCount",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 294,
+      "params": [],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.totalToolCount()"
+    },
+    {
+      "name": "hasTool",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 298,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.hasTool(String name)"
+    },
+    {
+      "name": "clusterFor",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 306,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.clusterFor(String name)"
+    },
+    {
+      "name": "effectClassFor",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 311,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.effectClassFor(String name)"
+    },
+    {
+      "name": "descriptionFor",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 316,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.descriptionFor(String name)"
+    },
+    {
+      "name": "toolsForCluster",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 321,
+      "params": [
+        {
+          "name": "cluster",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "List<String>",
+      "prototype": "com.aissistant.app.rea.ReaToolRegistry.toolsForCluster(String cluster)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "allToolNames",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 302,
+      "reason": "returns unordered HashSet"
+    },
+    {
+      "name": "schemaFor",
+      "file": "app-src/src/com/aissistant/app/rea/ReaToolRegistry.java",
+      "line": 326,
+      "reason": "uses the class `JSONObject`"
+    }
+  ]
+}

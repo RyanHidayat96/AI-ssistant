@@ -154,15 +154,18 @@ public final class ToolWorkspace {
                 + "smali_patch_boolean() {\n"
                 + "  F=\"$1\"; M=\"$2\"; V=\"${3:-0x1}\"\n"
                 + "  [ -f \"$F\" ] || { echo \"smali_patch_boolean: file not found: $F\" >&2; return 1; }\n"
-                + "  cp -p \"$F\" \"$F.bak\"\n"
-                + "  awk -v m=\"$M\" -v v=\"$V\" '\n"
-                + "  index($0, \".method \") && index($0, \" \" m \"(\") { in_m=1; print; print \"    .locals 1\\n    const/4 v0, \" v \"\\n    return v0\"; next }\n"
+                + "  [ -f \"$F.bak\" ] || cp -p \"$F\" \"$F.bak\"\n"
+                + "  case \"$V\" in *[3-9a-fA-F][0-9a-fA-F]*) C=\"const/16 v0, $V\" ;; *) C=\"const/4 v0, $V\" ;; esac\n"
+                + "  awk -v m=\"$M\" -v c=\"$C\" '\n"
+                + "  index($0, \".method \") && index($0, \" \" m \"(\") { in_m=1; print; print \"    .locals 1\\n    \" c \"\\n    return v0\"; next }\n"
                 + "  in_m && index($0, \".end method\") { print; in_m=0; next }\n"
                 + "  in_m { next }\n"
                 + "  { print }\n"
                 + "  ' \"$F.bak\" > \"$F\"\n"
+                + "  if cmp -s \"$F\" \"$F.bak\"; then echo \"smali_patch_boolean: NO MATCH for method $M in $F\" >&2; return 1; fi\n"
                 + "  echo \"smali_patch_boolean: patched $M in $F with return $V\"\n"
                 + "}\n"
+                + "smali_list_methods() { grep -n '^\\.method' \"$1\" 2>/dev/null; }\n"
                 + "agent_tool_register_shared() {\n"
                 + "  [ \"$#\" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }; agent_tool_part \"$1\" && agent_tool_part \"$2\" && agent_tool_part \"$3\" && agent_tool_part \"$5\" || return $?\n"
                 + "  case \"$4\" in *.jar) [ -f \"$4\" ] || { echo 'tool register: JAR not found' >&2; return 1; } ;; *) [ -x \"$4\" ] || { echo 'tool register: executable test failed' >&2; return 1; } ;; esac\n"
@@ -178,10 +181,10 @@ public final class ToolWorkspace {
 
     /** Truncates large tool output with 1.5k head + omission notice + 2.5k tail. */
     public static String truncateOutput(String text) {
-        return truncateOutput(text, HEAD_TRUNCATION_LIMIT, TAIL_TRUNCATION_LIMIT);
+        return truncateOutputWithLimits(text, HEAD_TRUNCATION_LIMIT, TAIL_TRUNCATION_LIMIT);
     }
 
-    public static String truncateOutput(String text, int headLimit, int tailLimit) {
+    public static String truncateOutputWithLimits(String text, int headLimit, int tailLimit) {
         if (text == null) return "";
         if (text.length() <= headLimit + tailLimit) return text;
         int omitted = text.length() - headLimit - tailLimit;

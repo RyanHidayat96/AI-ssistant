@@ -1,0 +1,60 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "runtime-plancard-rs",
+  "exports": [
+    {
+      "name": "renderReaCard",
+      "file": "app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java",
+      "line": 122,
+      "params": [
+        {
+          "name": "toolName",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "target",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "summary",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.PlanCardRenderer.renderReaCard(String toolName, String target, String summary)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "renderLiveProgress",
+      "file": "app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java",
+      "line": 21,
+      "reason": "uses the class `Plan`"
+    },
+    {
+      "name": "renderFinalReport",
+      "file": "app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java",
+      "line": 70,
+      "reason": "uses the class `Plan`"
+    }
+  ]
+}

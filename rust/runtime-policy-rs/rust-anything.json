@@ -1,0 +1,395 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "C:\\Users\\exery\\Documents\\MyProject\\AI-ssistant",
+  "unit": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+  "language": "java",
+  "kind": "ffi",
+  "crate_name": "runtime-policy-rs",
+  "exports": [
+    {
+      "name": "maxAgentTurns",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 36,
+      "params": [],
+      "returns": "int",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "int",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.maxAgentTurns()"
+    },
+    {
+      "name": "modeNameOf",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 42,
+      "params": [
+        {
+          "name": "task",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.modeNameOf(String task)"
+    },
+    {
+      "name": "isDiagnosisReport",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 63,
+      "params": [
+        {
+          "name": "task",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.isDiagnosisReport(String task)"
+    },
+    {
+      "name": "requiresUiBaselineForTask",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 66,
+      "params": [
+        {
+          "name": "task",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.requiresUiBaselineForTask(String task)"
+    },
+    {
+      "name": "shouldRouteUiProbeToAccessibility",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 81,
+      "params": [
+        {
+          "name": "task",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "accessibilityReady",
+          "ts_type": "boolean",
+          "optional": false,
+          "rest": false,
+          "native_type": "boolean"
+        },
+        {
+          "name": "action",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.shouldRouteUiProbeToAccessibility(String task, boolean accessibilityReady, String action)"
+    },
+    {
+      "name": "looksLikeRefusal",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 91,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.looksLikeRefusal(String text)"
+    },
+    {
+      "name": "isContinuation",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 123,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.isContinuation(String text)"
+    },
+    {
+      "name": "isShortFollowup",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 126,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.isShortFollowup(String text)"
+    },
+    {
+      "name": "looksLikeConfirmationQuestion",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 130,
+      "params": [
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.looksLikeConfirmationQuestion(String text)"
+    },
+    {
+      "name": "followup",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 151,
+      "params": [
+        {
+          "name": "original",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "text",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.followup(String original, String text)"
+    },
+    {
+      "name": "requiresFocusedPlan",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 220,
+      "params": [
+        {
+          "name": "action",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.requiresFocusedPlan(String action)"
+    },
+    {
+      "name": "focusedPlanDetails",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 231,
+      "params": [
+        {
+          "name": "summary",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.focusedPlanDetails(String summary)"
+    },
+    {
+      "name": "focusedPlanMissing",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 237,
+      "params": [
+        {
+          "name": "summary",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.focusedPlanMissing(String summary)"
+    },
+    {
+      "name": "wasNotExecuted",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 327,
+      "params": [
+        {
+          "name": "output",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.wasNotExecuted(String output)"
+    },
+    {
+      "name": "failed",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 336,
+      "params": [
+        {
+          "name": "output",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "boolean",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "boolean",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.failed(String output)"
+    },
+    {
+      "name": "toolPhase",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 405,
+      "params": [
+        {
+          "name": "name",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.toolPhase(String name)"
+    },
+    {
+      "name": "shellPhase",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 416,
+      "params": [
+        {
+          "name": "command",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        }
+      ],
+      "returns": "string",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "String",
+      "prototype": "com.aissistant.app.runtime.TaskRunPolicy.shellPhase(String command)"
+    }
+  ],
+  "classes": [],
+  "js_only": [
+    {
+      "name": "forTask",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 35,
+      "reason": "uses the class `TaskRunPolicy`"
+    },
+    {
+      "name": "modeOf",
+      "file": "app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java",
+      "line": 38,
+      "reason": "uses the class `Mode`"
+    }
+  ]
+}
