@@ -36,9 +36,7 @@ fn discovery_re() -> &'static Regex {
 
 fn installer_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?s-u)\b(?:pkg|apt|apt-get|pip|pip3|npm|gem|go)\s+install\b").unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?s-u)\b(?:pkg|apt|apt-get|pip|pip3|npm|gem|go)\s+install\b").unwrap())
 }
 
 fn downloader_re() -> &'static Regex {
@@ -58,10 +56,7 @@ fn acq_tool_re() -> &'static Regex {
 
 fn detour_tools_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?s-u)\b(?:aapt|aapt2|zipinfo|readelf|strings|sha(?:1|256)?sum|md5sum|file)\b")
-            .unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?s-u)\b(?:aapt|aapt2|zipinfo|readelf|strings|sha(?:1|256)?sum|md5sum|file)\b").unwrap())
 }
 fn unzip_list_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -102,10 +97,8 @@ fn direct_apktool_re() -> &'static Regex {
 fn direct_jadx_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(
-            r"(?s)(?-u:\b)jadx(?:\.cli\.jadxcli)?(?-u:\b).*[ \t\n\x0B\f\r]-d(?:[ \t\n\x0B\f\r]|\z)",
-        )
-        .unwrap()
+        Regex::new(r"(?s)(?-u:\b)jadx(?:\.cli\.jadxcli)?(?-u:\b).*[ \t\n\x0B\f\r]-d(?:[ \t\n\x0B\f\r]|\z)")
+            .unwrap()
     })
 }
 
@@ -118,9 +111,7 @@ fn staging_exclude_re() -> &'static Regex {
 }
 fn staging_apk_path_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?s)[ \t\n\x0B\f\r](?:\./)?[^ \t\n\x0B\f\r;|&]+\.apk(?-u:\b)").unwrap()
-    })
+    RE.get_or_init(|| Regex::new(r"(?s)[ \t\n\x0B\f\r](?:\./)?[^ \t\n\x0B\f\r;|&]+\.apk(?-u:\b)").unwrap())
 }
 
 fn dex_unzip_bad_re() -> &'static Regex {
@@ -449,8 +440,7 @@ pub fn expensive_artifact_materialization(cmd: Option<String>) -> Result<bool, S
         return Ok(false);
     };
     let c = raw.to_lowercase();
-    let transform =
-        direct_source_transformation(Some(raw.to_string()))? || decompile_kw_re().is_match(&c);
+    let transform = direct_source_transformation(Some(raw.to_string()))? || decompile_kw_re().is_match(&c);
     if !transform {
         return Ok(false);
     }
@@ -473,13 +463,7 @@ pub fn focused_job_plan_satisfied(checkpoint: Option<String>) -> Result<bool, St
     Ok(has(&["observed", "evidence", "fact", "current state"])
         && has(&["hypothesis", "hypothesize", "suspect"])
         && has(&["decision", "decide", "distinguish"])
-        && has(&[
-            "completion",
-            "signal",
-            "verify",
-            "verification",
-            "expected result",
-        ])
+        && has(&["completion", "signal", "verify", "verification", "expected result"])
         && has(&["smaller", "bounded", "narrow", "why not", "cannot answer"]))
 }
 
@@ -489,13 +473,8 @@ mod tests {
 
     #[test]
     fn technical_checks_never_gate_user_intents() {
-        assert_eq!(
-            unavailable_executable(Some("sh: apktool: not found".into())).unwrap(),
-            "apktool"
-        );
+        assert_eq!(unavailable_executable(Some("sh: apktool: not found".into())).unwrap(), "apktool");
         assert!(direct_source_transformation(Some("jadx -d out app.apk".into())).unwrap());
-        assert!(
-            !expensive_artifact_materialization(Some("frida -U -f com.target".into())).unwrap()
-        );
+        assert!(!expensive_artifact_materialization(Some("frida -U -f com.target".into())).unwrap());
     }
 }
