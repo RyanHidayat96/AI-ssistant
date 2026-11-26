@@ -3410,7 +3410,10 @@ public class MainActivity extends Activity {
         }
         clearRuntimeStateForNewTask();
         regeneratingBubbleIndex = bubbleIndex;
-        activeRunModel = overrideModel;
+        if (overrideModel != null && !overrideModel.optString("id", "").isEmpty()) {
+            store.setActiveModelId(overrideModel.optString("id", ""));
+            updateSubtitle();
+        }
         runTaskText = userPrompt;
         lastPrompt = userPrompt;
         fastPathText = userPrompt;
