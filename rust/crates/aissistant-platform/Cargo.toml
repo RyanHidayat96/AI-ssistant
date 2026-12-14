@@ -1,0 +1,20 @@
+[package]
+name = "aissistant-platform"
+description = "Platform utilities: AI client helpers, device hygiene, retry/cooldown, rollouts, window filtering, and keystore derivation"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+hmac.workspace = true
+pbkdf2.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+
+[lints]
+workspace = true

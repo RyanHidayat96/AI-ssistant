@@ -1,7 +1,7 @@
 package com.aissistant.app.execution;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.io.IOException;
@@ -28,8 +28,8 @@ public final class LocalFileTools {
     private LocalFileTools() {}
 
     public static File resolvePath(String rawPath, File workDir) {
-        String resolved = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "resolvePath",
+        String resolved = NativeCore.callString(
+                "execution.fuzzy", "resolvePath",
                 rawPath, workDir == null ? null : workDir.getAbsolutePath());
         return new File(resolved);
     }
@@ -37,8 +37,8 @@ public final class LocalFileTools {
     public static String readFile(String rawPath, int offset, int limit,
                                   File workDir, ShellBridge shell) throws IOException {
         String wd = workDir == null ? null : workDir.getAbsolutePath();
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "readFileDirect", rawPath, offset, limit, wd);
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "readFileDirect", rawPath, offset, limit, wd);
         JSONObject res = parseStatus(raw);
         String status = res.optString("status", "io_error");
         if ("ok".equals(status)) return res.optString("output", "");
@@ -56,8 +56,8 @@ public final class LocalFileTools {
         String wd = workDir == null ? null : workDir.getAbsolutePath();
         long snapH = snapshots != null ? snapshots.nativeHandle() : 0L;
         String safeContent = content == null ? "" : content;
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "writeFileDirect", rawPath, safeContent, wd, snapH);
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "writeFileDirect", rawPath, safeContent, wd, snapH);
         JSONObject res = parseStatus(raw);
         String status = res.optString("status", "io_error");
         if ("ok".equals(status)) return res.optString("output", "");
@@ -81,8 +81,8 @@ public final class LocalFileTools {
                                   FileSnapshotStore snapshots, ShellBridge shell) throws IOException {
         String wd = workDir == null ? null : workDir.getAbsolutePath();
         long snapH = snapshots != null ? snapshots.nativeHandle() : 0L;
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "editFileDirect",
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "editFileDirect",
                 rawPath, oldString, newString, replaceAll, wd, snapH);
         JSONObject res = parseStatus(raw);
         String status = res.optString("status", "io_error");
@@ -117,8 +117,8 @@ public final class LocalFileTools {
                                     FileSnapshotStore snapshots, ShellBridge shell) throws IOException {
         if (snapshots == null) throw new IllegalStateException("Snapshot store unavailable.");
         String wd = workDir == null ? null : workDir.getAbsolutePath();
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "revertFileDirect", rawPath, wd, snapshots.nativeHandle());
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "revertFileDirect", rawPath, wd, snapshots.nativeHandle());
         JSONObject res = parseStatus(raw);
         String status = res.optString("status", "io_error");
         if ("ok".equals(status)) return res.optString("output", "");
@@ -141,8 +141,8 @@ public final class LocalFileTools {
     public static String globFiles(String pattern, String searchPath, File workDir,
                                    ShellBridge shell) throws IOException {
         String wd = workDir == null ? null : workDir.getAbsolutePath();
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "globFilesDirect", pattern, searchPath, wd);
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "globFilesDirect", pattern, searchPath, wd);
         JSONObject res = parseStatus(raw);
         String status = res.optString("status", "io_error");
         if ("ok".equals(status)) return res.optString("output", "");
@@ -161,8 +161,8 @@ public final class LocalFileTools {
     public static String grepFiles(String patternStr, String searchPath, String includeGlob,
                                    int maxMatches, File workDir, ShellBridge shell) throws IOException {
         String wd = workDir == null ? null : workDir.getAbsolutePath();
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "grepFilesDirect", patternStr, searchPath, includeGlob, maxMatches, wd);
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "grepFilesDirect", patternStr, searchPath, includeGlob, maxMatches, wd);
         JSONObject res = parseStatus(raw);
         String status = res.optString("status", "io_error");
         if ("ok".equals(status)) return res.optString("output", "");
@@ -183,8 +183,8 @@ public final class LocalFileTools {
 
     static boolean isLikelyBinary(byte[] bytes) {
         if (bytes == null || bytes.length == 0) return false;
-        return AissistantCoreNative.callBoolean(
-                "execution-fuzzy-rs", "isLikelyBinary",
+        return NativeCore.callBoolean(
+                "execution.fuzzy", "isLikelyBinary",
                 Base64.getEncoder().encodeToString(bytes));
     }
 

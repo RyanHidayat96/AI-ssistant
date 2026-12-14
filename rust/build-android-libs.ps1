@@ -23,9 +23,9 @@ $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS = "-C link-arg=-Wl,-z,max-pa
 
 $unifiedDefault = (-not $Crates -or $Crates.Count -eq 0) -and -not $AllPerCrate
 if ($AllPerCrate) {
-  $Crates = @(Get-ChildItem -LiteralPath $RustRoot -Directory -Filter "*-rs" | Sort-Object Name | ForEach-Object { $_.FullName })
+  $Crates = @(Get-ChildItem -LiteralPath (Join-Path $RustRoot "crates") -Directory | Sort-Object Name | ForEach-Object { $_.FullName })
 } elseif ($unifiedDefault) {
-  $Crates = @(Join-Path $RustRoot "aissistant-core")
+  $Crates = @(Join-Path $RustRoot "crates\aissistant-core")
 }
 
 $Targets = @(
@@ -50,13 +50,18 @@ foreach ($crateArg in $Crates) {
   if (-not (Test-Path $manifest)) { throw "Missing Cargo.toml: $manifest" }
   $meta = (& cargo metadata --manifest-path $manifest --no-deps --format-version 1) | ConvertFrom-Json
   if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed for $manifest" }
-  $pkgName = $meta.packages[0].name
+  $resolvedManifest = (Resolve-Path -LiteralPath $manifest).Path
+  $pkg = $meta.packages | Where-Object {
+    ([IO.Path]::GetFullPath($_.manifest_path)) -eq ([IO.Path]::GetFullPath($resolvedManifest))
+  } | Select-Object -First 1
+  if (-not $pkg) { throw "Package not found for $manifest" }
+  $pkgName = $pkg.name
   $libFileName = "lib" + ($pkgName -replace "-", "_") + ".so"
   $targetDir = $meta.target_directory
 
   foreach ($t in $Targets) {
     Write-Host "Building $pkgName ($($t.Abi))..." -ForegroundColor Cyan
-    & cargo build --release --manifest-path $manifest --target $t.Triple
+    & cargo build --release --manifest-path $manifest -p $pkgName --target $t.Triple
     if ($LASTEXITCODE -ne 0) { throw "cargo build failed for $pkgName ($($t.Triple))" }
     $builtSo = Join-Path $targetDir "$($t.Triple)\release\$libFileName"
     if (-not (Test-Path $builtSo)) { throw "Built .so not found: $builtSo" }

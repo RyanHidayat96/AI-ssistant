@@ -1,7 +1,7 @@
 package com.aissistant.app.security;
 
 import java.security.GeneralSecurityException;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -94,7 +94,7 @@ public final class AppLock {
         if (iterations < 10000 || !knownKdf(kdf)) {
             throw new IllegalArgumentException("Unsupported KDF or iteration count");
         }
-        return AissistantCoreNative.callString("security-rs", "deriveHex", password, saltHex, kdf, iterations);
+        return NativeCore.callString("platform.security", "deriveHex", password, saltHex, kdf, iterations);
     }
 
     /** Deterministic JNI-bridgeable password verification helper. */
@@ -103,7 +103,7 @@ public final class AppLock {
         if (password == null || saltText == null || expectedText == null || kdf == null) {
             return false;
         }
-        return AissistantCoreNative.callBoolean("security-rs", "verifyPassword", password, saltText, expectedText, kdf, iterations);
+        return NativeCore.callBoolean("platform.security", "verifyPassword", password, saltText, expectedText, kdf, iterations);
     }
 
     private static boolean knownKdf(String value) {

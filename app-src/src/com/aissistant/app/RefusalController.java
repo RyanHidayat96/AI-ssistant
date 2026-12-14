@@ -1,6 +1,6 @@
 package com.aissistant.app;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Stateful-free pure decision core extracted from MainActivity's God Mode / Uncensored refusal
@@ -14,42 +14,42 @@ public final class RefusalController {
 
     public static String stripExecutionPrefill(String text, String prefillPrefix) {
         if (text == null) return "";
-        return AissistantCoreNative.callString(
-                "refusal-controller-rs", "stripExecutionPrefill",
+        return NativeCore.callString(
+                "runtime.refusal", "stripExecutionPrefill",
                 text, prefillPrefix == null ? "" : prefillPrefix);
     }
 
     public static boolean shouldSuspectStreamRefusal(boolean alreadySuspected, String content) {
         if (alreadySuspected || content == null) return false;
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "shouldSuspectStreamRefusal", false, content);
+        return NativeCore.callBoolean(
+                "runtime.refusal", "shouldSuspectStreamRefusal", false, content);
     }
 
     public static boolean shouldSuppressInterruptedStream(boolean streamRefusalSuspected, String partial) {
         if (partial == null || partial.trim().isEmpty() || streamRefusalSuspected) return true;
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "shouldSuppressInterruptedStream", false, partial);
+        return NativeCore.callBoolean(
+                "runtime.refusal", "shouldSuppressInterruptedStream", false, partial);
     }
 
     public static boolean isActionableRefusal(boolean finalTurn, boolean hasToolCalls,
                                               boolean hasCommands, String visible) {
         if (finalTurn || hasToolCalls || hasCommands || visible == null) return false;
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "isActionableRefusal", false, false, false, visible);
+        return NativeCore.callBoolean(
+                "runtime.refusal", "isActionableRefusal", false, false, false, visible);
     }
 
     public static boolean isActionableConfirmation(boolean actionTask, boolean outcomeVerified,
                                                    boolean acted, boolean verified, String replyText) {
         if (!actionTask || outcomeVerified || (acted && verified) || replyText == null) return false;
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "isActionableConfirmation",
+        return NativeCore.callBoolean(
+                "runtime.refusal", "isActionableConfirmation",
                 true, false, acted, verified, replyText);
     }
 
     public static boolean shouldPushBack(boolean isRefusal, boolean isConfirmationQuestion,
                                          int refusalPushes) {
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "shouldPushBack",
+        return NativeCore.callBoolean(
+                "runtime.refusal", "shouldPushBack",
                 isRefusal, isConfirmationQuestion, refusalPushes);
     }
 
@@ -59,22 +59,22 @@ public final class RefusalController {
                 || successfulModelId.isEmpty() || alreadyBlocked) {
             return false;
         }
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "shouldRotateCompliantModel",
+        return NativeCore.callBoolean(
+                "runtime.refusal", "shouldRotateCompliantModel",
                 true, nextRefusalPushes, successfulModelId, false);
     }
 
     public static String buildPushBackDirective(boolean isConfirmationQuestion, boolean actionTask) {
-        return AissistantCoreNative.callString(
-                "refusal-controller-rs", "buildPushBackDirective",
+        return NativeCore.callString(
+                "runtime.refusal", "buildPushBackDirective",
                 isConfirmationQuestion, actionTask);
     }
 
     public static boolean shouldCommitSuppressedReply(boolean isRefusal, boolean isConfirmationQuestion,
                                                       String visible, boolean actionTask) {
         if (visible == null || visible.isEmpty()) return false;
-        return AissistantCoreNative.callBoolean(
-                "refusal-controller-rs", "shouldCommitSuppressedReply",
+        return NativeCore.callBoolean(
+                "runtime.refusal", "shouldCommitSuppressedReply",
                 isRefusal, isConfirmationQuestion, visible, actionTask);
     }
 }

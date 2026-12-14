@@ -3,7 +3,7 @@ package com.aissistant.app.data.run;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -60,13 +60,13 @@ public final class Plan {
         for (PlanStep s : rawSteps) {
             if (s != null) in.put(s.toJson());
         }
-        return parseSteps(AissistantCoreNative.callString(
-                "data-domain-rs", "planNormalizeSteps", in.toString()));
+        return parseSteps(NativeCore.callString(
+                "data.domain", "planNormalizeSteps", in.toString()));
     }
 
     public Plan applyToolUpdate(JSONArray rawSteps, long nowMs) {
-        String resRaw = AissistantCoreNative.callString(
-                "data-domain-rs", "planApplyToolUpdate",
+        String resRaw = NativeCore.callString(
+                "data.domain", "planApplyToolUpdate",
                 toJson().toString(), rawSteps == null ? "null" : rawSteps.toString(), nowMs);
         try {
             JSONObject res = new JSONObject(resRaw);
@@ -82,19 +82,19 @@ public final class Plan {
     }
 
     public Plan finalizeTerminal(long nowMs, String outcome) {
-        return transitionJson(AissistantCoreNative.callString(
-                "data-domain-rs", "planFinalizeTerminal",
+        return transitionJson(NativeCore.callString(
+                "data.domain", "planFinalizeTerminal",
                 toJson().toString(), nowMs, outcome == null ? "" : outcome));
     }
 
     public boolean isTerminal() {
-        return AissistantCoreNative.callBoolean(
-                "data-domain-rs", "planIsTerminal", toJson().toString());
+        return NativeCore.callBoolean(
+                "data.domain", "planIsTerminal", toJson().toString());
     }
 
     public boolean hasVerifiedSuccess() {
-        return AissistantCoreNative.callBoolean(
-                "data-domain-rs", "planHasVerifiedSuccess", toJson().toString());
+        return NativeCore.callBoolean(
+                "data.domain", "planHasVerifiedSuccess", toJson().toString());
     }
 
     public Plan startStep(String stepId, long nowMs) {
@@ -114,8 +114,8 @@ public final class Plan {
     }
 
     private Plan transitionStep(String op, String stepId, String evOrReason, long nowMs) {
-        return transitionJson(AissistantCoreNative.callString(
-                "data-domain-rs", "planTransitionStep",
+        return transitionJson(NativeCore.callString(
+                "data.domain", "planTransitionStep",
                 toJson().toString(), op, stepId == null ? "" : stepId, evOrReason, nowMs));
     }
 

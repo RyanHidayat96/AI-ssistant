@@ -2,10 +2,10 @@ param()
 
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
-$Dll = Join-Path $Root "rust\aissistant-core\target\release\aissistant_core.dll"
+$Dll = Join-Path $Root "rust\target\release\aissistant_core.dll"
 if (-not (Test-Path $Dll)) {
   Write-Host "Building host aissistant_core.dll..." -ForegroundColor Cyan
-  & cargo build --release --manifest-path (Join-Path $Root "rust\aissistant-core\Cargo.toml")
+  & cargo build --release --manifest-path (Join-Path $Root "rust\Cargo.toml") -p aissistant-core
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 
@@ -18,13 +18,47 @@ if (-not $Sdk) {
 }
 if (-not $Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
 $AndroidJar = Join-Path $Sdk "platforms\android-35\android.jar"
-$RClasses = Join-Path $Root "rust\.record-cp\r-classes"
 $Classes = Join-Path ([System.IO.Path]::GetTempPath()) ("ai-ssistant-cutover-" + $PID)
-New-Item -ItemType Directory -Force -Path $Classes | Out-Null
+$StubDir = Join-Path $Classes "stub\com\aissistant\app"
+New-Item -ItemType Directory -Force -Path $StubDir | Out-Null
+$RStub = Join-Path $StubDir "R.java"
+$RStubText = @'
+package com.aissistant.app;
+
+public final class R {
+    public static final class string {
+        public static final int hygiene_selinux_restored = 1;
+        public static final int hygiene_state_clean = 2;
+        public static final int hygiene_state_residue = 3;
+        public static final int hygiene_skip_module = 4;
+        public static final int hygiene_hook_killed = 5;
+        public static final int hygiene_scan_unavailable = 6;
+        public static final int hygiene_none = 7;
+        public static final int hygiene_label_frida = 8;
+        public static final int hygiene_label_ports = 9;
+        public static final int hygiene_label_selinux = 10;
+        public static final int hygiene_label_devopts = 11;
+        public static final int hygiene_label_mock = 12;
+        public static final int hygiene_label_props = 13;
+        public static final int hygiene_label_su = 14;
+        public static final int hygiene_label_binaries = 15;
+        public static final int hygiene_label_mount = 16;
+        public static final int hygiene_find_port = 17;
+        public static final int hygiene_find_process = 18;
+        public static final int hygiene_find_selinux = 19;
+        public static final int hygiene_find_devopts = 20;
+        public static final int hygiene_find_adb = 21;
+        public static final int hygiene_find_mock = 22;
+        public static final int hygiene_verdict_clean = 23;
+    }
+}
+'@
+[System.IO.File]::WriteAllText($RStub, $RStubText, [System.Text.UTF8Encoding]::new($false))
 
 $sources = @(
-  (Join-Path $Root "app-src\src\rustanything\RustAnythingJson.java"),
-  (Join-Path $Root "app-src\src\rustanything\AissistantCoreNative.java"),
+  $RStub,
+  (Join-Path $Root "app-src\src\com\aissistant\core\NativeCodec.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\core\NativeCore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\security\AppLock.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ReferenceReader.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\AgentTools.java"),
@@ -124,7 +158,7 @@ $sources = @(
   (Join-Path $Root "tests\java\com\aissistant\app\RustCoreCutoverTest.java")
 )
 
-& javac --release 11 -cp "$Json;$AndroidJar;$RClasses" -d $Classes @sources
+& javac --release 11 -cp "$Json;$AndroidJar" -d $Classes @sources
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 try {
   & java "-Daissistant.rust.lib=$Dll" "-Daissistant.rust.require=true" -cp "$Classes;$Json" com.aissistant.app.RustCoreCutoverTest

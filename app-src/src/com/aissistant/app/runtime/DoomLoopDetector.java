@@ -1,7 +1,7 @@
 package com.aissistant.app.runtime;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade over Rust {@code runtime-router-rs} doom-loop detector.
@@ -37,8 +37,8 @@ public final class DoomLoopDetector {
     }
 
     public synchronized CheckResult record(String toolName, JSONObject args) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-router-rs", "doomLoopRecord",
+        String raw = NativeCore.callString(
+                "runtime.router", "doomLoopRecord",
                 threshold, lastSignature, consecutiveCount, toolName,
                 args == null ? null : args.toString());
         try {
@@ -65,8 +65,8 @@ public final class DoomLoopDetector {
     }
 
     public static String signature(String toolName, JSONObject args) {
-        return AissistantCoreNative.callString(
-                "runtime-router-rs", "doomLoopSignature",
+        return NativeCore.callString(
+                "runtime.router", "doomLoopSignature",
                 toolName, args == null ? null : args.toString());
     }
 }

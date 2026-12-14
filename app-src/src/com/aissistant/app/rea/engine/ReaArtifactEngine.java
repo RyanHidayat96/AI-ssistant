@@ -1,7 +1,7 @@
 package com.aissistant.app.rea.engine;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 
@@ -16,46 +16,46 @@ public final class ReaArtifactEngine {
 
     public JSONObject inspectArtifact(File file) {
         if (file == null || !file.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectArtifact", file.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "inspectArtifact", file.getAbsolutePath()));
     }
 
     public JSONObject inspectAsar(File asarFile) {
         if (asarFile == null || !asarFile.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectAsar", asarFile.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "inspectAsar", asarFile.getAbsolutePath()));
     }
 
     public JSONObject extractArtifact(File archiveFile, File outDir) {
         if (archiveFile == null || !archiveFile.exists() || outDir == null) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "extractArtifact",
+        return parseObject(NativeCore.callString(
+                "rea.extra", "extractArtifact",
                 archiveFile.getAbsolutePath(), outDir.getAbsolutePath()));
     }
 
     public JSONObject inspectPlist(File plistFile) {
         if (plistFile == null || !plistFile.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectPlist", plistFile.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "inspectPlist", plistFile.getAbsolutePath()));
     }
 
     public JSONObject inspectFirmwareRegions(File firmwareFile) {
         if (firmwareFile == null || !firmwareFile.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectFirmwareRegions", firmwareFile.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "inspectFirmwareRegions", firmwareFile.getAbsolutePath()));
     }
 
     public JSONObject compareArtifacts(File fileA, File fileB) {
         if (fileA == null || !fileA.exists() || fileB == null || !fileB.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "compareArtifacts",
+        return parseObject(NativeCore.callString(
+                "rea.extra", "compareArtifacts",
                 fileA.getAbsolutePath(), fileB.getAbsolutePath()));
     }
 
     public JSONObject compareBundles(File bundleA, File bundleB) {
         if (bundleA == null || !bundleA.exists() || bundleB == null || !bundleB.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "compareBundles",
+        return parseObject(NativeCore.callString(
+                "rea.extra", "compareBundles",
                 bundleA.getAbsolutePath(), bundleB.getAbsolutePath()));
     }
 

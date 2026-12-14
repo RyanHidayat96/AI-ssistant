@@ -2,7 +2,7 @@ package com.aissistant.app.ui.render;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -40,7 +40,7 @@ public final class InlineMarkdownParser {
         if (line == null || line.isEmpty()) {
             return Collections.emptyList();
         }
-        String raw = AissistantCoreNative.callString("ui-markdown-inline-rs", "parseInline", line);
+        String raw = NativeCore.callString("ui.inline_markdown", "parseInline", line);
         if (raw == null || raw.isEmpty()) {
             return Collections.emptyList();
         }

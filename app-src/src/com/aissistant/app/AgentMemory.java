@@ -2,7 +2,7 @@ package com.aissistant.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.io.IOException;
@@ -16,40 +16,40 @@ final class AgentMemory {
     private int sequence;
 
     AgentMemory(File files, String session) {
-        this.sessionDir = AissistantCoreNative.callString(
-                "agent-domain-rs", "memorySessionDir", files.getAbsolutePath(), session);
+        this.sessionDir = NativeCore.callString(
+                "agent.domain", "memorySessionDir", files.getAbsolutePath(), session);
         this.dir = new File(this.sessionDir);
     }
 
     String checkpoint() {
-        return AissistantCoreNative.callString("agent-domain-rs", "memoryCheckpointRead", sessionDir);
+        return NativeCore.callString("agent.domain", "memoryCheckpointRead", sessionDir);
     }
 
     String saveCheckpoint(String summary) throws Exception {
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memoryCheckpointSave", sessionDir, summary));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memoryCheckpointSave", sessionDir, summary));
         throwIfFailed(res);
         return res.optString("message", "");
     }
 
     void saveRuntimeState(String state) throws Exception {
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memoryRuntimeStateSave", sessionDir, state));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memoryRuntimeStateSave", sessionDir, state));
         throwIfFailed(res);
     }
 
     String runtimeState() {
-        return AissistantCoreNative.callString("agent-domain-rs", "memoryRuntimeStateRead", sessionDir);
+        return NativeCore.callString("agent.domain", "memoryRuntimeStateRead", sessionDir);
     }
 
     void clearRuntimeState() {
-        AissistantCoreNative.invoke("agent-domain-rs", "memoryRuntimeStateClear", void.class, sessionDir);
+        NativeCore.invoke("agent.domain", "memoryRuntimeStateClear", void.class, sessionDir);
     }
 
     public static void validateLearningCandidate(String text) {
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "memoryValidateLearning", text));
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "memoryValidateLearning", text));
             if (!res.optBoolean("ok", false)) {
                 throw new IllegalArgumentException(res.optString("iae", "Invalid learning"));
             }
@@ -61,8 +61,8 @@ final class AgentMemory {
     String saveLearning(String summary) throws Exception {
         String text = summary == null ? "" : summary.trim();
         String recJson = MemoryRecord.durableLearning(text).toJson().toString();
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memorySaveLearning", sessionDir, summary, recJson));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memorySaveLearning", sessionDir, summary, recJson));
         throwIfFailed(res);
         return res.optString("message", "");
     }
@@ -70,28 +70,28 @@ final class AgentMemory {
     String saveDeviceFact(String summary, String provenance, long expiryMs) throws Exception {
         String text = summary == null ? "" : summary.trim();
         String recJson = MemoryRecord.deviceFact(text, provenance, expiryMs).toJson().toString();
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memorySaveDeviceFact", sessionDir, summary, recJson));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memorySaveDeviceFact", sessionDir, summary, recJson));
         throwIfFailed(res);
         return res.optString("message", "");
     }
 
     boolean invalidateReusableMemory(String id) throws Exception {
-        return AissistantCoreNative.callBoolean(
-                "agent-domain-rs", "memoryInvalidateReusable", sessionDir, id);
+        return NativeCore.callBoolean(
+                "agent.domain", "memoryInvalidateReusable", sessionDir, id);
     }
 
     String readLearnings() {
-        return AissistantCoreNative.callString("agent-domain-rs", "memoryReadLearnings", sessionDir);
+        return NativeCore.callString("agent.domain", "memoryReadLearnings", sessionDir);
     }
 
     String readDeviceFacts() {
-        return AissistantCoreNative.callString("agent-domain-rs", "memoryReadDeviceFacts", sessionDir);
+        return NativeCore.callString("agent.domain", "memoryReadDeviceFacts", sessionDir);
     }
 
     String evidence(String action, String output) throws Exception {
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memorySaveEvidence", sessionDir, ++sequence, action, output));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memorySaveEvidence", sessionDir, ++sequence, action, output));
         throwIfFailed(res);
         return res.optString("id", "");
     }
@@ -108,33 +108,33 @@ final class AgentMemory {
     }
 
     String listEvidence(int page) throws Exception {
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memoryListEvidence", sessionDir, page));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memoryListEvidence", sessionDir, page));
         throwIfFailed(res);
         return res.optString("text", "");
     }
 
     String readEvidence(String id, int offset) throws Exception {
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "memoryReadEvidence", sessionDir, id, offset));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "memoryReadEvidence", sessionDir, id, offset));
         throwIfFailed(res);
         return res.optString("text", "");
     }
 
     void clear() {
-        AissistantCoreNative.invoke("agent-domain-rs", "memoryClear", void.class, sessionDir);
+        NativeCore.invoke("agent.domain", "memoryClear", void.class, sessionDir);
         sequence = 0;
     }
 
     static String excerpt(String text, int cap) {
-        return AissistantCoreNative.callString("agent-domain-rs", "memoryExcerpt", text, cap);
+        return NativeCore.callString("agent.domain", "memoryExcerpt", text, cap);
     }
 
     static List<JSONObject> restore(JSONArray bubbles) throws Exception {
         List<JSONObject> result = new ArrayList<>();
         if (bubbles == null) return result;
-        JSONArray arr = new JSONArray(AissistantCoreNative.callString(
-                "agent-domain-rs", "memoryRestore", bubbles.toString()));
+        JSONArray arr = new JSONArray(NativeCore.callString(
+                "agent.domain", "memoryRestore", bubbles.toString()));
         for (int i = 0; i < arr.length(); i++) {
             JSONObject obj = arr.optJSONObject(i);
             if (obj != null) result.add(obj);

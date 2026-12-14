@@ -48,7 +48,7 @@ public final class SessionLog {
 
     public static String safe(String id) {
         if (id == null || id.isEmpty()) return "default";
-        return rustanything.AissistantCoreNative.callString("data-session-log-rs", "safe", id);
+        return com.aissistant.core.NativeCore.callString("data.session_log", "safe", id);
     }
 
     private File fileOf(String id) { return new File(dir, safe(id) + ".jsonl"); }

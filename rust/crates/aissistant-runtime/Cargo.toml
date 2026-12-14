@@ -1,0 +1,19 @@
+[package]
+name = "aissistant-runtime"
+description = "Agent runtime policy, boundaries, refusal controller, fenced tool calls, router, compactor, and stream orchestrator"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aissistant-data = { path = "../aissistant-data" }
+aissistant-execution = { path = "../aissistant-execution" }
+aissistant-platform = { path = "../aissistant-platform" }
+fancy-regex.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

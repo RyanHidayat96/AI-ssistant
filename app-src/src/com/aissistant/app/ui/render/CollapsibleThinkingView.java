@@ -1,7 +1,7 @@
 package com.aissistant.app.ui.render;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade + DTO over Rust {@code runtime-orchestrator-rs} thinking block extractor.
@@ -49,8 +49,8 @@ public final class CollapsibleThinkingView {
     private CollapsibleThinkingView() { }
 
     public static ThinkingResult extractThinking(String rawText, String standaloneReasoning) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "extractThinking", rawText, standaloneReasoning);
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "extractThinking", rawText, standaloneReasoning);
         try {
             JSONObject o = new JSONObject(raw);
             return new ThinkingResult(

@@ -2,7 +2,7 @@ package com.aissistant.app.runtime;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -87,7 +87,7 @@ public final class ApkInspector {
                 payload.put("declared_permissions", new JSONArray(declaredPermissions));
                 payload.put("exported_components", new JSONArray(exportedComponents));
                 payload.put("discovered_strings", new JSONArray(discoveredStrings));
-                return AissistantCoreNative.callString("runtime-apk-rs", "formatMarkdown", payload.toString());
+                return NativeCore.callString("rea.apk", "formatMarkdown", payload.toString());
             } catch (RuntimeException e) {
                 throw e;
             } catch (Exception e) {
@@ -102,7 +102,7 @@ public final class ApkInspector {
         if (apkFile == null || !apkFile.isFile()) {
             throw new IllegalArgumentException("Valid APK file is required");
         }
-        String raw = AissistantCoreNative.callString("runtime-apk-rs", "inspectApk", apkFile.getAbsolutePath());
+        String raw = NativeCore.callString("rea.apk", "inspectApk", apkFile.getAbsolutePath());
         JSONObject obj = new JSONObject(raw);
         Set<String> abis = new TreeSet<>(jsonArrayToList(obj.optJSONArray("supported_abis")));
         return new ApkReport(
@@ -126,8 +126,8 @@ public final class ApkInspector {
     /** Discovers sibling split APK paths via native Rust implementation. */
     public static List<File> findSiblingSplitApks(File baseApk) {
         if (baseApk == null) return Collections.emptyList();
-        List<String> paths = AissistantCoreNative.callStringList(
-                "runtime-apk-rs", "findSiblingSplitApks", baseApk.getAbsolutePath());
+        List<String> paths = NativeCore.callStringList(
+                "rea.apk", "findSiblingSplitApks", baseApk.getAbsolutePath());
         List<File> out = new ArrayList<>(paths.size());
         for (String p : paths) {
             if (p != null && !p.isEmpty()) out.add(new File(p));

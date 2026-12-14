@@ -1,7 +1,7 @@
 package com.aissistant.app.runtime;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI handle facade over Rust {@code runtime-orchestrator-rs} throttled stream buffer.
@@ -50,17 +50,17 @@ public final class LiveStreamBuffer {
         }
     }
 
-    private final long nativeHandle = AissistantCoreNative.callLong(
-            "runtime-orchestrator-rs", "streamBufferNew");
+    private final long nativeHandle = NativeCore.callLong(
+            "runtime.orchestrator", "streamBufferNew");
 
     public synchronized void beginAttempt(long nowMs) {
-        AissistantCoreNative.invoke(
-                "runtime-orchestrator-rs", "streamBufferBeginAttempt", void.class, nativeHandle, nowMs);
+        NativeCore.invoke(
+                "runtime.orchestrator", "streamBufferBeginAttempt", void.class, nativeHandle, nowMs);
     }
 
     public synchronized Snapshot onDelta(String cumulativeContent, String cumulativeReasoning, long nowMs) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "streamBufferOnDelta",
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "streamBufferOnDelta",
                 nativeHandle, cumulativeContent, cumulativeReasoning, nowMs);
         try {
             JSONObject o = new JSONObject(raw);
@@ -77,18 +77,18 @@ public final class LiveStreamBuffer {
     }
 
     public synchronized String rawContent() {
-        return AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "streamBufferRawContent", nativeHandle);
+        return NativeCore.callString(
+                "runtime.orchestrator", "streamBufferRawContent", nativeHandle);
     }
 
     public synchronized boolean isRefusalSuspected() {
-        return AissistantCoreNative.callBoolean(
-                "runtime-orchestrator-rs", "streamBufferIsRefusalSuspected", nativeHandle);
+        return NativeCore.callBoolean(
+                "runtime.orchestrator", "streamBufferIsRefusalSuspected", nativeHandle);
     }
 
     public synchronized Result finish(long nowMs) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "streamBufferFinish", nativeHandle, nowMs);
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "streamBufferFinish", nativeHandle, nowMs);
         try {
             JSONObject o = new JSONObject(raw);
             return new Result(

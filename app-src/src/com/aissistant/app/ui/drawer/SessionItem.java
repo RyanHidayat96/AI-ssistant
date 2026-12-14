@@ -2,7 +2,7 @@ package com.aissistant.app.ui.drawer;
 
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Navigation drawer session item DTO backed by Rust {@code ui-markdown-inline-rs} normalization.
@@ -70,8 +70,8 @@ public final class SessionItem {
 
     public static SessionItem fromJson(JSONObject o, String currentActiveId) {
         if (o == null) return new SessionItem("", "New Chat", 0L, "", "", 0, false);
-        String raw = AissistantCoreNative.callString(
-                "ui-markdown-inline-rs", "parseSessionItem",
+        String raw = NativeCore.callString(
+                "ui.inline_markdown", "parseSessionItem",
                 o.toString(), currentActiveId == null ? "" : currentActiveId);
         try {
             JSONObject d = new JSONObject(raw);

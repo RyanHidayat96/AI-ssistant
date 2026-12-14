@@ -2,7 +2,7 @@ package com.aissistant.app.runtime;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -145,8 +145,8 @@ public final class AgentTeamBoard {
 
     public AgentTeamBoard(File workDir) {
         String base = workDir != null ? workDir.getAbsolutePath() : null;
-        this.nativeHandle = AissistantCoreNative.callLong(
-                "runtime-teamwork-rs", "boardNew", base);
+        this.nativeHandle = NativeCore.callLong(
+                "agent.teamwork", "boardNew", base);
     }
 
     public BoardOpResult createTask(String title, String description, List<String> dependsOn) {
@@ -157,8 +157,8 @@ public final class AgentTeamBoard {
                                     List<String> dependsOn, List<String> writeScopes) {
         String depsJson = dependsOn == null ? null : new JSONArray(dependsOn).toString();
         String scopesJson = writeScopes == null ? null : new JSONArray(writeScopes).toString();
-        return parseOpResult(AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardCreateTask",
+        return parseOpResult(NativeCore.callString(
+                "agent.teamwork", "boardCreateTask",
                 nativeHandle, title, description, depsJson, scopesJson));
     }
 
@@ -169,8 +169,8 @@ public final class AgentTeamBoard {
 
     public BoardOpResult updateTask(String taskId, String owner, String status,
                                     String result, int expectedVersion) {
-        return parseOpResult(AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardUpdateTask",
+        return parseOpResult(NativeCore.callString(
+                "agent.teamwork", "boardUpdateTask",
                 nativeHandle, taskId, owner, status, result, expectedVersion));
     }
 
@@ -193,13 +193,13 @@ public final class AgentTeamBoard {
             p.put("result", result != null ? result : JSONObject.NULL);
             p.put("expectedVersion", expectedVersion);
         } catch (Exception ignored) { }
-        return parseOpResult(AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardApplyAction", nativeHandle, p.toString()));
+        return parseOpResult(NativeCore.callString(
+                "agent.teamwork", "boardApplyAction", nativeHandle, p.toString()));
     }
 
     public TeamTask getTask(String taskId) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardGetTask", nativeHandle, taskId);
+        String raw = NativeCore.callString(
+                "agent.teamwork", "boardGetTask", nativeHandle, taskId);
         if (raw == null || raw.isEmpty() || "null".equals(raw)) return null;
         try {
             return TeamTask.fromJson(new JSONObject(raw));
@@ -210,14 +210,14 @@ public final class AgentTeamBoard {
 
     public boolean isTaskReady(TeamTask task) {
         if (task == null) return false;
-        return AissistantCoreNative.callBoolean(
-                "runtime-teamwork-rs", "boardIsTaskReady", nativeHandle, task.id);
+        return NativeCore.callBoolean(
+                "agent.teamwork", "boardIsTaskReady", nativeHandle, task.id);
     }
 
     public List<String> writeScopeWarnings(TeamTask task) {
         if (task == null) return Collections.emptyList();
-        String raw = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardWriteScopeWarnings", nativeHandle, task.id);
+        String raw = NativeCore.callString(
+                "agent.teamwork", "boardWriteScopeWarnings", nativeHandle, task.id);
         try {
             return Collections.unmodifiableList(jsonToList(new JSONArray(raw)));
         } catch (Throwable ignored) {
@@ -226,8 +226,8 @@ public final class AgentTeamBoard {
     }
 
     public TeamMessage postMessage(String from, String to, String body) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardPostMessage", nativeHandle, from, to, body);
+        String raw = NativeCore.callString(
+                "agent.teamwork", "boardPostMessage", nativeHandle, from, to, body);
         try {
             return TeamMessage.fromJson(new JSONObject(raw));
         } catch (Throwable ignored) {
@@ -236,8 +236,8 @@ public final class AgentTeamBoard {
     }
 
     public List<TeamMessage> readMessages(String recipient) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardReadMessages", nativeHandle, recipient);
+        String raw = NativeCore.callString(
+                "agent.teamwork", "boardReadMessages", nativeHandle, recipient);
         List<TeamMessage> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(raw);
@@ -250,8 +250,8 @@ public final class AgentTeamBoard {
     }
 
     public List<TeamTask> listTasks() {
-        String raw = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardListTasks", nativeHandle);
+        String raw = NativeCore.callString(
+                "agent.teamwork", "boardListTasks", nativeHandle);
         List<TeamTask> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(raw);
@@ -279,8 +279,8 @@ public final class AgentTeamBoard {
             p.put("readyFilter", readyFilter != null ? readyFilter : JSONObject.NULL);
             p.put("rosterSection", rosterSection == null ? "" : rosterSection);
         } catch (Exception ignored) { }
-        return AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "boardRenderFilteredSummary", nativeHandle, p.toString());
+        return NativeCore.callString(
+                "agent.teamwork", "boardRenderFilteredSummary", nativeHandle, p.toString());
     }
 
     private static BoardOpResult parseOpResult(String raw) {

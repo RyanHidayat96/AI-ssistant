@@ -1545,8 +1545,8 @@ public final class AgentReliabilityTest {
                 "resource parity: missing in values-in=" + onlyBase + " without a base string=" + onlyTranslated);
 
         // 3. shell scripts stay locale-neutral: state changes are markers, prose lives in resources
-        String hygieneScripts = rustanything.AissistantCoreNative.callString("app-hygiene-rs", "cleanCmd")
-                + "\n" + rustanything.AissistantCoreNative.callString("app-hygiene-rs", "scanCmd");
+        String hygieneScripts = com.aissistant.core.NativeCore.callString("platform.hygiene", "cleanCmd")
+                + "\n" + com.aissistant.core.NativeCore.callString("platform.hygiene", "scanCmd");
         check(hygieneScripts.contains("AISS-SELINUX-RESTORED") && hygieneScripts.contains("AISS-STATE-CLEAN")
                         && hygieneScripts.contains("AISS-KILLED-PID") && hygieneScripts.contains("##FRIDA")
                         && hygiene.contains("describeClean(Context ctx") && hygiene.contains("renderScan(Context ctx")

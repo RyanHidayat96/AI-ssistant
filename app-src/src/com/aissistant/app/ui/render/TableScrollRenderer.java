@@ -2,7 +2,7 @@ package com.aissistant.app.ui.render;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -40,8 +40,8 @@ public final class TableScrollRenderer {
                 rArr.put(new JSONArray(row));
             }
             JSONArray wArr = new JSONArray(columnWidths);
-            return AissistantCoreNative.callString(
-                    "pure-domain-rs", "formatAligned",
+            return NativeCore.callString(
+                    "ui.table", "formatAligned",
                     hArr.toString(), rArr.toString(), wArr.toString());
         }
     }
@@ -50,7 +50,7 @@ public final class TableScrollRenderer {
 
     public static boolean containsTable(String text) {
         if (text == null || text.isEmpty()) return false;
-        return AissistantCoreNative.callBoolean("pure-domain-rs", "containsTable", text);
+        return NativeCore.callBoolean("ui.table", "containsTable", text);
     }
 
     public static TableModel parseTable(String tableMarkdown) {
@@ -58,7 +58,7 @@ public final class TableScrollRenderer {
             return new TableModel(null, null, null);
         }
         try {
-            String json = AissistantCoreNative.callString("pure-domain-rs", "parseTable", tableMarkdown);
+            String json = NativeCore.callString("ui.table", "parseTable", tableMarkdown);
             JSONObject obj = new JSONObject(json);
             JSONArray hArr = obj.optJSONArray("headers");
             JSONArray rArr = obj.optJSONArray("rows");

@@ -1,7 +1,7 @@
 package com.aissistant.app.rea.engine;
 
 import com.aissistant.app.runtime.ApkInspector;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -69,27 +69,27 @@ public final class ReaAndroidEngine {
 
     public static boolean isValidPackageName(String value) {
         if (value == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "rea-engine-rs", "isValidPackageName", value);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "rea.engine", "isValidPackageName", value);
     }
 
     public static boolean isValidProcessTarget(String value) {
         if (value == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "rea-engine-rs", "isValidProcessTarget", value);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "rea.engine", "isValidProcessTarget", value);
     }
 
     public static boolean isValidActivityComponent(String value) {
         if (value == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "rea-engine-rs", "isValidActivityComponent", value);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "rea.engine", "isValidActivityComponent", value);
     }
 
     /** RootShell appends these markers when command delivery or execution fails. */
     public static boolean commandFailed(String output) {
         if (output == null || output.isEmpty()) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "rea-engine-rs", "commandFailed", output);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "rea.engine", "commandFailed", output);
     }
 
     private static void invalid(JSONObject out, String field) {
@@ -121,8 +121,8 @@ public final class ReaAndroidEngine {
                 res.put("version_code", report.versionCode);
                 res.put("min_sdk", report.minSdk);
                 res.put("target_sdk", report.targetSdk);
-                res.put("dex_count", AissistantCoreNative.callInt(
-                        "rea-dex-rs", "countDexEntries", apkFile.getAbsolutePath()));
+                res.put("dex_count", NativeCore.callInt(
+                        "rea.dex", "countDexEntries", apkFile.getAbsolutePath()));
                 res.put("sha256", report.sha256);
                 res.put("size_bytes", report.fileSizeBytes);
                 res.put("debuggable", report.debuggable);
@@ -324,8 +324,8 @@ public final class ReaAndroidEngine {
                 }
             }
             if (found && !res.has("dex_entry")) {
-                String dexEntry = AissistantCoreNative.callString(
-                        "rea-dex-rs", "findClassDexEntry", apkOrDexFile.getAbsolutePath(), normClass);
+                String dexEntry = NativeCore.callString(
+                        "rea.dex", "findClassDexEntry", apkOrDexFile.getAbsolutePath(), normClass);
                 if (!dexEntry.isEmpty()) res.put("dex_entry", dexEntry);
             }
             res.put("found", found);
@@ -342,8 +342,8 @@ public final class ReaAndroidEngine {
     private JSONObject parseClassMembers(File apkOrDexFile, String desc) {
         if (apkOrDexFile == null || !apkOrDexFile.exists() || desc == null || desc.isEmpty()) return null;
         try {
-            String raw = AissistantCoreNative.callString(
-                    "rea-dex-rs", "parseClassMembers", apkOrDexFile.getAbsolutePath(), desc);
+            String raw = NativeCore.callString(
+                    "rea.dex", "parseClassMembers", apkOrDexFile.getAbsolutePath(), desc);
             JSONObject obj = new JSONObject(raw);
             return obj.optBoolean("found", false) ? obj : null;
         } catch (Throwable ignored) {
@@ -365,8 +365,8 @@ public final class ReaAndroidEngine {
             res.put("method_name", normMethod);
 
             JSONObject inProc = (apkOrDexFile != null && apkOrDexFile.exists() && !normClass.isEmpty() && !normMethod.isEmpty())
-                    ? new JSONObject(AissistantCoreNative.callString(
-                            "rea-dex-rs", "disassembleMethod", apkOrDexFile.getAbsolutePath(), normClass, normMethod))
+                    ? new JSONObject(NativeCore.callString(
+                            "rea.dex", "disassembleMethod", apkOrDexFile.getAbsolutePath(), normClass, normMethod))
                     : new JSONObject();
             if (inProc.optBoolean("found", false)) {
                 res.put("found", true);
@@ -425,8 +425,8 @@ public final class ReaAndroidEngine {
         try {
             res.put("query", query == null ? "" : query);
             JSONArray callers = (apkOrDexFile != null && apkOrDexFile.exists() && query != null && !query.trim().isEmpty())
-                    ? new JSONArray(AissistantCoreNative.callString(
-                            "rea-dex-rs", "traceMethodOrClassReferences", apkOrDexFile.getAbsolutePath(), query, 40))
+                    ? new JSONArray(NativeCore.callString(
+                            "rea.dex", "traceMethodOrClassReferences", apkOrDexFile.getAbsolutePath(), query, 40))
                     : new JSONArray();
             res.put("callers", callers);
             res.put("caller_count", callers.length());
@@ -469,8 +469,8 @@ public final class ReaAndroidEngine {
                 for (String p : report.declaredPermissions) perms.put(p);
                 graph.put("permissions", perms);
                 graph.put("native_libraries", new JSONArray(report.nativeLibraries));
-                graph.put("jni_bindings", new JSONObject(AissistantCoreNative.callString(
-                        "rea-dex-rs", "discoverJniBindings", apkFile.getAbsolutePath(), 30)));
+                graph.put("jni_bindings", new JSONObject(NativeCore.callString(
+                        "rea.dex", "discoverJniBindings", apkFile.getAbsolutePath(), 30)));
             }
         } catch (Throwable ignored) { }
         return graph;

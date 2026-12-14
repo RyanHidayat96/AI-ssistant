@@ -1,6 +1,6 @@
 package com.aissistant.app.execution;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /** Small shell-shape classifier shared by runtime guards. It never executes a command. */
 public final class ShellCommandShape {
@@ -12,6 +12,6 @@ public final class ShellCommandShape {
      */
     public static boolean hasBackgroundProcess(String command) {
         if (command == null || command.trim().isEmpty()) return false;
-        return AissistantCoreNative.callBoolean("execution-rs", "hasBackgroundProcess", command);
+        return NativeCore.callBoolean("execution.workspace", "hasBackgroundProcess", command);
     }
 }

@@ -1,7 +1,7 @@
 package com.aissistant.app.runtime;
 
 import com.aissistant.app.data.run.Evidence;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -85,16 +85,16 @@ public final class InvestigationLedger {
      */
     public static String transitionTier(String currentTier, boolean verifiedByEvidence) {
         if (currentTier == null) return Evidence.REL_OBSERVED;
-        return AissistantCoreNative.callString(
-                "runtime-investigation-rs", "transitionTier", currentTier, verifiedByEvidence);
+        return NativeCore.callString(
+                "runtime.investigation", "transitionTier", currentTier, verifiedByEvidence);
     }
 
     /**
      * A claim is never accepted as verified without an artifact path, hash, exit code, or explicit verification.
      */
     public static boolean isClaimVerified(String artifactPath, String hash, Integer exitCode, boolean explicitVerified) {
-        return AissistantCoreNative.callBoolean(
-                "runtime-investigation-rs", "isClaimVerified",
+        return NativeCore.callBoolean(
+                "runtime.investigation", "isClaimVerified",
                 artifactPath == null ? "" : artifactPath,
                 hash == null ? "" : hash,
                 exitCode,
@@ -106,16 +106,16 @@ public final class InvestigationLedger {
      * Failed or ambiguous output remains UNKNOWN until a fresh check reconciles it.
      */
     public static String modelRecord(String action, String output, String evidenceId) {
-        return AissistantCoreNative.callString(
-                "runtime-investigation-rs", "modelRecord",
+        return NativeCore.callString(
+                "runtime.investigation", "modelRecord",
                 action == null ? "" : action,
                 output == null ? "" : output,
                 evidenceId == null ? "unavailable" : evidenceId);
     }
 
     public static String historicalRecord(String output) {
-        return AissistantCoreNative.callString(
-                "runtime-investigation-rs", "historicalRecord",
+        return NativeCore.callString(
+                "runtime.investigation", "historicalRecord",
                 output == null ? "" : output);
     }
 }

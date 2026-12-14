@@ -1,6 +1,6 @@
 package com.aissistant.app.ui.format;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Enforces the "Direct Execution, Zero AI Slop, Dense Technical Jaksel" formatting contract:
@@ -16,7 +16,7 @@ public final class ResponseStyleFormatter {
      */
     public static String stripAiSlop(String rawText) {
         if (rawText == null || rawText.isEmpty()) return "";
-        return AissistantCoreNative.callString("format-rs", "stripAiSlop", rawText);
+        return NativeCore.callString("ui.format", "stripAiSlop", rawText);
     }
 
     /**
@@ -24,7 +24,7 @@ public final class ResponseStyleFormatter {
      */
     public static boolean isZeroSlopCompliant(String text) {
         if (text == null || text.trim().isEmpty()) return true;
-        return AissistantCoreNative.callBoolean("format-rs", "isZeroSlopCompliant", text);
+        return NativeCore.callBoolean("ui.format", "isZeroSlopCompliant", text);
     }
 
     /**
@@ -33,8 +33,8 @@ public final class ResponseStyleFormatter {
      */
     public static String formatActionableReport(String directOutcome, String commandBlock,
                                                 String tableBlock, String evidenceNote) {
-        return AissistantCoreNative.callString(
-                "format-rs", "formatActionableReport",
+        return NativeCore.callString(
+                "ui.format", "formatActionableReport",
                 directOutcome == null ? "" : directOutcome,
                 commandBlock == null ? "" : commandBlock,
                 tableBlock == null ? "" : tableBlock,

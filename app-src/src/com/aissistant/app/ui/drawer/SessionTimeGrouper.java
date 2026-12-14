@@ -2,7 +2,7 @@ package com.aissistant.app.ui.drawer;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -39,8 +39,8 @@ public final class SessionTimeGrouper {
         ZoneId zone = zoneId == null ? ZoneId.systemDefault() : zoneId;
         int sOff = offsetSeconds(sessionUpdatedAtMs, zone);
         int rOff = offsetSeconds(referenceNowMs, zone);
-        return AissistantCoreNative.callString(
-                "ui-markdown-inline-rs", "categorizeWithOffsets",
+        return NativeCore.callString(
+                "ui.inline_markdown", "categorizeWithOffsets",
                 sessionUpdatedAtMs, sOff, referenceNowMs, rOff);
     }
 
@@ -67,8 +67,8 @@ public final class SessionTimeGrouper {
                 arr.put(desc);
             } catch (Throwable ignored) { }
         }
-        String raw = AissistantCoreNative.callString(
-                "ui-markdown-inline-rs", "groupSessions", arr.toString(), referenceNowMs, rOff);
+        String raw = NativeCore.callString(
+                "ui.inline_markdown", "groupSessions", arr.toString(), referenceNowMs, rOff);
         Map<String, List<SessionItem>> result = new LinkedHashMap<>();
         try {
             JSONArray buckets = new JSONArray(raw);
@@ -109,8 +109,8 @@ public final class SessionTimeGrouper {
                 arr.put(desc);
             } catch (Throwable ignored) { }
         }
-        String raw = AissistantCoreNative.callString(
-                "ui-markdown-inline-rs", "filterSessions", arr.toString(), query);
+        String raw = NativeCore.callString(
+                "ui.inline_markdown", "filterSessions", arr.toString(), query);
         List<SessionItem> filtered = new ArrayList<>();
         try {
             JSONArray idxs = new JSONArray(raw);

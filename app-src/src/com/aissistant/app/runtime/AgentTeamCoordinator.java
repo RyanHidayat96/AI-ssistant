@@ -3,7 +3,7 @@ package com.aissistant.app.runtime;
 import com.aissistant.app.AgentTools;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -137,8 +137,8 @@ public final class AgentTeamCoordinator {
         String cleanBrief = brief == null ? "" : brief.trim();
         String cleanTaskId = taskId == null ? "" : taskId.trim();
 
-        String argErr = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "validateSpawnArgs", cleanName, cleanBrief);
+        String argErr = NativeCore.callString(
+                "agent.teamwork", "validateSpawnArgs", cleanName, cleanBrief);
         if (argErr != null && !argErr.isEmpty()) {
             return argErr;
         }
@@ -664,8 +664,8 @@ public final class AgentTeamCoordinator {
             String body = args != null ? args.optString("message", "") : "";
             return sendMessage(handle.name, to, body);
         }
-        String guardErr = AissistantCoreNative.callString(
-                "runtime-teamwork-rs", "checkTeammateToolGuard",
+        String guardErr = NativeCore.callString(
+                "agent.teamwork", "checkTeammateToolGuard",
                 readOnly, handle.role, toolName, args == null ? null : args.toString());
         if (guardErr != null && !guardErr.isEmpty()) {
             return guardErr;
@@ -720,6 +720,6 @@ public final class AgentTeamCoordinator {
     }
 
     private static String normalizeRole(String role) {
-        return AissistantCoreNative.callString("runtime-teamwork-rs", "normalizeRole", role);
+        return NativeCore.callString("agent.teamwork", "normalizeRole", role);
     }
 }

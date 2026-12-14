@@ -13,7 +13,7 @@ import com.aissistant.app.runtime.adapter.ToolAdapter;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.Collections;
@@ -99,7 +99,7 @@ public final class ReaToolAdapter implements ToolAdapter {
      */
     public static boolean launchesTargetApp(String rawTool) {
         if (rawTool == null) return false;
-        return AissistantCoreNative.callBoolean("rea-adapter-rs", "launchesTargetApp", rawTool);
+        return NativeCore.callBoolean("rea.adapter", "launchesTargetApp", rawTool);
     }
 
     @Override

@@ -2,7 +2,7 @@ package com.aissistant.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -42,8 +42,8 @@ final class AgentSkills {
     static String list(int page) {
         skills();
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "skillsListPage", cachedCatalogJson.toString(), page));
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "skillsListPage", cachedCatalogJson.toString(), page));
             if (!res.optBoolean("ok", false)) {
                 throw new IllegalArgumentException(res.optString("iae", "Skill page out of range"));
             }
@@ -69,8 +69,8 @@ final class AgentSkills {
 
     static String contextForTask(String task) {
         skills();
-        String rankedJson = AissistantCoreNative.callString(
-                "agent-domain-rs", "skillsRankForTask",
+        String rankedJson = NativeCore.callString(
+                "agent.domain", "skillsRankForTask",
                 cachedCatalogJson.toString(), task == null ? "" : task, true);
         JSONObject guides = new JSONObject();
         try {
@@ -91,8 +91,8 @@ final class AgentSkills {
             }
         } catch (Throwable ignored) { }
         String fallback = AgentDocuments.require(SKILL_PREFIX + "information-answering.md");
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "skillsFormatContext",
+        return NativeCore.callString(
+                "agent.domain", "skillsFormatContext",
                 rankedJson, guides.toString(), fallback);
     }
 
@@ -101,8 +101,8 @@ final class AgentSkills {
     static JSONArray selectedSkillIdsForTask(String task) {
         skills();
         try {
-            return new JSONArray(AissistantCoreNative.callString(
-                    "agent-domain-rs", "skillsSelectedIds",
+            return new JSONArray(NativeCore.callString(
+                    "agent.domain", "skillsSelectedIds",
                     cachedCatalogJson.toString(), task == null ? "" : task));
         } catch (Throwable ignored) {
             return new JSONArray().put("information-answering");
@@ -127,8 +127,8 @@ final class AgentSkills {
         HashSet<String> ids = new HashSet<>();
         JSONArray catalogArr = new JSONArray();
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "skillsParseCatalog", catalog == null ? "" : catalog));
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "skillsParseCatalog", catalog == null ? "" : catalog));
             if (!res.optBoolean("ok", false)) {
                 throw new IllegalStateException(res.optString("error", "Invalid skill catalog"));
             }

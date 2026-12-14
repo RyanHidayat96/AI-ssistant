@@ -1,0 +1,17 @@
+[package]
+name = "aissistant-agent"
+description = "Agent tool registry, memory/learnings, skills ranking, prompt builders, chat branching, capability catalog, and teamwork board"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+aissistant-rea = { path = "../aissistant-rea" }
+aissistant-runtime = { path = "../aissistant-runtime" }
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

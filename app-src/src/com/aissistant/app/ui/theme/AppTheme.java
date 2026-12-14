@@ -1,6 +1,6 @@
 package com.aissistant.app.ui.theme;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.Locale;
 
@@ -268,7 +268,7 @@ public final class AppTheme {
      * Calculates the relative luminance of an sRGB color.
      */
     public static double relativeLuminance(int color) {
-        return AissistantCoreNative.relativeLuminance(color);
+        return NativeCore.relativeLuminance(color);
     }
 
     /**
@@ -276,13 +276,13 @@ public final class AppTheme {
      * Complies with WCAG 2.1 specifications (1.0 to 21.0).
      */
     public static double contrastRatio(int fgColor, int bgColor) {
-        return AissistantCoreNative.contrastRatio(fgColor, bgColor);
+        return NativeCore.contrastRatio(fgColor, bgColor);
     }
 
     /**
      * Verifies if color combination satisfies WCAG AA minimum contrast ratio (>= 4.5:1).
      */
     public static boolean isWcagAaCompliant(int fgColor, int bgColor) {
-        return AissistantCoreNative.isWcagAaCompliant(fgColor, bgColor);
+        return NativeCore.isWcagAaCompliant(fgColor, bgColor);
     }
 }

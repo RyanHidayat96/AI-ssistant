@@ -1,7 +1,7 @@
 package com.aissistant.app.runtime;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI handle facade over Rust {@code runtime-orchestrator-rs} OutcomeEffectLedger.
@@ -24,24 +24,24 @@ public final class OutcomeEffectLedger {
     private final long nativeHandle;
 
     public OutcomeEffectLedger(String goal) {
-        this.nativeHandle = AissistantCoreNative.callLong(
-                "runtime-orchestrator-rs", "outcomeLedgerNew", goal);
+        this.nativeHandle = NativeCore.callLong(
+                "runtime.orchestrator", "outcomeLedgerNew", goal);
     }
 
     public void setGoal(String goal) {
-        AissistantCoreNative.invoke(
-                "runtime-orchestrator-rs", "outcomeLedgerSetGoal", void.class, nativeHandle, goal);
+        NativeCore.invoke(
+                "runtime.orchestrator", "outcomeLedgerSetGoal", void.class, nativeHandle, goal);
     }
 
     public String blockDuplicate(String toolName, JSONObject args) {
-        return AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "outcomeLedgerBlockDuplicate",
+        return NativeCore.callString(
+                "runtime.orchestrator", "outcomeLedgerBlockDuplicate",
                 nativeHandle, toolName, args == null ? null : args.toString());
     }
 
     public Outcome record(String toolName, JSONObject args, String result) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "outcomeLedgerRecord",
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "outcomeLedgerRecord",
                 nativeHandle, toolName, args == null ? null : args.toString(), result);
         try {
             JSONObject o = new JSONObject(raw);

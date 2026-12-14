@@ -1,7 +1,7 @@
 package com.aissistant.app.runtime;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade over Rust {@code runtime-orchestrator-rs} stream sequence cursor.
@@ -22,8 +22,8 @@ public final class RunStreamCursor {
     }
 
     public Disposition observe(long incomingEpoch, long incomingSequence) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "cursorObserve",
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "cursorObserve",
                 epoch, acknowledgedSequence, incomingEpoch, incomingSequence);
         try {
             JSONObject o = new JSONObject(raw);
@@ -36,8 +36,8 @@ public final class RunStreamCursor {
     }
 
     public void commitLocal(long localEpoch, long localSequence) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "cursorCommitLocal",
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "cursorCommitLocal",
                 epoch, acknowledgedSequence, localEpoch, localSequence);
         try {
             JSONObject o = new JSONObject(raw);

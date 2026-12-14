@@ -1,6 +1,6 @@
 package com.aissistant.app.execution;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /** Shared shell workspace bootstrap and portable tool-resolution contract. */
 public final class ToolWorkspace {
@@ -8,13 +8,13 @@ public final class ToolWorkspace {
     /** Make known JADX invocations use the tested CLI entry point even when the model spells a bare or absolute Java path. */
     public static String normalizeKnownToolInvocation(String command) {
         if (command == null || command.isEmpty()) return command == null ? "" : command;
-        return AissistantCoreNative.callString("execution-rs", "normalizeKnownToolInvocation", command);
+        return NativeCore.callString("execution.workspace", "normalizeKnownToolInvocation", command);
     }
 
     /** Shell prologue that gives every agent command one strict location per tool scope. */
     public static String bootstrap(String wd, String tools) {
-        return AissistantCoreNative.callString(
-                "execution-rs", "bootstrap",
+        return NativeCore.callString(
+                "execution.workspace", "bootstrap",
                 wd == null ? "" : wd,
                 tools == null ? "" : tools);
     }
@@ -26,7 +26,7 @@ public final class ToolWorkspace {
      * cache/download work.
      */
     public static String resolverOverrides() {
-        return AissistantCoreNative.callString("execution-rs", "resolverOverrides");
+        return NativeCore.callString("execution.workspace", "resolverOverrides");
     }
 
 
@@ -38,13 +38,13 @@ public final class ToolWorkspace {
     /** Truncates large tool output with 1.5k head + omission notice + 2.5k tail. */
     public static String truncateOutput(String text) {
         if (text == null) return "";
-        return AissistantCoreNative.callString("execution-rs", "truncateOutput", text);
+        return NativeCore.callString("execution.workspace", "truncateOutput", text);
     }
 
     public static String truncateOutputWithLimits(String text, int headLimit, int tailLimit) {
         if (text == null) return "";
-        return AissistantCoreNative.callString(
-                "execution-rs", "truncateOutputWithLimits", text, headLimit, tailLimit);
+        return NativeCore.callString(
+                "execution.workspace", "truncateOutputWithLimits", text, headLimit, tailLimit);
     }
 
     /** Preflight validation for shell commands before execution. */
@@ -81,8 +81,8 @@ public final class ToolWorkspace {
 
     /** Formats a uniform structured error message. */
     public static String formatToolError(String code, String message, String recoveryHint) {
-        return AissistantCoreNative.callString(
-                "execution-rs", "formatToolError",
+        return NativeCore.callString(
+                "execution.workspace", "formatToolError",
                 code == null ? "" : code,
                 message == null ? "" : message,
                 recoveryHint == null ? "" : recoveryHint);

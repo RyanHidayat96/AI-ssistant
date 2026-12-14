@@ -514,8 +514,8 @@ public final class ReaFridaEngine {
     }
 
     public static String templateScript(String templateName) {
-        return rustanything.AissistantCoreNative.callString(
-                "rea-engine-rs", "templateScript", templateName == null ? "" : templateName);
+        return com.aissistant.core.NativeCore.callString(
+                "rea.engine", "templateScript", templateName == null ? "" : templateName);
     }
 
     private String buildNativeTraceScript(String symbol, int limit) {
@@ -523,8 +523,8 @@ public final class ReaFridaEngine {
     }
 
     public static String buildNativeTraceScriptStatic(String symbol, int limit) {
-        return rustanything.AissistantCoreNative.callString(
-                "rea-engine-rs", "buildNativeTraceScriptStatic",
+        return com.aissistant.core.NativeCore.callString(
+                "rea.engine", "buildNativeTraceScriptStatic",
                 symbol == null ? "" : symbol, limit);
     }
 

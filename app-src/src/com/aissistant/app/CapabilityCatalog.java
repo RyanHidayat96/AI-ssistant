@@ -2,7 +2,7 @@ package com.aissistant.app;
 
 import com.aissistant.app.rea.ReaToolRegistry;
 import org.json.JSONArray;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -20,7 +20,7 @@ final class CapabilityCatalog {
                 ? "overview" : rawCategory.trim().toLowerCase(Locale.US);
         if (page < 1) throw new IllegalArgumentException("Capability page must be at least 1");
         if ("overview".equals(category)) {
-            return AissistantCoreNative.callString("pure-domain-rs", "capOverview",
+            return NativeCore.callString("agent.capability", "capOverview",
                     AgentSkills.skillCount(), toolRows().size(), ReaToolRegistry.totalToolCount(),
                     ToolMemory.count(filesDir), hasRoot, accessibilityReady);
         }
@@ -29,7 +29,7 @@ final class CapabilityCatalog {
         if ("rea".equals(category)) return page("REA tools", reaRows(), page);
         if ("downloaded".equals(category)) return ToolMemory.list(filesDir, page);
         if ("device".equals(category)) {
-            return AissistantCoreNative.callString("pure-domain-rs", "capDevice", hasRoot, accessibilityReady);
+            return NativeCore.callString("agent.capability", "capDevice", hasRoot, accessibilityReady);
         }
         throw new IllegalArgumentException("Unknown capability category. Use overview, skills, tools, rea, downloaded, or device");
     }
@@ -37,13 +37,13 @@ final class CapabilityCatalog {
     /** Compatibility view before source/provenance registry rollout. No downloaded-tool probing. */
     static String legacyList(int page, boolean hasRoot, boolean accessibilityReady) {
         if (page < 1) throw new IllegalArgumentException("Capability page must be at least 1");
-        return AissistantCoreNative.callString("pure-domain-rs", "capLegacyHeader", hasRoot, accessibilityReady)
+        return NativeCore.callString("agent.capability", "capLegacyHeader", hasRoot, accessibilityReady)
                 + AgentSkills.list(page);
     }
 
     private static List<String> toolRows() throws Exception {
         JSONArray definitions = AgentTools.definitions();
-        return AissistantCoreNative.callStringList("pure-domain-rs", "capToolRows", definitions.toString());
+        return NativeCore.callStringList("agent.capability", "capToolRows", definitions.toString());
     }
 
     private static List<String> reaRows() {
@@ -58,8 +58,8 @@ final class CapabilityCatalog {
     }
 
     private static String page(String title, List<String> rows, int page) {
-        return AissistantCoreNative.callString(
-                "pure-domain-rs", "capPage",
+        return NativeCore.callString(
+                "agent.capability", "capPage",
                 title, new JSONArray(rows).toString(), page);
     }
 }

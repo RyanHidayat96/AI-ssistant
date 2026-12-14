@@ -7,7 +7,7 @@ import com.aissistant.app.data.run.ToolContract;
 import com.aissistant.app.data.run.ToolInvocation;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,8 +37,8 @@ public final class ContextCompactor {
 
     public static int calculateCharCount(List<JSONObject> messages) {
         if (messages == null) return 0;
-        return (int) AissistantCoreNative.callLong(
-                "runtime-router-rs", "compactorCharCount", toJsonArray(messages).toString());
+        return (int) NativeCore.callLong(
+                "runtime.router", "compactorCharCount", toJsonArray(messages).toString());
     }
 
     public static CompactionResult compact(List<JSONObject> messages, int budgetChars, String activeGoal,
@@ -106,8 +106,8 @@ public final class ContextCompactor {
             }
             payload.put("currentBlocker", currentBlocker == null ? "" : currentBlocker);
 
-            String raw = AissistantCoreNative.callString(
-                    "runtime-router-rs", "compactorCompact", payload.toString());
+            String raw = NativeCore.callString(
+                    "runtime.router", "compactorCompact", payload.toString());
             JSONObject res = new JSONObject(raw);
             if (!res.optBoolean("compacted", false)) {
                 return new CompactionResult(new ArrayList<>(messages), originalChars, originalChars, false);
@@ -143,8 +143,8 @@ public final class ContextCompactor {
         if (messages == null || messages.size() <= 4) {
             return 0;
         }
-        String raw = AissistantCoreNative.callString(
-                "runtime-router-rs", "compactorPrune",
+        String raw = NativeCore.callString(
+                "runtime.router", "compactorPrune",
                 toJsonArray(messages).toString(), protectRecentChars);
         try {
             JSONObject res = new JSONObject(raw);

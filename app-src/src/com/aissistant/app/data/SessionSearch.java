@@ -19,13 +19,13 @@ public final class SessionSearch {
     }
 
     public static String parseScopeName(String raw) {
-        return rustanything.AissistantCoreNative.callString(
-                "data-session-search-rs", "parseScopeName", raw == null ? "" : raw);
+        return com.aissistant.core.NativeCore.callString(
+                "data.session_search", "parseScopeName", raw == null ? "" : raw);
     }
 
     public static String parseTerm(String raw) {
-        return rustanything.AissistantCoreNative.callString(
-                "data-session-search-rs", "parseTerm", raw == null ? "" : raw);
+        return com.aissistant.core.NativeCore.callString(
+                "data.session_search", "parseTerm", raw == null ? "" : raw);
     }
 
     public static List<Match> find(JSONArray sessions, String rawQuery) {
@@ -76,8 +76,8 @@ public final class SessionSearch {
                                               String phase, String latest, String filesStr,
                                               int evidenceCount, String needle) {
         if (needle == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "data-session-search-rs", "matchesBubbleFields",
+        return com.aissistant.core.NativeCore.callBoolean(
+                "data.session_search", "matchesBubbleFields",
                 scopeName == null ? "" : scopeName,
                 role == null ? "" : role,
                 text == null ? "" : text,

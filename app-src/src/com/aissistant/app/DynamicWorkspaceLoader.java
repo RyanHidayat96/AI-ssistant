@@ -2,7 +2,7 @@ package com.aissistant.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -36,8 +36,8 @@ public final class DynamicWorkspaceLoader {
     private DynamicWorkspaceLoader() {}
 
     public static String loadWorkspaceInstructions(File workDir, File extraConfigDir) {
-        return AissistantCoreNative.callString(
-                "data-domain-rs", "workspaceLoadInstructions",
+        return NativeCore.callString(
+                "data.domain", "workspaceLoadInstructions",
                 workDir == null ? null : workDir.getAbsolutePath(),
                 extraConfigDir == null ? null : extraConfigDir.getAbsolutePath());
     }
@@ -52,8 +52,8 @@ public final class DynamicWorkspaceLoader {
             if (root != null) dirs.put(root.getAbsolutePath());
         }
         try {
-            JSONArray rows = new JSONArray(AissistantCoreNative.callString(
-                    "data-domain-rs", "workspaceDiscoverCustomSkills", dirs.toString()));
+            JSONArray rows = new JSONArray(NativeCore.callString(
+                    "data.domain", "workspaceDiscoverCustomSkills", dirs.toString()));
             for (int i = 0; i < rows.length(); i++) {
                 CustomSkill cs = fromJson(rows.optJSONObject(i));
                 if (cs != null) result.add(cs);
@@ -65,8 +65,8 @@ public final class DynamicWorkspaceLoader {
     static CustomSkill parseSkillFile(String folderName, File skillMd) {
         if (skillMd == null) return null;
         try {
-            String raw = AissistantCoreNative.callString(
-                    "data-domain-rs", "workspaceParseSkillFile",
+            String raw = NativeCore.callString(
+                    "data.domain", "workspaceParseSkillFile",
                     folderName == null ? "" : folderName, skillMd.getAbsolutePath());
             if (raw == null || raw.isEmpty() || "null".equals(raw)) return null;
             return fromJson(new JSONObject(raw));

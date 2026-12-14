@@ -7,7 +7,7 @@ import com.aissistant.app.runtime.InvestigationLedger;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.io.IOException;
@@ -66,15 +66,15 @@ public final class ReaLedgerEngine {
 
     public JSONObject buildReconstructionObligationLedger(String target, JSONObject options) {
         ReconstructionLedger ledger = getOrCreateLedger(target);
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "ledgerBuildDefaults",
+        return parseObject(NativeCore.callString(
+                "rea.extra", "ledgerBuildDefaults",
                 ledger.nativeHandle(), options == null ? null : options.toString()));
     }
 
     public JSONObject evaluateReconstructionCoverage(String target) {
         ReconstructionLedger ledger = getOrCreateLedger(target);
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "ledgerEvaluateCoverage", ledger.nativeHandle()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "ledgerEvaluateCoverage", ledger.nativeHandle()));
     }
 
     public JSONObject recordUnknown(String target, String id, String description, String hypothesis) {
@@ -136,30 +136,30 @@ public final class ReaLedgerEngine {
 
     public JSONObject verifyUnknownResolution(String target, String id) {
         ReconstructionLedger ledger = getOrCreateLedger(target);
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "ledgerVerifyUnknown", ledger.nativeHandle(), id));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "ledgerVerifyUnknown", ledger.nativeHandle(), id));
     }
 
     public JSONObject buildCallPath(String target, String fromSymbol, String toSymbol, JSONArray intermediateCalls) {
         ReconstructionLedger ledger = getOrCreateLedger(target);
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "ledgerBuildCallPath",
+        return parseObject(NativeCore.callString(
+                "rea.extra", "ledgerBuildCallPath",
                 ledger.nativeHandle(), fromSymbol, toSymbol,
                 intermediateCalls == null ? null : intermediateCalls.toString()));
     }
 
     public JSONObject getCallGraph(String target) {
         ReconstructionLedger ledger = getOrCreateLedger(target);
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "ledgerGetCallGraph", ledger.nativeHandle()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "ledgerGetCallGraph", ledger.nativeHandle()));
     }
 
     public JSONObject exportEvidenceBundle(String target, String exportPath, File baseDir) throws IOException {
         String tgt = normalizeTarget(target);
         EvidenceBundle bundle = getOrCreateBundle(tgt);
         ReconstructionLedger ledger = getOrCreateLedger(tgt);
-        JSONObject res = parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "bundleExportFile",
+        JSONObject res = parseObject(NativeCore.callString(
+                "rea.extra", "bundleExportFile",
                 bundle.nativeHandle(), ledger.nativeHandle(), exportPath,
                 baseDir != null ? baseDir.getAbsolutePath() : null));
         if (res.has("error")) {
@@ -172,8 +172,8 @@ public final class ReaLedgerEngine {
         if (importPath == null || importPath.trim().isEmpty()) {
             throw new IllegalArgumentException("Import path cannot be empty");
         }
-        JSONObject res = parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "bundleImportFile", importPath));
+        JSONObject res = parseObject(NativeCore.callString(
+                "rea.extra", "bundleImportFile", importPath));
         if (res.has("error")) {
             throw new IOException(res.optString("error", "Failed to import evidence bundle"));
         }

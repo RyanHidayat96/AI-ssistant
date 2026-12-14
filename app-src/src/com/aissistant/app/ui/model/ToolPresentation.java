@@ -2,7 +2,7 @@ package com.aissistant.app.ui.model;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade + DTO over Rust {@code runtime-fenced-parser-rs} tool presentation engine.
@@ -91,23 +91,23 @@ public final class ToolPresentation {
         }
 
         public String durationLabel() {
-            return AissistantCoreNative.callString("runtime-fenced-parser-rs", "durationLabel", durationMs);
+            return NativeCore.callString("runtime.presentation", "durationLabel", durationMs);
         }
 
         public String inlineOutputSnippet(int maxLines, int maxChars) {
-            return AissistantCoreNative.callString(
-                    "runtime-fenced-parser-rs", "inlineOutputSnippet",
+            return NativeCore.callString(
+                    "runtime.presentation", "inlineOutputSnippet",
                     rawOutputPreview, maxLines, maxChars);
         }
 
         public String inspectBody() {
-            return AissistantCoreNative.callString(
-                    "runtime-fenced-parser-rs", "inspectBody", toRustEntryJson());
+            return NativeCore.callString(
+                    "runtime.presentation", "inspectBody", toRustEntryJson());
         }
 
         public String compactRowLabel() {
-            return AissistantCoreNative.callString(
-                    "runtime-fenced-parser-rs", "compactRowLabel", toRustEntryJson());
+            return NativeCore.callString(
+                    "runtime.presentation", "compactRowLabel", toRustEntryJson());
         }
 
         private String toRustEntryJson() {
@@ -162,32 +162,32 @@ public final class ToolPresentation {
     private ToolPresentation() { }
 
     public static boolean isInternalRuntimeDirective(String text) {
-        return AissistantCoreNative.callBoolean(
-                "runtime-fenced-parser-rs", "isInternalRuntimeDirective", text);
+        return NativeCore.callBoolean(
+                "runtime.presentation", "isInternalRuntimeDirective", text);
     }
 
     public static Entry fromToolCall(String toolName, JSONObject args, String rawResult, long durationMs) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "fromToolCall",
+        String raw = NativeCore.callString(
+                "runtime.presentation", "fromToolCall",
                 toolName, args == null ? null : args.toString(), rawResult, durationMs);
         return entryFromJson(raw);
     }
 
     public static Entry fromBubbleJson(JSONObject bubble) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "fromBubbleJson",
+        String raw = NativeCore.callString(
+                "runtime.presentation", "fromBubbleJson",
                 bubble == null ? null : bubble.toString());
         return entryFromJson(raw);
     }
 
     public static boolean looksLikeUnifiedDiff(String text) {
-        return AissistantCoreNative.callBoolean(
-                "runtime-fenced-parser-rs", "looksLikeUnifiedDiff", text);
+        return NativeCore.callBoolean(
+                "runtime.presentation", "looksLikeUnifiedDiff", text);
     }
 
     public static int[] countDiffLines(String text) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "countDiffLines", text);
+        String raw = NativeCore.callString(
+                "runtime.presentation", "countDiffLines", text);
         try {
             JSONArray arr = new JSONArray(raw);
             return new int[] { arr.optInt(0, 0), arr.optInt(1, 0) };
@@ -197,24 +197,24 @@ public final class ToolPresentation {
     }
 
     public static String extractDiffBody(String text) {
-        return AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "extractDiffBody", text);
+        return NativeCore.callString(
+                "runtime.presentation", "extractDiffBody", text);
     }
 
     public static String basenameOf(String path) {
-        return AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "basenameOf", path);
+        return NativeCore.callString(
+                "runtime.presentation", "basenameOf", path);
     }
 
     public static String inFlightLabel(String toolName, JSONObject args) {
-        return AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "inFlightLabel",
+        return NativeCore.callString(
+                "runtime.presentation", "inFlightLabel",
                 toolName, args == null ? null : args.toString());
     }
 
     public static String[] summarizeShell(String cmd) {
-        String raw = AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "summarizeShell", cmd);
+        String raw = NativeCore.callString(
+                "runtime.presentation", "summarizeShell", cmd);
         try {
             JSONArray arr = new JSONArray(raw);
             return new String[] {
@@ -228,13 +228,13 @@ public final class ToolPresentation {
     }
 
     public static String humanizeReaOp(String op, boolean progressive) {
-        return AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "humanizeReaOp", op, progressive);
+        return NativeCore.callString(
+                "runtime.presentation", "humanizeReaOp", op, progressive);
     }
 
     public static String shortenAndroidPaths(String text) {
-        return AissistantCoreNative.callString(
-                "runtime-fenced-parser-rs", "shortenAndroidPaths", text);
+        return NativeCore.callString(
+                "runtime.presentation", "shortenAndroidPaths", text);
     }
 
     private static Entry entryFromJson(String json) {

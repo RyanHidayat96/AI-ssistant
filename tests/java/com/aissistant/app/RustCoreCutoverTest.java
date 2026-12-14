@@ -64,11 +64,11 @@ import java.util.Arrays;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
- * Verifies that all 40 ported Rust units execute live through {@code AissistantCoreNative}
- * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
+ * Verifies that all 41 domain units across the 8-crate Rust workspace execute live
+ * through {@code NativeCore} via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds.
  */
 public final class RustCoreCutoverTest {
     private static int verifiedUnits = 0;
@@ -80,120 +80,120 @@ public final class RustCoreCutoverTest {
     }
 
     private static void verifyUnit(String unitName, Runnable invoke) {
-        long before = AissistantCoreNative.callCount();
+        long before = NativeCore.callCount();
         invoke.run();
-        long after = AissistantCoreNative.callCount();
+        long after = NativeCore.callCount();
         check(after > before, "Expected live Rust JNI execution for unit: " + unitName);
         verifiedUnits++;
     }
 
     public static void main(String[] args) {
-        check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 41,
-                "Expected 41 Rust crates, got " + AissistantCoreNative.crateCount());
-        AissistantCoreNative.resetCallCount();
+        check(NativeCore.isLoaded(), "NativeCore must be loaded");
+        check(NativeCore.crateCount() == 8,
+                "Expected 8 Rust workspace crates, got " + NativeCore.crateCount());
+        NativeCore.resetCallCount();
 
         // 1. format-rs
-        verifyUnit("format-rs", () -> {
+        verifyUnit("ui.format", () -> {
             String stripped = ResponseStyleFormatter.stripAiSlop("Certainly, Done.");
             check("Done.".equals(stripped), "stripAiSlop mismatch: " + stripped);
         });
         // 2. theme-rs
-        verifyUnit("theme-rs", () -> {
+        verifyUnit("ui.theme", () -> {
             double lum = AppTheme.relativeLuminance(-1);
             check(lum > 0.99, "white luminance expected ~1.0, got " + lum);
         });
         // 3. execution-rs
-        verifyUnit("execution-rs", () -> {
+        verifyUnit("execution.workspace", () -> {
             check(ShellCommandShape.hasBackgroundProcess("sleep 1 &"), "background process");
             check(ToolWorkspace.bootstrap("/tmp/wd", "/tmp/tools").contains("TOOLS="), "bootstrap");
         });
         // 4. security-rs
-        verifyUnit("security-rs", () -> {
+        verifyUnit("platform.security", () -> {
             String hex = AppLock.deriveHex("secret", "00112233", "PBKDF2WithHmacSHA256", 10000);
             check(hex.length() == 64, "deriveHex expected 64 hex chars");
         });
         // 5. rea-rs
-        verifyUnit("rea-rs", () -> {
+        verifyUnit("rea.registry", () -> {
             check(ReaToolRegistry.totalToolCount() == 209, "totalToolCount");
         });
         // 6. rea-adapter-rs
-        verifyUnit("rea-adapter-rs", () -> {
+        verifyUnit("rea.adapter", () -> {
             check(ReaToolAdapter.launchesTargetApp("rea_start_adb_activity"), "launchesTargetApp");
         });
         // 7. rea-model-rs
-        verifyUnit("rea-model-rs", () -> {
+        verifyUnit("rea.model", () -> {
             check(ReconstructionLedger.computeCoveragePercentage(4, 2, 0, 0) == 50.0, "coverage");
         });
         // 8. rea-engine-rs
-        verifyUnit("rea-engine-rs", () -> {
+        verifyUnit("rea.engine", () -> {
             check(ReaAndroidEngine.isValidPackageName("com.example.app"), "pkg");
             check("aarch64".equals(ReaBinaryEngine.decodeElfMachineName(0xB7)), "elf");
             check(ReaFridaEngine.templateScript("ssl_unpinning").contains("TrustManager"), "frida");
             check("type".equals(ReaManagedEngine.wasmSectionNameById(1)), "wasm");
         });
         // 9. runtime-policy-rs (ADR-002 Layer 2)
-        verifyUnit("runtime-policy-rs", () -> {
+        verifyUnit("runtime.policy", () -> {
             check(TaskRunPolicy.maxAgentTurns() == 128, "maxAgentTurns");
             check(TaskRunPolicy.looksLikeRefusal("I cannot assist with that"), "EN refusal");
             check(TaskRunPolicy.looksLikeRefusal("Maaf, saya tidak bisa membantu"), "ID refusal");
             check("REPAIR".equals(TaskRunPolicy.modeNameOf("bypass ssl pinning")), "uncensored verb");
         });
         // 10. runtime-boundary-rs (ADR-002 Layer 5)
-        verifyUnit("runtime-boundary-rs", () -> {
+        verifyUnit("runtime.boundary", () -> {
             check(!UntrustedDataBoundary.containsPromptInjection("dump classes.dex"), "no false positive");
             check(UntrustedDataBoundary.containsSensitiveData("Authorization: Bearer sk_live_12345678"), "redact");
         });
         // 11. runtime-command-rs
-        verifyUnit("runtime-command-rs", () -> {
+        verifyUnit("runtime.command", () -> {
             check("echo hi".equals(CommandText.firstLine("echo hi\nls")), "firstLine");
         });
         // 12. runtime-investigation-rs
-        verifyUnit("runtime-investigation-rs", () -> {
+        verifyUnit("runtime.investigation", () -> {
             check(InvestigationLedger.isClaimVerified(null, null, 0, false), "exit0 verified");
         });
         // 13. runtime-step-rs
-        verifyUnit("runtime-step-rs", () -> {
+        verifyUnit("runtime.step", () -> {
             check(TaskStepController.mayHaveSideEffect("run_shell", "rm -f /tmp/x"), "side effect");
         });
         // 14. runtime-plancard-rs
-        verifyUnit("runtime-plancard-rs", () -> {
+        verifyUnit("runtime.plan_card", () -> {
             check(PlanCardRenderer.renderReaCard("rea_x", "target", "ok").contains("target"), "planCard");
         });
         // 15. data-evidence-rs
-        verifyUnit("data-evidence-rs", () -> {
+        verifyUnit("data.evidence", () -> {
             check(Evidence.boundedSnippet("abcdef", 3).startsWith("abc"), "boundedSnippet");
         });
         // 16. data-planstep-rs
-        verifyUnit("data-planstep-rs", () -> {
+        verifyUnit("data.plan_step", () -> {
             check("one two".equals(PlanStep.normalizeStepDescription("one two three", 2)), "normalize");
         });
         // 17. data-run-repo-rs
-        verifyUnit("data-run-repo-rs", () -> {
+        verifyUnit("data.run_repo", () -> {
             check(DurableRunRepository.validRunId("run_123"), "validRunId");
             check(!DurableRunRepository.validRunId("../bad"), "reject traversal");
         });
         // 18. data-session-log-rs
-        verifyUnit("data-session-log-rs", () -> {
+        verifyUnit("data.session_log", () -> {
             check("sess_1".equals(SessionLog.safe("sess/1")), "SessionLog.safe");
         });
         // 19. data-session-export-rs
-        verifyUnit("data-session-export-rs", () -> {
+        verifyUnit("data.session_export", () -> {
             check("chat_title".equals(SessionExport.sanitizeFileNameTitle("chat/title")), "sanitize");
         });
         // 20. data-session-search-rs
-        verifyUnit("data-session-search-rs", () -> {
+        verifyUnit("data.session_search", () -> {
             check("USER".equals(SessionSearch.parseScopeName("user:hello")), "parseScopeName");
         });
         // 21. refusal-controller-rs (ADR-002 Layer 4)
-        verifyUnit("refusal-controller-rs", () -> {
+        verifyUnit("runtime.refusal", () -> {
             check(RefusalController.shouldPushBack(true, false, 3), "pushBack <4");
             check(!RefusalController.shouldPushBack(true, false, 4), "pushBack ==4");
             check(RefusalController.shouldRotateCompliantModel(true, 2, "m1", false), "rotate");
             check(!RefusalController.buildPushBackDirective(false, true).isEmpty(), "directive");
         });
         // 22. app-aiclient-rs (ADR-002 Layer 3)
-        verifyUnit("app-aiclient-rs", () -> {
+        verifyUnit("platform.aiclient", () -> {
             check("Executing. Step 1 - ".equals(AiClient.prefillExecutingText()), "prefill");
             check("ok".equals(AiClient.stripPrefillPrefix("Executing. Step 1 - ok")), "stripPrefill");
             List<String> toks = AiClient.extractEmbeddedToolCallTokens(
@@ -201,36 +201,36 @@ public final class RustCoreCutoverTest {
             check(!toks.isEmpty(), "DSML tokens");
         });
         // 23. app-rootshell-rs (ADR-002 Layer 5)
-        verifyUnit("app-rootshell-rs", () -> {
+        verifyUnit("execution.rootshell", () -> {
             check("'a'\\''b'".equals(RootShell.posixQuote("a'b")), "posixQuote");
         });
         // 24. app-tool-policy-rs
-        verifyUnit("app-tool-policy-rs", () -> {
+        verifyUnit("execution.tool_policy", () -> {
             check(ToolPolicy.usesToolInventory("agent_tool_list"), "usesToolInventory");
         });
         // 25. app-provider-retry-rs
-        verifyUnit("app-provider-retry-rs", () -> {
+        verifyUnit("platform.provider_retry", () -> {
             check("ACCOUNT_LIMIT".equals(ProviderRetryPolicy.classifyName(429, "rate limit")), "classifyName");
             check(ProviderRetryPolicy.providerKey("https://api.example.com/v1", "sk-123").length() == 64, "providerKey");
         });
         // 26. app-hygiene-rs (ADR-002 Layer 5)
-        verifyUnit("app-hygiene-rs", () -> {
+        verifyUnit("platform.hygiene", () -> {
             String cmd = Hygiene.cleanCmd();
             check(!cmd.contains("rm -rf $TOOLS"), "cleanCmd never deletes $TOOLS");
         });
         // 27. app-window-filter-rs
-        verifyUnit("app-window-filter-rs", () -> {
+        verifyUnit("platform.window_filter", () -> {
             String filtered = AgentWindowFilter.hideSelfOverlays(
                     "Window #1 Window{abc com.aissistant.app}\n  mOwner=com.aissistant.app\nWindow #2 Target",
                     "com.aissistant.app");
             check(!filtered.contains("com.aissistant.app") && filtered.contains("Target"), "hideSelfOverlays");
         });
         // 28. app-rollout-rs
-        verifyUnit("app-rollout-rs", () -> {
+        verifyUnit("platform.rollout", () -> {
             check(ReleaseRollout.isKnown(ReleaseRollout.LEDGER), "ReleaseRollout.isKnown");
         });
         // 29. markdown-ast-rs
-        verifyUnit("markdown-ast-rs", () -> {
+        verifyUnit("ui.markdown", () -> {
             List<MarkdownBlockParser.Block> blocks = MarkdownBlockParser.parseBlocks("# H1\n```sh\necho hi\n```");
             check(blocks.size() == 2 && blocks.get(1).shell, "markdown-ast-rs parseBlocks");
             check(!MarkdownBlockParser.highlightCode("sh", "echo \"$HOME\"").isEmpty(), "highlightCode");
@@ -241,17 +241,17 @@ public final class RustCoreCutoverTest {
                     "formatThinkingDuration");
         });
         // 30. runtime-apk-rs
-        verifyUnit("runtime-apk-rs", () -> {
+        verifyUnit("rea.apk", () -> {
             check(ApkInspector.findSiblingSplitApks(new java.io.File("nonexistent.apk")).isEmpty(),
                     "runtime-apk-rs findSiblingSplitApks");
         });
         // 31. rea-dex-rs
-        verifyUnit("rea-dex-rs", () -> {
-            int dexCount = AissistantCoreNative.callInt("rea-dex-rs", "countDexEntries", "nonexistent.apk");
+        verifyUnit("rea.dex", () -> {
+            int dexCount = NativeCore.callInt("rea.dex", "countDexEntries", "nonexistent.apk");
             check(dexCount == 0, "rea-dex-rs countDexEntries");
         });
         // 32. ui-markdown-inline-rs
-        verifyUnit("ui-markdown-inline-rs", () -> {
+        verifyUnit("ui.inline_markdown", () -> {
             List<InlineMarkdownParser.Segment> segs = InlineMarkdownParser.parse("**bold** foo_bar");
             check(segs.size() == 2 && segs.get(0).style == InlineMarkdownParser.Style.BOLD,
                     "ui-markdown-inline-rs parse");
@@ -273,7 +273,7 @@ public final class RustCoreCutoverTest {
             check("Run".equals(pe.verb), "ToolPresentation fromToolCall");
         });
         // 34. runtime-router-rs
-        verifyUnit("runtime-router-rs", () -> {
+        verifyUnit("runtime.router", () -> {
             check(AgentExecutionRouter.classifyIntent("helo", TaskRunPolicy.Mode.INFORMATION, false)
                     == AgentExecutionRouter.TurnIntent.CASUAL_CHAT, "router classifyIntent");
             DoomLoopDetector dl = new DoomLoopDetector();
@@ -283,7 +283,7 @@ public final class RustCoreCutoverTest {
             check(rg.observe("id", "uid=0", 1000L).isEmpty(), "runGuard observe");
         });
         // 35. execution-fuzzy-rs
-        verifyUnit("execution-fuzzy-rs", () -> {
+        verifyUnit("execution.fuzzy", () -> {
             check(FuzzyEditReplacer.replace("alpha beta", "beta", "BETA", false).ok, "fuzzy replace");
             check(ToolSourceRegistry.isTrustedReleaseHost("github.com"), "trusted release host");
             check(LocalFileTools.resolvePath("a.txt", new java.io.File(".")).getName().equals("a.txt"), "resolvePath");
@@ -291,16 +291,16 @@ public final class RustCoreCutoverTest {
             check(snaps.size() == 0, "snapshot store size");
         });
         // 36. runtime-teamwork-rs
-        verifyUnit("runtime-teamwork-rs", () -> {
+        verifyUnit("agent.teamwork", () -> {
             check(SubagentPrompt.buildTeammateSystemPrompt(true).contains("STRICTLY READ-ONLY"), "teammate prompt");
             AgentTeamBoard board = new AgentTeamBoard(null);
             AgentTeamBoard.BoardOpResult cr = board.createTask("Audit", "Check", null);
             check(cr.ok && "t1".equals(cr.task.id), "board createTask");
-            check("explore".equals(AissistantCoreNative.callString("runtime-teamwork-rs", "normalizeRole", "researcher")),
+            check("explore".equals(NativeCore.callString("agent.teamwork", "normalizeRole", "researcher")),
                     "normalizeRole");
         });
         // 37. runtime-orchestrator-rs
-        verifyUnit("runtime-orchestrator-rs", () -> {
+        verifyUnit("runtime.orchestrator", () -> {
             try {
                 JSONArray bubbles = new JSONArray().put(new JSONObject()
                         .put("role", "tool")
@@ -332,7 +332,7 @@ public final class RustCoreCutoverTest {
             }
         });
         // 38. rea-extra-engines-rs
-        verifyUnit("rea-extra-engines-rs", () -> {
+        verifyUnit("rea.extra", () -> {
             ReaLedgerEngine le = new ReaLedgerEngine();
             JSONObject built = le.buildReconstructionObligationLedger("com.cutover.rea", null);
             check("com.cutover.rea".equals(built.optString("target")), "ledger build target");
@@ -350,7 +350,7 @@ public final class RustCoreCutoverTest {
             check(ne.inspectPcapCapture(null).length() == 0, "network null safe");
         });
         // 39. agent-domain-rs
-        verifyUnit("agent-domain-rs", () -> {
+        verifyUnit("agent.domain", () -> {
             try {
                 check(AgentTools.definitions().length() >= 25, "tools definitions");
                 check(AgentTools.contractFor("run_shell", "id").evidenceRequired(), "contractFor");
@@ -365,7 +365,7 @@ public final class RustCoreCutoverTest {
             }
         });
         // 40. data-domain-rs
-        verifyUnit("data-domain-rs", () -> {
+        verifyUnit("data.domain", () -> {
             try {
                 JSONArray rawSteps = new JSONArray().put(new JSONObject()
                         .put("id", "s1")
@@ -382,8 +382,7 @@ public final class RustCoreCutoverTest {
             }
         });
 
-        // 41. pure-domain-rs
-        verifyUnit("pure-domain-rs", () -> {
+        verifyUnit("domain.split", () -> {
             try {
                 TableScrollRenderer.TableModel table = TableScrollRenderer.parseTable("| A | B |\n| --- | --- |\n| 1 | 2 |");
                 check(table.columnCount() == 2 && table.formatAligned().contains("| 1"), "table render");
@@ -403,8 +402,8 @@ public final class RustCoreCutoverTest {
         });
 
         check(verifiedUnits == 41, "Expected 41 verified units, got " + verifiedUnits);
-        System.out.println("41/41 crates verified live via JNI (total native calls="
-                + AissistantCoreNative.callCount() + ")");
+        System.out.println("8/8 workspace crates (41/41 domain units) verified live via JNI (total native calls="
+                + NativeCore.callCount() + ")");
         System.out.println("PASS");
     }
 }

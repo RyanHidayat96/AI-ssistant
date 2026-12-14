@@ -3,7 +3,7 @@ package com.aissistant.app.rea.engine;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -45,20 +45,20 @@ public final class ReaNetworkEngine {
 
     public JSONObject inspectPcapCapture(File pcapFile) {
         if (pcapFile == null || !pcapFile.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectPcapCapture", pcapFile.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "inspectPcapCapture", pcapFile.getAbsolutePath()));
     }
 
     public JSONArray inspectPacketCapture(File pcapFile, int limit) {
         if (pcapFile == null || !pcapFile.exists()) return new JSONArray();
-        return parseArray(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectPacketCapture", pcapFile.getAbsolutePath(), limit));
+        return parseArray(NativeCore.callString(
+                "rea.extra", "inspectPacketCapture", pcapFile.getAbsolutePath(), limit));
     }
 
     public JSONObject inspectPacketFields(File pcapFile, int packetIndex) {
         if (pcapFile == null || !pcapFile.exists() || packetIndex < 0) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "inspectPacketFields", pcapFile.getAbsolutePath(), packetIndex));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "inspectPacketFields", pcapFile.getAbsolutePath(), packetIndex));
     }
 
     public JSONObject startLiveCapture(String iface, String filter, int maxPackets, File outFile) {

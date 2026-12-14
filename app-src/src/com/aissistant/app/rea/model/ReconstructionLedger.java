@@ -2,7 +2,7 @@ package com.aissistant.app.rea.model;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -22,8 +22,8 @@ public final class ReconstructionLedger {
     private final long nativeHandle;
 
     public ReconstructionLedger(String target) {
-        this.nativeHandle = AissistantCoreNative.callLong(
-                "rea-extra-engines-rs", "ledgerNew", target == null ? "" : target);
+        this.nativeHandle = NativeCore.callLong(
+                "rea.extra", "ledgerNew", target == null ? "" : target);
     }
 
     public ReconstructionLedger(long nativeHandle) {
@@ -35,50 +35,50 @@ public final class ReconstructionLedger {
     }
 
     public String target() {
-        return AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "ledgerTarget", nativeHandle);
+        return NativeCore.callString(
+                "rea.extra", "ledgerTarget", nativeHandle);
     }
 
     public synchronized void addObligation(String id, String description) {
-        AissistantCoreNative.invoke(
-                "rea-extra-engines-rs", "ledgerAddObligation", void.class,
+        NativeCore.invoke(
+                "rea.extra", "ledgerAddObligation", void.class,
                 nativeHandle, id, description);
     }
 
     public synchronized boolean resolveObligation(String id) {
-        return AissistantCoreNative.callBoolean(
-                "rea-extra-engines-rs", "ledgerResolveObligation", nativeHandle, id);
+        return NativeCore.callBoolean(
+                "rea.extra", "ledgerResolveObligation", nativeHandle, id);
     }
 
     public synchronized void recordUnknown(String id, String description, String hypothesis) {
-        AissistantCoreNative.invoke(
-                "rea-extra-engines-rs", "ledgerRecordUnknown", void.class,
+        NativeCore.invoke(
+                "rea.extra", "ledgerRecordUnknown", void.class,
                 nativeHandle, id, description, hypothesis);
     }
 
     public synchronized boolean resolveUnknown(String id, String evidence) {
-        return AissistantCoreNative.callBoolean(
-                "rea-extra-engines-rs", "ledgerResolveUnknown", nativeHandle, id, evidence);
+        return NativeCore.callBoolean(
+                "rea.extra", "ledgerResolveUnknown", nativeHandle, id, evidence);
     }
 
     public synchronized void addCallPath(JSONArray path) {
         if (path != null && path.length() > 0) {
-            AissistantCoreNative.invoke(
-                    "rea-extra-engines-rs", "ledgerAddCallPath", void.class,
+            NativeCore.invoke(
+                    "rea.extra", "ledgerAddCallPath", void.class,
                     nativeHandle, path.toString());
         }
     }
 
     public static double computeCoveragePercentage(int totalObligations, int resolvedObligations,
                                                    int totalUnknowns, int resolvedUnknowns) {
-        return AissistantCoreNative.callDouble(
-                "rea-model-rs", "computeCoveragePercentage",
+        return NativeCore.callDouble(
+                "rea.model", "computeCoveragePercentage",
                 totalObligations, resolvedObligations, totalUnknowns, resolvedUnknowns);
     }
 
     public synchronized double coveragePercentage() {
-        return AissistantCoreNative.callDouble(
-                "rea-extra-engines-rs", "ledgerCoverage", nativeHandle);
+        return NativeCore.callDouble(
+                "rea.extra", "ledgerCoverage", nativeHandle);
     }
 
     public synchronized Map<String, String> obligations() {
@@ -132,16 +132,16 @@ public final class ReconstructionLedger {
 
     public synchronized JSONObject toJson() {
         try {
-            return new JSONObject(AissistantCoreNative.callString(
-                    "rea-extra-engines-rs", "ledgerToJson", nativeHandle));
+            return new JSONObject(NativeCore.callString(
+                    "rea.extra", "ledgerToJson", nativeHandle));
         } catch (Throwable ignored) {
             return new JSONObject();
         }
     }
 
     public static ReconstructionLedger fromJson(JSONObject o) {
-        long h = AissistantCoreNative.callLong(
-                "rea-extra-engines-rs", "ledgerFromJson", o == null ? "{}" : o.toString());
+        long h = NativeCore.callLong(
+                "rea.extra", "ledgerFromJson", o == null ? "{}" : o.toString());
         return new ReconstructionLedger(h);
     }
 }

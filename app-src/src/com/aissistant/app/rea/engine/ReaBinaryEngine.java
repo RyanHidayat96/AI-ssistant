@@ -5,7 +5,7 @@ import com.aissistant.app.rea.model.ProcedureInfo;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -54,8 +54,8 @@ public final class ReaBinaryEngine {
         if (file == null || !file.exists()) {
             return new BinaryMetadata("", BinaryMetadata.FORMAT_UNKNOWN, "unknown", 0, false, 0, 0, "", 0, 0, null);
         }
-        String raw = AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "binaryInspectHeader", file.getAbsolutePath());
+        String raw = NativeCore.callString(
+                "rea.extra", "binaryInspectHeader", file.getAbsolutePath());
         try {
             JSONObject info = new JSONObject(raw);
             if (!info.optBoolean("exists", false)) {
@@ -89,12 +89,12 @@ public final class ReaBinaryEngine {
 
     public JSONArray listSections(File file) {
         if (file == null || !file.exists()) return new JSONArray();
-        JSONArray arr = parseArray(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "binaryListElfSections", file.getAbsolutePath()));
+        JSONArray arr = parseArray(NativeCore.callString(
+                "rea.extra", "binaryListElfSections", file.getAbsolutePath()));
         if (arr.length() == 0) {
             String out = executor.execute("readelf -S " + shellQuote(file.getAbsolutePath()));
-            return parseArray(AissistantCoreNative.callString(
-                    "rea-extra-engines-rs", "binaryParseReadelfSections", out));
+            return parseArray(NativeCore.callString(
+                    "rea.extra", "binaryParseReadelfSections", out));
         }
         return arr;
     }
@@ -105,8 +105,8 @@ public final class ReaBinaryEngine {
         for (JSONObject s : extractElfSymbols(file)) arr.put(s);
         if (arr.length() == 0) {
             String out = executor.execute("readelf -s --wide " + shellQuote(file.getAbsolutePath()));
-            arr = parseArray(AissistantCoreNative.callString(
-                    "rea-extra-engines-rs", "binaryParseReadelfSymbols", out));
+            arr = parseArray(NativeCore.callString(
+                    "rea.extra", "binaryParseReadelfSymbols", out));
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject s = arr.optJSONObject(i);
                 if (s != null) {
@@ -121,22 +121,22 @@ public final class ReaBinaryEngine {
 
     public JSONArray listStrings(File file, int minLength, int limit) {
         if (file == null || !file.exists()) return new JSONArray();
-        return parseArray(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "binaryListStrings",
+        return parseArray(NativeCore.callString(
+                "rea.extra", "binaryListStrings",
                 file.getAbsolutePath(), minLength, limit));
     }
 
     public JSONArray searchStrings(File file, String query, int limit) {
         if (file == null || !file.exists()) return new JSONArray();
-        return parseArray(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "binarySearchStrings",
+        return parseArray(NativeCore.callString(
+                "rea.extra", "binarySearchStrings",
                 file.getAbsolutePath(), query, limit));
     }
 
     public String readBytes(File file, long offset, int length) {
         if (file == null || !file.exists() || length <= 0) return "";
-        return AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "binaryReadBytesHexDump",
+        return NativeCore.callString(
+                "rea.extra", "binaryReadBytesHexDump",
                 file.getAbsolutePath(), offset, length);
     }
 
@@ -182,11 +182,11 @@ public final class ReaBinaryEngine {
 
     public static String demangleSymbol(String symbol) {
         if (symbol == null || symbol.isEmpty()) return "";
-        return AissistantCoreNative.callString("rea-engine-rs", "demangleSymbol", symbol);
+        return NativeCore.callString("rea.engine", "demangleSymbol", symbol);
     }
 
     public static String decodeElfMachineName(int machine) {
-        return AissistantCoreNative.callString("rea-engine-rs", "decodeElfMachineName", machine);
+        return NativeCore.callString("rea.engine", "decodeElfMachineName", machine);
     }
 
     public void setComment(long address, String comment) {

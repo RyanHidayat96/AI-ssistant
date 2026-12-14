@@ -28,12 +28,12 @@ public final class ReleaseRollout {
     public static Set<String> knownFlags() { return KNOWN; }
     public static boolean isKnown(String name) {
         if (name == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean("app-rollout-rs", "isKnown", name);
+        return com.aissistant.core.NativeCore.callBoolean("platform.rollout", "isKnown", name);
     }
     /** Existing behavior is already deployed; flags default enabled and allow per-device rollback. */
     public static boolean defaultEnabled(String name) {
         if (name == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean("app-rollout-rs", "defaultEnabled", name);
+        return com.aissistant.core.NativeCore.callBoolean("platform.rollout", "defaultEnabled", name);
     }
 
     public static Migration migrationFrom(int persistedVersion) {

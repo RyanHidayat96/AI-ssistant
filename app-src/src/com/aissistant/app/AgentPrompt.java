@@ -1,7 +1,7 @@
 package com.aissistant.app;
 
 import org.json.JSONArray;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /** Thin JNI facade over Rust {@code agent-domain-rs} prompt composition and cross-session recall. */
 final class AgentPrompt {
@@ -45,18 +45,18 @@ final class AgentPrompt {
     }
 
     static String buildLocalChat(String userPersonalization) {
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "promptBuildLocalChat", userPersonalization);
+        return NativeCore.callString(
+                "agent.domain", "promptBuildLocalChat", userPersonalization);
     }
 
     static String buildKnowledgeQa(String userPersonalization, boolean compact) {
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "promptBuildKnowledgeQa", userPersonalization, compact);
+        return NativeCore.callString(
+                "agent.domain", "promptBuildKnowledgeQa", userPersonalization, compact);
     }
 
     static String buildLocalCoding(String userPersonalization) {
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "promptBuildLocalCoding", userPersonalization);
+        return NativeCore.callString(
+                "agent.domain", "promptBuildLocalCoding", userPersonalization);
     }
 
     static String buildLocalFencedAgent(String workDir, boolean rootGranted, boolean a11yReady,
@@ -70,16 +70,16 @@ final class AgentPrompt {
                                         boolean includeUi, boolean includeRea,
                                         String taskPolicy, String deviceFacts, String knownTools,
                                         String userPersonalization) {
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "promptBuildLocalFencedAgent",
+        return NativeCore.callString(
+                "agent.domain", "promptBuildLocalFencedAgent",
                 workDir, rootGranted, a11yReady, includeUi, includeRea,
                 taskPolicy, deviceFacts, knownTools, userPersonalization);
     }
 
     static String buildCrossSessionRecall(JSONArray sessions, String excludeSessionId, String query, int maxChars) {
         if (sessions == null || sessions.length() == 0 || maxChars <= 0) return "";
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "promptBuildCrossSessionRecall",
+        return NativeCore.callString(
+                "agent.domain", "promptBuildCrossSessionRecall",
                 sessions.toString(), excludeSessionId, query, maxChars);
     }
 
@@ -87,8 +87,8 @@ final class AgentPrompt {
                                         String durableLearnings, String selectedSkills, String knownToolMemory,
                                         String userPersonalization, boolean compact) {
         String baseDoc = AgentDocuments.joinRequired("agent/SOUL.md", "agent/CORE.md");
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "promptBuildWithCaps",
+        return NativeCore.callString(
+                "agent.domain", "promptBuildWithCaps",
                 baseDoc, workDir, toolProbe, deviceFacts, taskPolicy,
                 durableLearnings, selectedSkills, knownToolMemory, userPersonalization, compact);
     }

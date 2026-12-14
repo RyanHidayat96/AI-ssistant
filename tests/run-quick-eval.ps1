@@ -18,8 +18,8 @@ if (-not (Test-Path $Json)) {
 New-Item -ItemType Directory -Force -Path $Classes | Out-Null
 try {
   $sources = @(
-    (Join-Path $Root "app-src\src\rustanything\RustAnythingJson.java"),
-    (Join-Path $Root "app-src\src\rustanything\AissistantCoreNative.java"),
+    (Join-Path $Root "app-src\src\com\aissistant\core\NativeCodec.java"),
+    (Join-Path $Root "app-src\src\com\aissistant\core\NativeCore.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\RefusalController.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\AgentDocuments.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\ReleaseRollout.java"),
@@ -76,7 +76,7 @@ try {
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
   $javaArgs = @()
-  $HostDll = Join-Path $Root "rust\aissistant-core\target\release\aissistant_core.dll"
+  $HostDll = Join-Path $Root "rust\target\release\aissistant_core.dll"
   if ($DisableRust) {
     $javaArgs += "-Daissistant.rust.disable=true"
   } elseif (Test-Path $HostDll) {

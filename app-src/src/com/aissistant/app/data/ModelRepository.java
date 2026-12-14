@@ -2,7 +2,7 @@ package com.aissistant.app.data;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.Set;
 
@@ -54,8 +54,8 @@ public final class ModelRepository {
 
     public JSONObject findById(JSONArray rows, String id) {
         if (rows == null || id == null) return null;
-        return parseNullableObject(AissistantCoreNative.callString(
-                "data-domain-rs", "modelFindById", rows.toString(), id));
+        return parseNullableObject(NativeCore.callString(
+                "data.domain", "modelFindById", rows.toString(), id));
     }
 
     public JSONObject activeModel() {
@@ -78,20 +78,20 @@ public final class ModelRepository {
     }
 
     public static boolean isLocalProvider(JSONObject provider) {
-        return provider != null && AissistantCoreNative.callBoolean(
-                "data-domain-rs", "modelIsLocalProvider", provider.toString());
+        return provider != null && NativeCore.callBoolean(
+                "data.domain", "modelIsLocalProvider", provider.toString());
     }
 
     public static boolean isLocalModel(JSONObject model) {
-        return model != null && AissistantCoreNative.callBoolean(
-                "data-domain-rs", "modelIsLocalModel", model.toString());
+        return model != null && NativeCore.callBoolean(
+                "data.domain", "modelIsLocalModel", model.toString());
     }
 
     public JSONObject ensureLocalProvider(String displayName) {
         JSONArray ps = providers();
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "modelEnsureLocalProvider", ps.toString(), displayName));
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "modelEnsureLocalProvider", ps.toString(), displayName));
             if (res.optBoolean("created", false)) {
                 saveProviders(res.optJSONArray("providers"));
             }
@@ -108,8 +108,8 @@ public final class ModelRepository {
         ensureLocalProvider(null);
         JSONArray ms = models();
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "modelUpsertLocal",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "modelUpsertLocal",
                     ms.toString(), id, label, filename, localPath,
                     sizeBytes, ctxSize, threads, toolsEnabled, uncensored));
             saveModels(res.optJSONArray("models"));
@@ -123,8 +123,8 @@ public final class ModelRepository {
     public boolean removeLocalModel(String id) {
         if (id == null || id.trim().isEmpty()) return false;
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "modelRemove", models().toString(), id));
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "modelRemove", models().toString(), id));
             boolean removed = res.optBoolean("removed", false);
             if (removed) {
                 saveModels(res.optJSONArray("models"));
@@ -162,8 +162,8 @@ public final class ModelRepository {
     }
 
     public JSONObject firstEnabledModel(String excludedId) {
-        return parseNullableObject(AissistantCoreNative.callString(
-                "data-domain-rs", "modelFirstEnabled",
+        return parseNullableObject(NativeCore.callString(
+                "data.domain", "modelFirstEnabled",
                 models().toString(), providers().toString(), excludedId));
     }
 
@@ -172,8 +172,8 @@ public final class ModelRepository {
         if (triedIds != null) {
             for (String s : triedIds) tried.put(s);
         }
-        return parseNullableObject(AissistantCoreNative.callString(
-                "data-domain-rs", "modelNextEnabledAfter",
+        return parseNullableObject(NativeCore.callString(
+                "data.domain", "modelNextEnabledAfter",
                 models().toString(), providers().toString(), afterId, tried.toString()));
     }
 
@@ -187,8 +187,8 @@ public final class ModelRepository {
     public void migrateLegacyEndpoint() {
         try {
             if (providers().length() > 0 || store.legacyBaseUrl().isEmpty()) return;
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "modelBuildLegacyMigration",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "modelBuildLegacyMigration",
                     store.legacyBaseUrl(), store.legacyApiKey(), store.legacyModel()));
             saveProviders(res.optJSONArray("providers"));
             saveModels(res.optJSONArray("models"));

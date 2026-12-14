@@ -65,20 +65,20 @@ public final class RootShell {
     }
 
     public static String posixQuote(String s) {
-        return rustanything.AissistantCoreNative.callString(
-                "app-rootshell-rs", "posixQuote", s == null ? "" : s);
+        return com.aissistant.core.NativeCore.callString(
+                "execution.rootshell", "posixQuote", s == null ? "" : s);
     }
 
     public static String wrapSpawnCommand(String pgFile, String script) {
-        return rustanything.AissistantCoreNative.callString(
-                "app-rootshell-rs", "wrapSpawnCommand",
+        return com.aissistant.core.NativeCore.callString(
+                "execution.rootshell", "wrapSpawnCommand",
                 pgFile == null ? "" : pgFile,
                 script == null ? "" : script);
     }
 
     public static String wrapPersistentCommand(String script, String marker, String id) {
-        return rustanything.AissistantCoreNative.callString(
-                "app-rootshell-rs", "wrapPersistentCommand",
+        return com.aissistant.core.NativeCore.callString(
+                "execution.rootshell", "wrapPersistentCommand",
                 script == null ? "" : script,
                 marker == null ? "" : marker,
                 id == null ? "" : id);
@@ -86,8 +86,8 @@ public final class RootShell {
 
     public static int parseExitMarkerCode(String line, String markerPrefix) {
         if (line == null || markerPrefix == null) return -1;
-        return rustanything.AissistantCoreNative.callInt(
-                "app-rootshell-rs", "parseExitMarkerCode", line, markerPrefix);
+        return com.aissistant.core.NativeCore.callInt(
+                "execution.rootshell", "parseExitMarkerCode", line, markerPrefix);
     }
 
     private RootShell() { }
@@ -274,8 +274,8 @@ public final class RootShell {
 
     public static boolean isRootUnavailableOutput(String output) {
         if (output == null) return true;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-rootshell-rs", "isRootUnavailableOutput", output);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.rootshell", "isRootUnavailableOutput", output);
     }
 
     /** Execute the same bounded script as the app UID when su is unavailable. Protected paths
@@ -398,8 +398,8 @@ public final class RootShell {
 
     public static String trimOutput(String s) {
         if (s == null) return "";
-        return rustanything.AissistantCoreNative.callString(
-                "app-rootshell-rs", "trimOutput", s);
+        return com.aissistant.core.NativeCore.callString(
+                "execution.rootshell", "trimOutput", s);
     }
 
     /** single-line probe used by the UI status pill */

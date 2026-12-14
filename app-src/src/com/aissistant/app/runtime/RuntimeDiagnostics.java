@@ -2,7 +2,7 @@ package com.aissistant.app.runtime;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -16,21 +16,21 @@ public final class RuntimeDiagnostics {
     private RuntimeDiagnostics() { }
 
     public static void count(String name) {
-        if (name != null) AissistantCoreNative.callBoolean("pure-domain-rs", "diagCount", name);
+        if (name != null) NativeCore.callBoolean("runtime.diagnostics", "diagCount", name);
     }
 
     public static void duration(String name, long elapsedMs) {
-        if (name != null) AissistantCoreNative.callBoolean("pure-domain-rs", "diagDuration", name, elapsedMs);
+        if (name != null) NativeCore.callBoolean("runtime.diagnostics", "diagDuration", name, elapsedMs);
     }
 
     public static void gauge(String name, long value) {
-        if (name != null) AissistantCoreNative.callBoolean("pure-domain-rs", "diagGauge", name, value);
+        if (name != null) NativeCore.callBoolean("runtime.diagnostics", "diagGauge", name, value);
     }
 
     public static Snapshot snapshot() {
         LinkedHashMap<String, MetricValue> copy = new LinkedHashMap<>();
         try {
-            String raw = AissistantCoreNative.callString("pure-domain-rs", "diagSnapshotJson");
+            String raw = NativeCore.callString("runtime.diagnostics", "diagSnapshotJson");
             JSONArray arr = new JSONArray(raw);
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject o = arr.optJSONObject(i);
@@ -50,7 +50,7 @@ public final class RuntimeDiagnostics {
 
     /** Test seam; production code only appends redacted metric aggregates. */
     public static void resetForTests() {
-        AissistantCoreNative.callBoolean("pure-domain-rs", "diagResetForTests");
+        NativeCore.callBoolean("runtime.diagnostics", "diagResetForTests");
     }
 
     public static final class MetricValue {

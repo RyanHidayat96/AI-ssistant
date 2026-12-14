@@ -11,7 +11,7 @@ public final class ToolPolicy {
 
     public static boolean usesToolInventory(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean("app-tool-policy-rs", "usesToolInventory", cmd);
+        return com.aissistant.core.NativeCore.callBoolean("execution.tool_policy", "usesToolInventory", cmd);
     }
 
     /**
@@ -21,12 +21,12 @@ public final class ToolPolicy {
      */
     public static boolean manualToolRouteDiscovery(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean("app-tool-policy-rs", "manualToolRouteDiscovery", cmd);
+        return com.aissistant.core.NativeCore.callBoolean("execution.tool_policy", "manualToolRouteDiscovery", cmd);
     }
 
     public static boolean toolAcquisitionAttempt(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean("app-tool-policy-rs", "toolAcquisitionAttempt", cmd);
+        return com.aissistant.core.NativeCore.callBoolean("execution.tool_policy", "toolAcquisitionAttempt", cmd);
     }
 
     /**
@@ -71,35 +71,35 @@ public final class ToolPolicy {
     /** Extract only a simple executable name from a shell diagnostic; paths and prose are never commands. */
     public static String unavailableExecutable(String output) {
         if (output == null || output.isEmpty()) return "";
-        return rustanything.AissistantCoreNative.callString(
-                "app-tool-policy-rs", "unavailableExecutable", output);
+        return com.aissistant.core.NativeCore.callString(
+                "execution.tool_policy", "unavailableExecutable", output);
     }
 
     /** Syntax/argument errors mean the submitted shell unit must be simplified before more work. */
     public static boolean commandProtocolFailure(String command, String output) {
         if (command == null || output == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "commandProtocolFailure", command, output);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "commandProtocolFailure", command, output);
     }
     /** After a target UI gate is visible, block metadata/inventory detours but allow source materialization. */
     public static boolean postBaselineArtifactDetour(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "postBaselineArtifactDetour", cmd);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "postBaselineArtifactDetour", cmd);
     }
 
     /** A decompiler/disassembler creates the source branch demanded by the UI gate; it is not inventory. */
     public static boolean directSourceTransformation(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "directSourceTransformation", cmd);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "directSourceTransformation", cmd);
     }
 
     /** Copying the known APK into the session workspace is staging, not analysis, when it stands alone. */
     public static boolean targetArtifactStagingOnly(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "targetArtifactStagingOnly", cmd);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "targetArtifactStagingOnly", cmd);
     }
 
     /**
@@ -109,8 +109,8 @@ public final class ToolPolicy {
      */
     public static boolean directDexExtraction(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "directDexExtraction", cmd);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "directDexExtraction", cmd);
     }
 
     /**
@@ -120,8 +120,8 @@ public final class ToolPolicy {
      */
     public static boolean expensiveArtifactMaterialization(String cmd) {
         if (cmd == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "expensiveArtifactMaterialization", cmd);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "expensiveArtifactMaterialization", cmd);
     }
 
     /**
@@ -131,8 +131,8 @@ public final class ToolPolicy {
      */
     public static boolean focusedJobPlanSatisfied(String checkpoint) {
         if (checkpoint == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-tool-policy-rs", "focusedJobPlanSatisfied", checkpoint);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "focusedJobPlanSatisfied", checkpoint);
     }
 }
 

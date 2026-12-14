@@ -2,7 +2,7 @@ package com.aissistant.app.rea.model;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -16,8 +16,8 @@ public final class EvidenceBundle {
     private final long nativeHandle;
 
     public EvidenceBundle(String bundleId, String target, long createdAtMs, String provenance) {
-        this.nativeHandle = AissistantCoreNative.callLong(
-                "rea-extra-engines-rs", "bundleNew",
+        this.nativeHandle = NativeCore.callLong(
+                "rea.extra", "bundleNew",
                 bundleId, target, createdAtMs, provenance);
     }
 
@@ -46,14 +46,14 @@ public final class EvidenceBundle {
     }
 
     public synchronized void addObservation(String sourceAction, String observation, String limitation) {
-        AissistantCoreNative.invoke(
-                "rea-extra-engines-rs", "bundleAddObservation", void.class,
+        NativeCore.invoke(
+                "rea.extra", "bundleAddObservation", void.class,
                 nativeHandle, sourceAction, observation, limitation);
     }
 
     public synchronized void addArtifact(String path, String hash, String type) {
-        AissistantCoreNative.invoke(
-                "rea-extra-engines-rs", "bundleAddArtifact", void.class,
+        NativeCore.invoke(
+                "rea.extra", "bundleAddArtifact", void.class,
                 nativeHandle, path, hash, type);
     }
 
@@ -83,23 +83,23 @@ public final class EvidenceBundle {
 
     public synchronized JSONObject toJson() {
         try {
-            return new JSONObject(AissistantCoreNative.callString(
-                    "rea-extra-engines-rs", "bundleToJson", nativeHandle));
+            return new JSONObject(NativeCore.callString(
+                    "rea.extra", "bundleToJson", nativeHandle));
         } catch (Throwable ignored) {
             return new JSONObject();
         }
     }
 
     public static EvidenceBundle fromJson(JSONObject o) {
-        long h = AissistantCoreNative.callLong(
-                "rea-extra-engines-rs", "bundleFromJson", o == null ? "{}" : o.toString());
+        long h = NativeCore.callLong(
+                "rea.extra", "bundleFromJson", o == null ? "{}" : o.toString());
         return new EvidenceBundle(h);
     }
 
     private JSONObject meta() {
         try {
-            return new JSONObject(AissistantCoreNative.callString(
-                    "rea-extra-engines-rs", "bundleMeta", nativeHandle));
+            return new JSONObject(NativeCore.callString(
+                    "rea.extra", "bundleMeta", nativeHandle));
         } catch (Throwable ignored) {
             return new JSONObject();
         }

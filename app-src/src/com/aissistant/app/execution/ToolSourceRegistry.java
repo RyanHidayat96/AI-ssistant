@@ -1,7 +1,7 @@
 package com.aissistant.app.execution;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.net.URI;
 
@@ -13,8 +13,8 @@ public final class ToolSourceRegistry {
     private ToolSourceRegistry() { }
 
     public static boolean isTrustedReleaseHost(String host) {
-        return AissistantCoreNative.callBoolean(
-                "execution-fuzzy-rs", "isTrustedReleaseHost", host);
+        return NativeCore.callBoolean(
+                "execution.fuzzy", "isTrustedReleaseHost", host);
     }
 
     public static final class Validation {
@@ -32,8 +32,8 @@ public final class ToolSourceRegistry {
     }
 
     public static Validation validate(String name, String version, String url, String sha256) {
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "validateToolSource", name, version, url, sha256);
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "validateToolSource", name, version, url, sha256);
         try {
             JSONObject o = new JSONObject(raw);
             return new Validation(
@@ -52,8 +52,8 @@ public final class ToolSourceRegistry {
 
     public static boolean curated(String name, String version, URI uri) {
         if (uri == null) return false;
-        return AissistantCoreNative.callBoolean(
-                "execution-fuzzy-rs", "isCuratedToolSource",
+        return NativeCore.callBoolean(
+                "execution.fuzzy", "isCuratedToolSource",
                 name, version, uri.getHost(), uri.getPath());
     }
 }

@@ -48,14 +48,14 @@ public final class Hygiene {
      * is one AISS-* marker that {@link #describeClean} turns into the app's language.
      */
     public static String cleanCmd() {
-        return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "cleanCmd");
+        return com.aissistant.core.NativeCore.callString("platform.hygiene", "cleanCmd");
     }
 
     /** did that cleanup actually kill something? (marker-based, so it survives any language) */
     public static boolean cleanFoundSomething(String cleanOutput) {
         if (cleanOutput == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-hygiene-rs", "cleanFoundSomething", cleanOutput);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "platform.hygiene", "cleanFoundSomething", cleanOutput);
     }
 
     /** the runtime line shown to the user: scripts emit markers, the language comes from resources */
@@ -107,14 +107,14 @@ public final class Hygiene {
 
     /** Section markers with raw values; labels are resolved at render time (see renderScan). */
     public static String scanCmd() {
-        return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "scanCmd");
+        return com.aissistant.core.NativeCore.callString("platform.hygiene", "scanCmd");
     }
 
     /** section value, "-" means the probe found nothing */
     public static String section(String scanOutput, String marker) {
         if (scanOutput == null || marker == null) return "";
-        return rustanything.AissistantCoreNative.callString(
-                "app-hygiene-rs", "section", scanOutput, marker);
+        return com.aissistant.core.NativeCore.callString(
+                "platform.hygiene", "section", scanOutput, marker);
     }
 
     /** the triage bubble: localized section labels plus the raw values, or "none" per section */
@@ -176,7 +176,7 @@ public final class Hygiene {
 
     public static String firstLine(String value) {
         if (value == null) return "";
-        return rustanything.AissistantCoreNative.callString(
-                "app-hygiene-rs", "firstLine", value);
+        return com.aissistant.core.NativeCore.callString(
+                "platform.hygiene", "firstLine", value);
     }
 }

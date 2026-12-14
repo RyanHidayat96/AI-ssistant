@@ -2,7 +2,7 @@ package com.aissistant.app.local;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -54,7 +54,7 @@ public final class LocalModelCatalog {
     public static List<Entry> parse(String json) {
         if (json == null || json.trim().isEmpty()) return Collections.emptyList();
         try {
-            String normalized = AissistantCoreNative.callString("pure-domain-rs", "parseCatalog", json);
+            String normalized = NativeCore.callString("data.local_models", "parseCatalog", json);
             JSONArray arr = new JSONArray(normalized);
             List<Entry> out = new ArrayList<>(arr.length());
             for (int i = 0; i < arr.length(); i++) {
@@ -80,23 +80,23 @@ public final class LocalModelCatalog {
     }
 
     public static RamVerdict assessRam(long totalRamBytes, int minRamGb) {
-        return RamVerdict.valueOf(AissistantCoreNative.callString(
-                "pure-domain-rs", "assessRam", totalRamBytes, minRamGb));
+        return RamVerdict.valueOf(NativeCore.callString(
+                "data.local_models", "assessRam", totalRamBytes, minRamGb));
     }
 
     public static int recommendedThreads(int availableProcessors) {
-        return AissistantCoreNative.callInt("pure-domain-rs", "recommendedThreads", availableProcessors);
+        return NativeCore.callInt("data.local_models", "recommendedThreads", availableProcessors);
     }
 
     public static int recommendedBatchThreads(int availableProcessors) {
-        return AissistantCoreNative.callInt("pure-domain-rs", "recommendedBatchThreads", availableProcessors);
+        return NativeCore.callInt("data.local_models", "recommendedBatchThreads", availableProcessors);
     }
 
     public static int recommendedCtxSize(long totalRamBytes) {
-        return AissistantCoreNative.callInt("pure-domain-rs", "recommendedCtxSize", totalRamBytes);
+        return NativeCore.callInt("data.local_models", "recommendedCtxSize", totalRamBytes);
     }
 
     public static String formatSizeGb(long bytes) {
-        return AissistantCoreNative.callString("pure-domain-rs", "formatSizeGb", bytes);
+        return NativeCore.callString("data.local_models", "formatSizeGb", bytes);
     }
 }

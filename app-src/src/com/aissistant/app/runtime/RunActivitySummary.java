@@ -2,7 +2,7 @@ package com.aissistant.app.runtime;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -29,8 +29,8 @@ public final class RunActivitySummary {
     public static Counts count(JSONArray bubbles, int fromInclusive, int toExclusive) {
         Counts out = new Counts();
         if (bubbles == null) return out;
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityCount",
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "activityCount",
                 bubbles.toString(), fromInclusive, toExclusive);
         try {
             JSONObject o = new JSONObject(raw);
@@ -48,30 +48,30 @@ public final class RunActivitySummary {
 
     public static List<String> recentProgressTexts(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
         if (bubbles == null) return new ArrayList<>();
-        return jsonStringList(AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityRecentProgress",
+        return jsonStringList(NativeCore.callString(
+                "runtime.orchestrator", "activityRecentProgress",
                 bubbles.toString(), fromInclusive, toExclusive, max));
     }
 
     public static List<String> recentDistinctProgressTexts(JSONArray bubbles, int fromInclusive,
                                                             int toExclusive, int max) {
         if (bubbles == null || max <= 0) return new ArrayList<>();
-        return jsonStringList(AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityRecentDistinctProgress",
+        return jsonStringList(NativeCore.callString(
+                "runtime.orchestrator", "activityRecentDistinctProgress",
                 bubbles.toString(), fromInclusive, toExclusive, max));
     }
 
     public static String lastCommandText(JSONArray bubbles, int fromInclusive, int toExclusive) {
         if (bubbles == null) return "";
-        return AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityLastCommand",
+        return NativeCore.callString(
+                "runtime.orchestrator", "activityLastCommand",
                 bubbles.toString(), fromInclusive, toExclusive);
     }
 
     public static int finalResponseIndex(JSONArray bubbles, int fromInclusive, int toExclusive) {
         if (bubbles == null) return -1;
-        return AissistantCoreNative.callInt(
-                "runtime-orchestrator-rs", "activityFinalResponseIndex",
+        return NativeCore.callInt(
+                "runtime.orchestrator", "activityFinalResponseIndex",
                 bubbles.toString(), fromInclusive, toExclusive);
     }
 
@@ -95,16 +95,16 @@ public final class RunActivitySummary {
 
     public static List<String> changedFiles(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
         if (bubbles == null || max <= 0) return new ArrayList<>();
-        return jsonStringList(AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityChangedFiles",
+        return jsonStringList(NativeCore.callString(
+                "runtime.orchestrator", "activityChangedFiles",
                 bubbles.toString(), fromInclusive, toExclusive, max));
     }
 
     public static ToolGroup toolGroup(JSONArray bubbles, int fromInclusive, int count) {
         ToolGroup group = new ToolGroup();
         if (bubbles == null || count <= 0) return group;
-        String raw = AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityToolGroup",
+        String raw = NativeCore.callString(
+                "runtime.orchestrator", "activityToolGroup",
                 bubbles.toString(), fromInclusive, count);
         try {
             JSONObject o = new JSONObject(raw);
@@ -121,14 +121,14 @@ public final class RunActivitySummary {
 
     public static int warningCount(JSONArray bubbles, int fromInclusive, int toExclusive) {
         if (bubbles == null) return 0;
-        return AissistantCoreNative.callInt(
-                "runtime-orchestrator-rs", "activityWarningCount",
+        return NativeCore.callInt(
+                "runtime.orchestrator", "activityWarningCount",
                 bubbles.toString(), fromInclusive, toExclusive);
     }
 
     public static String elapsedLabel(long startedAtMs, long endedAtMs, long nowMs) {
-        return AissistantCoreNative.callString(
-                "runtime-orchestrator-rs", "activityElapsedLabel",
+        return NativeCore.callString(
+                "runtime.orchestrator", "activityElapsedLabel",
                 startedAtMs, endedAtMs, nowMs);
     }
 
@@ -137,8 +137,8 @@ public final class RunActivitySummary {
     }
 
     public static boolean isCollapsedActivityRole(String role, String outcome) {
-        return AissistantCoreNative.callBoolean(
-                "runtime-orchestrator-rs", "activityIsCollapsedRole", role, outcome);
+        return NativeCore.callBoolean(
+                "runtime.orchestrator", "activityIsCollapsedRole", role, outcome);
     }
 
     private static List<String> jsonStringList(String rawJson) {

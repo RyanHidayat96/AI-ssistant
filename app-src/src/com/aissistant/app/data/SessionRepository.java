@@ -2,7 +2,7 @@ package com.aissistant.app.data;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
@@ -65,8 +65,8 @@ public final class SessionRepository {
             current.put("title", title == null ? "" : title);
             current.put("updated", now);
             SessionMetadata.ensure(current);
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "sessionReorderPersist",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "sessionReorderPersist",
                     sessions.toString(), current.toString(), title, now));
             JSONArray ordered = res.optJSONArray("sessions");
             if (ordered == null) ordered = sessions;
@@ -95,8 +95,8 @@ public final class SessionRepository {
         JSONArray remaining = new JSONArray();
         JSONObject next = current;
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "sessionDelete",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "sessionDelete",
                     (sessions == null ? new JSONArray() : sessions).toString(),
                     current == null ? null : current.optString("id", ""),
                     id,
@@ -133,8 +133,8 @@ public final class SessionRepository {
         if (source == null) return new State(base, null);
         long now = System.currentTimeMillis();
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "sessionFork",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "sessionFork",
                     source.toString(), inclusiveEndIndex, branchPrefix, nextId(), now));
             if (res.optBoolean("ok", false)) {
                 JSONObject forked = res.optJSONObject("session");
@@ -196,8 +196,8 @@ public final class SessionRepository {
         String legacy = store.legacyHistory();
         if (legacy == null || legacy.isEmpty()) return;
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "data-domain-rs", "sessionMigrateLegacy",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "sessionMigrateLegacy",
                     legacy, untitledTitle == null ? "" : untitledTitle, legacyTitle, nextId(), System.currentTimeMillis()));
             if (res.optBoolean("ok", false)) {
                 JSONObject session = res.optJSONObject("session");
@@ -220,8 +220,8 @@ public final class SessionRepository {
                 String id = ids.get(i);
                 JSONArray log = journal.read(id);
                 if (log.length() == 0) continue;
-                JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                        "data-domain-rs", "sessionMergeJournal",
+                JSONObject res = new JSONObject(NativeCore.callString(
+                        "data.domain", "sessionMergeJournal",
                         currentStr, id, log.toString(),
                         untitledTitle == null ? "" : untitledTitle,
                         recoveredTitle == null ? "" : recoveredTitle,

@@ -1,6 +1,6 @@
 package com.aissistant.app.local;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -20,19 +20,19 @@ public final class LocalModelFiles {
     /** Validates GGUF magic header ('G','G','U','F') and supported version (2 or 3). */
     public static boolean validateGgufHeader(File file) {
         if (file == null) return false;
-        return AissistantCoreNative.callBoolean("pure-domain-rs", "validateGgufHeader", file.getPath());
+        return NativeCore.callBoolean("data.local_models", "validateGgufHeader", file.getPath());
     }
 
     public static String sanitizeFilename(String rawName) {
-        return AissistantCoreNative.callString(
-                "pure-domain-rs", "sanitizeFilename",
+        return NativeCore.callString(
+                "data.local_models", "sanitizeFilename",
                 rawName == null ? "" : rawName,
                 System.currentTimeMillis());
     }
 
     public static List<File> listGgufFiles(File dir) {
         if (dir == null) return Collections.emptyList();
-        List<String> names = AissistantCoreNative.callStringList("pure-domain-rs", "listGgufFiles", dir.getPath());
+        List<String> names = NativeCore.callStringList("data.local_models", "listGgufFiles", dir.getPath());
         if (names.isEmpty()) return Collections.emptyList();
         List<File> out = new ArrayList<>(names.size());
         for (String name : names) {
@@ -43,10 +43,10 @@ public final class LocalModelFiles {
 
     public static boolean deleteModelFile(File dir, String filename) {
         if (dir == null || filename == null || filename.trim().isEmpty()) return false;
-        return AissistantCoreNative.callBoolean("pure-domain-rs", "deleteModelFile", dir.getPath(), filename);
+        return NativeCore.callBoolean("data.local_models", "deleteModelFile", dir.getPath(), filename);
     }
 
     public static boolean hasEnoughSpace(long freeBytes, long requiredBytes) {
-        return AissistantCoreNative.callBoolean("pure-domain-rs", "hasEnoughSpace", freeBytes, requiredBytes);
+        return NativeCore.callBoolean("data.local_models", "hasEnoughSpace", freeBytes, requiredBytes);
     }
 }

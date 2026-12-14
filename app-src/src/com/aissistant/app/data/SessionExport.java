@@ -77,8 +77,8 @@ public final class SessionExport {
     }
 
     public static String sanitizeFileNameTitle(String title) {
-        return rustanything.AissistantCoreNative.callString(
-                "data-session-export-rs", "sanitizeFileNameTitle", title == null ? "" : title);
+        return com.aissistant.core.NativeCore.callString(
+                "data.session_export", "sanitizeFileNameTitle", title == null ? "" : title);
     }
 
     /** Parses a portable bundle and validates v2 immutable payload hashes. */
@@ -289,8 +289,8 @@ public final class SessionExport {
 
     public static boolean isSensitiveExportKey(String key) {
         if (key == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "data-session-export-rs", "isSensitiveExportKey", key);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "data.session_export", "isSensitiveExportKey", key);
     }
 
     private static JSONArray redactArray(JSONArray input) {
@@ -310,8 +310,8 @@ public final class SessionExport {
     }
 
     public static String sha256Hex(String value) {
-        return rustanything.AissistantCoreNative.callString(
-                "data-session-export-rs", "sha256Hex", value == null ? "" : value);
+        return com.aissistant.core.NativeCore.callString(
+                "data.session_export", "sha256Hex", value == null ? "" : value);
     }
 
     private static JSONObject copyObject(JSONObject value) {

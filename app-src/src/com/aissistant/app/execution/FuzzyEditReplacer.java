@@ -1,7 +1,7 @@
 package com.aissistant.app.execution;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade over Rust {@code execution-fuzzy-rs} 4-strategy cascading replacer.
@@ -40,8 +40,8 @@ public final class FuzzyEditReplacer {
 
     public static ReplaceResult replace(String content, String oldString,
                                         String newString, boolean replaceAll) {
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "fuzzyReplace",
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "fuzzyReplace",
                 content, oldString, newString, replaceAll);
         try {
             JSONObject o = new JSONObject(raw);
@@ -59,7 +59,7 @@ public final class FuzzyEditReplacer {
     }
 
     public static String buildDiffPreview(String before, String after, int hintLine) {
-        return AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "fuzzyDiffPreview", before, after, hintLine);
+        return NativeCore.callString(
+                "execution.fuzzy", "fuzzyDiffPreview", before, after, hintLine);
     }
 }

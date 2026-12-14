@@ -14,6 +14,6 @@ public final class AgentWindowFilter {
         if (raw == null || raw.isEmpty() || packageName == null || packageName.isEmpty()) {
             return raw == null ? "" : raw;
         }
-        return rustanything.AissistantCoreNative.hideSelfOverlays(raw, packageName);
+        return com.aissistant.core.NativeCore.hideSelfOverlays(raw, packageName);
     }
 }

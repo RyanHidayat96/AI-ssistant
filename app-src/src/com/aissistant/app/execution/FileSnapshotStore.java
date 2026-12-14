@@ -2,7 +2,7 @@ package com.aissistant.app.execution;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -61,8 +61,8 @@ public final class FileSnapshotStore {
 
     public FileSnapshotStore(File workDir) {
         String base = workDir != null ? workDir.getAbsolutePath() : ".";
-        this.nativeHandle = AissistantCoreNative.callLong(
-                "execution-fuzzy-rs", "snapshotStoreNew", base);
+        this.nativeHandle = NativeCore.callLong(
+                "execution.fuzzy", "snapshotStoreNew", base);
     }
 
     long nativeHandle() {
@@ -73,14 +73,14 @@ public final class FileSnapshotStore {
                                                   boolean existedBefore,
                                                   byte[] priorBytes) {
         String b64 = priorBytes == null ? null : Base64.getEncoder().encodeToString(priorBytes);
-        return AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "snapshotCapture",
+        return NativeCore.callString(
+                "execution.fuzzy", "snapshotCapture",
                 nativeHandle, normalizedPath, existedBefore, b64);
     }
 
     public synchronized PopResult popLatest(String optionalNormalizedPath) {
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "snapshotPopLatest",
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "snapshotPopLatest",
                 nativeHandle, optionalNormalizedPath);
         try {
             JSONObject o = new JSONObject(raw);
@@ -98,8 +98,8 @@ public final class FileSnapshotStore {
     }
 
     public synchronized List<SnapshotEntry> listSnapshots() {
-        String raw = AissistantCoreNative.callString(
-                "execution-fuzzy-rs", "snapshotList", nativeHandle);
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "snapshotList", nativeHandle);
         List<SnapshotEntry> out = new ArrayList<>();
         try {
             JSONArray arr = new JSONArray(raw);
@@ -112,8 +112,8 @@ public final class FileSnapshotStore {
     }
 
     public synchronized int size() {
-        return AissistantCoreNative.callInt(
-                "execution-fuzzy-rs", "snapshotSize", nativeHandle);
+        return NativeCore.callInt(
+                "execution.fuzzy", "snapshotSize", nativeHandle);
     }
 
     private static SnapshotEntry entryFromJson(JSONObject e) {

@@ -1,0 +1,24 @@
+[package]
+name = "aissistant-core"
+description = "Unified JNI boundary for AI-ssistant combining all 7 native domain crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+aissistant-agent = { path = "../aissistant-agent" }
+aissistant-data = { path = "../aissistant-data" }
+aissistant-execution = { path = "../aissistant-execution" }
+aissistant-platform = { path = "../aissistant-platform" }
+aissistant-rea = { path = "../aissistant-rea" }
+aissistant-runtime = { path = "../aissistant-runtime" }
+aissistant-ui = { path = "../aissistant-ui" }
+jni.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

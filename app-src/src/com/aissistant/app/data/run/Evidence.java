@@ -1,7 +1,7 @@
 package com.aissistant.app.data.run;
 
 import com.aissistant.app.runtime.UntrustedDataBoundary;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -64,16 +64,16 @@ public final class Evidence {
     }
 
     public static String contentAddressedId(String source, String content) {
-        return AissistantCoreNative.callString(
-                "data-evidence-rs", "contentAddressedId",
+        return NativeCore.callString(
+                "data.evidence", "contentAddressedId",
                 source == null ? "" : source,
                 content == null ? "" : content);
     }
 
     public static String boundedSnippet(String content, int maxChars) {
         if (content == null) return "";
-        return AissistantCoreNative.callString(
-                "data-evidence-rs", "boundedSnippet", content, maxChars);
+        return NativeCore.callString(
+                "data.evidence", "boundedSnippet", content, maxChars);
     }
 
     public boolean isExpired(long nowMs) {

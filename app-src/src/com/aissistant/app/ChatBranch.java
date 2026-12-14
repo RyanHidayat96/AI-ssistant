@@ -2,7 +2,7 @@ package com.aissistant.app;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /** Thin JNI facade over Rust {@code agent-domain-rs} transcript branching and response variants. */
 public final class ChatBranch {
@@ -11,8 +11,8 @@ public final class ChatBranch {
     public static JSONArray beforeEditedUser(JSONArray bubbles, int editedIndex, String expectedText) {
         if (bubbles == null) return null;
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "branchBeforeEditedUser",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "branchBeforeEditedUser",
                     bubbles.toString(), editedIndex, expectedText));
             return res.optBoolean("found", false) ? res.optJSONArray("bubbles") : null;
         } catch (Throwable ignored) {
@@ -24,8 +24,8 @@ public final class ChatBranch {
                                         String newReasoning, long thinkingMs, String modelLabel) {
         if (assistantBubble == null) return false;
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "branchRecordVariant",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "branchRecordVariant",
                     assistantBubble.toString(), newText, newReasoning, thinkingMs, modelLabel));
             return applyBubbleMutation(assistantBubble, res);
         } catch (Throwable ignored) {
@@ -36,8 +36,8 @@ public final class ChatBranch {
     public static boolean selectVariant(JSONObject assistantBubble, int index) {
         if (assistantBubble == null) return false;
         try {
-            JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "branchSelectVariant",
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "branchSelectVariant",
                     assistantBubble.toString(), index));
             return applyBubbleMutation(assistantBubble, res);
         } catch (Throwable ignored) {
@@ -47,21 +47,21 @@ public final class ChatBranch {
 
     public static int variantCount(JSONObject assistantBubble) {
         if (assistantBubble == null) return 1;
-        return AissistantCoreNative.callInt(
-                "agent-domain-rs", "branchVariantCount", assistantBubble.toString());
+        return NativeCore.callInt(
+                "agent.domain", "branchVariantCount", assistantBubble.toString());
     }
 
     public static int activeVariantIndex(JSONObject assistantBubble) {
         if (assistantBubble == null) return 0;
-        return AissistantCoreNative.callInt(
-                "agent-domain-rs", "branchActiveVariantIndex", assistantBubble.toString());
+        return NativeCore.callInt(
+                "agent.domain", "branchActiveVariantIndex", assistantBubble.toString());
     }
 
     public static JSONArray forkPrefix(JSONArray bubbles, int inclusiveEndIndex) {
         if (bubbles == null || inclusiveEndIndex < 0) return new JSONArray();
         try {
-            return new JSONArray(AissistantCoreNative.callString(
-                    "agent-domain-rs", "branchForkPrefix",
+            return new JSONArray(NativeCore.callString(
+                    "agent.domain", "branchForkPrefix",
                     bubbles.toString(), inclusiveEndIndex));
         } catch (Throwable ignored) {
             return new JSONArray();

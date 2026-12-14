@@ -177,12 +177,12 @@ public final class AiClient {
     static final String PREFILL_EXECUTING = "Executing. Step 1 - ";
 
     public static String prefillExecutingText() {
-        return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "prefillExecutingText");
+        return com.aissistant.core.NativeCore.callString("platform.aiclient", "prefillExecutingText");
     }
 
     public static String stripPrefillPrefix(String text) {
         if (text == null) return "";
-        return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "stripPrefillPrefix", text);
+        return com.aissistant.core.NativeCore.callString("platform.aiclient", "stripPrefillPrefix", text);
     }
 
     /** last request carried a prefill: the caller strips the prefix from the visible reply */
@@ -648,26 +648,26 @@ public final class AiClient {
     }
 
     public static String chatCompletionsUrl(String baseUrl) {
-        return rustanything.AissistantCoreNative.callString(
-                "app-aiclient-rs", "chatCompletionsUrl", baseUrl == null ? "" : baseUrl);
+        return com.aissistant.core.NativeCore.callString(
+                "platform.aiclient", "chatCompletionsUrl", baseUrl == null ? "" : baseUrl);
     }
 
     public static String probeUrl(String baseUrl, boolean checkModel) {
-        return rustanything.AissistantCoreNative.callString(
-                "app-aiclient-rs", "probeUrl", baseUrl == null ? "" : baseUrl, checkModel);
+        return com.aissistant.core.NativeCore.callString(
+                "platform.aiclient", "probeUrl", baseUrl == null ? "" : baseUrl, checkModel);
     }
 
     public static boolean isSseLine(boolean contentTypeIsSse, String firstNonEmptyLine) {
         if (contentTypeIsSse) return true;
         if (firstNonEmptyLine == null) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "app-aiclient-rs", "isSseLine", false, firstNonEmptyLine);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "platform.aiclient", "isSseLine", false, firstNonEmptyLine);
     }
 
     public static String extractSseDataPayload(String line) {
         if (line == null) return "";
-        return rustanything.AissistantCoreNative.callString(
-                "app-aiclient-rs", "extractSseDataPayload", line);
+        return com.aissistant.core.NativeCore.callString(
+                "platform.aiclient", "extractSseDataPayload", line);
     }
 
     private static boolean canRetryWithoutImages(Reply reply, JSONArray messages) {
@@ -1022,16 +1022,16 @@ public final class AiClient {
 
     public static String cutText(String s, int max) {
         if (s == null) return "";
-        return rustanything.AissistantCoreNative.callString(
-                "app-aiclient-rs", "cutText", s, max);
+        return com.aissistant.core.NativeCore.callString(
+                "platform.aiclient", "cutText", s, max);
     }
 
     public static java.util.List<String> extractEmbeddedToolCallTokens(String text) {
         if (text == null || !text.contains("invoke")) {
             return java.util.Collections.emptyList();
         }
-        return rustanything.AissistantCoreNative.callStringList(
-                "app-aiclient-rs", "extractEmbeddedToolCallTokens", text);
+        return com.aissistant.core.NativeCore.callStringList(
+                "platform.aiclient", "extractEmbeddedToolCallTokens", text);
     }
 
     public static JSONArray parseEmbeddedToolCalls(String text) {

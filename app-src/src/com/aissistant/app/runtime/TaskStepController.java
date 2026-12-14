@@ -1,6 +1,6 @@
 package com.aissistant.app.runtime;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -354,8 +354,8 @@ public final class TaskStepController {
                 || "team_board_read".equals(earlyName) || "team_wait".equals(earlyName)) {
             return false;
         }
-        return AissistantCoreNative.callBoolean(
-                "runtime-step-rs", "mayHaveSideEffect",
+        return NativeCore.callBoolean(
+                "runtime.step", "mayHaveSideEffect",
                 toolName == null ? "" : toolName,
                 action == null ? "" : action);
     }

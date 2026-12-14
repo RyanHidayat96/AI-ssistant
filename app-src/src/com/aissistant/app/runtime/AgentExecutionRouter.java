@@ -1,7 +1,7 @@
 package com.aissistant.app.runtime;
 
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade + enums/DTO over Rust {@code runtime-router-rs} adaptive execution router.
@@ -163,8 +163,8 @@ public final class AgentExecutionRouter {
     private AgentExecutionRouter() { }
 
     public static ModelTier classifyTier(JSONObject model, JSONObject provider) {
-        String name = AissistantCoreNative.callString(
-                "runtime-router-rs", "classifyTier",
+        String name = NativeCore.callString(
+                "runtime.router", "classifyTier",
                 model == null ? null : model.toString(),
                 provider == null ? null : provider.toString());
         return ModelTier.valueOf(name);
@@ -172,8 +172,8 @@ public final class AgentExecutionRouter {
 
     public static TurnIntent classifyIntent(String userText, TaskRunPolicy.Mode policyMode, boolean hasAttachment) {
         String mode = policyMode == null ? TaskRunPolicy.Mode.INFORMATION.name() : policyMode.name();
-        String name = AissistantCoreNative.callString(
-                "runtime-router-rs", "classifyIntent", userText, mode, hasAttachment);
+        String name = NativeCore.callString(
+                "runtime.router", "classifyIntent", userText, mode, hasAttachment);
         return TurnIntent.valueOf(name);
     }
 
@@ -181,8 +181,8 @@ public final class AgentExecutionRouter {
                                            TaskRunPolicy.Mode policyMode, boolean hasAttachment,
                                            boolean cloudAgentCacheWarm, int fallbackLocalCtxTokens) {
         String mode = policyMode == null ? TaskRunPolicy.Mode.INFORMATION.name() : policyMode.name();
-        String raw = AissistantCoreNative.callString(
-                "runtime-router-rs", "resolve",
+        String raw = NativeCore.callString(
+                "runtime.router", "resolve",
                 model == null ? null : model.toString(),
                 provider == null ? null : provider.toString(),
                 userText, mode, hasAttachment, cloudAgentCacheWarm, fallbackLocalCtxTokens);
@@ -214,21 +214,21 @@ public final class AgentExecutionRouter {
 
     public static AgentMode classifyAgentMode(String userText, TaskRunPolicy.Mode policyMode) {
         String mode = policyMode == null ? TaskRunPolicy.Mode.INFORMATION.name() : policyMode.name();
-        String name = AissistantCoreNative.callString(
-                "runtime-router-rs", "classifyAgentMode", userText, mode);
+        String name = NativeCore.callString(
+                "runtime.router", "classifyAgentMode", userText, mode);
         return AgentMode.valueOf(name);
     }
 
     public static ModelFamily classifyFamily(JSONObject model) {
-        String name = AissistantCoreNative.callString(
-                "runtime-router-rs", "classifyFamily",
+        String name = NativeCore.callString(
+                "runtime.router", "classifyFamily",
                 model == null ? null : model.toString());
         return ModelFamily.valueOf(name);
     }
 
     public static String familyCalibrationHint(ModelFamily family) {
-        return AissistantCoreNative.callString(
-                "runtime-router-rs", "familyCalibrationHint",
+        return NativeCore.callString(
+                "runtime.router", "familyCalibrationHint",
                 family == null ? "" : family.name());
     }
 }

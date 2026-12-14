@@ -3,7 +3,7 @@ package com.aissistant.app.rea.engine;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -45,16 +45,16 @@ public final class ReaManagedEngine {
 
     public JSONObject identifyFlutterBuild(File apkOrDir) {
         if (apkOrDir == null || !apkOrDir.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "managedIdentifyFlutter", apkOrDir.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "managedIdentifyFlutter", apkOrDir.getAbsolutePath()));
     }
 
     public JSONObject inspectDartAot(File libappFile) {
         JSONObject res = new JSONObject();
         if (libappFile == null || !libappFile.exists()) return res;
         try {
-            boolean isElf = AissistantCoreNative.callBoolean(
-                    "rea-extra-engines-rs", "managedIsElf", libappFile.getAbsolutePath());
+            boolean isElf = NativeCore.callBoolean(
+                    "rea.extra", "managedIsElf", libappFile.getAbsolutePath());
             String stringsOut = executor.execute("strings " + shellQuote(libappFile.getAbsolutePath())
                     + " | grep -E 'kDartVmSnapshot|snapshot_hash' | head -10");
 
@@ -119,14 +119,14 @@ public final class ReaManagedEngine {
 
     public JSONObject inspectWasmArtifact(File wasmFile) {
         if (wasmFile == null || !wasmFile.exists()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "managedInspectWasm", wasmFile.getAbsolutePath()));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "managedInspectWasm", wasmFile.getAbsolutePath()));
     }
 
     public JSONObject inspectSqliteDatabase(File dbFile, String query, int limit) {
         if (dbFile == null || !dbFile.exists()) return new JSONObject();
-        JSONObject res = parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "managedInspectSqliteHeader", dbFile.getAbsolutePath()));
+        JSONObject res = parseObject(NativeCore.callString(
+                "rea.extra", "managedInspectSqliteHeader", dbFile.getAbsolutePath()));
         if (!res.optBoolean("valid_sqlite", false)) return res;
 
         try {
@@ -152,19 +152,19 @@ public final class ReaManagedEngine {
 
     public JSONObject inspectEvmInterface(String bytecodeHex) {
         if (bytecodeHex == null || bytecodeHex.trim().isEmpty()) return new JSONObject();
-        return parseObject(AissistantCoreNative.callString(
-                "rea-extra-engines-rs", "managedInspectEvm", bytecodeHex));
+        return parseObject(NativeCore.callString(
+                "rea.extra", "managedInspectEvm", bytecodeHex));
     }
 
     public static List<String> extractEvmSelectors(String bytecodeHex) {
         if (bytecodeHex == null || bytecodeHex.trim().isEmpty()) return new ArrayList<>();
-        return AissistantCoreNative.callStringList(
-                "rea-engine-rs", "extractEvmSelectors", bytecodeHex);
+        return NativeCore.callStringList(
+                "rea.engine", "extractEvmSelectors", bytecodeHex);
     }
 
     public static String wasmSectionNameById(int id) {
-        return AissistantCoreNative.callString(
-                "rea-engine-rs", "wasmSectionNameById", id);
+        return NativeCore.callString(
+                "rea.engine", "wasmSectionNameById", id);
     }
 
     private static JSONObject parseObject(String raw) {

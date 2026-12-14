@@ -2,7 +2,7 @@ package com.aissistant.app.ui.render;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -140,7 +140,7 @@ public final class MarkdownBlockParser {
         }
         List<Block> parsed = null;
         try {
-            String json = AissistantCoreNative.parseMarkdownBlocks(markdown);
+            String json = NativeCore.parseMarkdownBlocks(markdown);
             parsed = decodeBlocksJson(json);
         } catch (Throwable ignored) {
             // Preserve safe prose rendering if native JSON decode fails
@@ -167,7 +167,7 @@ public final class MarkdownBlockParser {
         }
         List<HighlightSpan> spans = Collections.emptyList();
         try {
-            String json = AissistantCoreNative.highlightCode(lang == null ? "" : lang, code);
+            String json = NativeCore.highlightCode(lang == null ? "" : lang, code);
             spans = decodeSpansJson(json);
         } catch (Throwable ignored) {
             // Preserve safe unstyled rendering if native JSON decode fails
@@ -179,7 +179,7 @@ public final class MarkdownBlockParser {
     }
 
     public static String formatThinkingDuration(long durationMs, boolean active) {
-        return AissistantCoreNative.formatThinkingDuration(durationMs, active);
+        return NativeCore.formatThinkingDuration(durationMs, active);
     }
 
     private static List<Block> decodeBlocksJson(String json) throws Exception {

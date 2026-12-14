@@ -1,6 +1,6 @@
 package com.aissistant.app.runtime;
 
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Enforces the untrusted-data boundary for external documents, repo files,
@@ -19,8 +19,8 @@ public final class UntrustedDataBoundary {
      */
     public static boolean containsPromptInjection(String content) {
         if (content == null || content.isEmpty()) return false;
-        return AissistantCoreNative.callBoolean(
-                "runtime-boundary-rs", "containsPromptInjection", content);
+        return NativeCore.callBoolean(
+                "runtime.boundary", "containsPromptInjection", content);
     }
 
     /**
@@ -28,29 +28,29 @@ public final class UntrustedDataBoundary {
      */
     public static String sanitizePromptInjection(String content) {
         if (content == null || content.isEmpty()) return "";
-        return AissistantCoreNative.callString(
-                "runtime-boundary-rs", "sanitizePromptInjection", content);
+        return NativeCore.callString(
+                "runtime.boundary", "sanitizePromptInjection", content);
     }
 
     /** Removes credential-like values before UI, persistence, logs, or provider context. */
     public static String redactSensitiveData(String content) {
         if (content == null || content.isEmpty()) return "";
-        return AissistantCoreNative.callString(
-                "runtime-boundary-rs", "redactSensitiveData", content);
+        return NativeCore.callString(
+                "runtime.boundary", "redactSensitiveData", content);
     }
 
     public static boolean containsSensitiveData(String content) {
         if (content == null || content.isEmpty()) return false;
-        return AissistantCoreNative.callBoolean(
-                "runtime-boundary-rs", "containsSensitiveData", content);
+        return NativeCore.callBoolean(
+                "runtime.boundary", "containsSensitiveData", content);
     }
 
     /**
      * Wraps raw external data within explicit untrusted evidence boundaries.
      */
     public static String wrap(String source, String rawContent, int maxChars) {
-        return AissistantCoreNative.callString(
-                "runtime-boundary-rs", "wrap",
+        return NativeCore.callString(
+                "runtime.boundary", "wrap",
                 source == null ? "" : source,
                 rawContent == null ? "" : rawContent,
                 maxChars);

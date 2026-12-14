@@ -1,7 +1,7 @@
 package com.aissistant.app.rea;
 
 import com.aissistant.app.data.run.ToolInvocation;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -44,16 +44,16 @@ public final class ReaToolRegistry {
 
     public static String normalizeToolName(String name) {
         if (name == null) return "";
-        return AissistantCoreNative.callString("rea-rs", "normalizeToolName", name);
+        return NativeCore.callString("rea.registry", "normalizeToolName", name);
     }
 
     public static int totalToolCount() {
-        return AissistantCoreNative.callInt("rea-rs", "totalToolCount");
+        return NativeCore.callInt("rea.registry", "totalToolCount");
     }
 
     public static boolean hasTool(String name) {
         if (name == null) return false;
-        return AissistantCoreNative.callBoolean("rea-rs", "hasTool", name);
+        return NativeCore.callBoolean("rea.registry", "hasTool", name);
     }
 
     public static Set<String> allToolNames() {
@@ -71,23 +71,23 @@ public final class ReaToolRegistry {
 
     public static String clusterFor(String name) {
         if (name == null) return "";
-        return AissistantCoreNative.callString("rea-rs", "clusterFor", name);
+        return NativeCore.callString("rea.registry", "clusterFor", name);
     }
 
     public static String effectClassFor(String name) {
         if (name == null) return ToolInvocation.EFFECT_READ_ONLY;
-        return AissistantCoreNative.callString("rea-rs", "effectClassFor", name);
+        return NativeCore.callString("rea.registry", "effectClassFor", name);
     }
 
     public static String descriptionFor(String name) {
         if (name == null) return "";
-        return AissistantCoreNative.callString("rea-rs", "descriptionFor", name);
+        return NativeCore.callString("rea.registry", "descriptionFor", name);
     }
 
     public static List<String> toolsForCluster(String cluster) {
         if (cluster == null) return Collections.emptyList();
         return Collections.unmodifiableList(
-                AissistantCoreNative.callStringList("rea-rs", "toolsForCluster", cluster));
+                NativeCore.callStringList("rea.registry", "toolsForCluster", cluster));
     }
 
     public static JSONObject schemaFor(String name) {

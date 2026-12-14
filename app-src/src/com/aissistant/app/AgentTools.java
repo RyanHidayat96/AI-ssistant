@@ -4,7 +4,7 @@ import com.aissistant.app.data.run.ToolContract;
 import com.aissistant.app.runtime.AgentExecutionRouter;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade over Rust {@code agent-domain-rs} tool schemas (including {@code run_shell},
@@ -15,8 +15,8 @@ public final class AgentTools {
     private AgentTools() { }
 
     static JSONArray definitions() throws Exception {
-        return new JSONArray(AissistantCoreNative.callString(
-                "agent-domain-rs", "toolsDefinitions", ReferenceReader.HOSTS));
+        return new JSONArray(NativeCore.callString(
+                "agent.domain", "toolsDefinitions", ReferenceReader.HOSTS));
     }
 
     static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
@@ -38,16 +38,16 @@ public final class AgentTools {
                                     boolean allowSubagent, boolean enableTeamwork) throws Exception {
         String sub = subset == null ? "" : subset.name();
         String mode = agentMode == null ? "BUILD" : agentMode.name();
-        return new JSONArray(AissistantCoreNative.callString(
-                "agent-domain-rs", "toolsDefinitionsFor",
+        return new JSONArray(NativeCore.callString(
+                "agent.domain", "toolsDefinitionsFor",
                 ReferenceReader.HOSTS, sub, includeUi, includeRea, mode, allowSubagent, enableTeamwork));
     }
 
     public static JSONArray definitionsForTeammate(String role,
                                                    AgentExecutionRouter.AgentMode mode,
                                                    boolean includeRea) throws Exception {
-        return new JSONArray(AissistantCoreNative.callString(
-                "agent-domain-rs", "toolsDefinitionsForTeammate",
+        return new JSONArray(NativeCore.callString(
+                "agent.domain", "toolsDefinitionsForTeammate",
                 ReferenceReader.HOSTS,
                 role == null ? "worker" : role,
                 mode == null ? "BUILD" : mode.name(),
@@ -56,8 +56,8 @@ public final class AgentTools {
 
     static JSONObject arguments(JSONObject call) throws Exception {
         if (call == null) throw new IllegalArgumentException("Expected a function tool call");
-        JSONObject res = new JSONObject(AissistantCoreNative.callString(
-                "agent-domain-rs", "toolsValidateArguments", ReferenceReader.HOSTS, call.toString()));
+        JSONObject res = new JSONObject(NativeCore.callString(
+                "agent.domain", "toolsValidateArguments", ReferenceReader.HOSTS, call.toString()));
         if (!res.optBoolean("ok", false)) {
             throw new IllegalArgumentException(res.optString("error", "Invalid arguments"));
         }
@@ -65,14 +65,14 @@ public final class AgentTools {
     }
 
     public static String effectClass(String toolName, String action) {
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "toolsEffectClass", toolName, action);
+        return NativeCore.callString(
+                "agent.domain", "toolsEffectClass", toolName, action);
     }
 
     static ToolContract contractFor(String toolName, String action) {
         try {
-            JSONObject c = new JSONObject(AissistantCoreNative.callString(
-                    "agent-domain-rs", "toolsContractFor", toolName, action));
+            JSONObject c = new JSONObject(NativeCore.callString(
+                    "agent.domain", "toolsContractFor", toolName, action));
             return new ToolContract(
                     ToolContract.VERSION,
                     c.optString("input_schema", "AgentTools.tool.input/v1"),
@@ -95,7 +95,7 @@ public final class AgentTools {
     }
 
     public static String idempotencyKey(String toolName, String action) {
-        return AissistantCoreNative.callString(
-                "agent-domain-rs", "toolsIdempotencyKey", toolName, action);
+        return NativeCore.callString(
+                "agent.domain", "toolsIdempotencyKey", toolName, action);
     }
 }

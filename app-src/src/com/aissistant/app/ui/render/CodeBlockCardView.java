@@ -2,7 +2,7 @@ package com.aissistant.app.ui.render;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import rustanything.AissistantCoreNative;
+import com.aissistant.core.NativeCore;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -45,7 +45,7 @@ public final class CodeBlockCardView {
 
     public static boolean containsCodeBlock(String markdown) {
         if (markdown == null || markdown.isEmpty()) return false;
-        return AissistantCoreNative.callBoolean("pure-domain-rs", "containsCodeBlock", markdown);
+        return NativeCore.callBoolean("ui.code_blocks", "containsCodeBlock", markdown);
     }
 
     public static List<CodeBlock> extractCodeBlocks(String markdown) {
@@ -53,7 +53,7 @@ public final class CodeBlockCardView {
             return Collections.emptyList();
         }
         try {
-            String json = AissistantCoreNative.callString("pure-domain-rs", "extractCodeBlocks", markdown);
+            String json = NativeCore.callString("ui.code_blocks", "extractCodeBlocks", markdown);
             JSONArray arr = new JSONArray(json);
             List<CodeBlock> blocks = new ArrayList<>(arr.length());
             for (int i = 0; i < arr.length(); i++) {

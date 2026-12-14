@@ -218,8 +218,8 @@ public final class DurableRunRepository {
 
     public static boolean validRunId(String runId) {
         if (runId == null || runId.isEmpty()) return false;
-        return rustanything.AissistantCoreNative.callBoolean(
-                "data-run-repo-rs", "validRunId", runId);
+        return com.aissistant.core.NativeCore.callBoolean(
+                "data.run_repo", "validRunId", runId);
     }
 
     private static File fileFor(File parent, String runId, String suffix) {
