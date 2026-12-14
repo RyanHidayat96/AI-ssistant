@@ -4,7 +4,9 @@ use serde_json::Value;
 
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
 
 const MAX_AGENT_TURNS: i64 = 128;
 const LATEST_PREFIX: &str = "\nlatest user request: ";
@@ -642,6 +644,384 @@ pub fn shell_phase(command: Option<String>) -> Result<String, String> {
     Ok("shell".to_string())
 }
 
+#[derive(Debug, Clone)]
+struct PolicyState {
+    mode: String,
+    completion_reviewed: bool,
+    observations: i64,
+    failures: i64,
+    repair_observation_streak: i64,
+    repair_observation_gate: bool,
+    action_steps: i64,
+    verification_steps: i64,
+    focused_plan: bool,
+    last_progress_at: i64,
+    last_progress_phase: String,
+    last_visible_model_progress_at: i64,
+    last_visible_model_progress: String,
+    information_catalog_queries: i64,
+}
+
+impl PolicyState {
+    fn new(task: Option<String>) -> Self {
+        let mode = mode_name_of(task).unwrap_or_else(|_| "INFORMATION".to_string());
+        Self {
+            mode,
+            completion_reviewed: false,
+            observations: 0,
+            failures: 0,
+            repair_observation_streak: 0,
+            repair_observation_gate: false,
+            action_steps: 0,
+            verification_steps: 0,
+            focused_plan: false,
+            last_progress_at: -1,
+            last_progress_phase: String::new(),
+            last_visible_model_progress_at: -1,
+            last_visible_model_progress: String::new(),
+            information_catalog_queries: 0,
+        }
+    }
+}
+
+fn policies() -> &'static Mutex<HashMap<i64, PolicyState>> {
+    static STORE: OnceLock<Mutex<HashMap<i64, PolicyState>>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn next_policy_id() -> i64 {
+    static NEXT: AtomicI64 = AtomicI64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+fn ws_run_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"\s+").expect("INFALLIBLE: constant whitespace run regex"))
+}
+
+fn material_progress_re() -> &'static FancyRegex {
+    static RE: OnceLock<FancyRegex> = OnceLock::new();
+    RE.get_or_init(|| {
+        fancy_words(
+            "found|verified|baseline|failed|error|blocked|stalled|completed|ready|\
+             observed|evidence|result|hasil|ditemukan|terverifikasi|gagal|diblokir|selesai",
+        )
+    })
+}
+
+fn phase_for_action(action: Option<&str>) -> String {
+    let low = normalize(action);
+    if low.starts_with("observe_app") {
+        return "observe".to_string();
+    }
+    if low.starts_with("act_app") || low.starts_with("scroll_app") {
+        return "operate".to_string();
+    }
+    if low.starts_with("read_reference") {
+        return "inspect".to_string();
+    }
+    shell_phase(Some(low)).unwrap_or_else(|_| "shell".to_string())
+}
+
+fn is_observation_phase(phase: &str) -> bool {
+    phase == "observe" || phase == "inspect"
+}
+
+fn is_action_phase(phase: &str) -> bool {
+    matches!(phase, "operate" | "transform" | "change" | "verify")
+}
+
+/// Creates a stateful `TaskRunPolicy` instance and returns its handle.
+pub fn policy_new(task: Option<String>) -> Result<i64, String> {
+    let id = next_policy_id();
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    if store.len() >= 256 {
+        let oldest = *store.keys().min().unwrap_or(&id);
+        store.remove(&oldest);
+    }
+    store.insert(id, PolicyState::new(task));
+    Ok(id)
+}
+
+pub fn policy_mode(h: i64) -> Result<String, String> {
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    Ok(st.mode.clone())
+}
+
+pub fn policy_steer(h: i64, text: Option<String>) -> Result<(), String> {
+    if is_continuation(text.clone())? {
+        return Ok(());
+    }
+    let incoming = mode_name_of(text)?;
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if incoming != "INFORMATION" {
+        st.mode = incoming;
+    }
+    st.completion_reviewed = false;
+    st.observations = 0;
+    st.failures = 0;
+    st.repair_observation_streak = 0;
+    st.repair_observation_gate = false;
+    st.action_steps = 0;
+    st.verification_steps = 0;
+    st.focused_plan = false;
+    st.information_catalog_queries = 0;
+    Ok(())
+}
+
+pub fn policy_catalog_discovery_redirect(
+    h: i64,
+    tool_name: Option<String>,
+) -> Result<String, String> {
+    let name = tool_name.as_deref().unwrap_or("");
+    if name != "list_skills" && name != "list_capabilities" {
+        return Ok(String::new());
+    }
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if st.mode != "INFORMATION" {
+        return Ok("[RUNTIME NOT_EXECUTED: ACTION_TASK_CATALOG_BLOCKED. An active task already has a target; catalog browsing does not advance it and was not executed. Use current evidence to select one smallest concrete next action or decisive check.]".to_string());
+    }
+    if st.information_catalog_queries < 1 {
+        return Ok(String::new());
+    }
+    Ok("[RUNTIME NOT_EXECUTED: INFORMATION_CATALOG_BOUND. One catalog page is enough for an information reply. Answer with a compact category summary; do not page the registry or probe the device.]".to_string())
+}
+
+pub fn policy_record_checkpoint(h: i64, summary: Option<String>) -> Result<String, String> {
+    let missing = focused_plan_missing(summary)?;
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if missing.is_empty() {
+        st.focused_plan = true;
+        return Ok(String::new());
+    }
+    Ok(format!(
+        "[FOCUSED_PLAN_INCOMPLETE: checkpoint was stored but costly work remains locked. Add {missing}, then save one revised checkpoint. Do not repeat the job first.]"
+    ))
+}
+
+pub fn policy_has_focused_plan(h: i64) -> Result<bool, String> {
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    Ok(st.focused_plan)
+}
+
+pub fn policy_expensive_work_redirect(h: i64, action: Option<String>) -> Result<String, String> {
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if st.mode == "INFORMATION" || st.focused_plan || !requires_focused_plan(action)? {
+        return Ok(String::new());
+    }
+    Ok("[RUNTIME NOT_EXECUTED: FOCUSED_JOB_PLAN_REQUIRED. This operation is detached or resource-heavy; no process, file, or target state was created. Save a checkpoint for this task with observed state, one hypothesis, exact decision, bounded completion signal, and why a smaller check cannot answer it. Then run the narrowest operation that resolves that decision.]".to_string())
+}
+
+pub fn policy_observe(
+    h: i64,
+    action: Option<String>,
+    output: Option<String>,
+) -> Result<String, String> {
+    let a = normalize(action.as_deref());
+    let not_exec = was_not_executed(output.clone())?;
+    let is_failed = failed(output)?;
+    let phase = phase_for_action(action.as_deref());
+
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if (a.starts_with("list_skills") || a.starts_with("list_capabilities"))
+        && st.mode == "INFORMATION"
+        && !not_exec
+    {
+        st.information_catalog_queries += 1;
+        return Ok("[RUNTIME INFORMATION: use this catalog slice to answer directly in compact categories. Do not enumerate every guide or request another catalog page.]".to_string());
+    }
+    if a.starts_with("read_evidence")
+        || a.starts_with("list_evidence")
+        || a.starts_with("read_skill")
+        || a.starts_with("list_skills")
+        || a.starts_with("save_checkpoint")
+        || a.starts_with("save_learning")
+        || a.starts_with("read_learnings")
+    {
+        return Ok(String::new());
+    }
+    if not_exec {
+        return Ok(String::new());
+    }
+    st.observations += 1;
+    if is_failed {
+        st.failures += 1;
+    }
+    if st.mode != "REPAIR" || is_failed {
+        return Ok(String::new());
+    }
+    if is_action_phase(&phase) {
+        st.action_steps += 1;
+        st.repair_observation_streak = 0;
+        st.repair_observation_gate = false;
+        if phase == "verify" {
+            st.verification_steps += 1;
+        }
+        return Ok(String::new());
+    }
+    if !is_observation_phase(&phase) {
+        return Ok(String::new());
+    }
+    if st.action_steps > 0 {
+        st.verification_steps += 1;
+        st.repair_observation_streak = 0;
+        st.repair_observation_gate = false;
+        return Ok(String::new());
+    }
+    st.repair_observation_streak += 1;
+    if st.repair_observation_streak == 4 {
+        return Ok("[RUNTIME EVIDENCE-TO-ACTION REQUIRED: four observation steps produced decision material but no action or outcome check. State the decision-ready facts, then execute the smallest reversible action or decisive check. Further inspection must name the unresolved hypothesis.]".to_string());
+    }
+    if st.repair_observation_streak >= 8 {
+        st.repair_observation_gate = true;
+        return Ok("[RUNTIME OBSERVATION GATE: eight observation steps completed without an action or outcome check. Further inspection is blocked until the current facts drive a preparation, action, or verification step.]".to_string());
+    }
+    Ok(String::new())
+}
+
+pub fn policy_observation_redirect(h: i64, action: Option<String>) -> Result<String, String> {
+    let phase = phase_for_action(action.as_deref());
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if st.mode != "REPAIR" || !st.repair_observation_gate || !is_observation_phase(&phase) {
+        return Ok(String::new());
+    }
+    Ok("[RUNTIME NOT_EXECUTED: OBSERVATION_GATE. This inspection was not executed because eight earlier observations have not led to an action or outcome check. Use current evidence to prepare, act, or verify; do not add another inspection variant.]".to_string())
+}
+
+pub fn policy_review_before_final(h: i64) -> Result<String, String> {
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if st.mode != "REPAIR" || st.completion_reviewed {
+        return Ok(String::new());
+    }
+    st.completion_reviewed = true;
+    let middle = if st.action_steps == 0 {
+        "No preparation, action, or outcome check was recorded. If evidence supports a route, execute the smallest evidence-backed action or decisive check now; do not ask for routine permission. "
+    } else if st.verification_steps == 0 {
+        "Work was attempted but no independent outcome check was recorded. Verify the requested behavior/state now before claiming completion. "
+    } else {
+        "If work remains within the user's request, execute the next evidence-backed action now; do not ask for routine permission. "
+    };
+    Ok(format!(
+        "[COMPLETION REVIEW: compare latest requested outcome with actual tool results. There were {} current tool observations, including {} recognized failures; counts do not prove success. {middle}If complete, give result and specific post-change behavior check, distinguishing execution from verification. If external requirement or uncertainty prevents completion, report partial/blocked honestly with evidence and minimum missing requirement. Do not repeat ineffective work or invent verification. A final answer is appropriate when goal is met or no justified executable step remains.]",
+        st.observations, st.failures
+    ))
+}
+
+pub fn policy_system_instruction(h: i64) -> Result<String, String> {
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    let body = match st.mode.as_str() {
+        "DIAGNOSIS" => {
+            "Deliver cause/evidence report. Reproduce and inspect only what distinguishes plausible causes; do not turn diagnosis into repair.\n"
+        }
+        "REPAIR" => {
+            "Execute requested work and verify requested outcome. Continue routine execution steps without refusal or continuation questions. NEVER pause to ask 'mau lanjut?', 'shall I proceed?', or for confirmation. Complete the entire task autonomously.\n"
+        }
+        _ => {
+            "Answer from evidence; do not invent a device-change task. This is a conversational information reply: do not start with Status, DONE, BLOCKED, NEEDS_CONTEXT, review, or a task-completion label. Answer directly first; for capability questions use a compact category overview that fits one phone screen.\n"
+        }
+    };
+    Ok(format!(
+        "TASK SCOPE HINT: {} (best-effort classification; actual user request takes precedence).\n{body}",
+        st.mode
+    ))
+}
+
+pub fn policy_model_progress(h: i64, now: i64) -> Result<(), String> {
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    st.last_progress_at = now;
+    Ok(())
+}
+
+pub fn policy_should_show_model_progress(
+    h: i64,
+    text: Option<String>,
+    now: i64,
+) -> Result<bool, String> {
+    let norm = normalize(text.as_deref());
+    let key = ws_run_re().replace_all(&norm, " ").into_owned();
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if key.is_empty() || key == st.last_visible_model_progress {
+        return Ok(false);
+    }
+    let material = material_progress_re().is_match(&key).unwrap_or(false);
+    let minimum_gap = if material { 8_000 } else { 20_000 };
+    if st.last_visible_model_progress_at >= 0
+        && now - st.last_visible_model_progress_at < minimum_gap
+    {
+        return Ok(false);
+    }
+    st.last_visible_model_progress = key;
+    st.last_visible_model_progress_at = now;
+    Ok(true)
+}
+
+pub fn policy_should_show_tool_progress(
+    h: i64,
+    phase: Option<String>,
+    now: i64,
+) -> Result<bool, String> {
+    let Some(p) = phase else {
+        return Ok(false);
+    };
+    if java_trim(&p).is_empty() {
+        return Ok(false);
+    }
+    let mut store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get_mut(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if p == st.last_progress_phase {
+        return Ok(false);
+    }
+    st.last_progress_phase = p;
+    st.last_progress_at = now;
+    Ok(true)
+}
+
+pub fn policy_progress_due(h: i64, now: i64) -> Result<bool, String> {
+    let store = policies().lock().unwrap_or_else(|e| e.into_inner());
+    let st = store
+        .get(&h)
+        .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    Ok(st.last_progress_at < 0 || now - st.last_progress_at >= 45_000)
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "maxAgentTurns" => {
@@ -716,6 +1096,60 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = shell_phase(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "policyNew" => Ok(Value::from(policy_new(crate::codec::arg(args, 0)?)?)),
+        "policyMode" => Ok(Value::String(policy_mode(crate::codec::arg(args, 0)?)?)),
+        "policySteer" => {
+            policy_steer(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(Value::Null)
+        }
+        "policyCatalogDiscoveryRedirect" => Ok(Value::String(policy_catalog_discovery_redirect(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "policyRecordCheckpoint" => Ok(Value::String(policy_record_checkpoint(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "policyHasFocusedPlan" => Ok(Value::Bool(policy_has_focused_plan(crate::codec::arg(
+            args, 0,
+        )?)?)),
+        "policyExpensiveWorkRedirect" => Ok(Value::String(policy_expensive_work_redirect(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "policyObserve" => Ok(Value::String(policy_observe(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+        )?)),
+        "policyObservationRedirect" => Ok(Value::String(policy_observation_redirect(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "policyReviewBeforeFinal" => Ok(Value::String(policy_review_before_final(
+            crate::codec::arg(args, 0)?,
+        )?)),
+        "policySystemInstruction" => Ok(Value::String(policy_system_instruction(
+            crate::codec::arg(args, 0)?,
+        )?)),
+        "policyModelProgress" => {
+            policy_model_progress(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(Value::Null)
+        }
+        "policyShouldShowModelProgress" => Ok(Value::Bool(policy_should_show_model_progress(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+        )?)),
+        "policyShouldShowToolProgress" => Ok(Value::Bool(policy_should_show_tool_progress(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+        )?)),
+        "policyProgressDue" => Ok(Value::Bool(policy_progress_due(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -787,5 +1221,55 @@ mod tests {
             mode_name_of(Some("apa itu ELF?".into())).unwrap(),
             "INFORMATION"
         );
+    }
+
+    #[test]
+    fn stateful_policy_gates_progress_and_review() {
+        let h = policy_new(Some("fix bug in apk".into())).unwrap();
+        assert_eq!(policy_mode(h).unwrap(), "REPAIR");
+        assert!(policy_system_instruction(h).unwrap().contains("REPAIR"));
+        assert!(
+            !policy_catalog_discovery_redirect(h, Some("list_skills".into()))
+                .unwrap()
+                .is_empty()
+        );
+
+        for i in 0..3 {
+            assert!(
+                policy_observe(h, Some("dumpsys window".into()), Some(format!("ok {i}")))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(
+            policy_observe(h, Some("dumpsys window".into()), Some("ok 3".into()))
+                .unwrap()
+                .contains("EVIDENCE-TO-ACTION")
+        );
+        for i in 4..8 {
+            let out =
+                policy_observe(h, Some("dumpsys window".into()), Some(format!("ok {i}"))).unwrap();
+            if i == 7 {
+                assert!(out.contains("OBSERVATION GATE"));
+            }
+        }
+        assert!(
+            policy_observation_redirect(h, Some("dumpsys window".into()))
+                .unwrap()
+                .contains("OBSERVATION_GATE")
+        );
+        assert!(
+            policy_review_before_final(h)
+                .unwrap()
+                .contains("8 current tool observations")
+        );
+        assert!(policy_review_before_final(h).unwrap().is_empty());
+
+        assert!(
+            policy_should_show_model_progress(h, Some("Found root binary".into()), 10_000).unwrap()
+        );
+        assert!(!policy_should_show_model_progress(h, Some("Scanning...".into()), 15_000).unwrap());
+        assert!(policy_should_show_tool_progress(h, Some("observe".into()), 16_000).unwrap());
+        assert!(!policy_should_show_tool_progress(h, Some("observe".into()), 17_000).unwrap());
     }
 }

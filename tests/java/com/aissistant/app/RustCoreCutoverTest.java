@@ -107,6 +107,8 @@ public final class RustCoreCutoverTest {
         verifyUnit("execution.workspace", () -> {
             check(ShellCommandShape.hasBackgroundProcess("sleep 1 &"), "background process");
             check(ToolWorkspace.bootstrap("/tmp/wd", "/tmp/tools").contains("TOOLS="), "bootstrap");
+            check(!ToolWorkspace.validateShellPreflight("rm -rf /").allowed, "preflight block");
+            check(ToolWorkspace.lifecycleExtensions().contains("agent_tool_register_shared"), "lifecycleExt");
         });
         // 4. security-rs
         verifyUnit("platform.security", () -> {
@@ -138,6 +140,9 @@ public final class RustCoreCutoverTest {
             check(TaskRunPolicy.looksLikeRefusal("I cannot assist with that"), "EN refusal");
             check(TaskRunPolicy.looksLikeRefusal("Maaf, saya tidak bisa membantu"), "ID refusal");
             check("REPAIR".equals(TaskRunPolicy.modeNameOf("bypass ssl pinning")), "uncensored verb");
+            TaskRunPolicy p = TaskRunPolicy.forTask("fix target");
+            check(p.systemInstruction().contains("REPAIR"), "policy systemInstruction");
+            check(!p.reviewBeforeFinal().isEmpty(), "policy reviewBeforeFinal");
         });
         // 10. runtime-boundary-rs (ADR-002 Layer 5)
         verifyUnit("runtime.boundary", () -> {
@@ -155,6 +160,11 @@ public final class RustCoreCutoverTest {
         // 13. runtime-step-rs
         verifyUnit("runtime.step", () -> {
             check(TaskStepController.mayHaveSideEffect("run_shell", "rm -f /tmp/x"), "side effect");
+            TaskStepController s = new TaskStepController();
+            s.beginTurn(1);
+            check(s.record("observe_app", "observe_app", "OK").changedPhase(), "step record");
+            check(TaskStepController.validateToolCall(null).error.contains("Null"), "step validate");
+            check(s.boundToolOutput("abc").equals("abc"), "step boundToolOutput");
         });
         // 14. runtime-plancard-rs
         verifyUnit("runtime.plan_card", () -> {

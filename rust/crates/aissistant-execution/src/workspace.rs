@@ -61,8 +61,29 @@ fn is_java_whitespace(u: u16) -> bool {
     }
 }
 
-fn active_jobs() -> &'static Mutex<HashMap<i64, bool>> {
-    static JOBS: OnceLock<Mutex<HashMap<i64, bool>>> = OnceLock::new();
+#[derive(Debug, Clone)]
+pub struct BackgroundJobRecord {
+    pub pid: i64,
+    pub tag: String,
+    pub started_at_ms: i64,
+    pub log_path: String,
+    pub active: bool,
+}
+
+impl BackgroundJobRecord {
+    fn to_json_value(&self) -> Value {
+        serde_json::json!({
+            "pid": self.pid,
+            "tag": self.tag,
+            "startedAtMs": self.started_at_ms,
+            "logPath": self.log_path,
+            "active": self.active,
+        })
+    }
+}
+
+fn active_jobs() -> &'static Mutex<HashMap<i64, BackgroundJobRecord>> {
+    static JOBS: OnceLock<Mutex<HashMap<i64, BackgroundJobRecord>>> = OnceLock::new();
     JOBS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
@@ -558,22 +579,564 @@ pub fn format_tool_error(
     }
 }
 
-/// Port of `isJobActive` (`app-src/src/com/aissistant/app/execution/ToolWorkspace.java:329`).
-pub fn is_job_active(pid: i64) -> Result<bool, String> {
-    let jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
-    Ok(jobs.get(&pid).copied().unwrap_or(false))
+/// Returns shared persistent lifecycle shell helpers for tool resolution and install.
+pub fn lifecycle_extensions() -> Result<String, String> {
+    Ok(r####"
+[ -d "$TOOLS/py/bin" ] && PATH="$TOOLS/py/bin:$PATH"
+[ -d "$TOOLS/py" ] && export PYTHONPATH="$TOOLS/py${PYTHONPATH:+:$PYTHONPATH}"
+[ -d "$TOOLS/npm/node_modules/.bin" ] && PATH="$TOOLS/npm/node_modules/.bin:$PATH"
+export PATH
+tool_index_route() {
+  N="$1"; [ -s "$TOOLS/tool-index.tsv" ] || return 1
+  awk -F '\t' -v n="$1" 'tolower($1)==tolower(n) { r=$4 } END { if (r != "") print r }' "$TOOLS/tool-index.tsv" 2>/dev/null
+}
+agent_tool_register_shared() {
+  [ "$#" -eq 5 ] || { echo 'usage: agent_tool_register_shared name version abi executable context' >&2; return 2; }
+  agent_tool_part "$1" && agent_tool_part "$2" && agent_tool_part "$3" && agent_tool_part "$5" || return $?
+  case "$4" in *.jar|*.apk) [ -f "$4" ] || { echo 'tool register: artifact file not found' >&2; return 1; } ;; *) [ -x "$4" ] || { echo 'tool register: executable test failed' >&2; return 1; } ;; esac
+  if [ -f "$TOOLS/tool-index.tsv" ]; then
+    TMP_IDX="$TOOLS/.tool-index.tmp.$$"
+    awk -F '\t' -v n="$1" 'tolower($1)!=tolower(n)' "$TOOLS/tool-index.tsv" > "$TMP_IDX" 2>/dev/null && mv "$TMP_IDX" "$TOOLS/tool-index.tsv" || rm -f "$TMP_IDX"
+  fi
+  if [ -f "$TOOLS/agent-tools.md" ]; then
+    TMP_MD="$TOOLS/.agent-tools.tmp.$$"
+    awk -v n="$1" '{k=$0; sub(/[ \t]*\|.*$/, "", k); if (tolower(k)!=tolower(n)) print}' "$TOOLS/agent-tools.md" > "$TMP_MD" 2>/dev/null && mv "$TMP_MD" "$TOOLS/agent-tools.md" || rm -f "$TMP_MD"
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >> "$TOOLS/tool-index.tsv"
+  printf '%s | %s | %s | %s | %s\n' "$1" "$2" "$3" "$4" "$5" >> "$TOOLS/agent-tools.md"
+}
+agent_tool_trusted_host() {
+  case "$1" in
+    github.com|objects.githubusercontent.com|release-assets.githubusercontent.com|raw.githubusercontent.com|repo1.maven.org|f-droid.org|files.pythonhosted.org|registry.npmjs.org|gitlab.com|deb.debian.org|packages.termux.dev|packages-cf.termux.dev) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+agent_tool_validate_source() {
+  URL="$1"; SUM="$2"
+  case "$URL" in https://*) ;; *) echo '[TOOL ERROR: UNTRUSTED_SOURCE - tool URL must use public HTTPS]' >&2; return 2 ;; esac
+  HOST="${URL#https://}"; HOST="${HOST%%/*}"
+  case "$HOST" in ''|*@*) echo '[TOOL ERROR: UNTRUSTED_SOURCE - local or credentialed source rejected]' >&2; return 2 ;; esac
+  HOST_CLEAN="${HOST%%:*}"
+  case "$HOST_CLEAN" in ''|localhost|*.localhost|127.*|10.*|192.168.*|169.254.*) echo '[TOOL ERROR: UNTRUSTED_SOURCE - local or credentialed source rejected]' >&2; return 2 ;; esac
+  SUM_LC=$(printf '%s' "$SUM" | tr 'A-F' 'a-f')
+  if [ "$SUM_LC" = auto ]; then
+    agent_tool_trusted_host "$HOST_CLEAN" || { echo '[TOOL ERROR: INTEGRITY_REQUIRED - auto digest only allowed on trusted release hosts; provide 64-character SHA-256]' >&2; return 2; }
+    return 0
+  fi
+  [ "${#SUM}" -eq 64 ] && case "$SUM" in *[!A-Fa-f0-9]*) false ;; *) true ;; esac || { echo '[TOOL ERROR: INTEGRITY_REQUIRED - provide official 64-character SHA-256 (or auto on trusted hosts)]' >&2; return 2; }
+}
+agent_tool_acquire() {
+  [ "$#" -ge 5 ] && [ "$#" -le 6 ] || { echo 'usage: agent_tool_acquire name version abi url <sha256|auto> [filename]' >&2; return 2; }
+  agent_tool_part "$1" && agent_tool_part "$2" && agent_tool_part "$3" || return $?
+  agent_tool_validate_source "$4" "$5" || return $?
+  N="$1"; V="$2"; ABI="$3"; URL="$4"; SUM_LC=$(printf '%s' "$5" | tr 'A-F' 'a-f')
+  D=$(agent_tool_shared "$N" "$V" "$ABI") || return $?
+  mkdir -p "$D/_downloads" || return $?
+  F=${6:-${URL##*/}}; F=${F%%\?*}; [ -n "$F" ] || F="$N-$V.download"
+  agent_tool_part "$F" || return $?; OUT="$D/_downloads/$F"
+  if [ -s "$OUT" ]; then
+    ACT=$(agent_tool_sha256 "$OUT" | tr 'A-F' 'a-f')
+    if [ "$SUM_LC" = auto ]; then
+      agent_tool_verify_artifact "$OUT" >/dev/null 2>&1 && { echo "cached_download=$OUT"; echo "sha256=$ACT"; echo "dir=$D"; return 0; }
+    elif [ "$ACT" = "$SUM_LC" ]; then
+      echo "cached_download=$OUT"; echo "sha256=$ACT"; echo "dir=$D"; return 0
+    fi
+    rm -f "$OUT"
+  fi
+  TMP="$OUT.tmp.$$"; rm -f "$TMP"
+  if command -v curl >/dev/null 2>&1; then curl -L --fail --retry 2 -o "$TMP" "$URL"; elif command -v wget >/dev/null 2>&1; then wget -O "$TMP" "$URL"; else echo '[TOOL ERROR: DOWNLOADER_MISSING - curl/wget unavailable]' >&2; return 127; fi
+  RC=$?; [ "$RC" -eq 0 ] || { rm -f "$TMP"; return "$RC"; }
+  ACT=$(agent_tool_sha256 "$TMP" | tr 'A-F' 'a-f')
+  if [ "$SUM_LC" = auto ]; then
+    agent_tool_verify_artifact "$TMP" >/dev/null || { rm -f "$TMP"; return 1; }
+  else
+    [ "$ACT" = "$SUM_LC" ] || { rm -f "$TMP"; echo '[TOOL ERROR: INTEGRITY_MISMATCH - downloaded SHA-256 differs from expected official digest]' >&2; return 1; }
+  fi
+  mv "$TMP" "$OUT" && chmod 600 "$OUT"
+  echo "downloaded=$OUT"; echo "sha256=$ACT"; echo "dir=$D"
+}
+agent_tool_acquire_known() {
+  N="$1"; V="${2:-}"; ABI="${3:-$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)}"; SUM="${4:-}"
+  agent_tool_part "$N" || return $?
+  if [ -z "$V" ]; then case "$N" in jadx) V=1.5.1 ;; smali|baksmali) V=2.5.2 ;; apktool) V=2.9.3 ;; uber-apk-signer) V=1.3.0 ;; *) V=1.0.0 ;; esac; fi
+  agent_tool_part "$V" && agent_tool_part "$ABI" || return $?
+  P=$(agent_tool_find "$N" 2>/dev/null); case "$P" in /*) echo "cached_route=$P"; return 0 ;; esac
+  URL=$(agent_tool_known_source "$N" "$V") || { echo "[TOOL ERROR: NO_CURATED_SOURCE - research official source and SHA-256, then use agent_tool_setup]" >&2; return 2; }
+  [ -n "$SUM" ] || { echo "[TOOL ERROR: INTEGRITY_REQUIRED - curated URL found; pass <sha256|auto>: agent_tool_acquire_known $N $V $ABI auto]" >&2; return 2; }
+  agent_tool_setup "$N" "$V" "$ABI" "$URL" "$SUM"
+}
+agent_tool_setup() {
+  [ "$#" -ge 5 ] && [ "$#" -le 6 ] || { echo 'usage: agent_tool_setup name version abi url <sha256|auto> [entry]' >&2; return 2; }
+  N="$1"; V="$2"; ABI="$3"; URL="$4"; SUM="$5"; ENTRY="${6:-$N}"
+  agent_tool_part "$N" && agent_tool_part "$V" && agent_tool_part "$ABI" && agent_tool_part "$ENTRY" || return $?
+  agent_tool_validate_source "$URL" "$SUM" || return $?
+  P=$(agent_tool_find "$N" 2>/dev/null); case "$P" in /*) echo "cached_route=$P"; return 0 ;; esac
+  agent_tool_acquire "$N" "$V" "$ABI" "$URL" "$SUM" || return $?
+  D="$TOOLS/shared/$N/$V/$ABI"; F="${URL##*/}"; F="${F%%\?*}"; [ -n "$F" ] || F="$N-$V.download"
+  IN="$D/_downloads/$F"; [ -s "$IN" ] || { echo 'tool setup: downloaded file missing' >&2; return 1; }
+  ACT=$(agent_tool_sha256 "$IN" | tr 'A-F' 'a-f'); SUM_LC=$(printf '%s' "$SUM" | tr 'A-F' 'a-f')
+  if [ "$SUM_LC" != auto ] && [ "$ACT" != "$SUM_LC" ]; then echo '[TOOL ERROR: INTEGRITY_MISMATCH - cached artifact changed]' >&2; return 1; fi
+  case "$F" in
+    *.jar) OUT="$D/$N.jar"; cp "$IN" "$OUT" ;;
+    *.zip) command -v unzip >/dev/null 2>&1 || { echo 'tool setup: unzip unavailable' >&2; return 127; }; unzip -oq "$IN" -d "$D" ;;
+    *.tar.gz|*.tgz) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xzf "$IN" -C "$D" ;;
+    *.tar.xz|*.txz) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xJf "$IN" -C "$D" ;;
+    *.tar.bz2|*.tbz2) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xjf "$IN" -C "$D" ;;
+    *.tar) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xf "$IN" -C "$D" ;;
+    *) cp "$IN" "$D/$ENTRY" ;;
+  esac
+  J=$(find "$D" -type f -name '*.jar' 2>/dev/null | head -1)
+  if [ -f "$J" ] && { [ "$F" = *.jar ] || [ ! -f "$D/$ENTRY" ]; }; then
+    chmod 600 "$J"; agent_tool_verify_artifact "$J" >/dev/null || { rm -f "$J"; echo "tool setup: downloaded archive failed verification" >&2; return 1; }
+    agent_tool_register_shared "$N" "$V" "$ABI" "$J" java-jar; RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"; return "$RC"
+  fi
+  X=$(find "$D" -type f \( -name "$ENTRY" -o -name "$N" -o -name "$N.sh" \) 2>/dev/null | head -1)
+  [ -n "$X" ] && [ -f "$X" ] || { echo "tool setup: entry $ENTRY not found under $D" >&2; return 1; }
+  agent_tool_verify_artifact "$X" || return 1; chmod 700 "$X"
+  agent_tool_register_shared "$N" "$V" "$ABI" "$X" executable; RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"; return "$RC"
+}
+agent_tool_find() {
+  N="$1"; [ "$N" = python ] && N=python3
+  case "$N" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES="$N" ;; esac
+  [ "$N" = java ] && [ -x "$TOOLS/jdk/bin/java" ] && { printf '%s\n' "$TOOLS/jdk/bin/java"; return 0; }
+  P=$(tool_index_route "$N"); case "$P" in /*) { [ -x "$P" ] || [ -f "$P" ]; } && { printf '%s\n' "$P"; return 0; } ;; esac
+  for A in $CANDIDATES; do
+    for F in "$TOOLS/bin/$A" "$TOOLS/py/bin/$A" "$TOOLS/npm/node_modules/.bin/$A" "$TOOLS/shared/"*/*/*/"$A" "$TERMUX_BIN/$A" /system/bin/"$A" /system/xbin/"$A" /vendor/bin/"$A"; do
+      [ -x "$F" ] && { printf '%s\n' "$F"; return 0; }
+    done
+    P=$(command -v "$A" 2>/dev/null)
+    case "$P" in /*) [ -x "$P" ] && { printf '%s\n' "$P"; return 0; } ;; esac
+  done
+  if [ -d "$TOOLS/shared" ] && [ -n "$(ls -A "$TOOLS/shared" 2>/dev/null)" ]; then
+    U=$(find "$TOOLS/shared" -maxdepth 5 -type f \( -name "$N-*.jar" -o -name "$N.jar" -o -name "${N}_*.jar" \) 2>/dev/null | head -1)
+    [ -n "$U" ] && [ -f "$U" ] && { echo "unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)" >&2; printf '%s\n' "$U"; return 0; }
+  fi
+  rt_find "$N"
+}
+agent_tool_resolve() {
+  N="$1"; [ -n "$N" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }
+  P=$(agent_tool_find "$N")
+  if [ -n "$P" ]; then
+    case "$P" in *.jar) echo "tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N" ;; *) echo "tool=$N kind=executable path=$P invoke=$P" ;; esac
+    return 0
+  fi
+  echo "tool=$N missing; install via 'agent_tool_pkg_install <pkg|pip|npm> <package> [bin]' (when runtime exists) OR research official HTTPS release then run: agent_tool_setup $N <version> <abi> <https-url> <sha256|auto> [entry]."
+  return 127
+}
+agent_tool_pkg_install() {
+  [ "$#" -ge 2 ] && [ "$#" -le 3 ] || { echo 'usage: agent_tool_pkg_install <pkg|pip|npm> <package> [binary]' >&2; return 2; }
+  MGR="$1"; PKG="$2"; BIN="${3:-$2}"
+  agent_tool_part "$PKG" && agent_tool_part "$BIN" || return $?
+  case "$MGR" in
+    pip)
+      PY=$(agent_tool_find python3 2>/dev/null) || { echo '[TOOL ERROR: RUNTIME_MISSING - python3 unavailable for pip]' >&2; return 127; }
+      mkdir -p "$TOOLS/py" || return $?
+      "$PY" -m pip install --no-input --upgrade --target "$TOOLS/py" "$PKG" 2>&1 || return $?
+      chmod 700 "$TOOLS/py/bin/"* 2>/dev/null || true
+      export PATH="$TOOLS/py/bin:$PATH" PYTHONPATH="$TOOLS/py${PYTHONPATH:+:$PYTHONPATH}"
+      X=$(agent_tool_find "$BIN" 2>/dev/null)
+      if [ -n "$X" ] && [ -x "$X" ]; then agent_tool_register_shared "$BIN" pip noarch "$X" pip-tool && { echo "installed=$X"; return 0; }; fi
+      "$PY" -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('$PKG') else 1)" 2>/dev/null && { echo "installed_module=$PKG target=$TOOLS/py"; return 0; }
+      echo "pkg_install: $PKG installed under $TOOLS/py but $BIN missing" >&2; return 1 ;;
+    npm)
+      NPM=$(agent_tool_find npm 2>/dev/null) || { echo '[TOOL ERROR: RUNTIME_MISSING - npm unavailable]' >&2; return 127; }
+      mkdir -p "$TOOLS/npm" || return $?
+      "$NPM" install --prefix "$TOOLS/npm" "$PKG" 2>&1 || return $?
+      export PATH="$TOOLS/npm/node_modules/.bin:$PATH"
+      X=$(agent_tool_find "$BIN" 2>/dev/null)
+      [ -n "$X" ] && [ -x "$X" ] && { agent_tool_register_shared "$BIN" npm noarch "$X" npm-tool; echo "installed=$X"; return 0; }
+      echo "pkg_install: $PKG installed under $TOOLS/npm" >&2; return 0 ;;
+    pkg)
+      [ -n "$RT" ] && { [ -x "$RT/bin/pkg" ] || [ -x "$RT/bin/apt-get" ]; } || { echo '[TOOL ERROR: TERMUX_MISSING - Termux pkg/apt unavailable on device]' >&2; return 127; }
+      if [ -x "$RT/bin/pkg" ]; then PREFIX="$RT" PATH="$RT/bin:$PATH" "$RT/bin/pkg" install -y "$PKG" 2>&1 || return $?; else PREFIX="$RT" PATH="$RT/bin:$PATH" DEBIAN_FRONTEND=noninteractive "$RT/bin/apt-get" install -y "$PKG" 2>&1 || return $?; fi
+      ABI=$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)
+      X=$(agent_tool_find "$BIN" 2>/dev/null)
+      [ -n "$X" ] && [ -x "$X" ] && { agent_tool_register_shared "$BIN" termux "$ABI" "$X" termux-pkg; echo "installed=$X"; return 0; }
+      echo "pkg_install: $PKG installed in Termux" >&2; return 0 ;;
+    *) echo 'usage: agent_tool_pkg_install <pkg|pip|npm> <package> [binary]' >&2; return 2 ;;
+  esac
+}
+agent_app_resolve() {
+  [ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'usage: agent_app_resolve <package_or_keyword>' >&2; return 2; }
+  Q="$1"
+  case "$Q" in *.*)
+    P=$(pm path "$Q" 2>/dev/null | head -1)
+    if [ -n "$P" ]; then echo "app=$Q status=installed path=${P#package:}"; return 0; fi ;;
+  esac
+  M=$(pm list packages 2>/dev/null | grep -iF "$Q" | head -10)
+  if [ -n "$M" ]; then echo "app_query=$Q status=installed"; printf '%s\n' "$M"; return 0; fi
+  echo "app=$Q status=missing; research official HTTPS APK release (F-Droid / GitHub) then run: agent_app_install <name_or_pkg> <https-url> <sha256|auto>"
+  return 127
+}
+agent_app_install() {
+  [ "$#" -eq 3 ] || { echo 'usage: agent_app_install <name_or_pkg> <https-url> <sha256|auto>' >&2; return 2; }
+  N="$1"; URL="$2"; SUM="$3"
+  agent_tool_part "$N" || return $?
+  agent_tool_validate_source "$URL" "$SUM" || return $?
+  case "$N" in *.*) P=$(pm path "$N" 2>/dev/null | head -1); [ -n "$P" ] && { echo "app=$N status=already_installed path=${P#package:}"; return 0; } ;; esac
+  mkdir -p "$TOOLS/apks" || return $?
+  APK="$TOOLS/apks/$N.apk"; SUM_LC=$(printf '%s' "$SUM" | tr 'A-F' 'a-f')
+  if [ -s "$APK" ]; then
+    ACT=$(agent_tool_sha256 "$APK" | tr 'A-F' 'a-f')
+    if { [ "$SUM_LC" != auto ] && [ "$ACT" != "$SUM_LC" ]; } || ! agent_tool_verify_artifact "$APK" >/dev/null 2>&1; then rm -f "$APK"; fi
+  fi
+  if [ ! -s "$APK" ]; then
+    TMP="$APK.tmp.$$"; rm -f "$TMP"
+    if command -v curl >/dev/null 2>&1; then curl -L --fail --retry 2 -o "$TMP" "$URL"; elif command -v wget >/dev/null 2>&1; then wget -O "$TMP" "$URL"; else echo '[TOOL ERROR: DOWNLOADER_MISSING - curl/wget unavailable]' >&2; return 127; fi
+    RC=$?; [ "$RC" -eq 0 ] || { rm -f "$TMP"; return "$RC"; }
+    ACT=$(agent_tool_sha256 "$TMP" | tr 'A-F' 'a-f')
+    if [ "$SUM_LC" != auto ] && [ "$ACT" != "$SUM_LC" ]; then rm -f "$TMP"; echo '[TOOL ERROR: INTEGRITY_MISMATCH - downloaded SHA-256 differs from expected official digest]' >&2; return 1; fi
+    agent_tool_verify_artifact "$TMP" >/dev/null || { rm -f "$TMP"; return 1; }
+    if command -v unzip >/dev/null 2>&1; then unzip -l "$TMP" 2>/dev/null | grep -q 'AndroidManifest\.xml' || { rm -f "$TMP"; echo '[TOOL ERROR: INVALID_APK - AndroidManifest.xml missing]' >&2; return 1; }; fi
+    mv "$TMP" "$APK" && chmod 644 "$APK"
+  fi
+  ACT=$(agent_tool_sha256 "$APK" | tr 'A-F' 'a-f')
+  agent_tool_record_provenance "$N" apk noarch "$URL" "$ACT"
+  agent_tool_register_shared "$N" apk noarch "$APK" android-apk || true
+  if [ "$(id -u 2>/dev/null)" = 0 ]; then
+    OUT=$(pm install -r -g "$APK" 2>&1 || pm install -r "$APK" 2>&1)
+    echo "$OUT"; echo "apk_cached=$APK sha256=$ACT"
+    case "$OUT" in *Success*) return 0 ;; *) return 1 ;; esac
+  fi
+  echo "apk_cached=$APK sha256=$ACT status=pending_user_install"
+  am start -a android.intent.action.VIEW -d "file://$APK" -t application/vnd.android.package-archive 2>/dev/null || true
+  return 0
+}
+for _T in java python3 python node jadx apktool smali baksmali apksigner zipalign; do
+  agent_tool_find "$_T" >/dev/null 2>&1 || unset -f "$_T" 2>/dev/null
+done
+agent_tool_find java >/dev/null 2>&1 || unset -f jadx_jar jvm_run rt_java 2>/dev/null
+{ agent_tool_find smali >/dev/null 2>&1 || agent_tool_find baksmali >/dev/null 2>&1; } || unset -f smali_patch_boolean smali_list_methods 2>/dev/null
+unset _T
+"####.to_string())
 }
 
-/// Port of `markJobTerminated` (`app-src/src/com/aissistant/app/execution/ToolWorkspace.java:334`).
+/// Validates shell command preflight safety before execution.
+pub fn validate_shell_preflight_json(command: Option<String>) -> Result<String, String> {
+    fn rm_rf_re() -> &'static Regex {
+        static RE: OnceLock<Regex> = OnceLock::new();
+        RE.get_or_init(|| {
+            Regex::new(r"(?s)^.*(?-u:\b)rm\s+-[a-zA-Z]*r[a-zA-Z]*f?\s+/(?:\s*|\s*\*).*$")
+                .expect("INFALLIBLE: constant rm_rf regex")
+        })
+    }
+    fn rm_fr_re() -> &'static Regex {
+        static RE: OnceLock<Regex> = OnceLock::new();
+        RE.get_or_init(|| {
+            Regex::new(r"(?s)^.*(?-u:\b)rm\s+-[a-zA-Z]*f[a-zA-Z]*r?\s+/(?:\s*|\s*\*).*$")
+                .expect("INFALLIBLE: constant rm_fr regex")
+        })
+    }
+
+    let Some(cmd) = command else {
+        return Ok(serde_json::json!({"allowed": false, "reason": "Empty command"}).to_string());
+    };
+    let trimmed = java_trim(&cmd);
+    if trimmed.is_empty() {
+        return Ok(serde_json::json!({"allowed": false, "reason": "Empty command"}).to_string());
+    }
+    if trimmed.contains('\0') {
+        return Ok(
+            serde_json::json!({"allowed": false, "reason": "Null byte in command string"})
+                .to_string(),
+        );
+    }
+    if rm_rf_re().is_match(trimmed) || rm_fr_re().is_match(trimmed) {
+        return Ok(serde_json::json!({
+            "allowed": false,
+            "reason": "Unbounded root wipe command rejected"
+        })
+        .to_string());
+    }
+    if trimmed.contains(":(){ :|:& };:") {
+        return Ok(
+            serde_json::json!({"allowed": false, "reason": "Fork bomb pattern rejected"})
+                .to_string(),
+        );
+    }
+    Ok(serde_json::json!({"allowed": true, "reason": ""}).to_string())
+}
+
+fn normalize_lexical(path: &std::path::Path) -> std::path::PathBuf {
+    use std::path::Component;
+    let mut out = std::path::PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => out.push(comp.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() && !out.has_root() {
+                    out.push("..");
+                }
+            }
+            Component::Normal(c) => out.push(c),
+        }
+    }
+    out
+}
+
+fn canonical_like_java(raw: &str) -> Result<std::path::PathBuf, String> {
+    if raw.contains('\0') {
+        return Err("IOException: Invalid NUL path byte".to_string());
+    }
+    let abs = if std::path::Path::new(raw).is_absolute() {
+        std::path::PathBuf::from(raw)
+    } else {
+        std::env::current_dir()
+            .map_err(|e| format!("IOException: {e}"))?
+            .join(raw)
+    };
+    if cfg!(windows) {
+        for comp in abs.components() {
+            if let std::path::Component::Normal(s) = comp {
+                let st = s.to_string_lossy();
+                if st
+                    .chars()
+                    .any(|c| c < '\u{0020}' || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+                {
+                    return Err(format!("IOException: Illegal path character in `{raw}`"));
+                }
+            }
+        }
+    }
+    if let Ok(canon) = std::fs::canonicalize(&abs) {
+        return Ok(canon);
+    }
+    let norm = normalize_lexical(&abs);
+    if let Ok(canon) = std::fs::canonicalize(&norm) {
+        return Ok(canon);
+    }
+    let mut ancestor = norm.as_path();
+    let mut tail = Vec::new();
+    while let Some(parent) = ancestor.parent() {
+        if let Some(name) = ancestor.file_name() {
+            tail.push(name.to_os_string());
+        }
+        if parent.exists() {
+            let mut base = std::fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf());
+            for seg in tail.into_iter().rev() {
+                base.push(seg);
+            }
+            return Ok(base);
+        }
+        ancestor = parent;
+    }
+    Ok(norm)
+}
+
+/// Checks whether `candidate` is equal to or inside `root` after canonicalization.
+pub fn is_path_contained(root: Option<String>, candidate: Option<String>) -> Result<bool, String> {
+    let (Some(root_raw), Some(cand_raw)) = (root, candidate) else {
+        return Ok(false);
+    };
+    let (Ok(root_p), Ok(cand_p)) = (
+        canonical_like_java(&root_raw),
+        canonical_like_java(&cand_raw),
+    ) else {
+        return Ok(false);
+    };
+    let root_s = root_p.to_string_lossy();
+    let cand_s = cand_p.to_string_lossy();
+    if cand_s == root_s {
+        return Ok(true);
+    }
+    let sep = std::path::MAIN_SEPARATOR;
+    let prefix = if root_s.ends_with(sep) {
+        root_s.into_owned()
+    } else {
+        format!("{root_s}{sep}")
+    };
+    Ok(cand_s.starts_with(&prefix))
+}
+
+fn safe_resolve_path(
+    root_opt: Option<&str>,
+    rel_opt: Option<&str>,
+) -> Result<std::path::PathBuf, String> {
+    let (Some(root_raw), Some(rel_raw)) = (root_opt, rel_opt) else {
+        return Err("IllegalArgumentException: root and relativePath must not be null".to_string());
+    };
+    let root_p = canonical_like_java(root_raw)?;
+    let joined = std::path::Path::new(root_raw).join(rel_raw);
+    let cand_p = canonical_like_java(&joined.to_string_lossy())?;
+    let root_s = root_p.to_string_lossy();
+    let cand_s = cand_p.to_string_lossy();
+    if cand_s == root_s {
+        return Ok(joined);
+    }
+    let sep = std::path::MAIN_SEPARATOR;
+    let prefix = if root_s.ends_with(sep) {
+        root_s.into_owned()
+    } else {
+        format!("{root_s}{sep}")
+    };
+    if !cand_s.starts_with(&prefix) {
+        return Err(format!(
+            "SecurityException: Path traversal rejected: {rel_raw} escapes workspace root {root_raw}"
+        ));
+    }
+    Ok(joined)
+}
+
+/// Resolves `relative` safely inside `root`, returning the path or throwing SecurityException.
+pub fn safe_resolve(root: Option<String>, relative: Option<String>) -> Result<String, String> {
+    let path = safe_resolve_path(root.as_deref(), relative.as_deref())?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+/// Creates an isolated scratch workspace (`<base>/scratch/<safeId>/tmp`).
+pub fn create_scratch_directory(
+    base_dir: Option<String>,
+    run_id: Option<String>,
+) -> Result<String, String> {
+    let (Some(base_raw), Some(id_raw)) = (base_dir, run_id) else {
+        return Err("IllegalArgumentException: baseDir and runId must not be null".to_string());
+    };
+    let safe_id: String = id_raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let scratch = std::path::Path::new(&base_raw)
+        .join("scratch")
+        .join(safe_id);
+    if !scratch.exists()
+        && let Err(e) = std::fs::create_dir_all(&scratch)
+    {
+        return Err(format!(
+            "IOException: Failed to create scratch directory: {}: {e}",
+            scratch.display()
+        ));
+    }
+    let tmp = scratch.join("tmp");
+    if !tmp.exists() {
+        let _ = std::fs::create_dir_all(&tmp);
+    }
+    Ok(scratch.to_string_lossy().into_owned())
+}
+
+/// Safely reads up to `max_bytes` from `root/relative` as standard Base64.
+pub fn safe_read_file_b64(
+    root: Option<String>,
+    relative: Option<String>,
+    max_bytes: i32,
+) -> Result<String, String> {
+    let rel_display = relative.as_deref().unwrap_or("");
+    let target = safe_resolve_path(root.as_deref(), relative.as_deref())?;
+    if !target.exists() || !target.is_file() {
+        return Err(format!(
+            "FileNotFoundException: File not found: {rel_display}"
+        ));
+    }
+    let len = std::fs::metadata(&target)
+        .map_err(|e| format!("IOException: {e}"))?
+        .len();
+    let limit = u64::try_from(max_bytes).unwrap_or(0);
+    if max_bytes < 0 || len > limit {
+        return Err(format!(
+            "IOException: File size {len} exceeds maximum allowed bytes {max_bytes}"
+        ));
+    }
+    let bytes = std::fs::read(&target).map_err(|e| format!("IOException: {e}"))?;
+    Ok(crate::fuzzy::snapshots::base64_encode(&bytes))
+}
+
+/// Safely writes Base64 `content_b64` into `root/relative`.
+pub fn safe_write_file_b64(
+    root: Option<String>,
+    relative: Option<String>,
+    content_b64: Option<String>,
+) -> Result<(), String> {
+    let target = safe_resolve_path(root.as_deref(), relative.as_deref())?;
+    if let Some(parent) = target.parent()
+        && !parent.exists()
+    {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let bytes = match content_b64 {
+        None => Vec::new(),
+        Some(b64) if b64.is_empty() => Vec::new(),
+        Some(b64) => crate::fuzzy::snapshots::base64_decode(&b64)
+            .map_err(|e| format!("IllegalArgumentException: {e}"))?,
+    };
+    std::fs::write(&target, bytes).map_err(|e| format!("IOException: {e}"))
+}
+
+/// Safely deletes `root/relative`, returning false when absent.
+pub fn safe_delete(root: Option<String>, relative: Option<String>) -> Result<bool, String> {
+    let target = safe_resolve_path(root.as_deref(), relative.as_deref())?;
+    if !target.exists() {
+        return Ok(false);
+    }
+    let removed = if target.is_dir() {
+        std::fs::remove_dir_all(&target).is_ok()
+    } else {
+        std::fs::remove_file(&target).is_ok()
+    };
+    Ok(removed)
+}
+
+/// Registers a background shell job and returns its JSON record.
+pub fn register_job(
+    pid: i64,
+    tag: Option<String>,
+    started_at_ms: i64,
+    log_path: Option<String>,
+) -> Result<String, String> {
+    let rec = BackgroundJobRecord {
+        pid,
+        tag: tag.unwrap_or_default(),
+        started_at_ms,
+        log_path: log_path.unwrap_or_default(),
+        active: true,
+    };
+    let json = rec.to_json_value().to_string();
+    let mut jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
+    jobs.insert(pid, rec);
+    Ok(json)
+}
+
+/// Returns the JSON record for `pid` or an empty string if absent.
+pub fn get_job(pid: i64) -> Result<String, String> {
+    let jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
+    Ok(jobs
+        .get(&pid)
+        .map(|rec| rec.to_json_value().to_string())
+        .unwrap_or_default())
+}
+
+/// Returns a JSON array of all tracked background jobs.
+pub fn list_jobs() -> Result<String, String> {
+    let jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
+    let arr: Vec<Value> = jobs
+        .values()
+        .map(BackgroundJobRecord::to_json_value)
+        .collect();
+    Ok(Value::Array(arr).to_string())
+}
+
+/// Checks whether a background job `pid` is still marked active.
+pub fn is_job_active(pid: i64) -> Result<bool, String> {
+    let jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
+    Ok(jobs.get(&pid).is_some_and(|j| j.active))
+}
+
+/// Marks a tracked background job as terminated.
 pub fn mark_job_terminated(pid: i64) -> Result<(), String> {
     let mut jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(active) = jobs.get_mut(&pid) {
-        *active = false;
+    if let Some(job) = jobs.get_mut(&pid) {
+        job.active = false;
     }
     Ok(())
 }
 
-/// Port of `clearJobs` (`app-src/src/com/aissistant/app/execution/ToolWorkspace.java:343`).
+/// Clears all tracked background jobs.
 pub fn clear_jobs() -> Result<(), String> {
     let mut jobs = active_jobs().lock().unwrap_or_else(|e| e.into_inner());
     jobs.clear();
@@ -630,6 +1193,50 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let () = clear_jobs()?;
             Ok(Value::Null)
         }
+        "registerJob" => {
+            let out = register_job(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            )?;
+            Ok(Value::String(out))
+        }
+        "getJob" => Ok(Value::String(get_job(crate::codec::arg(args, 0)?)?)),
+        "listJobs" => Ok(Value::String(list_jobs()?)),
+        "lifecycleExtensions" => Ok(Value::String(lifecycle_extensions()?)),
+        "validateShellPreflight" => Ok(Value::String(validate_shell_preflight_json(
+            crate::codec::arg(args, 0)?,
+        )?)),
+        "isPathContained" => Ok(Value::Bool(is_path_contained(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "safeResolve" => Ok(Value::String(safe_resolve(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "createScratchDirectory" => Ok(Value::String(create_scratch_directory(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
+        "safeReadFileB64" => Ok(Value::String(safe_read_file_b64(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+        )?)),
+        "safeWriteFileB64" => {
+            safe_write_file_b64(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+            )?;
+            Ok(Value::Null)
+        }
+        "safeDelete" => Ok(Value::Bool(safe_delete(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )?)),
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -664,5 +1271,71 @@ mod tests {
         let out = truncate_output_with_limits(Some(s), 4, 4).unwrap();
         assert!(out.contains("omitted 12 characters"));
         assert!(truncate_output_with_limits(Some("abc".to_string()), -1, 1).is_err());
+    }
+
+    #[test]
+    fn wave10_preflight_sandbox_jobs_and_lifecycle() {
+        assert!(
+            validate_shell_preflight_json(Some("rm -rf /".into()))
+                .unwrap()
+                .contains("false")
+        );
+        assert!(
+            validate_shell_preflight_json(Some("pm list packages".into()))
+                .unwrap()
+                .contains("true")
+        );
+        let ext = lifecycle_extensions().unwrap();
+        assert!(ext.contains("agent_tool_register_shared"));
+        assert!(ext.contains("agent_app_install"));
+
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("aissistant_ws_test_{nanos}"));
+        std::fs::create_dir_all(&root).unwrap();
+        let root_s = root.to_string_lossy().into_owned();
+
+        assert!(
+            is_path_contained(Some(root_s.clone()), Some(format!("{root_s}/sub/a.txt"))).unwrap()
+        );
+        assert!(
+            !is_path_contained(
+                Some(root_s.clone()),
+                Some(format!("{root_s}/../../etc/passwd"))
+            )
+            .unwrap()
+        );
+        assert!(
+            safe_resolve(Some(root_s.clone()), Some("../../escape.txt".into()))
+                .unwrap_err()
+                .contains("SecurityException")
+        );
+
+        let scratch = create_scratch_directory(Some(root_s.clone()), Some("run/1".into())).unwrap();
+        assert!(std::path::Path::new(&scratch).join("tmp").is_dir());
+
+        let b64 = crate::fuzzy::snapshots::base64_encode(b"hello-sandbox");
+        safe_write_file_b64(Some(root_s.clone()), Some("logs/out.txt".into()), Some(b64)).unwrap();
+        let read_b64 =
+            safe_read_file_b64(Some(root_s.clone()), Some("logs/out.txt".into()), 1024).unwrap();
+        assert_eq!(
+            crate::fuzzy::snapshots::base64_decode(&read_b64).unwrap(),
+            b"hello-sandbox"
+        );
+        assert!(safe_delete(Some(root_s.clone()), Some("logs/out.txt".into())).unwrap());
+        assert!(!safe_delete(Some(root_s.clone()), Some("logs/out.txt".into())).unwrap());
+
+        clear_jobs().unwrap();
+        let job_json =
+            register_job(4242, Some("bg".into()), 1000, Some("/tmp/bg.log".into())).unwrap();
+        assert!(job_json.contains("4242"));
+        assert!(is_job_active(4242).unwrap());
+        mark_job_terminated(4242).unwrap();
+        assert!(!is_job_active(4242).unwrap());
+        clear_jobs().unwrap();
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
