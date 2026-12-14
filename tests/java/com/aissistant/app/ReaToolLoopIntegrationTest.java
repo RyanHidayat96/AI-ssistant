@@ -108,12 +108,39 @@ public final class ReaToolLoopIntegrationTest {
             String demangleOut = adapter.execute(demangleArgs, caps);
             check(demangleOut.contains("checkLicense()"), "Demangler dispatch must contain checkLicense()");
 
-            // Dynamic Frida calls must never pretend an in-memory mock session is live.
+            // Dynamic Frida calls must never pretend an in-memory mock session is live without CAP_FRIDA_RUNTIME.
             JSONObject fridaArgs = new JSONObject();
             fridaArgs.put("tool", "frida_session_status");
             fridaArgs.put("target", "non_existent_sess");
             String fridaOut = adapter.execute(fridaArgs, caps);
             check(fridaOut.contains("UNAVAILABLE"), "Unbound Frida runtime must be unavailable");
+
+            DeviceCapabilities fridaCaps = caps.with(DeviceCapabilities.CAP_FRIDA_RUNTIME);
+            ReaToolAdapter fridaReady = new ReaToolAdapter(new com.aissistant.app.rea.engine.ReaAndroidEngine.CommandExecutor() {
+                @Override public String execute(String cmd) {
+                    if (cmd.contains("frida-inject")) {
+                        if (cmd.contains("[ -x")) return "/data/local/tmp/frida-inject\n";
+                        return "HOOK_OK\nexit_code=0\n";
+                    }
+                    return "";
+                }
+            });
+            JSONObject fridaLive = new JSONObject()
+                    .put("tool", "instrument_with_frida")
+                    .put("target", "com.example.app")
+                    .put("duration_sec", 5);
+            String fridaLiveOut = fridaReady.execute(fridaLive, fridaCaps);
+            check(fridaLiveOut.contains("\"EXECUTED\"") && fridaLiveOut.contains("HOOK_OK"),
+                    "Frida executes bounded frida-inject hook when CAP_FRIDA_RUNTIME is granted: " + fridaLiveOut);
+
+            JSONObject flexCls = new JSONObject()
+                    .put("tool", "inspect_android_class")
+                    .put("target", "com.example.MissingClass")
+                    .put("className", "com.example.MissingClass");
+            String flexOut = adapter.execute(flexCls, caps);
+            check(flexOut.contains("\"class_name\": \"com.example.MissingClass\"")
+                    && flexOut.contains("usage_hint"),
+                    "Flexible adapter preserves class_name and emits usage_hint when APK missing: " + flexOut);
 
             JSONObject catalogOnlyArgs = new JSONObject();
             catalogOnlyArgs.put("tool", "analyze_web_bundle");

@@ -138,9 +138,8 @@ public final class ReaToolAdapter implements ToolAdapter {
             return "[REA ERROR: Tool '" + tool + "' is not recognized in REA catalog]";
         }
 
-        String target = arguments.optString("target", "");
-        JSONObject options = arguments.optJSONObject("options");
-        if (options == null) options = new JSONObject();
+        String target = arguments.optString("target", "").trim();
+        JSONObject options = normalizeOptions(arguments);
 
         String cluster = ReaToolRegistry.clusterFor(tool);
         JSONObject prerequisite = prerequisiteFailure(tool, cluster, target, capabilities);
@@ -148,6 +147,50 @@ public final class ReaToolAdapter implements ToolAdapter {
         JSONObject result = executeCluster(tool, cluster, target, options);
         return result != null ? result.toString(2) : unavailable(tool, cluster,
                 "No Android executor is bound for this REA operation").toString(2);
+    }
+
+    private static JSONObject normalizeOptions(JSONObject arguments) {
+        JSONObject src = arguments.optJSONObject("options");
+        JSONObject merged = new JSONObject();
+        if (src != null) {
+            java.util.Iterator<String> keys = src.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                try { merged.put(k, src.get(k)); } catch (JSONException ignored) { }
+            }
+        }
+        String[] liftKeys = {
+                "class", "class_name", "className", "method", "method_name", "methodName",
+                "query", "keyword", "keywords", "q", "symbol", "apk", "path", "package",
+                "script", "template", "duration_sec", "spawn", "limit", "filter"
+        };
+        for (String key : liftKeys) {
+            if (!merged.has(key) && arguments.has(key)) {
+                try { merged.put(key, arguments.get(key)); } catch (JSONException ignored) { }
+            }
+        }
+        return merged;
+    }
+
+    private static boolean looksLikeFileOrPackageTarget(String value) {
+        if (value == null || value.trim().isEmpty()) return false;
+        String v = value.trim();
+        return v.startsWith("/") || v.endsWith(".apk") || v.endsWith(".dex")
+                || v.endsWith(".zip") || v.endsWith(".so");
+    }
+
+    private static String optClassName(JSONObject options, String targetFallback) {
+        String cls = options.optString("class",
+                options.optString("class_name", options.optString("className", ""))).trim();
+        if (!cls.isEmpty()) return cls;
+        if (!looksLikeFileOrPackageTarget(targetFallback)) return targetFallback == null ? "" : targetFallback.trim();
+        return "";
+    }
+
+    private static String optMethodName(JSONObject options) {
+        return options.optString("method",
+                options.optString("method_name",
+                        options.optString("methodName", options.optString("name", "")))).trim();
     }
 
     /**
@@ -166,8 +209,13 @@ public final class ReaToolAdapter implements ToolAdapter {
     private static JSONObject prerequisiteFailure(String tool, String cluster, String target,
                                                    DeviceCapabilities capabilities) {
         if (ReaToolRegistry.CLUSTER_DYNAMIC_FRIDA.equals(cluster)) {
-            return unavailable(tool, cluster,
-                    "Dynamic Frida execution is not bound to a verified Android runtime");
+            if (capabilities == null
+                    || !capabilities.has(DeviceCapabilities.CAP_ROOT_SHELL)
+                    || !capabilities.has(DeviceCapabilities.CAP_FRIDA_RUNTIME)) {
+                return unavailable(tool, cluster,
+                        "Dynamic Frida runtime unavailable: requires root and frida-inject native binary (install via agent_tool_setup)");
+            }
+            return null;
         }
         if (requiresRootShell(tool, target)
                 && (capabilities == null || !capabilities.has(DeviceCapabilities.CAP_ROOT_SHELL))) {
@@ -209,6 +257,19 @@ public final class ReaToolAdapter implements ToolAdapter {
                 targetFile = new File(resolved);
             }
         }
+        if (targetFile == null || !targetFile.exists()) {
+            String optTarget = options.optString("apk",
+                    options.optString("path", options.optString("package", ""))).trim();
+            if (!optTarget.isEmpty()) {
+                File candidate = new File(optTarget);
+                if (candidate.exists()) {
+                    targetFile = candidate;
+                } else {
+                    String resolvedOpt = androidEngine.resolvePackageApkPath(optTarget);
+                    if (!resolvedOpt.isEmpty()) targetFile = new File(resolvedOpt);
+                }
+            }
+        }
 
         if (ReaToolRegistry.CLUSTER_ANDROID_ADB.equals(cluster)) {
             if ("inspect_android_package".equals(tool) || "inspect_adb_package".equals(tool)) {
@@ -245,16 +306,26 @@ public final class ReaToolAdapter implements ToolAdapter {
                 return o;
             }
             if ("inspect_android_class".equals(tool)) {
-                String cls = options.optString("class", options.optString("class_name", target));
-                return androidEngine.inspectClass(targetFile, cls);
+                String cls = optClassName(options, target);
+                JSONObject out = androidEngine.inspectClass(targetFile, cls);
+                if (!out.optBoolean("found", false)) {
+                    try { out.put("usage_hint", "Pass target=\"/path/to/base.apk\" and options={\"class\":\"pkg.ClassName\"}"); } catch (JSONException ignored) { }
+                }
+                return out;
             }
             if ("inspect_android_method".equals(tool)) {
-                String cls = options.optString("class", options.optString("class_name", target));
-                String method = options.optString("method", options.optString("name", ""));
-                return androidEngine.inspectMethod(targetFile, cls, method);
+                String cls = optClassName(options, target);
+                String method = optMethodName(options);
+                JSONObject out = androidEngine.inspectMethod(targetFile, cls, method);
+                if (!out.optBoolean("found", false)) {
+                    try { out.put("usage_hint", "Pass target=\"/path/to/base.apk\" and options={\"class\":\"pkg.ClassName\",\"method\":\"methodName\"}"); } catch (JSONException ignored) { }
+                }
+                return out;
             }
             if ("trace_android_references".equals(tool)) {
-                return androidEngine.traceReferences(targetFile, options.optString("query", target));
+                String q = options.optString("query",
+                        options.optString("symbol", options.optString("keyword", target)));
+                return androidEngine.traceReferences(targetFile, q);
             }
             if ("project_android_application_graph".equals(tool)) {
                 return androidEngine.projectApplicationGraph(target, targetFile);
@@ -306,13 +377,23 @@ public final class ReaToolAdapter implements ToolAdapter {
             if ("close_frida_session".equals(tool)) return fridaEngine.closeSession(target);
             if ("resume_frida_session".equals(tool)) return fridaEngine.resumeSession(target);
             if ("frida_session_status".equals(tool)) return fridaEngine.sessionStatus(target);
+            if ("list_frida_devices".equals(tool)) {
+                JSONObject o = new JSONObject();
+                try { o.put("devices", fridaEngine.listDevices()); } catch (JSONException ignored) { }
+                return o;
+            }
             if ("list_frida_processes".equals(tool)) {
                 JSONObject o = new JSONObject();
                 try { o.put("processes", fridaEngine.listProcesses(options.optString("filter", target))); } catch (JSONException ignored) { }
                 return o;
             }
             if ("instrument_with_frida".equals(tool)) {
-                return fridaEngine.instrument(target, options.optString("template", ReaFridaEngine.TEMPLATE_SSL_UNPINNING), options.optString("script", null), null);
+                return fridaEngine.instrumentBounded(
+                        target,
+                        options.optString("template", ReaFridaEngine.TEMPLATE_SSL_UNPINNING),
+                        options.optString("script", null),
+                        options.optInt("duration_sec", 8),
+                        options.optBoolean("spawn", false));
             }
             if ("trace_dylib_resolution".equals(tool)) return fridaEngine.traceDylibResolution(target);
             if ("trace_application_feature".equals(tool)) return fridaEngine.traceApplicationFeature(target, options.optString("feature", "feature"));

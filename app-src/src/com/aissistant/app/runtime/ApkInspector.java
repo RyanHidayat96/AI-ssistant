@@ -30,6 +30,8 @@ public final class ApkInspector {
         public final String packageName;
         public final String versionName;
         public final int versionCode;
+        public final int minSdk;
+        public final int targetSdk;
         public final boolean debuggable;
         public final boolean signedV1;
         public final Set<String> supportedAbis;
@@ -44,12 +46,26 @@ public final class ApkInspector {
                          Set<String> supportedAbis, List<String> nativeLibraries,
                          List<String> declaredPermissions, List<String> exportedComponents,
                          List<String> discoveredStrings) {
+            this(fileName, fileSizeBytes, sha256, packageName, versionName, versionCode,
+                    0, 0, debuggable, signedV1, supportedAbis, nativeLibraries,
+                    declaredPermissions, exportedComponents, discoveredStrings);
+        }
+
+        public ApkReport(String fileName, long fileSizeBytes, String sha256,
+                         String packageName, String versionName, int versionCode,
+                         int minSdk, int targetSdk,
+                         boolean debuggable, boolean signedV1,
+                         Set<String> supportedAbis, List<String> nativeLibraries,
+                         List<String> declaredPermissions, List<String> exportedComponents,
+                         List<String> discoveredStrings) {
             this.fileName = fileName == null ? "" : fileName;
             this.fileSizeBytes = fileSizeBytes;
             this.sha256 = sha256 == null ? "" : sha256;
             this.packageName = packageName == null ? "unknown" : packageName;
             this.versionName = versionName == null ? "unknown" : versionName;
             this.versionCode = versionCode;
+            this.minSdk = minSdk;
+            this.targetSdk = targetSdk;
             this.debuggable = debuggable;
             this.signedV1 = signedV1;
             this.supportedAbis = supportedAbis != null ? Collections.unmodifiableSet(supportedAbis) : Collections.emptySet();
@@ -135,6 +151,8 @@ public final class ApkInspector {
         String packageName = "unknown";
         String versionName = "1.0";
         int versionCode = 1;
+        int minSdk = 0;
+        int targetSdk = 0;
 
         try (ZipFile zip = new ZipFile(apkFile)) {
             var entries = zip.entries();
@@ -156,40 +174,56 @@ public final class ApkInspector {
                     }
                 }
 
-                // 3. Manifest inspection
+                // 3. Manifest inspection (binary AXML primary, plain-text fallback)
                 if ("AndroidManifest.xml".equals(name)) {
                     try (InputStream is = zip.getInputStream(entry)) {
                         byte[] data = readAll(is);
-                        // Extract plain strings from binary/plain XML
-                        List<String> manifestStrings = extractPrintableStrings(data, 4);
-                        for (String s : manifestStrings) {
-                            if (s.contains("permission.")) {
-                                permissions.add(s);
+                        if (AxmlDecoder.isBinaryXml(data)) {
+                            AxmlDecoder.ManifestInfo info = AxmlDecoder.decode(data);
+                            if (!"unknown".equals(info.packageName)) packageName = info.packageName;
+                            versionName = info.versionName;
+                            versionCode = info.versionCode;
+                            minSdk = info.minSdkVersion;
+                            targetSdk = info.targetSdkVersion;
+                            debuggable = info.debuggable;
+                            for (String p : info.permissions) {
+                                if (!permissions.contains(p)) permissions.add(p);
                             }
-                            if (s.toLowerCase(Locale.ROOT).contains("debuggable") || s.contains("android:debuggable=\"true\"")) {
-                                debuggable = true;
+                            for (String c : info.exportedComponents) {
+                                if (!exportedComponents.contains(c)) exportedComponents.add(c);
                             }
-                            if (s.contains(".activity") || s.contains("Activity") || s.contains(".service") || s.contains("Service")) {
-                                if (!exportedComponents.contains(s)) exportedComponents.add(s);
-                            }
-                                                        if (s.contains("package=\"")) {
-                                int pIdx = s.indexOf("package=\"");
-                                int pEnd = s.indexOf('"', pIdx + 9);
-                                if (pEnd > pIdx + 9) packageName = s.substring(pIdx + 9, pEnd);
-                            }
-                            if (s.contains(".") && !s.contains("/") && !s.contains(" ") && s.length() >= 5 && s.length() <= 80 && "unknown".equals(packageName)) {
-                                if (s.matches("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$") && !s.startsWith("android.")) {
-                                    packageName = s;
+                        } else {
+                            // Extract plain strings from plain-text XML test fixtures
+                            List<String> manifestStrings = extractPrintableStrings(data, 4);
+                            for (String s : manifestStrings) {
+                                if (s.contains("permission.")) {
+                                    permissions.add(s);
+                                }
+                                if (s.toLowerCase(Locale.ROOT).contains("debuggable") || s.contains("android:debuggable=\"true\"")) {
+                                    debuggable = true;
+                                }
+                                if (s.contains(".activity") || s.contains("Activity") || s.contains(".service") || s.contains("Service")) {
+                                    if (!exportedComponents.contains(s)) exportedComponents.add(s);
+                                }
+                                if (s.contains("package=\"")) {
+                                    int pIdx = s.indexOf("package=\"");
+                                    int pEnd = s.indexOf('"', pIdx + 9);
+                                    if (pEnd > pIdx + 9) packageName = s.substring(pIdx + 9, pEnd);
+                                }
+                                if (s.contains(".") && !s.contains("/") && !s.contains(" ") && s.length() >= 5 && s.length() <= 80 && "unknown".equals(packageName)) {
+                                    if (s.matches("^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$") && !s.startsWith("android.")) {
+                                        packageName = s;
+                                    }
                                 }
                             }
                         }
                     }
                 }
 
-                // 4. DEX String discovery
-                if (name.endsWith(".dex")) {
+                // 4. DEX String discovery (bounded to first ~8 MB per DEX to stay light on mobile)
+                if (name.endsWith(".dex") && discoveredStrings.size() < 15) {
                     try (InputStream is = zip.getInputStream(entry)) {
-                        byte[] dexData = readAll(is);
+                        byte[] dexData = readBounded(is, 2 * 1024 * 1024);
                         List<String> dexStrings = extractPrintableStrings(dexData, 8);
                         for (String s : dexStrings) {
                             for (String token : s.split(" ")) {
@@ -205,8 +239,66 @@ public final class ApkInspector {
             }
         }
 
+        // 5. Split-APK sibling discovery for native .so libraries
+        scanSiblingSplitsForNativeLibs(apkFile, abis, nativeLibs);
+
         return new ApkReport(fileName, sizeBytes, sha256, packageName, versionName, versionCode,
-                debuggable, signedV1, abis, nativeLibs, permissions, exportedComponents, discoveredStrings);
+                minSdk, targetSdk, debuggable, signedV1, abis, nativeLibs, permissions,
+                exportedComponents, discoveredStrings);
+    }
+
+    /** Discovers sibling split APK .so libraries when inspecting a split bundle directory. */
+    public static List<File> findSiblingSplitApks(File baseApk) {
+        List<File> splits = new ArrayList<>();
+        if (baseApk == null) return splits;
+        File dir = baseApk.getParentFile();
+        if (dir == null || !dir.isDirectory()) return splits;
+        File[] files = dir.listFiles();
+        if (files == null) return splits;
+        String basePath = baseApk.getAbsolutePath();
+        for (File candidate : files) {
+            if (!candidate.isFile()) continue;
+            if (candidate.getAbsolutePath().equals(basePath)) continue;
+            String low = candidate.getName().toLowerCase(Locale.ROOT);
+            if (!low.endsWith(".apk")) continue;
+            if (low.contains("split_config") || low.contains("arm64") || low.contains("armeabi")
+                    || low.contains("x86") || low.contains("split.")) {
+                splits.add(candidate);
+                if (splits.size() >= 8) break;
+            }
+        }
+        return splits;
+    }
+
+    private static void scanSiblingSplitsForNativeLibs(File apkFile, Set<String> abis, List<String> nativeLibs) {
+        for (File split : findSiblingSplitApks(apkFile)) {
+            try (ZipFile zf = new ZipFile(split)) {
+                var entries = zf.entries();
+                while (entries.hasMoreElements()) {
+                    String name = entries.nextElement().getName();
+                    if (name.startsWith("lib/") && name.endsWith(".so")) {
+                        String[] parts = name.split("/");
+                        if (parts.length >= 3) {
+                            abis.add(parts[1]);
+                            String tagged = split.getName() + ":" + name;
+                            if (!nativeLibs.contains(tagged)) nativeLibs.add(tagged);
+                        }
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private static byte[] readBounded(InputStream is, int maxBytes) throws Exception {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int remaining = maxBytes;
+        int r;
+        while (remaining > 0 && (r = is.read(buf, 0, Math.min(buf.length, remaining))) != -1) {
+            baos.write(buf, 0, r);
+            remaining -= r;
+        }
+        return baos.toByteArray();
     }
 
     private static String calculateSha256(File file) throws Exception {

@@ -134,9 +134,15 @@ public final class ReaAndroidEngine {
             }
             if (apkFile != null && apkFile.exists()) {
                 ApkInspector.ApkReport report = ApkInspector.inspect(apkFile);
+                if (!"unknown".equals(report.packageName)) {
+                    res.put("package_name", report.packageName);
+                }
                 res.put("apk_path", apkFile.getAbsolutePath());
                 res.put("version_name", report.versionName);
                 res.put("version_code", report.versionCode);
+                res.put("min_sdk", report.minSdk);
+                res.put("target_sdk", report.targetSdk);
+                res.put("dex_count", DexBytecodeReader.countDexEntries(apkFile));
                 res.put("sha256", report.sha256);
                 res.put("size_bytes", report.fileSizeBytes);
                 res.put("debuggable", report.debuggable);
@@ -243,6 +249,7 @@ public final class ReaAndroidEngine {
                 JSONObject members = parseClassMembers(apkOrDexFile, desc);
                 if (members != null) {
                     found = true;
+                    if (members.has("dex_entry")) res.put("dex_entry", members.optString("dex_entry"));
                     if (members.has("superclass")) res.put("superclass", members.optString("superclass"));
                     if (members.has("access_flags")) res.put("access_flags", members.optString("access_flags"));
                     JSONArray m = members.optJSONArray("methods");
@@ -336,6 +343,10 @@ public final class ReaAndroidEngine {
                     }
                 }
             }
+            if (found && !res.has("dex_entry")) {
+                String dexEntry = DexBytecodeReader.findClassDexEntry(apkOrDexFile, normClass);
+                if (!dexEntry.isEmpty()) res.put("dex_entry", dexEntry);
+            }
             res.put("found", found);
             res.put("methods", methods);
             res.put("fields", fields);
@@ -346,48 +357,23 @@ public final class ReaAndroidEngine {
 
     /**
      * Parses a class's fields and methods directly from the DEX class_data table, in-process.
-     *
-     * <p>Why this exists: every external path (dexdump, jadx, baksmali) needs a binary that may be
-     * absent, a writable temp dir, or a full decode. The DEX format itself is self-describing, so the
-     * members of any class can be read from the archive bytes alone. This works for any APK, any
-     * multidex layout, any obfuscation scheme and any class name, with no assumptions about the
-     * target application.</p>
-     *
-     * @return the parsed members, or {@code null} when the class is not present or unreadable.
+     * Streams one DEX entry at a time via {@link DexBytecodeReader}.
      */
-    private JSONObject parseClassMembers(File apkOrDexFile, String desc) {
+    private JSONObject parseClassMembers(File apkOrDexFile, final String desc) {
         if (apkOrDexFile == null || !apkOrDexFile.exists() || desc == null || desc.isEmpty()) return null;
-        String name = apkOrDexFile.getName().toLowerCase(Locale.ENGLISH);
-        List<byte[]> dexBlobs = new ArrayList<>();
-        try {
-            if (name.endsWith(".dex")) {
-                dexBlobs.add(Files.readAllBytes(apkOrDexFile.toPath()));
-            } else if (name.endsWith(".apk") || name.endsWith(".zip")) {
-                try (ZipFile zf = new ZipFile(apkOrDexFile)) {
-                    for (ZipEntry ze : Collections.list(zf.entries())) {
-                        String entry = ze.getName();
-                        if (!entry.endsWith(".dex") || entry.contains("/")) continue;
-                        try (InputStream is = zf.getInputStream(ze)) {
-                            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                            byte[] buf = new byte[8192];
-                            int r;
-                            while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
-                            dexBlobs.add(bos.toByteArray());
-                        }
-                    }
+        final JSONObject[] holder = new JSONObject[1];
+        DexBytecodeReader.forEachDex(apkOrDexFile, new DexBytecodeReader.DexVisitor() {
+            @Override public boolean visit(String entry, byte[] dex) {
+                JSONObject parsed = parseClassMembersInDex(dex, desc);
+                if (parsed != null) {
+                    try { parsed.put("dex_entry", entry); } catch (JSONException ignored) { }
+                    holder[0] = parsed;
+                    return false;
                 }
-            } else {
-                return null;
+                return true;
             }
-        } catch (Throwable error) {
-            return null;
-        }
-
-        for (byte[] dex : dexBlobs) {
-            JSONObject parsed = parseClassMembersInDex(dex, desc);
-            if (parsed != null) return parsed;
-        }
-        return null;
+        });
+        return holder[0];
     }
 
     /** One DEX blob: locate {@code desc} in the class_defs table and decode its class_data. */
@@ -453,6 +439,7 @@ public final class ReaAndroidEngine {
                                 stringIdsSize, typeIdsOff, typeIdsSize, protoIdsOff);
                         if (item != null) {
                             item.put("access", "0x" + Integer.toHexString(flags));
+                            item.put("is_native", (flags & 0x0100) != 0);
                             methods.put(item);
                         }
                     }
@@ -550,9 +537,9 @@ public final class ReaAndroidEngine {
     }
 
     /**
-     * Inspects one method body of a class: its smali instruction listing when a decompiler is
-     * available, plus the exact signature so a patch can target it precisely. Generic for any
-     * class and any method name; nothing is assumed about the target application.
+     * Inspects one method body of a class in-process via {@link DexBytecodeReader}, returning
+     * decoded Dalvik instructions, callees, referenced fields, and string literals without
+     * requiring an external JVM/JADX binary (falls back to ART {@code dexdump -d} only if empty).
      */
     public JSONObject inspectMethod(File apkOrDexFile, String className, String methodName) {
         JSONObject res = new JSONObject();
@@ -561,6 +548,20 @@ public final class ReaAndroidEngine {
             String normMethod = methodName == null ? "" : methodName.trim();
             res.put("class_name", normClass);
             res.put("method_name", normMethod);
+
+            JSONObject inProc = DexBytecodeReader.disassembleMethod(apkOrDexFile, normClass, normMethod);
+            if (inProc.optBoolean("found", false)) {
+                res.put("found", true);
+                res.put("dex_entry", inProc.optString("dex_entry", ""));
+                res.put("methods", inProc.optJSONArray("methods"));
+                res.put("registers", inProc.optInt("registers", 0));
+                res.put("is_native", inProc.optBoolean("is_native", false));
+                res.put("bytecode", inProc.optString("bytecode", ""));
+                res.put("callees", inProc.optJSONArray("callees"));
+                res.put("fields_used", inProc.optJSONArray("fields_used"));
+                res.put("strings_used", inProc.optJSONArray("strings_used"));
+                return res;
+            }
 
             JSONObject cls = inspectClass(apkOrDexFile, normClass);
             JSONArray all = cls.optJSONArray("methods");
@@ -585,9 +586,8 @@ public final class ReaAndroidEngine {
                             + "[ -n \"$D\" ] || { [ -x /apex/com.android.art/bin/dexdump ] && D=/apex/com.android.art/bin/dexdump; }; "
                             + "[ -n \"$D\" ] || exit 0; "
                             + "\"$D\" -d " + shellQuote(dex.getAbsolutePath()) + " 2>/dev/null "
-                            + "| awk '/Class descriptor  : \" + desc + \"'/{p=1} p' "
-                            + "| awk '/name          : \"" + normMethod + "\"/{q=1} q' "
-                            + "| head -80";
+                            + "| awk -v d=\"'" + desc + "'\" -v m=\"'" + normMethod + "'\" "
+                            + "'index($0,\"Class descriptor\") && index($0,d){p=1} p && index($0,\"name\") && index($0,m){q=1} q{print; if(++n>=80) exit}'";
                     String body = executor.execute(cmd);
                     if (body != null && !body.trim().isEmpty()) {
                         res.put("bytecode", body.trim());
@@ -600,12 +600,16 @@ public final class ReaAndroidEngine {
     }
 
     /**
-     * Traces references and occurrences of a string or class across the APK/DEX.
+     * Traces bytecode caller xrefs and string occurrences across the APK/DEX.
      */
     public JSONObject traceReferences(File apkOrDexFile, String query) {
         JSONObject res = new JSONObject();
         try {
             res.put("query", query == null ? "" : query);
+            JSONArray callers = DexBytecodeReader.traceMethodOrClassReferences(apkOrDexFile, query, 40);
+            res.put("callers", callers);
+            res.put("caller_count", callers.length());
+
             JSONArray matches = new JSONArray();
             if (apkOrDexFile != null && apkOrDexFile.exists() && query != null && !query.isEmpty()) {
                 ApkInspector.ApkReport report = ApkInspector.inspect(apkOrDexFile);
@@ -624,7 +628,7 @@ public final class ReaAndroidEngine {
     }
 
     /**
-     * Extracts classes and high-level component graph from the APK.
+     * Extracts classes, high-level component graph, and native JNI bindings from the APK.
      */
     public JSONObject projectApplicationGraph(String packageName, File apkFile) {
         JSONObject graph = new JSONObject();
@@ -632,6 +636,10 @@ public final class ReaAndroidEngine {
             graph.put("package_name", packageName == null ? "" : packageName);
             if (apkFile != null && apkFile.exists()) {
                 ApkInspector.ApkReport report = ApkInspector.inspect(apkFile);
+                graph.put("version_name", report.versionName);
+                graph.put("version_code", report.versionCode);
+                graph.put("min_sdk", report.minSdk);
+                graph.put("target_sdk", report.targetSdk);
                 JSONArray comps = new JSONArray();
                 for (String c : report.exportedComponents) comps.put(c);
                 graph.put("components", comps);
@@ -640,6 +648,7 @@ public final class ReaAndroidEngine {
                 for (String p : report.declaredPermissions) perms.put(p);
                 graph.put("permissions", perms);
                 graph.put("native_libraries", new JSONArray(report.nativeLibraries));
+                graph.put("jni_bindings", DexBytecodeReader.discoverJniBindings(apkFile, 30));
             }
         } catch (Throwable ignored) { }
         return graph;

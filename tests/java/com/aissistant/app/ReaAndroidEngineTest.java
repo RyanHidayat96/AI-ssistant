@@ -35,6 +35,7 @@ public final class ReaAndroidEngineTest {
         testActivityAndProcessControl();
         testUnsafeDeviceInputRejected();
         testDexClassExtraction();
+        testDexBytecodeXrefsAndJniDiscovery();
         System.out.println("ReaAndroidEngineTest: PASS");
     }
 
@@ -256,5 +257,147 @@ public final class ReaAndroidEngineTest {
         bos.write(0);
 
         return bos.toByteArray();
+    }
+
+    private static void testDexBytecodeXrefsAndJniDiscovery() {
+        try {
+            File tmpDir = new File(System.getProperty("java.io.tmpdir"), "rea_dex_bc_test_" + System.currentTimeMillis());
+            tmpDir.mkdirs();
+            File apkFile = new File(tmpDir, "bytecode.apk");
+            byte[] dexBytes = buildMultiMethodTestDex();
+            try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(apkFile))) {
+                zos.putNextEntry(new ZipEntry("classes.dex"));
+                zos.write(dexBytes);
+                zos.closeEntry();
+            }
+
+            ReaAndroidEngine engine = new ReaAndroidEngine();
+            JSONObject cls = engine.inspectClass(apkFile, "com.example.Paywall");
+            check(cls.optBoolean("found"), "Paywall class must be found");
+            check("classes.dex".equals(cls.optString("dex_entry")), "Paywall reports dex_entry classes.dex");
+
+            JSONObject methodRes = engine.inspectMethod(apkFile, "com.example.Paywall", "checkVip");
+            check(methodRes.optBoolean("found"), "inspectMethod finds Paywall.checkVip in-process");
+            String bc = methodRes.optString("bytecode");
+            check(bc.contains("const-string") && bc.contains("vip_token") && bc.contains("return"),
+                    "Disassembled bytecode includes resolved const-string and return: " + bc);
+            check(methodRes.optJSONArray("strings_used").toString().contains("vip_token"),
+                    "strings_used extracts literal vip_token");
+
+            JSONObject xrefRes = engine.traceReferences(apkFile, "checkVip");
+            check(xrefRes.optInt("caller_count") >= 1, "traceReferences locates real caller in Caller.callPaywall");
+            String callerCls = xrefRes.optJSONArray("callers").getJSONObject(0).optString("caller_class");
+            check("com.example.Caller".equals(callerCls), "Caller class matched: " + callerCls);
+
+            JSONObject graph = engine.projectApplicationGraph("com.example.app", apkFile);
+            JSONObject jni = graph.optJSONObject("jni_bindings");
+            check(jni != null && jni.optInt("native_method_count") == 1,
+                    "JNI discovery locates ACC_NATIVE nativeInit method");
+            check("Java_com_example_Paywall_nativeInit".equals(
+                    jni.optJSONArray("native_methods").getJSONObject(0).optString("expected_jni_symbol")),
+                    "Mangled JNI symbol computed");
+
+            apkFile.delete();
+            tmpDir.delete();
+        } catch (Exception e) {
+            throw new RuntimeException("DEX bytecode/xref/JNI test failed", e);
+        }
+    }
+
+    private static byte[] buildMultiMethodTestDex() {
+        String[] strs = {
+                "()Z", "Lcom/example/Caller;", "Lcom/example/Paywall;", "Ljava/lang/Object;",
+                "Z", "callPaywall", "checkVip", "nativeInit", "vip_token"
+        };
+        int[] typeStrIdx = {2, 1, 3, 4}; // 0:Paywall, 1:Caller, 2:Object, 3:Z
+        int hdrSize = 112;
+        int strIdsOff = hdrSize;
+        int typeIdsOff = strIdsOff + strs.length * 4;
+        int protoIdsOff = typeIdsOff + typeStrIdx.length * 4;
+        int fieldIdsOff = protoIdsOff + 12;
+        int methodIdsOff = fieldIdsOff;
+        int classDefsOff = methodIdsOff + 3 * 8;
+        int dataOff = classDefsOff + 2 * 32;
+
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        int[] strDataOffs = new int[strs.length];
+        for (int i = 0; i < strs.length; i++) {
+            strDataOffs[i] = dataOff + data.size();
+            byte[] b = strs[i].getBytes(StandardCharsets.UTF_8);
+            data.write(b.length);
+            data.write(b, 0, b.length);
+            data.write(0);
+        }
+        while ((dataOff + data.size()) % 4 != 0) data.write(0);
+
+        int codeVipOff = dataOff + data.size();
+        writeLe16(data, 1); writeLe16(data, 0); writeLe16(data, 0); writeLe16(data, 0); writeLe32(data, 0); writeLe32(data, 4);
+        writeLe16(data, 0x001a); writeLe16(data, 8);
+        writeLe16(data, 0x1012);
+        writeLe16(data, 0x000f);
+
+        int codeCallerOff = dataOff + data.size();
+        writeLe16(data, 1); writeLe16(data, 0); writeLe16(data, 0); writeLe16(data, 0); writeLe32(data, 0); writeLe32(data, 5);
+        writeLe16(data, 0x0071); writeLe16(data, 0); writeLe16(data, 0);
+        writeLe16(data, 0x000a);
+        writeLe16(data, 0x000f);
+
+        int classDataPaywallOff = dataOff + data.size();
+        data.write(0); data.write(0); data.write(2); data.write(0);
+        writeUleb(data, 0); writeUleb(data, 0x1); writeUleb(data, codeVipOff);
+        writeUleb(data, 1); writeUleb(data, 0x0101); writeUleb(data, 0);
+
+        int classDataCallerOff = dataOff + data.size();
+        data.write(0); data.write(0); data.write(1); data.write(0);
+        writeUleb(data, 2); writeUleb(data, 0x1); writeUleb(data, codeCallerOff);
+
+        int totalSize = dataOff + data.size();
+        ByteArrayOutputStream dex = new ByteArrayOutputStream();
+        byte[] magic = new byte[]{0x64, 0x65, 0x78, 0x0a, 0x30, 0x33, 0x35, 0x00};
+        dex.write(magic, 0, magic.length);
+        for (int i = 0; i < 24; i++) dex.write(0);
+        writeLe32(dex, totalSize);
+        writeLe32(dex, hdrSize);
+        writeLe32(dex, 0x12345678);
+        writeLe32(dex, 0); writeLe32(dex, 0);
+        writeLe32(dex, 0);
+        writeLe32(dex, strs.length); writeLe32(dex, strIdsOff);
+        writeLe32(dex, typeStrIdx.length); writeLe32(dex, typeIdsOff);
+        writeLe32(dex, 1); writeLe32(dex, protoIdsOff);
+        writeLe32(dex, 0); writeLe32(dex, fieldIdsOff);
+        writeLe32(dex, 3); writeLe32(dex, methodIdsOff);
+        writeLe32(dex, 2); writeLe32(dex, classDefsOff);
+        writeLe32(dex, data.size()); writeLe32(dex, dataOff);
+
+        for (int off : strDataOffs) writeLe32(dex, off);
+        for (int idx : typeStrIdx) writeLe32(dex, idx);
+        writeLe32(dex, 0); writeLe32(dex, 3); writeLe32(dex, 0);
+        writeLe16(dex, 0); writeLe16(dex, 0); writeLe32(dex, 6);
+        writeLe16(dex, 0); writeLe16(dex, 0); writeLe32(dex, 7);
+        writeLe16(dex, 1); writeLe16(dex, 0); writeLe32(dex, 5);
+        writeLe32(dex, 0); writeLe32(dex, 0x1); writeLe32(dex, 2); writeLe32(dex, 0);
+        writeLe32(dex, -1); writeLe32(dex, 0); writeLe32(dex, classDataPaywallOff); writeLe32(dex, 0);
+        writeLe32(dex, 1); writeLe32(dex, 0x1); writeLe32(dex, 2); writeLe32(dex, 0);
+        writeLe32(dex, -1); writeLe32(dex, 0); writeLe32(dex, classDataCallerOff); writeLe32(dex, 0);
+
+        byte[] dBytes = data.toByteArray();
+        dex.write(dBytes, 0, dBytes.length);
+        return dex.toByteArray();
+    }
+
+    private static void writeLe16(ByteArrayOutputStream out, int v) {
+        out.write(v & 0xFF); out.write((v >> 8) & 0xFF);
+    }
+
+    private static void writeLe32(ByteArrayOutputStream out, int v) {
+        out.write(v & 0xFF); out.write((v >> 8) & 0xFF); out.write((v >> 16) & 0xFF); out.write((v >> 24) & 0xFF);
+    }
+
+    private static void writeUleb(ByteArrayOutputStream out, int v) {
+        while ((v & ~0x7F) != 0) {
+            out.write((v & 0x7F) | 0x80);
+            v >>>= 7;
+        }
+        out.write(v & 0x7F);
     }
 }

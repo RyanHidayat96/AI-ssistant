@@ -16,6 +16,7 @@ public final class DeviceCapabilities {
     public static final String CAP_NETWORK_SEARCH = "network_search";
     public static final String CAP_NATIVE_GRAPHICS = "native_graphics";
     public static final String CAP_STORAGE = "storage";
+    public static final String CAP_FRIDA_RUNTIME = "frida_runtime";
 
     private final Set<String> capabilities;
 

@@ -186,11 +186,11 @@ public final class AgentTools {
     private static void addReaDispatch(JSONArray tools) throws Exception {
         JSONObject props = new JSONObject();
         props.put("tool", new JSONObject().put("type", "string")
-                .put("description", "REA tool name (e.g. inspect_android_package, open_binary, start_frida_session, inspect_wasm_artifact, inspect_pcap_capture, build_reconstruction_obligation_ledger)"));
+                .put("description", "REA tool name (e.g. inspect_android_package, search_android_classes, inspect_android_class, inspect_android_method, trace_android_references, project_android_application_graph, open_binary, instrument_with_frida, build_reconstruction_obligation_ledger)"));
         props.put("target", new JSONObject().put("type", "string")
-                .put("description", "Target path, package name, symbol, or identifier"));
+                .put("description", "APK/DEX/binary file path, installed package name, or symbol"));
         props.put("options", new JSONObject().put("type", "object")
-                .put("description", "Structured parameters for the tool"));
+                .put("description", "Structured options (e.g. {\"class\":\"pkg.Cls\",\"method\":\"foo\",\"query\":\"...\",\"script\":\"...\",\"duration_sec\":8})"));
         JSONArray req = new JSONArray();
         req.put("tool");
         JSONObject params = new JSONObject().put("type", "object").put("properties", props)

@@ -328,10 +328,86 @@ public final class ReaFridaEngine {
         return err;
     }
 
+    /** Locates an executable {@code frida-inject} native binary without requiring Python. */
+    public String findFridaInject() {
+        String cmd = "for B in /data/adb/ai-ssistant/tools/shared/frida-inject/*/*/*/frida-inject "
+                + "/data/adb/ai-ssistant/tools/shared/frida-inject/*/*/frida-inject "
+                + "/data/adb/ai-ssistant/tools/bin/frida-inject "
+                + "/data/local/tmp/frida-inject "
+                + "/data/data/com.termux/files/usr/bin/frida-inject; do "
+                + "[ -x \"$B\" ] && { printf '%s\\n' \"$B\"; exit 0; }; done; "
+                + "command -v frida-inject 2>/dev/null || true";
+        String out = executor.execute(cmd);
+        if (out == null) return "";
+        for (String line : out.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.startsWith("/")) return trimmed;
+        }
+        return "";
+    }
+
+    /** Runs a bounded headless {@code frida-inject} hook via root shell (no Python client needed). */
+    public JSONObject instrumentBounded(String targetAppOrPid, String templateName, String customScript,
+                                        int durationSec, boolean spawn) {
+        JSONObject res = new JSONObject();
+        String target = targetAppOrPid == null ? "" : targetAppOrPid.trim();
+        if (!ReaAndroidEngine.isValidProcessTarget(target)) {
+            try {
+                res.put("status", "INVALID_ARGUMENT");
+                res.put("error", "Target must be a valid package name or numeric PID");
+            } catch (JSONException ignored) { }
+            return res;
+        }
+        String bin = findFridaInject();
+        if (bin.isEmpty()) {
+            try {
+                res.put("status", "MISSING_RUNTIME");
+                res.put("error", "frida-inject native binary not found; install via agent_tool_setup frida-inject <ver> <abi> https://github.com/frida/frida/releases/... auto");
+            } catch (JSONException ignored) { }
+            return res;
+        }
+        String script = (customScript != null && !customScript.trim().isEmpty())
+                ? customScript
+                : getTemplate(templateName);
+        int dur = Math.max(2, Math.min(30, durationSec <= 0 ? 8 : durationSec));
+        String modeFlag;
+        if (target.matches("[0-9]+")) {
+            modeFlag = "-p " + target;
+        } else if (spawn) {
+            modeFlag = "-f " + shellQuote(target);
+        } else {
+            String pidOut = executor.execute("pidof " + shellQuote(target) + " 2>/dev/null").trim();
+            String pid = pidOut.isEmpty() ? "" : pidOut.split("\\s+")[0];
+            modeFlag = pid.matches("[0-9]+") ? ("-p " + pid) : ("-f " + shellQuote(target));
+        }
+        String marker = "__AISS_FRIDA_" + System.currentTimeMillis() + "__";
+        String scriptPath = "/data/local/tmp/aiss-frida-" + System.currentTimeMillis() + ".js";
+        String cmd = "cat <<'" + marker + "' > " + shellQuote(scriptPath) + "\n"
+                + script + "\n" + marker + "\n"
+                + "chmod 644 " + shellQuote(scriptPath) + "; "
+                + "timeout " + dur + " " + shellQuote(bin) + " " + modeFlag + " -s " + shellQuote(scriptPath) + " --eternalize=false 2>&1; "
+                + "RC=$?; rm -f " + shellQuote(scriptPath) + "; echo \"exit_code=$RC\"";
+        String out = executor.execute(cmd);
+        try {
+            res.put("status", "EXECUTED");
+            res.put("binary", bin);
+            res.put("target", target);
+            res.put("mode", modeFlag);
+            res.put("duration_sec", dur);
+            res.put("output", out == null ? "" : out.trim());
+        } catch (JSONException ignored) { }
+        return res;
+    }
+
     /**
      * Instruments a target application using a pre-defined template or custom script.
      */
     public JSONObject instrument(String targetApp, String templateName, String customScript, File workspaceDir) {
+        String fridaInject = findFridaInject();
+        if (!fridaInject.isEmpty() && ReaAndroidEngine.isValidProcessTarget(targetApp)) {
+            JSONObject live = instrumentBounded(targetApp, templateName, customScript, 8, false);
+            if ("EXECUTED".equals(live.optString("status"))) return live;
+        }
         JSONObject res = new JSONObject();
         String script = (customScript != null && !customScript.trim().isEmpty())
                 ? customScript

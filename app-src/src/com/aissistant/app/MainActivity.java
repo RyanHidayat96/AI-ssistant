@@ -7531,8 +7531,18 @@ public class MainActivity extends Activity {
     }
 
     private com.aissistant.app.runtime.adapter.DeviceCapabilities reaCapabilities() {
-        return com.aissistant.app.runtime.adapter.DeviceCapabilities.probe(
-                Boolean.TRUE.equals(RootShell.state()), AgentA11y.ready(), false, false);
+        boolean root = Boolean.TRUE.equals(RootShell.state());
+        com.aissistant.app.runtime.adapter.DeviceCapabilities caps =
+                com.aissistant.app.runtime.adapter.DeviceCapabilities.probe(root, AgentA11y.ready(), false, false);
+        if (root) {
+            boolean hasFrida = (store != null && store.toolProbe().contains("frida-inject"))
+                    || new java.io.File(toolsDir(), "bin/frida-inject").isFile()
+                    || new java.io.File("/data/local/tmp/frida-inject").isFile();
+            if (hasFrida) {
+                caps = caps.with(com.aissistant.app.runtime.adapter.DeviceCapabilities.CAP_FRIDA_RUNTIME);
+            }
+        }
+        return caps;
     }
 
     /** REA target launches share the same visible ownership lifecycle as ordinary shell launches. */
