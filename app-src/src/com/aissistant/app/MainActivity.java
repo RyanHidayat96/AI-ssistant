@@ -1219,53 +1219,99 @@ public class MainActivity extends Activity {
     /**
      * Drawer stays layered over chat. Opening history never replaces a live transcript or task.
      */
+    private LinearLayout searchBarPill(final EditText input, String hint) {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(12), 0, dp(8), 0);
+        pill.setBackground(round(themePalette.surfaceCard, themePalette.border, 12));
+
+        ImageView icon = new ImageView(this);
+        icon.setImageResource(R.drawable.ic_search_20);
+        icon.setImageTintList(ColorStateList.valueOf(MUTED));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        ilp.setMargins(0, 0, dp(8), 0);
+        pill.addView(icon, ilp);
+
+        input.setSingleLine(true);
+        input.setTextSize(14);
+        input.setHint(hint);
+        input.setHintTextColor(MUTED);
+        input.setTextColor(FG);
+        input.setBackground(null);
+        input.setPadding(0, dp(8), 0, dp(8));
+        pill.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final TextView clearBtn = tv(18, MUTED, Typeface.NORMAL);
+        clearBtn.setText("\u00D7");
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setVisibility(View.GONE);
+        clearBtn.setBackground(ripple(Color.TRANSPARENT, 0, 16));
+        setButtonA11y(clearBtn, uiText(R.string.common_cancel));
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { input.setText(""); }
+        });
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                clearBtn.setVisibility(TextUtils.isEmpty(s) ? View.GONE : View.VISIBLE);
+            }
+        });
+        pill.addView(clearBtn, new LinearLayout.LayoutParams(dp(32), dp(32)));
+        return pill;
+    }
+
     private void openSessionDrawer() {
         if (requireAppUnlock()) return;
         if (sessionDrawer != null && sessionDrawer.isShowing()) {
             sessionDrawer.dismiss();
             return;
         }
+        LinearLayout panelWrap = new LinearLayout(this);
+        panelWrap.setOrientation(LinearLayout.HORIZONTAL);
+
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(14), statusBarHeight() + dp(8), dp(14), dp(12));
-        panel.setBackgroundColor(Color.rgb(24, 24, 24));
+        panel.setBackgroundColor(themePalette.bg);
 
         LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.HORIZONTAL);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title = tv(18, FG, Typeface.BOLD);
+        heading.setPadding(dp(16), statusBarHeight() + dp(10), dp(10), dp(10));
+        TextView title = tv(18, FG, Typeface.NORMAL);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setText(uiText(R.string.history_title));
-        heading.addView(title, new LinearLayout.LayoutParams(0, dp(48), 1));
-        Button create = new Button(this);
-        create.setText("+");
-        create.setTextSize(22);
-        create.setTextColor(FG);
-        create.setBackground(ripple(SURFACE, LINE, 18));
-        setButtonA11y(create, uiText(R.string.history_new_chat));
-        create.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) {
-                if (sessionDrawer != null) sessionDrawer.dismiss();
-                newChat();
-            }
-        });
-        heading.addView(create, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        title.setSingleLine(true);
+        heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageButton create = topBarIcon(R.drawable.ic_new_chat_24, FG, uiText(R.string.history_new_chat),
+                new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        if (sessionDrawer != null) sessionDrawer.dismiss();
+                        newChat();
+                    }
+                });
+        heading.addView(create, new LinearLayout.LayoutParams(dp(40), dp(40)));
         panel.addView(heading);
 
         final EditText search = new EditText(this);
-        search.setSingleLine(true);
-        search.setTextSize(14);
-        search.setHint(uiText(R.string.history_search_hint));
-        search.setHintTextColor(MUTED);
-        search.setTextColor(FG);
-        search.setPadding(dp(12), 0, dp(12), 0);
-        search.setBackground(round(SURFACE, LINE, 14));
-        panel.addView(search, new LinearLayout.LayoutParams(-1, dp(48)));
+        LinearLayout searchPill = searchBarPill(search, uiText(R.string.history_search_hint));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(42));
+        slp.setMargins(dp(14), dp(2), dp(14), dp(12));
+        panel.addView(searchPill, slp);
+
+        View topDiv = new View(this);
+        topDiv.setBackgroundColor(themePalette.divider);
+        panel.addView(topDiv, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
 
         ScrollView scroll = new ScrollView(this);
+        scroll.setClipToPadding(false);
         final LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(0, dp(12), 0, dp(16));
+        list.setPadding(dp(10), dp(6), dp(10), dp(16));
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
-        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
+        panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         final Runnable render = new Runnable() {
             @Override public void run() { renderSessionDrawerRows(list, search.getText().toString()); }
@@ -1277,12 +1323,71 @@ public class MainActivity extends Activity {
             @Override public void afterTextChanged(android.text.Editable value) { render.run(); }
         });
 
-        int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.88f);
-        sessionDrawer = new PopupWindow(panel, width, -1, true);
-        sessionDrawer.setBackgroundDrawable(new ColorDrawable(Color.rgb(24, 24, 24)));
+        View botDiv = new View(this);
+        botDiv.setBackgroundColor(themePalette.divider);
+        panel.addView(botDiv, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+        footer.setPadding(dp(16), dp(12), dp(12), navigationBarHeight() + dp(12));
+        footer.setBackground(ripple(Color.TRANSPARENT, 0, 0));
+
+        ImageView tune = new ImageView(this);
+        tune.setImageResource(R.drawable.ic_tune_24);
+        tune.setImageTintList(ColorStateList.valueOf(MUTED));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        tlp.setMargins(0, 0, dp(12), 0);
+        footer.addView(tune, tlp);
+
+        TextView settingsTv = tv(14, FG, Typeface.NORMAL);
+        settingsTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        settingsTv.setText(uiText(R.string.common_settings));
+        footer.addView(settingsTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView activeModelTv = tv(12, MUTED, Typeface.NORMAL);
+        activeModelTv.setText(activeLabel());
+        activeModelTv.setSingleLine(true);
+        activeModelTv.setEllipsize(TextUtils.TruncateAt.END);
+        activeModelTv.setMaxWidth(dp(110));
+        LinearLayout.LayoutParams amlp = new LinearLayout.LayoutParams(-2, -2);
+        amlp.setMargins(0, 0, dp(4), 0);
+        footer.addView(activeModelTv, amlp);
+
+        ImageView chev = new ImageView(this);
+        chev.setImageResource(R.drawable.ic_chevron_right_20);
+        chev.setImageTintList(ColorStateList.valueOf(MUTED));
+        footer.addView(chev, new LinearLayout.LayoutParams(dp(18), dp(18)));
+
+        footer.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (sessionDrawer != null) sessionDrawer.dismiss();
+                showSettings();
+            }
+        });
+        panel.addView(footer);
+
+        View rightEdge = new View(this);
+        rightEdge.setBackgroundColor(themePalette.border);
+        panelWrap.addView(panel, new LinearLayout.LayoutParams(0, -1, 1f));
+        panelWrap.addView(rightEdge, new LinearLayout.LayoutParams(Math.max(1, dp(1)), -1));
+
+        int width = Math.min(dp(340), (int) (getResources().getDisplayMetrics().widthPixels * 0.84f));
+        sessionDrawer = new PopupWindow(panelWrap, width, -1, true);
+        sessionDrawer.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         sessionDrawer.setOutsideTouchable(true);
-        sessionDrawer.setElevation(dp(18));
-        sessionDrawer.showAtLocation(root, Gravity.LEFT | Gravity.TOP, 0, 0);
+        sessionDrawer.setElevation(dp(20));
+        sessionDrawer.showAtLocation(root, Gravity.START | Gravity.TOP, 0, 0);
+        try {
+            View container = sessionDrawer.getContentView().getRootView();
+            android.view.WindowManager wm = (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE);
+            if (wm != null && container != null && container.getLayoutParams() instanceof android.view.WindowManager.LayoutParams) {
+                android.view.WindowManager.LayoutParams wlp = (android.view.WindowManager.LayoutParams) container.getLayoutParams();
+                wlp.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+                wlp.dimAmount = 0.45f;
+                wm.updateViewLayout(container, wlp);
+            }
+        } catch (Throwable ignored) { }
     }
 
     private void renderSessionDrawerRows(LinearLayout list, String query) {
@@ -1308,17 +1413,36 @@ public class MainActivity extends Activity {
         if (scoped) for (SessionItem item : items) if (scopedIds.contains(item.id())) filtered.add(item);
         java.util.Map<String, List<SessionItem>> groups = SessionTimeGrouper.groupByTime(filtered, System.currentTimeMillis());
         if (groups.isEmpty()) {
-            TextView empty = tv(13, MUTED, Typeface.NORMAL);
+            LinearLayout emptyWrap = new LinearLayout(this);
+            emptyWrap.setOrientation(LinearLayout.VERTICAL);
+            emptyWrap.setGravity(Gravity.CENTER_HORIZONTAL);
+            emptyWrap.setPadding(dp(16), dp(56), dp(16), dp(24));
+
+            FrameLayout badge = new FrameLayout(this);
+            badge.setBackground(round(themePalette.surfaceCard, themePalette.border, 24));
+            ImageView ic = new ImageView(this);
+            ic.setImageResource(R.drawable.ic_new_chat_24);
+            ic.setImageTintList(ColorStateList.valueOf(MUTED));
+            ic.setAlpha(0.7f);
+            badge.addView(ic, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+            emptyWrap.addView(badge, new LinearLayout.LayoutParams(dp(48), dp(48)));
+
+            TextView empty = tv(14, MUTED, Typeface.NORMAL);
+            empty.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             empty.setText(TextUtils.isEmpty(query) ? uiText(R.string.history_empty) : uiText(R.string.history_empty_filter));
             empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(32), 0, 0);
-            list.addView(empty);
+            LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
+            elp.setMargins(0, dp(12), 0, 0);
+            emptyWrap.addView(empty, elp);
+            list.addView(emptyWrap);
             return;
         }
         for (java.util.Map.Entry<String, List<SessionItem>> group : groups.entrySet()) {
-            TextView label = tv(12, MUTED, Typeface.BOLD);
-            label.setText(group.getKey());
-            label.setPadding(dp(4), dp(10), 0, dp(6));
+            TextView label = tv(11, MUTED, Typeface.NORMAL);
+            label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            label.setLetterSpacing(0.05f);
+            label.setText(group.getKey().toUpperCase(java.util.Locale.US));
+            label.setPadding(dp(10), dp(14), dp(8), dp(6));
             list.addView(label);
             for (SessionItem item : group.getValue()) {
                 JSONObject session = findSession(item.id());
@@ -1340,29 +1464,47 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         boolean active = cur != null && session.optString("id", "").equals(cur.optString("id", ""));
-        row.setBackground(ripple(active ? SURFACE : Color.TRANSPARENT, LINE, 14));
-        row.setPadding(dp(12), dp(8), dp(4), dp(8));
+        row.setBackground(active
+                ? ripple(themePalette.surfaceCard, themePalette.border, 12)
+                : ripple(Color.TRANSPARENT, 0, 12));
+        row.setPadding(dp(12), dp(10), dp(4), dp(10));
+
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
-        TextView name = tv(14, FG, active ? Typeface.BOLD : Typeface.NORMAL);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+        if (item != null && item.isPinned()) {
+            View pinDot = new View(this);
+            pinDot.setBackground(round(ACCENT, Color.TRANSPARENT, 3));
+            LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+            pdLp.setMargins(0, 0, dp(6), 0);
+            titleRow.addView(pinDot, pdLp);
+        }
+        TextView name = tv(14, FG, Typeface.NORMAL);
+        name.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
-        name.setText((item != null && item.isPinned() ? "📌 " : "") + titleOf(session));
-        info.addView(name);
-        TextView preview = tv(11, MUTED, Typeface.NORMAL);
+        name.setText(titleOf(session));
+        titleRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
+        info.addView(titleRow);
+
+        TextView preview = tv(12, MUTED, Typeface.NORMAL);
         preview.setSingleLine(true);
         preview.setEllipsize(TextUtils.TruncateAt.END);
         String status = item == null ? SessionMetadata.status(session) : item.status();
-        preview.setText(status.isEmpty() ? previewOf(session) : status + " · " + previewOf(session));
+        preview.setText(status.isEmpty() ? previewOf(session) : status + " \u00b7 " + previewOf(session));
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, -2);
-        previewLp.setMargins(0, dp(4), 0, 0);
+        previewLp.setMargins(0, dp(2), 0, 0);
         info.addView(preview, previewLp);
-        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
-        Button actions = iconBtn("\u22EE", new View.OnClickListener() {
-            @Override public void onClick(View view) { showSessionActions(view, session); }
-        });
-        setButtonA11y(actions, "Session actions");
-        row.addView(actions, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageButton actions = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
+                new View.OnClickListener() {
+                    @Override public void onClick(View view) { showSessionActions(view, session); }
+                });
+        row.addView(actions, new LinearLayout.LayoutParams(dp(34), dp(34)));
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 if (sessionDrawer != null) sessionDrawer.dismiss();
@@ -1370,7 +1512,7 @@ public class MainActivity extends Activity {
             }
         });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, 0, 0, dp(4));
+        lp.setMargins(0, 0, 0, dp(2));
         row.setLayoutParams(lp);
         return row;
     }
@@ -1416,17 +1558,11 @@ public class MainActivity extends Activity {
             @Override public void onClick(View x) { showChat(); }
         }, null));
 
-        EditText qbox = new EditText(this);
-        qbox.setHint(uiText(R.string.history_search_hint));
-        qbox.setSingleLine(true);
-        qbox.setTextSize(14);
-        qbox.setHintTextColor(MUTED);
-        qbox.setTextColor(FG);
-        qbox.setBackground(ripple(SURFACE, LINE, 12));
-        qbox.setPadding(dp(12), dp(8), dp(12), dp(8));
-        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, dp(46));
-        qlp.setMargins(dp(GUTTER), dp(2), dp(GUTTER), dp(6));
-        v.addView(qbox, qlp);
+        final EditText qbox = new EditText(this);
+        LinearLayout qboxPill = searchBarPill(qbox, uiText(R.string.history_search_hint));
+        LinearLayout.LayoutParams qlp = new LinearLayout.LayoutParams(-1, dp(42));
+        qlp.setMargins(dp(GUTTER), dp(8), dp(GUTTER), dp(8));
+        v.addView(qboxPill, qlp);
 
         ScrollView sc = new ScrollView(this);
         keepScrollActionsAboveSystemBars(sc);
