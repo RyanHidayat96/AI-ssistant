@@ -6,7 +6,11 @@ import com.aissistant.app.data.SessionSearch;
 import com.aissistant.app.data.run.DurableRunRepository;
 import com.aissistant.app.data.run.Evidence;
 import com.aissistant.app.data.run.PlanStep;
+import com.aissistant.app.execution.FileSnapshotStore;
+import com.aissistant.app.execution.FuzzyEditReplacer;
+import com.aissistant.app.execution.LocalFileTools;
 import com.aissistant.app.execution.ShellCommandShape;
+import com.aissistant.app.execution.ToolSourceRegistry;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.rea.ReaToolRegistry;
 import com.aissistant.app.rea.adapter.ReaToolAdapter;
@@ -15,11 +19,15 @@ import com.aissistant.app.rea.engine.ReaBinaryEngine;
 import com.aissistant.app.rea.engine.ReaFridaEngine;
 import com.aissistant.app.rea.engine.ReaManagedEngine;
 import com.aissistant.app.rea.model.ReconstructionLedger;
+import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.ApkInspector;
 import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.ContextCompactor;
+import com.aissistant.app.runtime.DoomLoopDetector;
 import com.aissistant.app.runtime.FencedToolCallParser;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.PlanCardRenderer;
+import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
@@ -38,7 +46,7 @@ import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 33 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 35 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -60,8 +68,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 33,
-                "Expected 33 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 35,
+                "Expected 35 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -240,9 +248,27 @@ public final class RustCoreCutoverTest {
             ToolPresentation.Entry pe = ToolPresentation.fromToolCall("run_shell", null, "OK", 100L);
             check("Run".equals(pe.verb), "ToolPresentation fromToolCall");
         });
+        // 34. runtime-router-rs
+        verifyUnit("runtime-router-rs", () -> {
+            check(AgentExecutionRouter.classifyIntent("helo", TaskRunPolicy.Mode.INFORMATION, false)
+                    == AgentExecutionRouter.TurnIntent.CASUAL_CHAT, "router classifyIntent");
+            DoomLoopDetector dl = new DoomLoopDetector();
+            check(!dl.record("read_file", null).tripped, "doom loop 1st");
+            check(ContextCompactor.calculateCharCount(Arrays.asList(new JSONObject())) > 0, "compactor charCount");
+            RunGuard rg = new RunGuard();
+            check(rg.observe("id", "uid=0", 1000L).isEmpty(), "runGuard observe");
+        });
+        // 35. execution-fuzzy-rs
+        verifyUnit("execution-fuzzy-rs", () -> {
+            check(FuzzyEditReplacer.replace("alpha beta", "beta", "BETA", false).ok, "fuzzy replace");
+            check(ToolSourceRegistry.isTrustedReleaseHost("github.com"), "trusted release host");
+            check(LocalFileTools.resolvePath("a.txt", new java.io.File(".")).getName().equals("a.txt"), "resolvePath");
+            FileSnapshotStore snaps = new FileSnapshotStore(new java.io.File("."));
+            check(snaps.size() == 0, "snapshot store size");
+        });
 
-        check(verifiedUnits == 33, "Expected 33 verified units, got " + verifiedUnits);
-        System.out.println("33/33 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 35, "Expected 35 verified units, got " + verifiedUnits);
+        System.out.println("35/35 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

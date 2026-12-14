@@ -1,8 +1,8 @@
-//! Unified native Rust core for AI-ssistant, combining all 33 gated units into one JNI library.
+//! Unified native Rust core for AI-ssistant, combining all 35 gated units into one JNI library.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const CRATE_COUNT: usize = 33;
+pub const CRATE_COUNT: usize = 35;
 
 static CALL_COUNT: AtomicU64 = AtomicU64::new(0);
 
@@ -53,6 +53,8 @@ pub fn dispatch_json(crate_name: &str, fn_name: &str, args_json: &str) -> String
         "rea-dex-rs" => rea_dex_rs::call_json(fn_name, args_json),
         "ui-markdown-inline-rs" => ui_markdown_inline_rs::call_json(fn_name, args_json),
         "runtime-fenced-parser-rs" => runtime_fenced_parser_rs::call_json(fn_name, args_json),
+        "runtime-router-rs" => runtime_router_rs::call_json(fn_name, args_json),
+        "execution-fuzzy-rs" => execution_fuzzy_rs::call_json(fn_name, args_json),
         _ => serde_json::json!({"error": format!("unknown crate: {crate_name}")}).to_string(),
     }
 }

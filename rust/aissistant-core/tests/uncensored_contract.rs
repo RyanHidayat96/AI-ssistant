@@ -105,6 +105,18 @@ fn all_28_crates_dispatch_live() {
             "isKnownTool",
             r#"["run_shell"]"#,
         ),
+        (
+            "runtime-router-rs",
+            "classifyAgentMode",
+            r#"["/plan audit","REPAIR"]"#,
+        ),
+        (
+            "execution-fuzzy-rs",
+            "isTrustedReleaseHost",
+            r#"["github.com"]"#,
+        ),
+        ("runtime-router-rs", "classifyAgentMode", r#"["/plan audit","REPAIR"]"#),
+        ("execution-fuzzy-rs", "isTrustedReleaseHost", r#"["github.com"]"#),
     ];
     assert_eq!(cases.len(), CRATE_COUNT);
     for (crate_name, fn_name, args_json) in cases {

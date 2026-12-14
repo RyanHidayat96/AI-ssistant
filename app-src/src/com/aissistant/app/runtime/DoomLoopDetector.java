@@ -1,16 +1,10 @@
 package com.aissistant.app.runtime;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
-
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
+import rustanything.AissistantCoreNative;
 
 /**
- * OpenCode-style doom-loop detector: catches 3 consecutive identical
- * (toolName, normalizedArgs) calls in a single run so local or cloud models
- * cannot burn turns repeating the exact same failing or noisy action.
+ * Thin JNI facade over Rust {@code runtime-router-rs} doom-loop detector.
  */
 public final class DoomLoopDetector {
 
@@ -43,21 +37,22 @@ public final class DoomLoopDetector {
     }
 
     public synchronized CheckResult record(String toolName, JSONObject args) {
-        String sig = signature(toolName, args);
-        if (sig.equals(lastSignature)) {
-            consecutiveCount++;
-        } else {
-            lastSignature = sig;
-            consecutiveCount = 1;
+        String raw = AissistantCoreNative.callString(
+                "runtime-router-rs", "doomLoopRecord",
+                threshold, lastSignature, consecutiveCount, toolName,
+                args == null ? null : args.toString());
+        try {
+            JSONObject o = new JSONObject(raw);
+            lastSignature = o.optString("signature", "");
+            consecutiveCount = o.optInt("streak", 0);
+            return new CheckResult(
+                    o.optBoolean("tripped", false),
+                    consecutiveCount,
+                    lastSignature,
+                    o.optString("guidance", ""));
+        } catch (Throwable e) {
+            return new CheckResult(false, 0, "", "");
         }
-        boolean tripped = consecutiveCount >= threshold;
-        String guidance = tripped
-                ? ("DOOM_LOOP_DETECTED: repeated identical call '"
-                + (toolName == null ? "" : toolName)
-                + "' " + consecutiveCount + " times in a row. "
-                + "Change parameters, inspect the target with a read/observe tool, or switch approach instead of repeating the same arguments.")
-                : "";
-        return new CheckResult(tripped, consecutiveCount, sig, guidance);
     }
 
     public synchronized void reset() {
@@ -70,46 +65,8 @@ public final class DoomLoopDetector {
     }
 
     public static String signature(String toolName, JSONObject args) {
-        String safeName = toolName == null ? "" : toolName.trim();
-        return safeName + "::" + canonicalJson(args);
-    }
-
-    private static String canonicalJson(Object value) {
-        if (value == null || value == JSONObject.NULL) {
-            return "null";
-        }
-        if (value instanceof JSONObject) {
-            JSONObject obj = (JSONObject) value;
-            List<String> keys = new ArrayList<String>();
-            JSONArray names = obj.names();
-            if (names != null) {
-                for (int i = 0; i < names.length(); i++) {
-                    keys.add(names.optString(i, ""));
-                }
-            }
-            Collections.sort(keys);
-            StringBuilder sb = new StringBuilder("{");
-            for (int i = 0; i < keys.size(); i++) {
-                if (i > 0) sb.append(',');
-                String k = keys.get(i);
-                sb.append(JSONObject.quote(k)).append(':').append(canonicalJson(obj.opt(k)));
-            }
-            sb.append('}');
-            return sb.toString();
-        }
-        if (value instanceof JSONArray) {
-            JSONArray arr = (JSONArray) value;
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 0; i < arr.length(); i++) {
-                if (i > 0) sb.append(',');
-                sb.append(canonicalJson(arr.opt(i)));
-            }
-            sb.append(']');
-            return sb.toString();
-        }
-        if (value instanceof String) {
-            return JSONObject.quote((String) value);
-        }
-        return String.valueOf(value);
+        return AissistantCoreNative.callString(
+                "runtime-router-rs", "doomLoopSignature",
+                toolName, args == null ? null : args.toString());
     }
 }

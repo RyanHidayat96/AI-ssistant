@@ -28,6 +28,7 @@ dependencies = [
  "data-session-export-rs",
  "data-session-log-rs",
  "data-session-search-rs",
+ "execution-fuzzy-rs",
  "execution-rs",
  "format-rs",
  "jni",
@@ -45,6 +46,7 @@ dependencies = [
  "runtime-investigation-rs",
  "runtime-plancard-rs",
  "runtime-policy-rs",
+ "runtime-router-rs",
  "runtime-step-rs",
  "security-rs",
  "serde_json",
@@ -299,6 +301,15 @@ name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
+
+[[package]]
+name = "execution-fuzzy-rs"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "execution-rs"
@@ -679,6 +690,18 @@ dependencies = [
  "fancy-regex",
  "jni",
  "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "runtime-router-rs"
+version = "0.1.0"
+dependencies = [
+ "data-evidence-rs",
+ "execution-rs",
+ "regex",
+ "runtime-policy-rs",
  "serde",
  "serde_json",
 ]

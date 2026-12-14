@@ -1,22 +1,20 @@
 package com.aissistant.app.execution;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
+
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Iterator;
+import java.util.Base64;
 import java.util.List;
 
 /**
- * Lightweight bounded per-workspace snapshot history under <workDir>/.snapshots/
- * so edit_file and write_file can safely rollback on mobile without Git subprocess overhead.
+ * Thin JNI handle facade over Rust {@code execution-fuzzy-rs} per-workspace snapshot history.
  */
 public final class FileSnapshotStore {
 
     public static final int MAX_SNAPSHOTS = 32;
-    private static final long MAX_SNAPSHOT_BYTES = 2L * 1024L * 1024L;
 
     public static final class SnapshotEntry {
         public final String id;
@@ -59,101 +57,74 @@ public final class FileSnapshotStore {
         }
     }
 
-    private final File snapshotDir;
-    private final ArrayDeque<SnapshotEntry> entries = new ArrayDeque<SnapshotEntry>();
-    private int seq = 0;
+    private final long nativeHandle;
 
     public FileSnapshotStore(File workDir) {
-        File base = workDir != null ? workDir : new File(".");
-        this.snapshotDir = new File(base, ".snapshots");
+        String base = workDir != null ? workDir.getAbsolutePath() : ".";
+        this.nativeHandle = AissistantCoreNative.callLong(
+                "execution-fuzzy-rs", "snapshotStoreNew", base);
+    }
+
+    long nativeHandle() {
+        return nativeHandle;
     }
 
     public synchronized String captureBeforeWrite(String normalizedPath,
                                                   boolean existedBefore,
                                                   byte[] priorBytes) {
-        if (normalizedPath == null || normalizedPath.trim().isEmpty()) {
-            return "";
-        }
-        if (existedBefore && priorBytes != null && priorBytes.length > MAX_SNAPSHOT_BYTES) {
-            return "";
-        }
-        if (!snapshotDir.exists() && !snapshotDir.mkdirs()) {
-            return "";
-        }
-        seq++;
-        long now = System.currentTimeMillis();
-        String id = "snap_" + seq + "_" + (now % 100000L);
-        File snapFile = null;
-        long bytesLen = priorBytes == null ? 0L : priorBytes.length;
-
-        if (existedBefore && priorBytes != null) {
-            String safeBase = new File(normalizedPath).getName().replaceAll("[^a-zA-Z0-9._-]", "_");
-            snapFile = new File(snapshotDir, id + "_" + safeBase);
-            try {
-                try (FileOutputStream fos = new FileOutputStream(snapFile)) {
-                    fos.write(priorBytes);
-                }
-            } catch (IOException ignored) {
-                return "";
-            }
-        }
-
-        SnapshotEntry entry = new SnapshotEntry(id, normalizedPath, existedBefore, snapFile, bytesLen, now);
-        entries.addLast(entry);
-        while (entries.size() > MAX_SNAPSHOTS) {
-            SnapshotEntry evicted = entries.removeFirst();
-            deleteQuietly(evicted.snapshotFile);
-        }
-        return id;
+        String b64 = priorBytes == null ? null : Base64.getEncoder().encodeToString(priorBytes);
+        return AissistantCoreNative.callString(
+                "execution-fuzzy-rs", "snapshotCapture",
+                nativeHandle, normalizedPath, existedBefore, b64);
     }
 
     public synchronized PopResult popLatest(String optionalNormalizedPath) {
-        if (entries.isEmpty()) {
-            return PopResult.miss("No snapshots recorded in this session.");
-        }
-        SnapshotEntry match = null;
-        boolean filterPath = optionalNormalizedPath != null && !optionalNormalizedPath.trim().isEmpty();
-        Iterator<SnapshotEntry> desc = entries.descendingIterator();
-        while (desc.hasNext()) {
-            SnapshotEntry candidate = desc.next();
-            if (!filterPath || candidate.normalizedPath.equals(optionalNormalizedPath)) {
-                match = candidate;
-                break;
+        String raw = AissistantCoreNative.callString(
+                "execution-fuzzy-rs", "snapshotPopLatest",
+                nativeHandle, optionalNormalizedPath);
+        try {
+            JSONObject o = new JSONObject(raw);
+            if (!o.optBoolean("found", false)) {
+                return PopResult.miss(o.optString("error", "No snapshot found."));
             }
+            SnapshotEntry entry = entryFromJson(o.getJSONObject("entry"));
+            byte[] prior = o.isNull("priorB64")
+                    ? null
+                    : Base64.getDecoder().decode(o.optString("priorB64", ""));
+            return PopResult.hit(entry, prior);
+        } catch (Throwable e) {
+            return PopResult.miss("Failed to pop snapshot: " + e.getMessage());
         }
-        if (match == null) {
-            return PopResult.miss("No snapshot found for path: " + optionalNormalizedPath);
-        }
-
-        byte[] priorBytes = null;
-        if (match.existedBefore) {
-            if (match.snapshotFile == null || !match.snapshotFile.exists()) {
-                return PopResult.miss("Snapshot file missing on disk for " + match.normalizedPath);
-            }
-            try {
-                priorBytes = Files.readAllBytes(match.snapshotFile.toPath());
-            } catch (IOException err) {
-                return PopResult.miss("Failed to read snapshot: " + err.getMessage());
-            }
-        }
-
-        entries.remove(match);
-        deleteQuietly(match.snapshotFile);
-        return PopResult.hit(match, priorBytes);
     }
 
     public synchronized List<SnapshotEntry> listSnapshots() {
-        return new ArrayList<SnapshotEntry>(entries);
+        String raw = AissistantCoreNative.callString(
+                "execution-fuzzy-rs", "snapshotList", nativeHandle);
+        List<SnapshotEntry> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item != null) out.add(entryFromJson(item));
+            }
+        } catch (Throwable ignored) { }
+        return out;
     }
 
     public synchronized int size() {
-        return entries.size();
+        return AissistantCoreNative.callInt(
+                "execution-fuzzy-rs", "snapshotSize", nativeHandle);
     }
 
-    private static void deleteQuietly(File file) {
-        if (file != null && file.exists()) {
-            //noinspection ResultOfMethodCallIgnored
-            file.delete();
-        }
+    private static SnapshotEntry entryFromJson(JSONObject e) {
+        String fp = e.optString("snapshotFilePath", "");
+        File file = fp.isEmpty() ? null : new File(fp);
+        return new SnapshotEntry(
+                e.optString("id", ""),
+                e.optString("normalizedPath", ""),
+                e.optBoolean("existedBefore", false),
+                file,
+                e.optLong("byteCount", 0L),
+                e.optLong("timestampMs", 0L));
     }
 }

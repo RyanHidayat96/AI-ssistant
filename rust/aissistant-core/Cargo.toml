@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 publish = false
-description = "Unified native Rust core for AI-ssistant combining all 33 gated units behind one JNI library"
+description = "Unified native Rust core for AI-ssistant combining all 35 gated units behind one JNI library"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -45,6 +45,8 @@ runtime-apk-rs = { path = "../runtime-apk-rs" }
 rea-dex-rs = { path = "../rea-dex-rs" }
 ui-markdown-inline-rs = { path = "../ui-markdown-inline-rs" }
 runtime-fenced-parser-rs = { path = "../runtime-fenced-parser-rs" }
+runtime-router-rs = { path = "../runtime-router-rs" }
+execution-fuzzy-rs = { path = "../execution-fuzzy-rs" }
 
 [profile.release]
 lto = true
