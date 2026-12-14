@@ -56,12 +56,29 @@ public final class AgentExecutionRouter {
         REA
     }
 
+    public enum AgentMode {
+        BUILD,
+        PLAN_READONLY
+    }
+
+    public enum ModelFamily {
+        DEEPSEEK,
+        QWEN,
+        GEMMA,
+        LLAMA,
+        CLAUDE,
+        GPT,
+        GENERIC
+    }
+
     public static final class ExecutionProfile {
         public final ModelTier tier;
         public final TurnIntent intent;
         public final PromptProfile promptProfile;
         public final ToolSubset toolSubset;
         public final ToolDispatchMode toolDispatchMode;
+        public final AgentMode agentMode;
+        public final ModelFamily modelFamily;
         public final boolean includeUiTools;
         public final boolean includeReaTools;
         public final boolean needsDeviceProbe;
@@ -93,11 +110,28 @@ public final class AgentExecutionRouter {
                                 boolean warnSmallLocalNoTools, int effectiveCtxTokens,
                                 int maxOutputTokens, int thinkingOverride,
                                 double temperatureFloor, double temperatureCap) {
+            this(tier, intent, promptProfile, toolSubset, toolDispatchMode,
+                    AgentMode.BUILD, ModelFamily.GENERIC,
+                    includeUiTools, includeReaTools, needsDeviceProbe, needsSkills,
+                    warnSmallLocalNoTools, effectiveCtxTokens, maxOutputTokens,
+                    thinkingOverride, temperatureFloor, temperatureCap);
+        }
+
+        public ExecutionProfile(ModelTier tier, TurnIntent intent, PromptProfile promptProfile,
+                                ToolSubset toolSubset, ToolDispatchMode toolDispatchMode,
+                                AgentMode agentMode, ModelFamily modelFamily,
+                                boolean includeUiTools, boolean includeReaTools,
+                                boolean needsDeviceProbe, boolean needsSkills,
+                                boolean warnSmallLocalNoTools, int effectiveCtxTokens,
+                                int maxOutputTokens, int thinkingOverride,
+                                double temperatureFloor, double temperatureCap) {
             this.tier = tier;
             this.intent = intent;
             this.promptProfile = promptProfile;
             this.toolSubset = toolSubset;
             this.toolDispatchMode = toolDispatchMode == null ? ToolDispatchMode.NONE : toolDispatchMode;
+            this.agentMode = agentMode == null ? AgentMode.BUILD : agentMode;
+            this.modelFamily = modelFamily == null ? ModelFamily.GENERIC : modelFamily;
             this.includeUiTools = includeUiTools;
             this.includeReaTools = includeReaTools;
             this.needsDeviceProbe = needsDeviceProbe;
@@ -242,6 +276,8 @@ public final class AgentExecutionRouter {
                                            boolean cloudAgentCacheWarm, int fallbackLocalCtxTokens) {
         ModelTier tier = classifyTier(model, provider);
         TurnIntent intent = classifyIntent(userText, policyMode, hasAttachment);
+        AgentMode agentMode = classifyAgentMode(userText, policyMode);
+        ModelFamily modelFamily = classifyFamily(model);
         boolean localToolsEnabled = model != null && model.optBoolean("toolsEnabled", false);
         String low = userText == null ? "" : userText.toLowerCase(Locale.US);
         boolean includeUi = intent == TurnIntent.DEVICE_OPS
@@ -270,6 +306,7 @@ public final class AgentExecutionRouter {
                         lockCloudPrefix ? PromptProfile.CLOUD_AGENT
                                 : (isSmallOrMediumLocal ? PromptProfile.LOCAL_CHAT : PromptProfile.CLOUD_CHAT),
                         ToolSubset.NONE, ToolDispatchMode.NONE,
+                        agentMode, modelFamily,
                         false, false, false, false, false,
                         ctxTokens, 512, 0,
                         isSmallOrMediumLocal ? 0.65 : 0.0, 1.0);
@@ -281,6 +318,7 @@ public final class AgentExecutionRouter {
                                 : (isSmallOrMediumLocal ? PromptProfile.LOCAL_QA : PromptProfile.CLOUD_QA),
                         (isSmallOrMediumLocal ? ToolSubset.NONE : ToolSubset.WEB_ONLY),
                         (isSmallOrMediumLocal ? ToolDispatchMode.NONE : ToolDispatchMode.NATIVE_JSON),
+                        agentMode, modelFamily,
                         false, false, false, false, false,
                         ctxTokens,
                         tier == ModelTier.LOCAL_SMALL ? 1024 : (tier == ModelTier.LOCAL_MEDIUM ? 1536 : 2048),
@@ -293,6 +331,7 @@ public final class AgentExecutionRouter {
                     return new ExecutionProfile(
                             tier, intent, PromptProfile.LOCAL_CODING,
                             ToolSubset.NONE, ToolDispatchMode.NONE,
+                            agentMode, modelFamily,
                             false, false, false, false, false,
                             ctxTokens, 1536, 0, 0.0, 0.30);
                 }
@@ -301,12 +340,14 @@ public final class AgentExecutionRouter {
                             tier, intent, PromptProfile.LOCAL_CODING,
                             localToolsEnabled ? ToolSubset.CODING : ToolSubset.NONE,
                             localToolsEnabled ? ToolDispatchMode.NATIVE_JSON : ToolDispatchMode.NONE,
+                            agentMode, modelFamily,
                             false, false, false, true, false,
                             ctxTokens, 2048, -1, 0.0, 0.30);
                 }
                 return new ExecutionProfile(
                         tier, intent, PromptProfile.CLOUD_AGENT,
                         ToolSubset.CODING, ToolDispatchMode.NATIVE_JSON,
+                        agentMode, modelFamily,
                         false, false, false, true, false,
                         ctxTokens, 4096, -1, 0.0, 0.30);
 
@@ -322,12 +363,14 @@ public final class AgentExecutionRouter {
                         return new ExecutionProfile(
                                 tier, intent, PromptProfile.LOCAL_AGENT,
                                 ToolSubset.LOCAL_MINIMAL, ToolDispatchMode.NATIVE_JSON,
+                                agentMode, modelFamily,
                                 includeUi, includeRea, true, false, false,
                                 ctxTokens, 1536, 0, 0.0, 0.30);
                     }
                     return new ExecutionProfile(
                             tier, intent, PromptProfile.LOCAL_FENCED_AGENT,
                             ToolSubset.LOCAL_MINIMAL, ToolDispatchMode.FENCED_TEXT,
+                            agentMode, modelFamily,
                             includeUi, includeRea, true, false, false,
                             ctxTokens, 1536, 0, 0.0, 0.30);
                 }
@@ -336,21 +379,78 @@ public final class AgentExecutionRouter {
                         return new ExecutionProfile(
                                 tier, intent, PromptProfile.LOCAL_AGENT,
                                 baseSubset, ToolDispatchMode.NATIVE_JSON,
+                                agentMode, modelFamily,
                                 includeUi, includeRea, true, true, false,
                                 ctxTokens, 2048, -1, 0.0, 0.30);
                     }
                     return new ExecutionProfile(
                             tier, intent, PromptProfile.LOCAL_FENCED_AGENT,
                             baseSubset, ToolDispatchMode.FENCED_TEXT,
+                            agentMode, modelFamily,
                             includeUi, includeRea, true, false, false,
                             ctxTokens, 2048, -1, 0.0, 0.30);
                 }
                 return new ExecutionProfile(
                         tier, intent, PromptProfile.CLOUD_AGENT,
                         baseSubset, ToolDispatchMode.NATIVE_JSON,
+                        agentMode, modelFamily,
                         includeUi, includeRea, true, true, false,
                         ctxTokens, intent == TurnIntent.REVERSE_ENG ? 4096 : 2048,
                         thinkOverride, 0.0, 0.30);
+        }
+    }
+
+    public static AgentMode classifyAgentMode(String userText, TaskRunPolicy.Mode policyMode) {
+        if (userText == null) return AgentMode.BUILD;
+        String low = userText.toLowerCase(Locale.US).trim();
+        if (low.startsWith("/plan ") || low.equals("/plan")
+                || low.contains("read-only") || low.contains("read only") || low.contains("readonly")
+                || low.contains("plan mode") || low.contains("plan only") || low.contains("review only")
+                || low.contains("analyze only") || low.contains("explain only")
+                || low.contains("do not modify") || low.contains("don't modify") || low.contains("do not edit")
+                || low.contains("tanpa ubah") || low.contains("jangan ubah")
+                || low.contains("jangan edit") || low.contains("jangan hapus")
+                || low.contains("rencana saja") || low.contains("analisa saja")
+                || low.contains("audit saja")) {
+            return AgentMode.PLAN_READONLY;
+        }
+        return AgentMode.BUILD;
+    }
+
+    public static ModelFamily classifyFamily(JSONObject model) {
+        if (model == null) return ModelFamily.GENERIC;
+        String blob = (model.optString("id", "") + " " + model.optString("name", "")
+                + " " + model.optString("fileName", "")).toLowerCase(Locale.US);
+        if (blob.contains("deepseek")) return ModelFamily.DEEPSEEK;
+        if (blob.contains("qwen")) return ModelFamily.QWEN;
+        if (blob.contains("gemma")) return ModelFamily.GEMMA;
+        if (blob.contains("llama") || blob.contains("mistral") || blob.contains("heretic")) {
+            return ModelFamily.LLAMA;
+        }
+        if (blob.contains("claude") || blob.contains("sonnet") || blob.contains("opus") || blob.contains("haiku")) {
+            return ModelFamily.CLAUDE;
+        }
+        if (blob.contains("gpt") || blob.contains("o1-") || blob.contains("o3-") || blob.contains("o4-")) {
+            return ModelFamily.GPT;
+        }
+        return ModelFamily.GENERIC;
+    }
+
+    public static String familyCalibrationHint(ModelFamily family) {
+        if (family == null) return "";
+        switch (family) {
+            case DEEPSEEK:
+                return "[MODEL STYLE: Emit minimal preamble; call exact tools first and report only directly observed output.]";
+            case QWEN:
+            case GEMMA:
+                return "[MODEL STYLE: Keep arguments exact and minimal; call one concrete tool at a time and verify every change.]";
+            case CLAUDE:
+            case GPT:
+                return "[MODEL STYLE: Surgical reads, minimal edits via edit_file/write_file, then concrete verification.]";
+            case LLAMA:
+            case GENERIC:
+            default:
+                return "[MODEL STYLE: Output strict tool arguments cleanly without placeholder values or unverified claims.]";
         }
     }
 

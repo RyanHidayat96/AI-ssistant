@@ -101,15 +101,17 @@ public final class ContextCompactor {
             checkpoint.append("CURRENT BLOCKER: ").append(bound(currentBlocker.trim(), 480)).append("\n");
         }
         checkpoint.append("NOTE: Intermediate sub-turn chatter was dropped to stay within context budget. Use saved evidence IDs to retrieve prior details.");
-        int checkpointCap = Math.max(1200, Math.min(6000, Math.max(1200, budgetChars / 2)));
+        // Prevent stacked compaction checkpoints from causing infinite re-compaction loops.
+        int checkpointCap = Math.max(900, Math.min(6000, budgetChars / 2));
         String checkpointText = bound(checkpoint.toString(), checkpointCap);
 
         List<JSONObject> compacted = new ArrayList<>();
 
-        // 1. First user message (original goal)
+        // 1. First user message (original user goal, skipping any earlier compaction checkpoint)
         JSONObject firstUserMsg = null;
         for (JSONObject m : messages) {
-            if ("user".equals(m.optString("role"))) {
+            if (m != null && "user".equals(m.optString("role"))
+                    && !m.optString("content", "").startsWith("[CONTEXT COMPACTION CHECKPOINT]")) {
                 firstUserMsg = m;
                 break;
             }
@@ -127,17 +129,64 @@ public final class ContextCompactor {
         } catch (Exception ignored) { }
 
         // 3. Keep a protocol-complete suffix. A retained tool result always carries its matching
-        // assistant tool-call message; this avoids invalid provider history after compaction.
+        // assistant tool-call message; drop stale prior compaction checkpoints.
         int startIndex = recentProtocolStart(messages);
         for (int i = startIndex; i < messages.size(); i++) {
             JSONObject m = messages.get(i);
-            if (m != firstUserMsg) {
+            if (m != null && m != firstUserMsg
+                    && !m.optString("content", "").startsWith("[CONTEXT COMPACTION CHECKPOINT]")) {
                 compacted.add(m);
             }
         }
 
         int compactedChars = calculateCharCount(compacted);
         return new CompactionResult(compacted, originalChars, compactedChars, true);
+    }
+
+    /**
+     * Stage 1 OpenCode-style pruning: sweeps backward over history, protecting the
+     * most recent protectRecentChars of content and pruning older bulky tool outputs
+     * into tiny stubs before triggering full compaction.
+     */
+    public static int pruneOldToolOutputs(List<JSONObject> messages, int protectRecentChars) {
+        if (messages == null || messages.size() <= 4) {
+            return 0;
+        }
+        int keepBudget = Math.max(1500, protectRecentChars);
+        int seenRecentChars = 0;
+        int prunedCount = 0;
+        for (int i = messages.size() - 1; i >= 0; i--) {
+            JSONObject m = messages.get(i);
+            if (m == null) continue;
+            String role = m.optString("role", "");
+            String content = m.optString("content", "");
+            int msgChars = m.toString().length();
+            if ("system".equals(role) || "[CONTEXT COMPACTION CHECKPOINT]".equals(content)
+                    || content.startsWith("[CONTEXT COMPACTION CHECKPOINT]")) {
+                continue;
+            }
+            boolean isToolResult = "tool".equals(role)
+                    || ("user".equals(role) && content.startsWith("TOOL OUTPUT:"));
+            if (!isToolResult) {
+                seenRecentChars += msgChars;
+                continue;
+            }
+            if (seenRecentChars < keepBudget) {
+                seenRecentChars += msgChars;
+                continue;
+            }
+            if (content.length() <= 240 || content.startsWith("[Old tool output pruned")) {
+                continue;
+            }
+            String snippet = content.substring(0, Math.min(100, content.length())).replace('\n', ' ').trim();
+            String stub = "[Old tool output pruned (" + content.length()
+                    + " chars); preview: " + snippet + "...]";
+            try {
+                m.put("content", stub);
+                prunedCount++;
+            } catch (Exception ignored) { }
+        }
+        return prunedCount;
     }
 
     private static void appendToolContracts(StringBuilder checkpoint, List<ToolInvocation> invocations) {

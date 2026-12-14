@@ -38,7 +38,14 @@ public final class FencedToolCallParser {
             "read_reference",
             "list_skills",
             "list_capabilities",
-            "rea_dispatch"
+            "rea_dispatch",
+            "read_file",
+            "edit_file",
+            "write_file",
+            "revert_file",
+            "glob_files",
+            "grep_files",
+            "delegate_explore"
     )));
 
     private static final Pattern FENCED_BLOCK = Pattern.compile(

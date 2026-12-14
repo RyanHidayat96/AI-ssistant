@@ -19,7 +19,7 @@ final class AgentPrompt {
     private static final int SELECTED_SKILLS_CAP = 4200;
     private static final int KNOWN_TOOLS_CAP = 1800;
     private static final int LEARNINGS_CAP = 1800;
-    private static final int USER_CONTEXT_CAP = 1400;
+    private static final int USER_CONTEXT_CAP = 3200;
 
     private static final int LOCAL_TOOL_INVENTORY_CAP = 600;
     private static final int LOCAL_DEVICE_FACTS_CAP = 600;
@@ -27,7 +27,7 @@ final class AgentPrompt {
     private static final int LOCAL_SELECTED_SKILLS_CAP = 1400;
     private static final int LOCAL_KNOWN_TOOLS_CAP = 600;
     private static final int LOCAL_LEARNINGS_CAP = 600;
-    private static final int LOCAL_USER_CONTEXT_CAP = 800;
+    private static final int LOCAL_USER_CONTEXT_CAP = 1200;
 
     private AgentPrompt() { }
 
@@ -139,6 +139,7 @@ final class AgentPrompt {
                     + "{\"tool\":\"scroll_app\",\"package\":\"<package_name>\",\"node\":\"<node_id>\",\"direction\":\"forward\",\"duration_ms\":2000}\n```\n");
         }
         prompt.append("To run an on-device Android shell command directly (never prefix `adb shell`), output:\n```bash\n<command>\n```\n");
+        prompt.append("To inspect or edit workspace files cleanly, output a ```tool JSON block with `read_file`, `grep_files`, or `edit_file`.\n");
         if (includeRea) {
             prompt.append("To inspect/hook binaries via REA, output:\n```tool\n"
                     + "{\"tool\":\"rea_dispatch\",\"tool_name\":\"<tool>\"}\n```\n");

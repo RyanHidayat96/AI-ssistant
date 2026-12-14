@@ -421,6 +421,18 @@ public class MainActivity extends Activity {
     private boolean midRunRestartUsed = false;
     private volatile boolean cloudAgentPromptWarm = false;
     private volatile boolean activeFencedTextMode = false;
+    private final com.aissistant.app.runtime.DoomLoopDetector doomLoopDetector =
+            new com.aissistant.app.runtime.DoomLoopDetector();
+    private volatile com.aissistant.app.execution.FileSnapshotStore snapshotStore;
+    private volatile AgentExecutionRouter.ExecutionProfile currentExecutionProfile;
+    private volatile JSONObject currentRunModelObj;
+    private final com.aissistant.app.execution.LocalFileTools.ShellBridge fileShellBridge =
+            new com.aissistant.app.execution.LocalFileTools.ShellBridge() {
+                @Override public boolean hasRoot() { return Boolean.TRUE.equals(RootShell.state()); }
+                @Override public String runShell(String command, int timeoutSec) {
+                    return RootShell.run(command, timeoutSec);
+                }
+            };
     private long lastAutoRootProbeMs = 0L;
     /** Root message of active run; terminal state completes this durable composer intent. */
     private String activeRootIntentId = "";
@@ -594,6 +606,7 @@ public class MainActivity extends Activity {
             }
         });
         buildChatScreen();
+        refreshCustomSkillRoots();
         migrateEndpoints();
         loadSessions();
         restoreActiveRunForCurrentSession();
@@ -6467,8 +6480,52 @@ public class MainActivity extends Activity {
         if (!catalogGate.isEmpty()) return catalogGate;
         String observationGate = taskPolicy.observationRedirect(name);
         if (!observationGate.isEmpty()) return observationGate;
+        AgentExecutionRouter.ExecutionProfile modeProfile = currentExecutionProfile;
+        if (modeProfile != null && modeProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
+            boolean blockedMutation = "edit_file".equals(name) || "write_file".equals(name)
+                    || "revert_file".equals(name) || "act_app".equals(name) || "scroll_app".equals(name)
+                    || (("run_shell".equals(name) || "rea_dispatch".equals(name))
+                    && TaskStepController.mayHaveSideEffect(name, requestedAction));
+            if (blockedMutation) {
+                return "[RUNTIME BLOCKED: PLAN_READONLY mode permits read, inspect, and search tools only; do not mutate state.]";
+            }
+        }
         updateToolProgress(name, args);
         if ("run_shell".equals(name)) return runCommand(args.getString("command").trim());
+        if ("read_file".equals(name)) {
+            return com.aissistant.app.execution.LocalFileTools.readFile(
+                    args.getString("path"), args.optInt("offset", 1),
+                    args.optInt("limit", 200), workDirFile(), fileShellBridge);
+        }
+        if ("edit_file".equals(name)) {
+            return com.aissistant.app.execution.LocalFileTools.editFile(
+                    args.getString("path"), args.getString("old_string"),
+                    args.getString("new_string"), args.optBoolean("replace_all", false),
+                    workDirFile(), ensureSnapshotStore(), fileShellBridge);
+        }
+        if ("write_file".equals(name)) {
+            return com.aissistant.app.execution.LocalFileTools.writeFile(
+                    args.getString("path"), args.getString("content"),
+                    workDirFile(), ensureSnapshotStore(), fileShellBridge);
+        }
+        if ("revert_file".equals(name)) {
+            return com.aissistant.app.execution.LocalFileTools.revertFile(
+                    args.optString("path", ""), workDirFile(), ensureSnapshotStore(), fileShellBridge);
+        }
+        if ("glob_files".equals(name)) {
+            return com.aissistant.app.execution.LocalFileTools.globFiles(
+                    args.getString("pattern"), args.optString("path", ""),
+                    workDirFile(), fileShellBridge);
+        }
+        if ("grep_files".equals(name)) {
+            return com.aissistant.app.execution.LocalFileTools.grepFiles(
+                    args.getString("pattern"), args.optString("path", ""),
+                    args.optString("include", ""), args.optInt("max_matches", 80),
+                    workDirFile(), fileShellBridge);
+        }
+        if ("delegate_explore".equals(name)) {
+            return runExploreSubagent(args.getString("prompt"), args.optString("focus", ""));
+        }
         if ("observe_app".equals(name)) {
             String requestedPkg = args.optString("package", "").trim();
             String pkg = packageKey(requestedPkg);
@@ -6609,6 +6666,11 @@ public class MainActivity extends Activity {
             AgentExecutionRouter.ExecutionProfile execProfile = AgentExecutionRouter.resolve(
                     activeRunModel, providerOf(activeRunModel), runTaskText, taskPolicy.mode(),
                     hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+            currentExecutionProfile = execProfile;
+            currentRunModelObj = activeRunModel;
+            doomLoopDetector.reset();
+            snapshotStore = new com.aissistant.app.execution.FileSnapshotStore(workDirFile());
+            refreshCustomSkillRoots();
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
             // from the old/default location. This runs on the worker, never the UI thread.
             // Casual chat / local QA skip redundant hardware probes.
@@ -6806,6 +6868,7 @@ public class MainActivity extends Activity {
                             activePromptProfile = candProfile.promptProfile;
                         }
                         execProfile = candProfile;
+                        currentExecutionProfile = candProfile;
                         lastRoutedModelId = modelId;
                     }
                     JSONArray reqTools = (!finalTurn
@@ -6883,6 +6946,7 @@ public class MainActivity extends Activity {
                     if (reply.ok) {
                         successfulModelId = modelId;
                         activeRunModel = requestModel;
+                        currentRunModelObj = requestModel;
                         break;
                     }
                     if (AiClient.isRateLimited(reply)) rateLimitedProviders.add(providerKey);
@@ -7083,11 +7147,18 @@ public class MainActivity extends Activity {
                                 toolContract = AgentTools.contractFor(toolName, lifecycleAction);
                                 idempKey = toolIdempotencyKey(toolName, cmd, args);
                                 String duplicateOutcome = outcomeEffects.blockDuplicate(toolName, args);
+                                com.aissistant.app.runtime.DoomLoopDetector.CheckResult doomCheck =
+                                        doomLoopDetector.record(toolName, args);
                                 if (!duplicateOutcome.isEmpty()) {
                                     if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                                         RuntimeDiagnostics.count("action.duplicate_prevented");
                                     }
                                     result = duplicateOutcome;
+                                } else if (doomCheck.tripped) {
+                                    if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                                        RuntimeDiagnostics.count("action.doom_loop_stopped");
+                                    }
+                                    result = "[RUNTIME DOOM_LOOP_STOPPED: " + doomCheck.guidance + "]";
                                 } else if (!idempKey.isEmpty() && TaskStepController.mayHaveSideEffect(toolName, lifecycleAction) && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
                                     skippedIdempotent = true;
                                     if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
@@ -8173,6 +8244,17 @@ public class MainActivity extends Activity {
         synchronized (messages) {
             int total = messagePayloadChars();
             if (total <= budget) return;
+            // Stage 1: sweep old bulky tool outputs before full semantic compaction.
+            int pruned = ContextCompactor.pruneOldToolOutputs(messages, Math.max(2000, budget / 3));
+            if (pruned > 0) {
+                total = messagePayloadChars();
+                if (total <= budget) {
+                    if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                        RuntimeDiagnostics.count("context.pruned_stage1");
+                    }
+                    return;
+                }
+            }
             RunRecord record = runCoordinator.currentRecord();
             if (record != null && (store == null || store.releaseFlagEnabled(ReleaseRollout.CONTEXT))) {
                 ContextCompactor.CompactionResult packed = ContextCompactor.compact(messages, budget,
@@ -8564,10 +8646,136 @@ public class MainActivity extends Activity {
     private static JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
         if (profile == null) return tools();
         try {
-            return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools, profile.includeReaTools);
+            return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools,
+                    profile.includeReaTools, profile.agentMode, true);
         } catch (Exception error) {
             throw new IllegalStateException("Tool registry invalid", error);
         }
+    }
+
+    private java.io.File workDirFile() {
+        String wd = workDir();
+        return wd == null || wd.trim().isEmpty() ? new java.io.File(getFilesDir(), "workspace") : new java.io.File(wd);
+    }
+
+    private com.aissistant.app.execution.FileSnapshotStore ensureSnapshotStore() {
+        com.aissistant.app.execution.FileSnapshotStore current = snapshotStore;
+        if (current == null) {
+            current = new com.aissistant.app.execution.FileSnapshotStore(workDirFile());
+            snapshotStore = current;
+        }
+        return current;
+    }
+
+    private void refreshCustomSkillRoots() {
+        java.util.List<java.io.File> roots = new java.util.ArrayList<java.io.File>();
+        java.io.File wd = workDirFile();
+        roots.add(new java.io.File(wd, "skills"));
+        roots.add(new java.io.File(wd, ".agents/skills"));
+        roots.add(new java.io.File(getFilesDir(), "skills"));
+        AgentSkills.setCustomSkillsDirs(roots);
+    }
+
+    private String runExploreSubagent(String subPrompt, String focusHint) {
+        if (subPrompt == null || subPrompt.trim().isEmpty()) {
+            return "[TOOL ERROR: prompt is required for delegate_explore]";
+        }
+        JSONObject model = currentRunModelObj != null ? currentRunModelObj : activeModelObj();
+        JSONObject provider = providerOf(model);
+        if (model == null || provider == null) {
+            return "[TOOL ERROR: no active model available for delegate_explore; call read_file or grep_files directly]";
+        }
+        AgentExecutionRouter.ExecutionProfile prof = currentExecutionProfile;
+        boolean isFenced = prof != null && prof.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT;
+        boolean isLocal = prof != null && (prof.tier == AgentExecutionRouter.ModelTier.LOCAL_SMALL
+                || prof.tier == AgentExecutionRouter.ModelTier.LOCAL_MEDIUM
+                || prof.tier == AgentExecutionRouter.ModelTier.LOCAL_SERVER);
+        JSONArray subTools = null;
+        if (!isFenced) {
+            try {
+                subTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.CODING, false, false,
+                        AgentExecutionRouter.AgentMode.PLAN_READONLY, false);
+            } catch (Exception ignored) { }
+        }
+        JSONArray subMsgs = new JSONArray();
+        try {
+            subMsgs.put(new JSONObject().put("role", "system")
+                    .put("content", com.aissistant.app.runtime.SubagentPrompt.buildExplorePrompt(focusHint)));
+            subMsgs.put(new JSONObject().put("role", "user").put("content", subPrompt.trim()));
+        } catch (Exception e) {
+            return "[TOOL ERROR: failed to initialize explore subagent: " + e.getMessage() + "]";
+        }
+
+        String baseUrl = provider.optString("baseUrl", "");
+        String apiKey = provider.optString("apiKey", "");
+        String modelName = model.optString("name", "");
+        for (int turn = 0; turn < 5 && !stop; turn++) {
+            AiClient.Reply subReply = AiClient.complete(baseUrl, apiKey, modelName,
+                    subMsgs, subTools, 0.0, 0, isLocal ? 90 : 30, 1024,
+                    null, false, null, false);
+            if (!subReply.ok) {
+                return "[EXPLORE_SUBAGENT ERROR: " + subReply.error + "]";
+            }
+            JSONArray calls = (subReply.toolCalls != null && subReply.toolCalls.length() > 0)
+                    ? subReply.toolCalls
+                    : com.aissistant.app.runtime.FencedToolCallParser.extractToolCalls(subReply.text);
+            boolean nativeCalls = subReply.toolCalls != null && subReply.toolCalls.length() > 0;
+            try {
+                JSONObject am = new JSONObject().put("role", "assistant")
+                        .put("content", subReply.text == null ? "" : subReply.text);
+                if (nativeCalls) am.put("tool_calls", calls);
+                subMsgs.put(am);
+            } catch (Exception ignored) { }
+            if (calls == null || calls.length() == 0) {
+                String answer = subReply.text == null ? "" : subReply.text.trim();
+                return answer.length() > 3500 ? answer.substring(0, 3500) + "\n[truncated]" : answer;
+            }
+            StringBuilder fencedOut = new StringBuilder();
+            for (int c = 0; c < Math.min(calls.length(), 4); c++) {
+                JSONObject call = calls.optJSONObject(c);
+                TaskStepController.ToolValidation val = TaskStepController.validateToolCall(call);
+                String tName = val.name;
+                String tRes;
+                if (!val.valid) {
+                    tRes = "[TOOL ERROR: " + val.error + "]";
+                } else {
+                    JSONObject tArgs = val.arguments;
+                    String tAct = "run_shell".equals(tName) ? tArgs.optString("command", "") : tName;
+                    boolean allowedRead = "read_file".equals(tName) || "glob_files".equals(tName)
+                            || "grep_files".equals(tName) || "read_skill".equals(tName)
+                            || "read_reference".equals(tName) || "search_reference".equals(tName)
+                            || ("run_shell".equals(tName) && !TaskStepController.mayHaveSideEffect("run_shell", tAct));
+                    if (!allowedRead) {
+                        tRes = "[READ_ONLY_SUBAGENT: '" + tName + "' is disabled inside delegate_explore]";
+                    } else {
+                        try {
+                            tRes = dispatchTool(tName, tArgs);
+                        } catch (Exception ex) {
+                            tRes = "[TOOL ERROR: " + ex.getMessage() + "]";
+                        }
+                    }
+                }
+                if (tRes != null && tRes.length() > 2400) {
+                    tRes = tRes.substring(0, 2400) + "\n[truncated]";
+                }
+                tRes = UntrustedDataBoundary.redactSensitiveData(tRes == null ? "" : tRes);
+                String callId = call == null ? ("sub_" + c) : call.optString("id", "sub_" + c);
+                if (nativeCalls) {
+                    try {
+                        subMsgs.put(new JSONObject().put("role", "tool")
+                                .put("tool_call_id", callId).put("name", tName).put("content", tRes));
+                    } catch (Exception ignored) { }
+                } else {
+                    fencedOut.append("TOOL OUTPUT (").append(tName).append("):\n").append(tRes).append('\n');
+                }
+            }
+            if (!nativeCalls && fencedOut.length() > 0) {
+                try {
+                    subMsgs.put(new JSONObject().put("role", "user").put("content", fencedOut.toString()));
+                } catch (Exception ignored) { }
+            }
+        }
+        return "[EXPLORE_SUBAGENT]: reached max 5 read-only turns; synthesize facts already retrieved above.";
     }
 
     /** one-time inventory of the tools this phone actually has - injected into the prompt so the model stops guessing */
@@ -8654,6 +8862,23 @@ public class MainActivity extends Activity {
             if (!recall.isEmpty()) {
                 if (userPrefs.length() > 0) userPrefs.append("\n\n");
                 userPrefs.append("Relevant saved chats:\n").append(recall);
+            }
+        }
+        if (profile.intent != AgentExecutionRouter.TurnIntent.CASUAL_CHAT) {
+            String wsDocs = DynamicWorkspaceLoader.loadWorkspaceInstructions(
+                    workDirFile(), new java.io.File(getFilesDir(), "workspace"));
+            if (!wsDocs.isEmpty()) {
+                if (userPrefs.length() > 0) userPrefs.append("\n\n");
+                userPrefs.append(wsDocs);
+            }
+            String familyHint = AgentExecutionRouter.familyCalibrationHint(profile.modelFamily);
+            if (!familyHint.isEmpty()) {
+                if (userPrefs.length() > 0) userPrefs.append('\n');
+                userPrefs.append(familyHint);
+            }
+            if (profile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
+                if (userPrefs.length() > 0) userPrefs.append('\n');
+                userPrefs.append("[AGENT MODE: PLAN_READONLY - inspect, read, and plan only; state-mutating tools are disabled.]");
             }
         }
         String userPrefsStr = userPrefs.toString();

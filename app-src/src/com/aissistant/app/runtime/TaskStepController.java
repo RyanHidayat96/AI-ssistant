@@ -275,6 +275,12 @@ public final class TaskStepController {
             acted = true;
             outcomeCheckRequired = !failed;
         }
+        if (ran && "scroll_app".equals(safeToolName(toolName)) && !failed && executedCompletedTimedScroll(result)) {
+            verified = true;
+            outcomeCheckRequired = false;
+            effectStateUncertain = false;
+            next = Phase.VERIFY;
+        }
         if (ran && next == Phase.VERIFY && !failed) {
             verified = true;
             outcomeCheckRequired = false;
@@ -344,6 +350,11 @@ public final class TaskStepController {
     }
 
     public static boolean mayHaveSideEffect(String toolName, String action) {
+        String earlyName = safeToolName(toolName);
+        if ("read_file".equals(earlyName) || "glob_files".equals(earlyName)
+                || "grep_files".equals(earlyName) || "delegate_explore".equals(earlyName)) {
+            return false;
+        }
         if (AissistantCoreNative.canUseNative(toolName, action)) {
             return AissistantCoreNative.callBoolean(
                     "runtime-step-rs", "mayHaveSideEffect", toolName, action);
@@ -363,7 +374,9 @@ public final class TaskStepController {
                 || "read_skill".equals(name) || "read_reference".equals(name)
                 || "search_reference".equals(name) || "read_evidence".equals(name)
                 || "list_evidence".equals(name) || "read_learnings".equals(name)
-                || "save_checkpoint".equals(name) || "save_learning".equals(name));
+                || "save_checkpoint".equals(name) || "save_learning".equals(name)
+                || "read_file".equals(name) || "glob_files".equals(name)
+                || "grep_files".equals(name) || "delegate_explore".equals(name));
     }
 
     private String noteFor(Phase next, Phase detected, boolean ran, boolean failed, boolean effectful, boolean changed) {
@@ -402,6 +415,13 @@ public final class TaskStepController {
 
     private static Phase phaseFor(String toolName, String action) {
         String name = safeToolName(toolName);
+        if ("read_file".equals(name) || "glob_files".equals(name)
+                || "grep_files".equals(name) || "delegate_explore".equals(name)) {
+            return Phase.INSPECT;
+        }
+        if ("edit_file".equals(name) || "write_file".equals(name) || "revert_file".equals(name)) {
+            return Phase.ACT;
+        }
         String raw = "run_shell".equals(name) ? TaskRunPolicy.shellPhase(action) : TaskRunPolicy.toolPhase(name);
         if ("observe".equals(raw)) return Phase.BASELINE;
         if ("inspect".equals(raw)) return Phase.INSPECT;
@@ -446,6 +466,12 @@ public final class TaskStepController {
         lastRuntimeRedirect = "";
         repeatedRuntimeRedirects = 0;
         replanRequired = false;
+    }
+
+    private static boolean executedCompletedTimedScroll(String result) {
+        if (result == null || result.isEmpty()) return false;
+        return result.contains("\"timed_duration\":true")
+                && !result.contains("\"blocked_by_protection\":true");
     }
 
     private static boolean executed(String result) {

@@ -54,6 +54,7 @@ final class AgentTools {
                 .put("description", "Character offset; defaults to zero. Returns up to 6000 characters."));
         addListEvidence(result);
         addReaDispatch(result);
+        addFileTools(result);
         return result;
     }
 
@@ -63,6 +64,14 @@ final class AgentTools {
      */
     static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
                                     boolean includeUi, boolean includeRea) throws Exception {
+        return definitionsFor(subset, includeUi, includeRea,
+                AgentExecutionRouter.AgentMode.BUILD, true);
+    }
+
+    static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+                                    boolean includeUi, boolean includeRea,
+                                    AgentExecutionRouter.AgentMode agentMode,
+                                    boolean allowSubagent) throws Exception {
         if (subset == null || subset == AgentExecutionRouter.ToolSubset.NONE) {
             return new JSONArray();
         }
@@ -72,10 +81,13 @@ final class AgentTools {
                 allow.addAll(Arrays.asList("search_reference", "read_reference", "list_capabilities"));
                 break;
             case CODING:
-                allow.addAll(Arrays.asList("run_shell", "read_reference", "search_reference", "read_skill"));
+                allow.addAll(Arrays.asList("run_shell", "read_file", "edit_file", "write_file",
+                        "revert_file", "glob_files", "grep_files", "delegate_explore",
+                        "read_reference", "search_reference", "read_skill"));
                 break;
             case LOCAL_MINIMAL:
-                allow.addAll(Arrays.asList("run_shell", "read_skill", "list_evidence"));
+                allow.addAll(Arrays.asList("run_shell", "read_file", "edit_file", "grep_files",
+                        "read_skill", "list_evidence"));
                 if (includeUi) {
                     allow.add("observe_app");
                     allow.add("act_app");
@@ -84,15 +96,17 @@ final class AgentTools {
                 if (includeRea) allow.add("rea_dispatch");
                 break;
             case DEBUG:
-                allow.addAll(Arrays.asList("run_shell", "read_skill", "list_evidence",
-                        "read_evidence", "save_checkpoint"));
+                allow.addAll(Arrays.asList("run_shell", "read_file", "edit_file", "write_file",
+                        "revert_file", "glob_files", "grep_files", "delegate_explore",
+                        "read_skill", "list_evidence", "read_evidence", "save_checkpoint"));
                 if (includeUi) allow.add("observe_app");
                 if (includeRea) allow.add("rea_dispatch");
                 break;
             case OPS:
-                allow.addAll(Arrays.asList("run_shell", "update_plan", "save_checkpoint",
-                        "save_learning", "read_learnings", "read_skill",
-                        "list_evidence", "read_evidence", "search_reference", "read_reference"));
+                allow.addAll(Arrays.asList("run_shell", "read_file", "edit_file", "write_file",
+                        "revert_file", "glob_files", "grep_files", "delegate_explore",
+                        "update_plan", "save_checkpoint", "save_learning", "read_learnings",
+                        "read_skill", "list_evidence", "read_evidence", "search_reference", "read_reference"));
                 if (includeUi) {
                     allow.add("observe_app");
                     allow.add("act_app");
@@ -101,14 +115,25 @@ final class AgentTools {
                 if (includeRea) allow.add("rea_dispatch");
                 break;
             case REA:
-                allow.addAll(Arrays.asList("run_shell", "rea_dispatch", "read_skill",
-                        "update_plan", "save_checkpoint", "save_learning",
+                allow.addAll(Arrays.asList("run_shell", "rea_dispatch", "read_file", "edit_file",
+                        "write_file", "revert_file", "glob_files", "grep_files", "delegate_explore",
+                        "read_skill", "update_plan", "save_checkpoint", "save_learning",
                         "list_evidence", "read_evidence", "search_reference", "read_reference"));
                 break;
             default:
-                return definitions();
+                allow = null;
+        }
+        if (allow != null && agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
+            allow.removeAll(Arrays.asList("edit_file", "write_file", "revert_file",
+                    "act_app", "scroll_app"));
+        }
+        if (allow != null && !allowSubagent) {
+            allow.remove("delegate_explore");
         }
         JSONArray all = definitions();
+        if (allow == null) {
+            return all;
+        }
         JSONArray filtered = new JSONArray();
         for (int i = 0; i < all.length(); i++) {
             JSONObject item = all.optJSONObject(i);
@@ -291,6 +316,9 @@ final class AgentTools {
                     throw new IllegalArgumentException("Integer below minimum: " + key);
                 if (property.has("maximum") && n > property.getInt("maximum"))
                     throw new IllegalArgumentException("Integer above maximum: " + key);
+            } else if ("boolean".equals(type)) {
+                if (!(value instanceof Boolean))
+                    throw new IllegalArgumentException("Invalid boolean argument: " + key);
             } else if ("array".equals(type)) {
                 if (!(value instanceof JSONArray))
                     throw new IllegalArgumentException("Invalid array argument: " + key);
@@ -365,9 +393,16 @@ final class AgentTools {
             case "save_checkpoint":
             case "save_learning":
             case "update_plan":
+            case "edit_file":
+            case "write_file":
+            case "revert_file":
                 return com.aissistant.app.data.run.ToolInvocation.EFFECT_WORKSPACE_MUTATION;
             case "rea_dispatch":
                 return com.aissistant.app.rea.ReaToolRegistry.effectClassFor(action);
+            case "read_file":
+            case "glob_files":
+            case "grep_files":
+            case "delegate_explore":
             case "observe_app":
             case "list_skills":
             case "list_capabilities":
@@ -408,6 +443,16 @@ final class AgentTools {
             source = "bundled-skill-catalog";
         } else if ("read_evidence".equals(name) || "list_evidence".equals(name)) {
             source = "run-evidence-store";
+        } else if ("read_file".equals(name) || "edit_file".equals(name)
+                || "write_file".equals(name) || "revert_file".equals(name)
+                || "glob_files".equals(name) || "grep_files".equals(name)) {
+            source = "local-file-tools";
+            timeoutMs = 15_000L;
+            remediation = "Read the exact lines with read_file or verify paths with glob_files/grep_files before retrying.";
+        } else if ("delegate_explore".equals(name)) {
+            source = "explore-subagent";
+            timeoutMs = 45_000L;
+            remediation = "Keep explore prompt concise and read-only.";
         }
         boolean effectful = !com.aissistant.app.data.run.ToolInvocation.EFFECT_READ_ONLY.equals(effect);
         return new ToolContract(ToolContract.VERSION, "AgentTools." + name + ".input/v1",
@@ -421,8 +466,108 @@ final class AgentTools {
     public static String idempotencyKey(String toolName, String action) {
         // An observation is a snapshot, not an idempotent effect. Replaying the same
         // observe_app arguments must see the post-action window, never a prior tree.
-        if ("observe_app".equals(toolName)) return "";
+        if ("observe_app".equals(toolName) || "read_file".equals(toolName)
+                || "glob_files".equals(toolName) || "grep_files".equals(toolName)
+                || "delegate_explore".equals(toolName)) return "";
         String act = action == null ? "" : action.trim();
         return "idemp_" + (toolName == null ? "tool" : toolName) + "_" + Integer.toHexString(act.hashCode());
+    }
+
+    private static void addFileTools(JSONArray list) throws Exception {
+        // read_file
+        JSONObject readProps = new JSONObject();
+        readProps.put("path", new JSONObject().put("type", "string")
+                .put("description", "File path (relative to workspace or absolute)."));
+        readProps.put("offset", new JSONObject().put("type", "integer").put("minimum", 1)
+                .put("description", "Optional 1-based starting line number (default 1)."));
+        readProps.put("limit", new JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 500)
+                .put("description", "Optional max lines to return (default 200)."));
+        addSchema(list, "read_file",
+                "Read bounded UTF-8 lines with 1-based line numbers; uses root fallback if needed.",
+                readProps, new String[]{"path"});
+
+        // edit_file
+        JSONObject editProps = new JSONObject();
+        editProps.put("path", new JSONObject().put("type", "string")
+                .put("description", "File path to edit."));
+        editProps.put("old_string", new JSONObject().put("type", "string")
+                .put("description", "Existing snippet to replace (supports exact and fuzzy indent/line match)."));
+        editProps.put("new_string", new JSONObject().put("type", "string")
+                .put("description", "Replacement text."));
+        editProps.put("replace_all", new JSONObject().put("type", "boolean")
+                .put("description", "Optional; replace all exact occurrences if true (default false)."));
+        addSchema(list, "edit_file",
+                "Edit a file surgically with cascading fuzzy match, snapshot capture, and diff preview.",
+                editProps, new String[]{"path", "old_string", "new_string"});
+
+        // write_file
+        JSONObject writeProps = new JSONObject();
+        writeProps.put("path", new JSONObject().put("type", "string")
+                .put("description", "Target file path to create or overwrite."));
+        writeProps.put("content", new JSONObject().put("type", "string")
+                .put("description", "Complete UTF-8 file contents to write."));
+        addSchema(list, "write_file",
+                "Create or overwrite a UTF-8 file after capturing a rollback snapshot.",
+                writeProps, new String[]{"path", "content"});
+
+        // revert_file
+        JSONObject revertProps = new JSONObject();
+        revertProps.put("path", new JSONObject().put("type", "string")
+                .put("description", "Optional file path to revert to its prior session snapshot (defaults to most recent edit)."));
+        addSchema(list, "revert_file",
+                "Rollback the most recent edit_file or write_file change using the session snapshot store.",
+                revertProps, new String[]{});
+
+        // glob_files
+        JSONObject globProps = new JSONObject();
+        globProps.put("pattern", new JSONObject().put("type", "string")
+                .put("description", "Glob pattern such as '**/*.java' or '*.json'."));
+        globProps.put("path", new JSONObject().put("type", "string")
+                .put("description", "Optional base directory (defaults to session workspace)."));
+        addSchema(list, "glob_files",
+                "Find files by glob pattern sorted newest-first without shell quoting hazards.",
+                globProps, new String[]{"pattern"});
+
+        // grep_files
+        JSONObject grepProps = new JSONObject();
+        grepProps.put("pattern", new JSONObject().put("type", "string")
+                .put("description", "Regex or literal text pattern to search inside text files."));
+        grepProps.put("path", new JSONObject().put("type", "string")
+                .put("description", "Optional file or directory path (defaults to session workspace)."));
+        grepProps.put("include", new JSONObject().put("type", "string")
+                .put("description", "Optional filename glob filter such as '*.java' or '*.xml'."));
+        grepProps.put("max_matches", new JSONObject().put("type", "integer").put("minimum", 1).put("maximum", 120)
+                .put("description", "Optional cap on matches returned (default 80)."));
+        addSchema(list, "grep_files",
+                "Search text/code files for matching lines returning path:line excerpts.",
+                grepProps, new String[]{"pattern"});
+
+        // delegate_explore
+        JSONObject subProps = new JSONObject();
+        subProps.put("prompt", new JSONObject().put("type", "string")
+                .put("description", "Focused read-only exploration question for the isolated subagent."));
+        subProps.put("focus", new JSONObject().put("type", "string")
+                .put("description", "Optional scope hint such as directory path or module area."));
+        addSchema(list, "delegate_explore",
+                "Run a bounded isolated read-only subagent to search/inspect files and return concise findings.",
+                subProps, new String[]{"prompt"});
+    }
+
+    private static void addSchema(JSONArray list, String name, String description,
+                                  JSONObject props, String[] required) throws Exception {
+        JSONObject tool = new JSONObject();
+        tool.put("type", "function");
+        JSONObject fn = new JSONObject();
+        fn.put("name", name);
+        fn.put("description", description);
+        JSONObject params = new JSONObject();
+        params.put("type", "object");
+        params.put("properties", props);
+        if (required != null && required.length > 0) {
+            params.put("required", new JSONArray(Arrays.asList(required)));
+        }
+        fn.put("parameters", params);
+        tool.put("function", fn);
+        list.put(tool);
     }
 }

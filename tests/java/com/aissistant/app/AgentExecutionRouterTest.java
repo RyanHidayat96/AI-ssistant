@@ -79,16 +79,23 @@ public final class AgentExecutionRouterTest {
         JSONArray webTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.WEB_ONLY, false, false);
         check(webTools.length() == 3, "WEB_ONLY exposes 3 tools");
         JSONArray codingTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.CODING, false, false);
-        check(codingTools.length() == 4 && !names(codingTools).contains("act_app") && !names(codingTools).contains("rea_dispatch"),
-                "CODING excludes UI & REA tools");
+        check(codingTools.length() == 11
+                        && names(codingTools).contains("read_file")
+                        && names(codingTools).contains("edit_file")
+                        && names(codingTools).contains("grep_files")
+                        && !names(codingTools).contains("act_app")
+                        && !names(codingTools).contains("rea_dispatch"),
+                "CODING includes file tools and excludes UI & REA tools");
         JSONArray debugNoUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.DEBUG, false, false);
-        check(debugNoUi.length() == 5 && !names(debugNoUi).contains("observe_app"), "DEBUG without UI excludes observe_app");
+        check(debugNoUi.length() == 12 && !names(debugNoUi).contains("observe_app"), "DEBUG without UI excludes observe_app");
         JSONArray opsWithUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.OPS, true, false);
-        check(names(opsWithUi).contains("observe_app") && names(opsWithUi).contains("act_app"),
-                "OPS with UI includes observe_app/act_app");
+        check(names(opsWithUi).contains("observe_app") && names(opsWithUi).contains("act_app")
+                        && names(opsWithUi).contains("read_file"),
+                "OPS with UI includes observe_app/act_app and file tools");
         JSONArray reaTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.REA, false, true);
-        check(reaTools.length() == 10 && names(reaTools).contains("rea_dispatch"),
-                "REA exposes rea_dispatch");
+        check(reaTools.length() == 17 && names(reaTools).contains("rea_dispatch")
+                        && names(reaTools).contains("read_file"),
+                "REA exposes rea_dispatch and file tools");
 
         JSONArray minimalWithUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL, true, false);
         check(names(minimalWithUi).contains("observe_app") && names(minimalWithUi).contains("scroll_app")

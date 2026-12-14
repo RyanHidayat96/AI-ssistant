@@ -21,11 +21,22 @@ final class AgentSkills {
     private static final int MAX_AUTO_GUIDES = 2;
     private static final int MAX_AUTO_GUIDE_CHARS = 1800;
     private static volatile List<Skill> cachedSkills;
+    private static volatile List<java.io.File> customSkillsDirs = Collections.emptyList();
 
     private AgentSkills() { }
 
+    static void setCustomSkillsDirs(List<java.io.File> dirs) {
+        synchronized (AgentSkills.class) {
+            customSkillsDirs = dirs == null
+                    ? Collections.<java.io.File>emptyList()
+                    : Collections.unmodifiableList(new ArrayList<java.io.File>(dirs));
+            cachedSkills = null;
+        }
+    }
+
     static void validateDocuments() {
         for (Skill skill : skills()) {
+            if (skill.customContent != null) continue;
             if ("operating-contract".equals(skill.id)) AgentDocuments.require("agent/AGENTS.md");
             else AgentDocuments.require(SKILL_PREFIX + skill.id + ".md");
         }
@@ -57,6 +68,9 @@ final class AgentSkills {
     static String read(String name) {
         Skill skill = find(name);
         if (skill == null) throw new IllegalArgumentException("Unknown skill; call list_skills for available names");
+        if (skill.customContent != null) {
+            return skill.id + "\n" + skill.customContent;
+        }
         if ("operating-contract".equals(skill.id)) {
             return skill.id + "\n" + AgentDocuments.require("agent/AGENTS.md");
         }
@@ -101,7 +115,9 @@ final class AgentSkills {
         int added = 0;
         for (ScoredSkill item : ranked) {
             if (added >= MAX_AUTO_GUIDES || item.score <= 0 || isFoundationGuide(item.skill.id)) continue;
-            String guide = AgentDocuments.require(SKILL_PREFIX + item.skill.id + ".md");
+            String guide = item.skill.customContent != null
+                    ? item.skill.customContent
+                    : AgentDocuments.require(SKILL_PREFIX + item.skill.id + ".md");
             if (guide.length() > MAX_AUTO_GUIDE_CHARS) {
                 guide = guide.substring(0, MAX_AUTO_GUIDE_CHARS).trim()
                         + "\n[Guide truncated; call read_skill for complete detail.]";
@@ -176,6 +192,11 @@ final class AgentSkills {
             parsed.add(new Skill(id, description, keywords));
         }
         if (parsed.isEmpty()) throw new IllegalStateException("Agent skill catalog is empty");
+        for (DynamicWorkspaceLoader.CustomSkill cs : DynamicWorkspaceLoader.discoverCustomSkills(customSkillsDirs)) {
+            if (cs != null && ids.add(cs.id)) {
+                parsed.add(new Skill(cs.id, cs.description, cs.keywords, cs.content));
+            }
+        }
         return Collections.unmodifiableList(parsed);
     }
 
@@ -227,11 +248,17 @@ final class AgentSkills {
         final String id;
         final String description;
         final String keywords;
+        final String customContent;
 
         Skill(String id, String description, String keywords) {
+            this(id, description, keywords, null);
+        }
+
+        Skill(String id, String description, String keywords, String customContent) {
             this.id = id;
             this.description = description;
             this.keywords = keywords;
+            this.customContent = customContent;
         }
     }
 

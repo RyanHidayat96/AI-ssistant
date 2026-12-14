@@ -111,6 +111,7 @@ public final class AgentReliabilityTest {
         LocalModelTest.run();
         AgentExecutionRouterTest.run();
         FencedToolCallParserTest.run();
+        OpenCodeIntelligenceTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -327,7 +328,9 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 16, "all registered tools exposed");
+        check(tools.length() == 23, "all registered tools exposed");
+        check(tools.toString().contains("read_file") && tools.toString().contains("edit_file")
+                && tools.toString().contains("delegate_explore"), "opencode tools exposed");
         check(tools.toString().contains("list_capabilities"), "capability catalog tool exposed");
         JSONObject updatePlan = call("update_plan", "{\"steps\":[{\"id\":\"s1\",\"text\":\"Step one\",\"status\":\"in_progress\"}]}");
         check(AgentTools.arguments(updatePlan).getJSONArray("steps").length() == 1, "update_plan arguments accepted");
