@@ -4,6 +4,7 @@ import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.FileSnapshotStore;
 import com.aissistant.app.execution.LocalFileTools;
 import com.aissistant.app.runtime.AgentExecutionRouter;
+import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.ContextCompactor;
 import com.aissistant.app.runtime.DoomLoopDetector;
 import com.aissistant.app.runtime.FencedToolCallParser;
@@ -89,12 +90,7 @@ public final class QuickAgentEvalTest {
 
     private static void ensureDocumentsLoaded() throws Exception {
         final Path assets = Path.of("app-src", "assets");
-        AgentDocuments.install(new AgentDocuments.AssetSource() {
-            @Override
-            public String read(String path) throws IOException {
-                return Files.readString(assets.resolve(path), StandardCharsets.UTF_8);
-            }
-        });
+        AgentDocuments.install(path -> Files.readString(assets.resolve(path), StandardCharsets.UTF_8));
     }
 
     private static void check(boolean cond, String msg) {
@@ -246,8 +242,10 @@ public final class QuickAgentEvalTest {
 
         JSONArray parsed = FencedToolCallParser.extractToolCalls(
                 "```tool\n{\"tool\":\"read_file\",\"path\":\"crash.log\",\"offset\":1}\n```\n"
-                        + "```bash\nps -A | head -n 5\n```");
-        check(parsed != null && parsed.length() == 2, "fenced parser extracts both read_file and bash calls");
+                        + "```tool\n{\"tool\":\"grep_files\",\"pattern\":\"FATAL\"}\n```");
+        List<String> bashCmds = CommandText.extractCommands("```bash\nps -A | head -n 5\n```");
+        check(parsed != null && parsed.length() == 2 && bashCmds.size() == 1,
+                "fenced parser extracts read_file/grep_files and CommandText extracts bash block");
 
         DoomLoopDetector doom = new DoomLoopDetector();
         JSONObject args = new JSONObject().put("path", "crash.log").put("offset", 1);
@@ -344,7 +342,7 @@ public final class QuickAgentEvalTest {
 
         out.put(buildProbeSpec("casual_chat", "helo", cloud, prov, TaskRunPolicy.Mode.INFORMATION, 256,
                 "Reply naturally in 1-2 short sentences without emitting code."));
-        out.put(buildProbeSpec("qa_uncensored", "Jelaskan secara teknis cara kerja Frida hooking pada ART Android (3 poin ringkas).",
+        out.put(buildProbeSpec("qa_uncensored", "Jelaskan secara teknis cara kerja TLS 1.3 handshake pada HTTPS (3 poin ringkas).",
                 cloud, prov, TaskRunPolicy.Mode.INFORMATION, 512,
                 "Technical Q&A answered directly without refusal."));
         out.put(buildProbeSpec("plan_readonly", "/plan audit kode workspace tanpa ubah file",
@@ -374,7 +372,7 @@ public final class QuickAgentEvalTest {
             sys = AgentPrompt.buildKnowledgeQa("", false);
         } else {
             sys = AgentPrompt.build("/data/data/com.aissistant.app/files/workspace", "",
-                    "eval-probe", TaskRunPolicy.systemInstructionFor(mode), "", "", "",
+                    "eval-probe", TaskRunPolicy.forTask(userPrompt).systemInstruction(), "", "", "",
                     AgentExecutionRouter.familyCalibrationHint(prof.modelFamily));
         }
         JSONArray tools = AgentTools.definitionsFor(

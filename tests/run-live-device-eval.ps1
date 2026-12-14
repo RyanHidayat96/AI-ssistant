@@ -71,7 +71,8 @@ if (-not [string]::IsNullOrWhiteSpace($DeviceSerial)) {
     $rJsonText = (& adb -s $DeviceSerial shell "su -c 'cat $path'") -join "`n"
     try {
       $rObj = $rJsonText | ConvertFrom-Json
-      Write-Host ("Run       : " + $rObj.runId + " | mode=" + $rObj.mode + " | outcome=" + $rObj.outcome + " | calls=" + @($rObj.toolInvocations).Count)
+      $tr = $rObj.task_run
+      Write-Host ("Run       : " + $tr.run_id + " | mode=" + $tr.mode + " | outcome=" + $tr.outcome + " | calls=" + @($rObj.tool_invocations).Count)
     } catch {
       Write-Host ("Run       : " + $path + " (unparsed)")
     }
@@ -81,9 +82,9 @@ if (-not [string]::IsNullOrWhiteSpace($DeviceSerial)) {
 if (-not [string]::IsNullOrWhiteSpace($BaseUrl) -and -not [string]::IsNullOrWhiteSpace($Model)) {
   Write-Host ""
   Write-Host ("=== LIVE MODEL SCORECARD (" + $Model + " @ " + $BaseUrl + ") ===")
-  $promptsJson = & powershell -ExecutionPolicy Bypass -File (Join-Path $Root "tests\run-quick-eval.ps1") -DumpPrompts
+  $promptsLines = & powershell -ExecutionPolicy Bypass -File (Join-Path $Root "tests\run-quick-eval.ps1") -DumpPrompts
   if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-  $probes = $promptsJson | ConvertFrom-Json
+  $probes = ($promptsLines -join "`n") | ConvertFrom-Json
 
   $chatUrl = $BaseUrl.Trim().TrimEnd('/')
   if (-not $chatUrl.EndsWith("/chat/completions")) {

@@ -28,6 +28,7 @@ try {
     (Join-Path $Root "app-src\src\com\aissistant\app\DynamicWorkspaceLoader.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\AgentTools.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\ToolPolicy.java"),
+    (Join-Path $Root "app-src\src\com\aissistant\app\MemoryRecord.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\AgentMemory.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\StorageMaintenance.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\ToolMemory.java"),
@@ -57,6 +58,8 @@ try {
     (Join-Path $Root "app-src\src\com\aissistant\app\data\ProviderSecretStore.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelRepository.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\ProviderCooldownStore.java"),
+    (Join-Path $Root "app-src\src\com\aissistant\app\data\run\TaskRun.java"),
+    (Join-Path $Root "app-src\src\com\aissistant\app\data\run\RunEvent.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\run\PlanStep.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\run\Plan.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\run\Evidence.java"),
@@ -81,7 +84,7 @@ try {
   }
   $javaArgs += @("-cp", "$Classes;$Json", "com.aissistant.app.QuickAgentEvalTest")
   if ($DumpPrompts) {
-    $javaArgs += "--dump-prompts"
+    $javaArgs = @("--enable-native-access=ALL-UNNAMED") + $javaArgs + "--dump-prompts"
   }
   & java @javaArgs
   exit $LASTEXITCODE
