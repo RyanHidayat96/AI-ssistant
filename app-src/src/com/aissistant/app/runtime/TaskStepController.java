@@ -423,7 +423,8 @@ public final class TaskStepController {
             return Phase.INSPECT;
         }
         if ("team_task_create".equals(name) || "team_task_update".equals(name)
-                || "team_message".equals(name) || "spawn_teammate".equals(name)) {
+                || "team_message".equals(name) || "spawn_teammate".equals(name)
+                || "team_interrupt".equals(name)) {
             return Phase.PREPARE;
         }
         if ("edit_file".equals(name) || "write_file".equals(name) || "revert_file".equals(name)) {

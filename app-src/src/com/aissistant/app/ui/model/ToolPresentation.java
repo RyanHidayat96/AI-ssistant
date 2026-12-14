@@ -337,7 +337,9 @@ public final class ToolPresentation {
         if ("spawn_teammate".equals(name)) {
             String tmName = args != null ? args.optString("name", "") : "";
             String role = args != null ? args.optString("role", "") : "";
+            boolean fork = args != null && args.optBoolean("inherit_context", false);
             String target = role.isEmpty() ? tmName : (tmName + " (" + role + ")");
+            if (fork) target = target + " \u00B7 fork";
             String brief = args != null ? args.optString("brief", "") : "";
             return new Entry(name, "Teammate", compact(target, 48), "", "", KIND_TEAM, ok, exitCode, durationMs,
                     0, 0, false, internalOnly, "Teammate", compact(target, 44), brief, capPreview(result, 4000));
@@ -347,10 +349,14 @@ public final class ToolPresentation {
             String verb = "team_wait".equals(name) ? "Team Wait"
                     : "team_board_read".equals(name) ? "Team Board"
                     : "team_message".equals(name) ? "Team Msg"
+                    : "team_interrupt".equals(name) ? "Interrupt"
                     : "Team Task";
-            String target = args != null
-                    ? args.optString("title", args.optString("task_id", args.optString("to", "")))
+            String act = args != null ? args.optString("action", "").trim() : "";
+            String rawTarget = args != null
+                    ? args.optString("title", args.optString("task_id",
+                    args.optString("name", args.optString("to", ""))))
                     : "";
+            String target = !act.isEmpty() && !rawTarget.isEmpty() ? (act + " " + rawTarget) : rawTarget;
             return new Entry(name, verb, compact(target, 44), "", "", KIND_TEAM, ok, exitCode, durationMs,
                     0, 0, false, internalOnly, verb, compact(target, 44), target, capPreview(result, 4000));
         }

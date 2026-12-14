@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 publish = false
-description = "Unified native Rust core for AI-ssistant combining all 29 gated units behind one JNI library"
+description = "Unified native Rust core for AI-ssistant combining all 31 gated units behind one JNI library"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -41,6 +41,8 @@ runtime-policy-rs = { path = "../runtime-policy-rs" }
 runtime-step-rs = { path = "../runtime-step-rs" }
 security-rs = { path = "../security-rs" }
 theme-rs = { path = "../theme-rs" }
+runtime-apk-rs = { path = "../runtime-apk-rs" }
+rea-dex-rs = { path = "../rea-dex-rs" }
 
 [profile.release]
 lto = true

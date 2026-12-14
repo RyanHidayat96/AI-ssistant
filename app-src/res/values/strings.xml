@@ -556,6 +556,9 @@
     <string name="teamwork_badge">Team</string>
     <string name="composer_teamwork_mode">Agent teamwork: %1$s</string>
     <string name="teamwork_running_status">Team: %1$d active (%2$s)</string>
+    <string name="teamwork_disable_confirm_title">Disable Agent Teamwork?</string>
+    <string name="teamwork_disable_confirm_body">Teamwork tools and guidance will be hidden on subsequent steps. Existing board tasks remain preserved on disk.</string>
+    <string name="teamwork_disable_confirm_btn">Disable</string>
     <string name="code_copied">Copied \u2713</string>
     <string name="code_show_all_lines">Show all %1$d lines  \u25BE</string>
     <string name="code_show_less">Collapse code  \u25B4</string>

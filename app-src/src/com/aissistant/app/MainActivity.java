@@ -4872,8 +4872,11 @@ public class MainActivity extends Activity {
         teamBoardBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 com.aissistant.app.runtime.AgentTeamBoard b = activeTeamBoard;
+                com.aissistant.app.runtime.AgentTeamCoordinator c = activeTeamCoordinator;
                 if (b != null) {
-                    openCanvasViewer(uiText(R.string.teamwork_info_title), b.renderCompactSummary(), "markdown", false);
+                    String content = (c != null ? c.renderRosterSummary() + "\n\n" : "")
+                            + b.renderCompactSummary();
+                    openCanvasViewer(uiText(R.string.teamwork_info_title), content, "markdown", false);
                 }
             }
         });
@@ -5202,16 +5205,20 @@ public class MainActivity extends Activity {
                 liveExecTeamBoardBtn.setVisibility(View.VISIBLE);
                 liveExecTeamList.removeAllViews();
                 for (com.aissistant.app.runtime.AgentTeamCoordinator.TeammateSnapshot tm : mates) {
-                    boolean mateOk = !tm.done || tm.succeeded;
                     boolean maxTurns = tm.done && !tm.succeeded && tm.summary.contains("MAX_TURNS");
-                    int mateCol = !tm.done ? FG : (tm.succeeded ? OK : (maxTurns ? WARN : DANGER));
-                    String mateIcon = !tm.done ? "\u25CF " : (tm.succeeded ? "\u2713 " : "\u2715 ");
+                    boolean paused = tm.state == com.aissistant.app.runtime.AgentTeamCoordinator.TeammateState.INTERRUPTED;
+                    int mateCol = !tm.done ? FG : (tm.succeeded ? OK : ((maxTurns || paused) ? WARN : DANGER));
+                    String mateIcon = !tm.done ? "\u25CF " : (tm.succeeded ? "\u2713 " : (paused ? "\u23F8 " : "\u2715 "));
                     String mateState = !tm.done ? " \u00B7 working"
-                            : (tm.succeeded ? " \u00B7 done" : (maxTurns ? " \u00B7 limit" : " \u00B7 failed"));
+                            : (tm.succeeded ? " \u00B7 idle"
+                            : (paused ? " \u00B7 interrupted"
+                            : (maxTurns ? " \u00B7 limit" : " \u00B7 failed")));
+                    String turnsTag = tm.turnsUsed > 0 ? " (" + tm.turnsUsed + "t)" : "";
+                    String inboxTag = tm.pendingInbox > 0 ? " \u00B7 +" + tm.pendingInbox + " msg" : "";
                     TextView rowTv = tv(12, mateCol, Typeface.NORMAL);
                     rowTv.setText(mateIcon + tm.name + " (" + tm.role + ")"
                             + (tm.taskId.isEmpty() ? "" : " \u00B7 " + tm.taskId)
-                            + mateState);
+                            + mateState + turnsTag + inboxTag);
                     rowTv.setSingleLine(true);
                     rowTv.setEllipsize(TextUtils.TruncateAt.END);
                     LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
@@ -5221,10 +5228,16 @@ public class MainActivity extends Activity {
                 for (com.aissistant.app.runtime.AgentTeamBoard.TeamTask t : teamTasks) {
                     boolean d = com.aissistant.app.runtime.AgentTeamBoard.STATUS_DONE.equals(t.status);
                     boolean ip = com.aissistant.app.runtime.AgentTeamBoard.STATUS_IN_PROGRESS.equals(t.status);
-                    TextView taskTv = tv(11, d ? OK : (ip ? ACCENT : MUTED), Typeface.NORMAL);
-                    String stIcon = d ? "\u2713 " : (ip ? "\u25CF " : "\u25CB ");
+                    boolean openBlocked = com.aissistant.app.runtime.AgentTeamBoard.STATUS_OPEN.equals(t.status)
+                            && board != null && !board.isTaskReady(t);
+                    boolean overlap = board != null && !board.writeScopeWarnings(t).isEmpty();
+                    int taskCol = d ? OK : (overlap || openBlocked ? WARN : (ip ? ACCENT : MUTED));
+                    String stIcon = d ? "\u2713 " : (overlap || openBlocked ? "\u26A0 " : (ip ? "\u25CF " : "\u25CB "));
+                    String warnTag = overlap ? " \u00B7 overlap" : (openBlocked ? " \u00B7 blocked" : "");
+                    TextView taskTv = tv(11, taskCol, Typeface.NORMAL);
                     taskTv.setText(stIcon + t.id + " " + t.title
-                            + (t.owner.isEmpty() ? "" : " (" + t.owner + ")"));
+                            + (t.owner.isEmpty() ? "" : " (" + t.owner + ")")
+                            + warnTag);
                     taskTv.setSingleLine(true);
                     taskTv.setEllipsize(TextUtils.TruncateAt.END);
                     LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(-1, -2);
@@ -5671,14 +5684,14 @@ public class MainActivity extends Activity {
         View spacer = new View(this);
         teamRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
 
+        final boolean[] ignoreTeamSwitch = new boolean[] { false };
         final android.widget.Switch teamSwitch = new android.widget.Switch(this);
         teamSwitch.setChecked(store != null && store.agentTeamworkEnabled());
         teamSwitch.setContentDescription(uiText(R.string.teamwork_toggle_label));
         teamSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
-                if (store != null) store.setAgentTeamworkEnabled(checked);
-                updateSubtitle();
-                toast(uiText(checked ? R.string.teamwork_enabled_toast : R.string.teamwork_disabled_toast));
+                if (ignoreTeamSwitch[0]) return;
+                requestToggleTeamwork(checked, teamSwitch, ignoreTeamSwitch);
             }
         });
         teamRow.addView(teamSwitch, new LinearLayout.LayoutParams(-2, -2));
@@ -5808,9 +5821,7 @@ public class MainActivity extends Activity {
                         } else if (which == 5) {
                             if (store != null) {
                                 boolean nextTeam = !store.agentTeamworkEnabled();
-                                store.setAgentTeamworkEnabled(nextTeam);
-                                updateSubtitle();
-                                toast(uiText(nextTeam ? R.string.teamwork_enabled_toast : R.string.teamwork_disabled_toast));
+                                requestToggleTeamwork(nextTeam, null, null);
                             }
                         }
                     }
@@ -8006,7 +8017,8 @@ public class MainActivity extends Activity {
         }
         if ("team_task_create".equals(name) || "team_task_update".equals(name)
                 || "team_board_read".equals(name) || "spawn_teammate".equals(name)
-                || "team_wait".equals(name) || "team_message".equals(name)) {
+                || "team_wait".equals(name) || "team_message".equals(name)
+                || "team_interrupt".equals(name)) {
             return dispatchTeamworkTool(name, args);
         }
         if ("observe_app".equals(name)) {
@@ -8291,9 +8303,20 @@ public class MainActivity extends Activity {
                         || execProfile.intent == AgentExecutionRouter.TurnIntent.DEVICE_OPS)) {
                     msgs.put(new JSONObject().put("role", "user").put("content",
                             "[TEAMWORK DIRECTIVE: Agent Teamwork is enabled for this multi-step task. "
-                                    + "First create 2-3 independent tasks with team_task_create and launch parallel specialists "
-                                    + "with spawn_teammate (explore / worker / verifier) giving each a self-contained brief, "
-                                    + "then call team_wait before synthesizing or applying the final step.]"));
+                                    + "Create 2-3 independent tasks with team_task_create (set write_scopes on parallel edits to detect overlap), "
+                                    + "launch continuable specialists with spawn_teammate (use inherit_context=true if they need discovered Lead context), "
+                                    + "steer/wake teammates via team_message or stop an off-track turn via team_interrupt, "
+                                    + "and collect verified results with team_wait before synthesizing the final step.]"));
+                }
+                if (step > 1 && !finalTurn && activeTeamCoordinator != null) {
+                    List<String> inboxUpdates = activeTeamCoordinator.drainCoordinatorInbox();
+                    if (!inboxUpdates.isEmpty()) {
+                        StringBuilder inboxNote = new StringBuilder("[TEAM INBOX UPDATES]\n");
+                        for (String item : inboxUpdates) {
+                            inboxNote.append("- ").append(item).append('\n');
+                        }
+                        msgs.put(new JSONObject().put("role", "user").put("content", inboxNote.toString().trim()));
+                    }
                 }
                 if (finalTurn) {
                     String activeTaskScope = AgentMemory.excerpt(runTaskText == null ? "" : runTaskText, 480);
@@ -10341,28 +10364,41 @@ public class MainActivity extends Activity {
             return "[TEAM_DISABLED: Enable agent teamwork from the model selector popover first.]";
         }
         if ("team_task_create".equals(name)) {
-            List<String> deps = new ArrayList<String>();
-            JSONArray dArr = args.optJSONArray("depends_on");
-            if (dArr != null) {
-                for (int i = 0; i < dArr.length(); i++) {
-                    String d = dArr.optString(i, "").trim();
-                    if (!d.isEmpty()) deps.add(d);
-                }
-            }
-            return board.createTask(args.getString("title"), args.getString("description"), deps).message;
+            List<String> deps = jsonStringArray(args.optJSONArray("depends_on"));
+            List<String> scopes = jsonStringArray(args.optJSONArray("write_scopes"));
+            return board.createTask(args.getString("title"), args.getString("description"), deps, scopes).message;
         }
         if ("team_task_update".equals(name)) {
             int expectedVer = args.has("expected_version") ? args.optInt("expected_version", -1) : -1;
             String res = args.has("result") ? args.optString("result", "") : null;
+            String action = args.optString("action", "").trim();
+            if (!action.isEmpty()) {
+                List<String> deps = args.has("depends_on") ? jsonStringArray(args.optJSONArray("depends_on")) : null;
+                List<String> scopes = args.has("write_scopes") ? jsonStringArray(args.optJSONArray("write_scopes")) : null;
+                String title = args.has("title") ? args.optString("title", null) : null;
+                String desc = args.has("description") ? args.optString("description", null) : null;
+                return board.applyAction("coordinator", true, args.getString("task_id"), action,
+                        args.optString("owner", ""), title, desc, deps, scopes, res, expectedVer).message;
+            }
+            String status = args.optString("status", "").trim();
+            if (status.isEmpty()) {
+                return "[TEAM_INVALID_ARGUMENT: provide 'action' or 'status' for team_task_update]";
+            }
             return board.updateTask(args.getString("task_id"), args.optString("owner", ""),
-                    args.getString("status"), res, expectedVer).message;
+                    status, res, expectedVer).message;
         }
         if ("team_board_read".equals(name)) {
-            return board.renderCompactSummary();
+            String taskId = args.optString("task_id", "");
+            String status = args.optString("status", "");
+            String owner = args.optString("owner", "");
+            Boolean unowned = args.has("unowned") ? Boolean.valueOf(args.optBoolean("unowned")) : null;
+            Boolean ready = args.has("ready") ? Boolean.valueOf(args.optBoolean("ready")) : null;
+            return board.renderFilteredSummary(taskId, status, owner, unowned, ready, coord.renderRosterSummary());
         }
         if ("spawn_teammate".equals(name)) {
+            String inherited = args.optBoolean("inherit_context", false) ? buildLeadForkContextSummary() : "";
             return coord.spawnTeammate(args.getString("name"), args.getString("role"),
-                    args.getString("brief"), args.optString("task_id", ""));
+                    args.getString("brief"), args.optString("task_id", ""), inherited);
         }
         if ("team_wait".equals(name)) {
             List<String> names = new ArrayList<String>();
@@ -10376,11 +10412,90 @@ public class MainActivity extends Activity {
             return coord.waitForTeammates(names, args.optInt("timeout_sec", 45));
         }
         if ("team_message".equals(name)) {
-            com.aissistant.app.runtime.AgentTeamBoard.TeamMessage msg =
-                    board.postMessage("coordinator", args.getString("to"), args.getString("message"));
-            return "Posted message " + msg.id + " to " + msg.to;
+            return coord.sendMessage("coordinator", args.getString("to"), args.getString("message"));
+        }
+        if ("team_interrupt".equals(name)) {
+            return coord.interruptTeammate(args.getString("name"));
         }
         return "[TOOL ERROR: unknown teamwork tool]";
+    }
+
+    private static List<String> jsonStringArray(JSONArray arr) {
+        if (arr == null) return null;
+        List<String> out = new ArrayList<String>();
+        for (int i = 0; i < arr.length(); i++) {
+            String item = arr.optString(i, "").trim();
+            if (!item.isEmpty()) out.add(item);
+        }
+        return out;
+    }
+
+    private String buildLeadForkContextSummary() {
+        StringBuilder sb = new StringBuilder();
+        try {
+            String cp = taskMemory.checkpoint();
+            if (cp != null && !cp.trim().isEmpty()) {
+                sb.append("Checkpoint: ").append(cp.trim()).append('\n');
+            }
+        } catch (Throwable ignored) { }
+        try {
+            synchronized (messages) {
+                int from = Math.max(0, messages.size() - 6);
+                for (int i = from; i < messages.size(); i++) {
+                    JSONObject m = messages.get(i);
+                    if (m == null) continue;
+                    String role = m.optString("role", "");
+                    String content = m.optString("content", "").trim();
+                    if (content.isEmpty() || "system".equals(role)) continue;
+                    if (content.length() > 360) content = content.substring(0, 360) + "...";
+                    sb.append(role).append(": ").append(content.replace('\n', ' ')).append('\n');
+                    if (sb.length() >= 2100) break;
+                }
+            }
+        } catch (Throwable ignored) { }
+        String out = sb.toString().trim();
+        return out.length() > 2200 ? out.substring(0, 2200) + "\n...[truncated]" : out;
+    }
+
+    private void requestToggleTeamwork(final boolean nextEnabled,
+                                       final android.widget.Switch optionalSwitch,
+                                       final boolean[] ignoreSwitchChange) {
+        if (store == null) return;
+        if (!nextEnabled && !messages.isEmpty()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(uiText(R.string.teamwork_disable_confirm_title))
+                    .setMessage(uiText(R.string.teamwork_disable_confirm_body))
+                    .setNegativeButton(uiText(R.string.common_cancel), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            if (optionalSwitch != null && ignoreSwitchChange != null) {
+                                ignoreSwitchChange[0] = true;
+                                optionalSwitch.setChecked(true);
+                                ignoreSwitchChange[0] = false;
+                            }
+                        }
+                    })
+                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                        @Override public void onCancel(DialogInterface dialog) {
+                            if (optionalSwitch != null && ignoreSwitchChange != null) {
+                                ignoreSwitchChange[0] = true;
+                                optionalSwitch.setChecked(true);
+                                ignoreSwitchChange[0] = false;
+                            }
+                        }
+                    })
+                    .setPositiveButton(uiText(R.string.teamwork_disable_confirm_btn), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int which) {
+                            store.setAgentTeamworkEnabled(false);
+                            updateSubtitle();
+                            toast(uiText(R.string.teamwork_disabled_toast));
+                        }
+                    })
+                    .show();
+            return;
+        }
+        store.setAgentTeamworkEnabled(nextEnabled);
+        updateSubtitle();
+        toast(uiText(nextEnabled ? R.string.teamwork_enabled_toast : R.string.teamwork_disabled_toast));
     }
 
     private java.io.File workDirFile() {
@@ -10617,10 +10732,9 @@ public class MainActivity extends Activity {
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
                 userPrefs.append("[AGENT TEAMWORK ENABLED: For multi-part investigation, coding, or reverse-engineering tasks, "
-                        + "proactively split independent workstreams into 2-3 tasks with team_task_create, launch parallel specialists "
-                        + "with spawn_teammate (explore for read-only codebase/DEX/APK mapping, worker for builds/patches/environment setup, "
-                        + "verifier for independent checks) giving each a self-contained brief, wait for reports with team_wait, and synthesize "
-                        + "the final solution. Skip teamwork only for trivial single-step lookups.]");
+                        + "create 2-3 tasks with team_task_create (declare write_scopes on parallel edits), launch continuable specialists "
+                        + "with spawn_teammate (explore/worker/verifier; set inherit_context=true when they need Lead context), steer running or wake idle teammates "
+                        + "via team_message, interrupt stray turns via team_interrupt, wait via team_wait, and synthesize the verified result.]");
             }
         }
         String userPrefsStr = userPrefs.toString();

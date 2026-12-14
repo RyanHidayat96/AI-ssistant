@@ -337,10 +337,11 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 29, "all registered tools exposed");
+        check(tools.length() == 30, "all registered tools exposed");
         check(tools.toString().contains("read_file") && tools.toString().contains("edit_file")
                 && tools.toString().contains("delegate_explore")
-                && tools.toString().contains("spawn_teammate"), "opencode and teamwork tools exposed");
+                && tools.toString().contains("spawn_teammate")
+                && tools.toString().contains("team_interrupt"), "opencode and teamwork tools exposed");
         check(tools.toString().contains("list_capabilities"), "capability catalog tool exposed");
         JSONObject updatePlan = call("update_plan", "{\"steps\":[{\"id\":\"s1\",\"text\":\"Step one\",\"status\":\"in_progress\"}]}");
         check(AgentTools.arguments(updatePlan).getJSONArray("steps").length() == 1, "update_plan arguments accepted");

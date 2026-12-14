@@ -556,6 +556,9 @@
     <string name="teamwork_badge">Tim</string>
     <string name="composer_teamwork_mode">Agent teamwork: %1$s</string>
     <string name="teamwork_running_status">Tim: %1$d aktif (%2$s)</string>
+    <string name="teamwork_disable_confirm_title">Nonaktifkan Agent Teamwork?</string>
+    <string name="teamwork_disable_confirm_body">Tool dan panduan teamwork akan disembunyikan pada langkah berikutnya. Daftar tugas di papan tetap tersimpan aman.</string>
+    <string name="teamwork_disable_confirm_btn">Nonaktifkan</string>
     <string name="code_copied">Disalin \u2713</string>
     <string name="code_show_all_lines">Lihat semua %1$d baris  \u25BE</string>
     <string name="code_show_less">Ringkas kode  \u25B4</string>
