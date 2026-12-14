@@ -11,7 +11,6 @@ import java.util.List;
  * and enforces decision-focused investigation stop rules.
  */
 public final class InvestigationLedger {
-    private static final int OBSERVATION_LIMIT = 2100;
     public static final int MAX_DIAGNOSTIC_PROBES = 5;
 
     public static final class Finding {
@@ -85,34 +84,21 @@ public final class InvestigationLedger {
      * HYPOTHESIS -> (verified) -> DERIVED -> (verified) -> DECISION
      */
     public static String transitionTier(String currentTier, boolean verifiedByEvidence) {
-        if (AissistantCoreNative.canUseNative(currentTier)) {
-            return AissistantCoreNative.callString(
-                    "runtime-investigation-rs", "transitionTier", currentTier, verifiedByEvidence);
-        }
         if (currentTier == null) return Evidence.REL_OBSERVED;
-        if (Evidence.REL_HYPOTHESIS.equals(currentTier)) {
-            return verifiedByEvidence ? Evidence.REL_DERIVED : Evidence.REL_HYPOTHESIS;
-        }
-        if (Evidence.REL_DERIVED.equals(currentTier)) {
-            return verifiedByEvidence ? Evidence.REL_DECISION : Evidence.REL_DERIVED;
-        }
-        return currentTier;
+        return AissistantCoreNative.callString(
+                "runtime-investigation-rs", "transitionTier", currentTier, verifiedByEvidence);
     }
 
     /**
      * A claim is never accepted as verified without an artifact path, hash, exit code, or explicit verification.
      */
     public static boolean isClaimVerified(String artifactPath, String hash, Integer exitCode, boolean explicitVerified) {
-        if (AissistantCoreNative.canUseNative(artifactPath, hash)) {
-            return AissistantCoreNative.callBoolean(
-                    "runtime-investigation-rs", "isClaimVerified",
-                    artifactPath, hash, exitCode, explicitVerified);
-        }
-        if (explicitVerified) return true;
-        if (artifactPath != null && !artifactPath.trim().isEmpty()) return true;
-        if (hash != null && hash.trim().length() >= 8) return true;
-        if (exitCode != null && exitCode == 0) return true;
-        return false;
+        return AissistantCoreNative.callBoolean(
+                "runtime-investigation-rs", "isClaimVerified",
+                artifactPath == null ? "" : artifactPath,
+                hash == null ? "" : hash,
+                exitCode,
+                explicitVerified);
     }
 
     /**
@@ -120,49 +106,16 @@ public final class InvestigationLedger {
      * Failed or ambiguous output remains UNKNOWN until a fresh check reconciles it.
      */
     public static String modelRecord(String action, String output, String evidenceId) {
-        if (AissistantCoreNative.canUseNative(action, output, evidenceId)) {
-            return AissistantCoreNative.callString(
-                    "runtime-investigation-rs", "modelRecord", action, output, evidenceId);
-        }
-        String rawAction = compact(action);
-        String rawOutput = output == null || output.trim().isEmpty() ? "(no output)" : output.trim();
-        boolean failed = TaskRunPolicy.failed(rawOutput);
-        String type = failed ? "UNKNOWN" : "OBSERVATION";
-        String limitation = failed
-                ? "The operation did not establish the requested fact; use a fresh check to observe the current target before replaying an effect."
-                : "Raw tool evidence is scoped to this operation and does not by itself prove the requested outcome.";
-        StringBuilder record = new StringBuilder(2600);
-        record.append("EVIDENCE RECORD\n")
-                .append("TYPE: ").append(type).append('\n')
-                .append("SOURCE: ").append(rawAction).append('\n')
-                .append("OBSERVATION:\n").append(excerpt(rawOutput, OBSERVATION_LIMIT)).append('\n')
-                .append("LIMITATIONS: ").append(limitation).append('\n')
-                .append("EVIDENCE ID: ").append(evidenceId == null ? "unavailable" : evidenceId).append('\n')
-                .append("NEXT DECISION: distinguish what this record proves from what remains unknown; use the smallest next check.");
-        return record.toString();
+        return AissistantCoreNative.callString(
+                "runtime-investigation-rs", "modelRecord",
+                action == null ? "" : action,
+                output == null ? "" : output,
+                evidenceId == null ? "unavailable" : evidenceId);
     }
 
     public static String historicalRecord(String output) {
-        if (AissistantCoreNative.canUseNative(output)) {
-            return AissistantCoreNative.callString(
-                    "runtime-investigation-rs", "historicalRecord", output);
-        }
-        return excerpt(output == null ? "(no output)" : output, 2400)
-                + "\n[HISTORICAL EVIDENCE RETRIEVED: this retrieval was not saved again. "
-                + "Use its source facts; do not read evidence of this retrieval.]";
-    }
-
-    private static String compact(String value) {
-        if (value == null || value.trim().isEmpty()) return "tool action";
-        return value.replaceAll("\\s+", " ").trim();
-    }
-
-    private static String excerpt(String value, int cap) {
-        if (value == null) return "";
-        if (value.length() <= cap) return value;
-        int half = Math.max(1, cap / 2);
-        return value.substring(0, half) + "\n[... " + (value.length() - cap)
-                + " characters omitted; read saved evidence for the omitted range ...]\n"
-                + value.substring(value.length() - half);
+        return AissistantCoreNative.callString(
+                "runtime-investigation-rs", "historicalRecord",
+                output == null ? "" : output);
     }
 }

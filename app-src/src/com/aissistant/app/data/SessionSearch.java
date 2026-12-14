@@ -19,30 +19,13 @@ public final class SessionSearch {
     }
 
     public static String parseScopeName(String raw) {
-        if (rustanything.AissistantCoreNative.canUseNative(raw)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "data-session-search-rs", "parseScopeName", raw);
-        }
-        String text = raw == null ? "" : raw.trim();
-        int split = text.indexOf(':');
-        if (split > 0) {
-            Scope scope = scope(text.substring(0, split));
-            if (scope != null) return scope.name();
-        }
-        return Scope.SUMMARY.name();
+        return rustanything.AissistantCoreNative.callString(
+                "data-session-search-rs", "parseScopeName", raw == null ? "" : raw);
     }
 
     public static String parseTerm(String raw) {
-        if (rustanything.AissistantCoreNative.canUseNative(raw)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "data-session-search-rs", "parseTerm", raw);
-        }
-        String text = raw == null ? "" : raw.trim();
-        int split = text.indexOf(':');
-        if (split > 0 && scope(text.substring(0, split)) != null) {
-            return text.substring(split + 1).trim();
-        }
-        return text;
+        return rustanything.AissistantCoreNative.callString(
+                "data-session-search-rs", "parseTerm", raw == null ? "" : raw);
     }
 
     public static List<Match> find(JSONArray sessions, String rawQuery) {
@@ -92,31 +75,17 @@ public final class SessionSearch {
     public static boolean matchesBubbleFields(String scopeName, String role, String text,
                                               String phase, String latest, String filesStr,
                                               int evidenceCount, String needle) {
-        if (rustanything.AissistantCoreNative.canUseNative(
-                scopeName, role, text, phase, latest, filesStr, needle)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "data-session-search-rs", "matchesBubbleFields",
-                    scopeName, role, text, phase, latest, filesStr, evidenceCount, needle);
-        }
         if (needle == null) return false;
-        if ("USER".equals(scopeName)) return "user".equals(role) && contains(text, needle);
-        if ("ASSISTANT".equals(scopeName)) return "assistant".equals(role) && contains(text, needle);
-        if ("PLAN".equals(scopeName)) return "run_activity".equals(role)
-                && contains((phase == null ? "" : phase) + "\n" + (latest == null ? "" : latest), needle);
-        if ("COMMAND".equals(scopeName)) return "tool".equals(role) && text != null && text.startsWith("$ ") && contains(text, needle);
-        if ("ARTIFACT".equals(scopeName)) return "run_activity".equals(role) && contains(filesStr, needle);
-        if ("EVIDENCE".equals(scopeName)) return "run_activity".equals(role)
-                && (contains(latest, needle) || contains(String.valueOf(evidenceCount), needle));
-        return false;
-    }
-
-    private static boolean contains(String value, String needle) {
-        return value != null && value.toLowerCase(Locale.US).contains(needle);
-    }
-
-    private static Scope scope(String raw) {
-        try { return Scope.valueOf(raw.trim().toUpperCase(Locale.US)); }
-        catch (Throwable ignored) { return null; }
+        return rustanything.AissistantCoreNative.callBoolean(
+                "data-session-search-rs", "matchesBubbleFields",
+                scopeName == null ? "" : scopeName,
+                role == null ? "" : role,
+                text == null ? "" : text,
+                phase == null ? "" : phase,
+                latest == null ? "" : latest,
+                filesStr == null ? "" : filesStr,
+                evidenceCount,
+                needle);
     }
 
     public static final class Query {

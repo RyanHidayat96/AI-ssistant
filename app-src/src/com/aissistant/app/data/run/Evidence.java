@@ -64,32 +64,16 @@ public final class Evidence {
     }
 
     public static String contentAddressedId(String source, String content) {
-        if (AissistantCoreNative.canUseNative(source, content)) {
-            return AissistantCoreNative.callString(
-                    "data-evidence-rs", "contentAddressedId", source, content);
-        }
-        String input = (source == null ? "" : source) + ":" + (content == null ? "" : content);
-        try {
-            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder("ev_");
-            for (int i = 0; i < 8; i++) {
-                sb.append(String.format(java.util.Locale.ROOT, "%02x", digest[i] & 0xFF));
-            }
-            return sb.toString();
-        } catch (Exception e) {
-            return "ev_" + Integer.toHexString(input.hashCode());
-        }
+        return AissistantCoreNative.callString(
+                "data-evidence-rs", "contentAddressedId",
+                source == null ? "" : source,
+                content == null ? "" : content);
     }
 
     public static String boundedSnippet(String content, int maxChars) {
-        if (AissistantCoreNative.canUseNative(content)) {
-            return AissistantCoreNative.callString(
-                    "data-evidence-rs", "boundedSnippet", content, maxChars);
-        }
         if (content == null) return "";
-        if (content.length() <= maxChars) return content;
-        return content.substring(0, maxChars) + "... [truncated]";
+        return AissistantCoreNative.callString(
+                "data-evidence-rs", "boundedSnippet", content, maxChars);
     }
 
     public boolean isExpired(long nowMs) {

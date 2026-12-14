@@ -121,19 +121,10 @@ public final class PlanCardRenderer {
      * Renders a mobile card for REA reverse engineering findings.
      */
     public static String renderReaCard(String toolName, String target, String summary) {
-        if (AissistantCoreNative.canUseNative(toolName, target, summary)) {
-            return AissistantCoreNative.callString(
-                    "runtime-plancard-rs", "renderReaCard", toolName, target, summary);
-        }
-        StringBuilder sb = new StringBuilder();
-        sb.append("🔬 **REA [").append(toolName != null ? toolName.toUpperCase() : "TOOL").append("]**");
-        if (target != null && !target.isEmpty()) {
-            sb.append(" `").append(target).append("`");
-        }
-        sb.append("\n");
-        if (summary != null && !summary.isEmpty()) {
-            sb.append("> ").append(summary.replace("\n", "\n> "));
-        }
-        return sb.toString().trim();
+        return AissistantCoreNative.callString(
+                "runtime-plancard-rs", "renderReaCard",
+                toolName == null ? "TOOL" : toolName,
+                target == null ? "" : target,
+                summary == null ? "" : summary);
     }
 }

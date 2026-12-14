@@ -66,29 +66,15 @@ public final class PlanStep {
     }
 
     public static boolean isStepDescriptionWordBounded(String description) {
-        if (AissistantCoreNative.canUseNative(description)) {
-            return AissistantCoreNative.callBoolean(
-                    "data-planstep-rs", "isStepDescriptionWordBounded", description);
-        }
         if (description == null || description.trim().isEmpty()) return false;
-        String[] words = description.trim().split("\\s+");
-        return words.length >= 3 && words.length <= 10;
+        return AissistantCoreNative.callBoolean(
+                "data-planstep-rs", "isStepDescriptionWordBounded", description);
     }
 
     public static String normalizeStepDescription(String description, int maxWords) {
-        if (AissistantCoreNative.canUseNative(description)) {
-            return AissistantCoreNative.callString(
-                    "data-planstep-rs", "normalizeStepDescription", description, maxWords);
-        }
         if (description == null || description.trim().isEmpty()) return "Perform task step";
-        String[] words = description.trim().split("\\s+");
-        if (words.length <= maxWords) return description.trim();
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < maxWords; i++) {
-            if (i > 0) sb.append(' ');
-            sb.append(words[i]);
-        }
-        return sb.toString();
+        return AissistantCoreNative.callString(
+                "data-planstep-rs", "normalizeStepDescription", description, maxWords);
     }
 
     public JSONObject toJson() {

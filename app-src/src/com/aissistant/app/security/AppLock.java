@@ -85,44 +85,25 @@ public final class AppLock {
 
     /** Deterministic JNI-bridgeable PBKDF2 hex derivation helper. */
     public static String deriveHex(String password, String saltHex, String kdf, int iterations) {
-        if (AissistantCoreNative.canUseNative(password, saltHex, kdf)) {
-            return AissistantCoreNative.callString("security-rs", "deriveHex", password, saltHex, kdf, iterations);
-        }
         if (password == null || password.isEmpty()) {
             throw new IllegalArgumentException("Password is required");
+        }
+        if (saltHex == null || (saltHex.length() & 1) != 0) {
+            throw new IllegalArgumentException("bad hex");
         }
         if (iterations < 10000 || !knownKdf(kdf)) {
             throw new IllegalArgumentException("Unsupported KDF or iteration count");
         }
-        char[] chars = password.toCharArray();
-        byte[] salt = null;
-        byte[] hash = null;
-        try {
-            salt = unhex(saltHex);
-            hash = derive(chars, salt, kdf, iterations);
-            return hex(hash);
-        } catch (GeneralSecurityException error) {
-            throw new IllegalArgumentException(error.getMessage(), error);
-        } finally {
-            Arrays.fill(chars, '\0');
-            if (salt != null) Arrays.fill(salt, (byte) 0);
-            if (hash != null) Arrays.fill(hash, (byte) 0);
-        }
+        return AissistantCoreNative.callString("security-rs", "deriveHex", password, saltHex, kdf, iterations);
     }
 
     /** Deterministic JNI-bridgeable password verification helper. */
     public static boolean verifyPassword(String password, String saltText, String expectedText,
                                          String kdf, int iterations) {
-        if (AissistantCoreNative.canUseNative(password, saltText, expectedText, kdf)) {
-            return AissistantCoreNative.callBoolean("security-rs", "verifyPassword", password, saltText, expectedText, kdf, iterations);
+        if (password == null || saltText == null || expectedText == null || kdf == null) {
+            return false;
         }
-        if (password == null) return false;
-        char[] chars = password.toCharArray();
-        try {
-            return verify(chars, saltText, expectedText, kdf, iterations);
-        } finally {
-            Arrays.fill(chars, '\0');
-        }
+        return AissistantCoreNative.callBoolean("security-rs", "verifyPassword", password, saltText, expectedText, kdf, iterations);
     }
 
     private static boolean knownKdf(String value) {
