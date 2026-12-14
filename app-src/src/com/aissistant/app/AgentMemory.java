@@ -236,9 +236,12 @@ final class AgentMemory {
             return "HISTORICAL EVIDENCE " + id + " chars " + text.length() + ".." + text.length() + " of " + text.length()
                     + "\n[END OF EVIDENCE]";
         }
-        int end = Math.min(text.length(), safeOffset + 6000);
+        int end = Math.min(text.length(), safeOffset + 2100);
+        String tail = end < text.length()
+                ? "\n[NEXT OFFSET: " + end + " of " + text.length() + "]"
+                : "\n[END OF EVIDENCE]";
         return "HISTORICAL EVIDENCE " + id + " chars " + safeOffset + ".." + end + " of " + text.length()
-                + "\n" + text.substring(safeOffset, end);
+                + "\n" + text.substring(safeOffset, end) + tail;
     }
 
     private void appendEvidenceIndex(String id, String action, String output) throws Exception {

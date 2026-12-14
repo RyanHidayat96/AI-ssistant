@@ -584,4 +584,16 @@
     <string name="suggest_inspect_title">Inspeksi Sistem &amp; Binary</string>
     <string name="suggest_inspect_desc">Penyimpanan, status root, inspeksi APK &amp; binary native</string>
     <string name="suggest_inspect_prompt">cek pemakaian penyimpanan, status root, SELinux, dan proses sistem yang aktif</string>
+    <string name="settings_models_subtitle">%1$s \u00b7 %2$d provider</string>
+    <string name="settings_models_subtitle_empty">Tambahkan provider atau model GGUF lokal</string>
+    <string name="models_badge_active">Aktif</string>
+    <string name="models_badge_disabled">Mati</string>
+    <string name="models_badge_local">Lokal</string>
+    <string name="models_badge_key_set">Key aktif</string>
+    <string name="models_badge_no_key">Tanpa key</string>
+    <string name="models_action_configure">Konfigurasi</string>
+    <string name="models_action_use">Jadikan aktif</string>
+    <string name="models_action_test">Uji koneksi</string>
+    <string name="settings_saved_inline">Tersimpan</string>
+    <string name="local_badge_open_api">OpenAI API</string>
 </resources>

@@ -416,6 +416,9 @@ public class MainActivity extends Activity {
     private static final int REQ_EXPORT_SESSION = 8;
     private static final int REQ_IMPORT_GGUF = 9;
     private final java.util.Map<String, String> localDownloadStatus = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<String, Integer> localDownloadPct = new java.util.concurrent.ConcurrentHashMap<>();
+    private int lastModelsScrollY = 0;
+    private ScrollView activeModelsScroll;
     private AlertDialog localLibraryDialog;
     private Runnable refreshLocalLibraryUi;
 
@@ -1405,19 +1408,9 @@ public class MainActivity extends Activity {
         screen = 1;
         LinearLayout v = shell();
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(GUTTER), statusBarHeight() + dp(6), dp(12), dp(6));
-        bar.addView(iconBtn("\u2190", new View.OnClickListener() {
+        v.addView(subScreenTopBar(uiText(R.string.history_title), new View.OnClickListener() {
             @Override public void onClick(View x) { showChat(); }
-        }));
-        TextView t = tv(18, FG, Typeface.BOLD);
-        t.setText(uiText(R.string.history_title));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
-        tlp.setMargins(dp(8), 0, 0, 0);
-        bar.addView(t, tlp);
-        v.addView(bar);
+        }, null));
 
         EditText qbox = new EditText(this);
         qbox.setHint(uiText(R.string.history_search_hint));
@@ -1559,123 +1552,296 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private interface SegmentedSelectListener {
+        void onSelect(int index);
+    }
+
+    private LinearLayout subScreenTopBar(String titleText, View.OnClickListener onBack, View trailingAction) {
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), statusBarHeight() + dp(6), dp(10), dp(6));
+        bar.setMinimumHeight(dp(54));
+
+        bar.addView(topBarIcon(R.drawable.ic_arrow_back_24, FG, uiText(R.string.common_close), onBack));
+
+        TextView t = tv(17, FG, Typeface.NORMAL);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setText(titleText);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        tlp.setMargins(dp(4), 0, dp(8), 0);
+        bar.addView(t, tlp);
+
+        if (trailingAction != null) {
+            bar.addView(trailingAction);
+        }
+
+        wrap.addView(bar);
+        View line = new View(this);
+        line.setBackgroundColor(themePalette.divider);
+        wrap.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+        return wrap;
+    }
+
+    private LinearLayout settingsCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(themePalette.surfaceCard, themePalette.border, 16));
+        return card;
+    }
+
+    private View cardDivider() {
+        View line = new View(this);
+        line.setBackgroundColor(themePalette.divider);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        lp.setMargins(dp(16), 0, 0, 0);
+        line.setLayoutParams(lp);
+        return line;
+    }
+
+    private View settingToggleRow(String titleText, String helpText, boolean checked,
+                                  final android.widget.CompoundButton.OnCheckedChangeListener onChange) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(14), dp(12));
+        row.setMinimumHeight(dp(54));
+        row.setBackground(ripple(Color.TRANSPARENT, 0, 0));
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView titleTv = tv(14, FG, Typeface.NORMAL);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleTv.setText(titleText);
+        textCol.addView(titleTv);
+        if (helpText != null && !helpText.trim().isEmpty()) {
+            TextView helpTv = tv(12, MUTED, Typeface.NORMAL);
+            helpTv.setText(helpText);
+            helpTv.setLineSpacing(dp(2), 1f);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+            hlp.setMargins(0, dp(2), 0, 0);
+            textCol.addView(helpTv, hlp);
+        }
+        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final Switch sw = new Switch(this);
+        sw.setText("");
+        sw.setChecked(checked);
+        sw.setContentDescription(titleText);
+        sw.setOnCheckedChangeListener(onChange);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-2, -2);
+        swLp.setMargins(dp(12), 0, 0, 0);
+        row.addView(sw, swLp);
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { sw.toggle(); }
+        });
+        return row;
+    }
+
+    private View segmentedTrack(String[] labels, int initialIndex, final SegmentedSelectListener listener) {
+        LinearLayout track = new LinearLayout(this);
+        track.setOrientation(LinearLayout.HORIZONTAL);
+        track.setPadding(dp(3), dp(3), dp(3), dp(3));
+        track.setBackground(round(themePalette.bg, themePalette.border, 12));
+
+        final TextView[] items = new TextView[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            TextView seg = tv(12, i == initialIndex ? FG : MUTED, Typeface.NORMAL);
+            seg.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            seg.setText(labels[i]);
+            seg.setSingleLine(true);
+            seg.setEllipsize(TextUtils.TruncateAt.END);
+            seg.setGravity(Gravity.CENTER);
+            seg.setPadding(dp(6), 0, dp(6), 0);
+            seg.setBackground(i == initialIndex
+                    ? round(themePalette.accentBg, themePalette.accent, 9)
+                    : ripple(Color.TRANSPARENT, 0, 9));
+            seg.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    for (int k = 0; k < items.length; k++) {
+                        boolean active = k == idx;
+                        items[k].setTextColor(active ? FG : MUTED);
+                        items[k].setBackground(active
+                                ? round(themePalette.accentBg, themePalette.accent, 9)
+                                : ripple(Color.TRANSPARENT, 0, 9));
+                    }
+                    if (listener != null) listener.onSelect(idx);
+                }
+            });
+            items[i] = seg;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(38), 1f);
+            if (i < labels.length - 1) lp.setMargins(0, 0, dp(2), 0);
+            track.addView(seg, lp);
+        }
+        return track;
+    }
+
+    private TextView statusPill(String text, int fgColor, int bgColor) {
+        TextView badge = tv(11, fgColor, Typeface.NORMAL);
+        badge.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        badge.setText(text);
+        badge.setSingleLine(true);
+        badge.setIncludeFontPadding(false);
+        badge.setGravity(Gravity.CENTER);
+        badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+        badge.setBackground(round(bgColor, Color.TRANSPARENT, 10));
+        return badge;
+    }
+
+    private EditText softField(LinearLayout panel, String labelText, String value, String hint, boolean secret) {
+        TextView lbl = tv(12, MUTED, Typeface.NORMAL);
+        lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        lbl.setText(labelText);
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(-1, -2);
+        llp.setMargins(0, dp(10), 0, dp(6));
+        panel.addView(lbl, llp);
+
+        EditText e = new EditText(this);
+        e.setId(View.generateViewId());
+        lbl.setLabelFor(e.getId());
+        e.setSingleLine(true);
+        e.setHint(hint);
+        e.setText(value == null ? "" : value);
+        e.setTextColor(FG);
+        e.setHintTextColor(MUTED);
+        e.setTextSize(14);
+        e.setMinHeight(dp(46));
+        e.setPadding(dp(14), dp(8), dp(14), dp(8));
+        e.setBackground(round(themePalette.surfaceElevated, themePalette.border, 12));
+        if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        panel.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        return e;
+    }
+
+    private static int parseSafeInt(EditText e, int min, int max, int fallback) {
+        if (e == null) return fallback;
+        try {
+            int val = Integer.parseInt(e.getText().toString().trim());
+            return (val >= min && val <= max) ? val : fallback;
+        } catch (Throwable ignored) {
+            return fallback;
+        }
+    }
+
     private void showSettings() {
         if (requireAppUnlock()) return;
         screen = 2;
         LinearLayout v = shell();
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(GUTTER), statusBarHeight() + dp(6), dp(12), dp(6));
-        bar.addView(iconBtn("\u2190", new View.OnClickListener() {
+        TextView topSaveBtn = tv(13, ON_ACCENT, Typeface.NORMAL);
+        topSaveBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        topSaveBtn.setText(uiText(R.string.common_save));
+        topSaveBtn.setGravity(Gravity.CENTER);
+        topSaveBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
+        topSaveBtn.setMinimumHeight(dp(34));
+        topSaveBtn.setBackground(ripple(ACCENT, ACCENT, 17));
+        v.addView(subScreenTopBar(uiText(R.string.common_settings), new View.OnClickListener() {
             @Override public void onClick(View x) { showChat(); }
-        }));
-        TextView t = tv(18, FG, Typeface.BOLD);
-        t.setText(uiText(R.string.common_settings));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
-        tlp.setMargins(dp(8), 0, 0, 0);
-        bar.addView(t, tlp);
-        v.addView(bar);
+        }, topSaveBtn));
 
         ScrollView sc = new ScrollView(this);
         keepScrollActionsAboveSystemBars(sc);
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dp(GUTTER), dp(6), dp(GUTTER), dp(24));
+        panel.setPadding(dp(GUTTER), dp(10), dp(GUTTER), dp(28));
         sc.addView(panel, new ScrollView.LayoutParams(-1, -2));
         v.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        LinearLayout.LayoutParams languageHeaderLp = new LinearLayout.LayoutParams(-1, -2);
-        languageHeaderLp.setMargins(0, dp(16), 0, dp(6));
-        panel.addView(sectionLabel(uiText(R.string.settings_section_language)), languageHeaderLp);
-        TextView languageHelp = tv(12, MUTED, Typeface.NORMAL);
-        languageHelp.setText(uiText(R.string.settings_language_help));
-        panel.addView(languageHelp, new LinearLayout.LayoutParams(-1, -2));
+        // 1. Hero Entry Card: Models & Providers
+        LinearLayout modelsHero = settingsCard();
+        LinearLayout heroRow = new LinearLayout(this);
+        heroRow.setOrientation(LinearLayout.HORIZONTAL);
+        heroRow.setGravity(Gravity.CENTER_VERTICAL);
+        heroRow.setPadding(dp(14), dp(14), dp(12), dp(14));
+        heroRow.setBackground(ripple(Color.TRANSPARENT, 0, 16));
 
-        final String selectedLanguage = selectedLanguageMode();
-        final String[] languageModes = {
-                Store.LANGUAGE_SYSTEM, Store.LANGUAGE_INDONESIAN, Store.LANGUAGE_ENGLISH
-        };
-        final int[] languageLabels = {
-                R.string.settings_language_system,
-                R.string.settings_language_indonesian,
-                R.string.settings_language_english
-        };
-        LinearLayout languageRow = new LinearLayout(this);
-        languageRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams languageRowLp = new LinearLayout.LayoutParams(-1, dp(48));
-        languageRowLp.setMargins(0, dp(8), 0, 0);
-        for (int i = 0; i < languageModes.length; i++) {
-            final String mode = languageModes[i];
-            Button button = new Button(this);
-            button.setText(uiText(languageLabels[i]));
-            button.setAllCaps(false);
-            button.setTextSize(13);
-            button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            styleThinking(button, mode.equals(selectedLanguage));
-            button.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) { applyLanguageMode(mode); }
-            });
-            LinearLayout.LayoutParams buttonLp = new LinearLayout.LayoutParams(0, -1, 1);
-            buttonLp.setMargins(0, 0, i < languageModes.length - 1 ? dp(8) : 0, 0);
-            languageRow.addView(button, buttonLp);
-        }
-        panel.addView(languageRow, languageRowLp);
+        FrameLayout iconBox = new FrameLayout(this);
+        iconBox.setBackground(round(themePalette.accentBg, Color.TRANSPARENT, 10));
+        ImageView cpuIc = new ImageView(this);
+        cpuIc.setImageResource(R.drawable.ic_cpu_20);
+        cpuIc.setImageTintList(ColorStateList.valueOf(ACCENT));
+        cpuIc.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        iconBox.addView(cpuIc, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        LinearLayout.LayoutParams ibLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        ibLp.setMargins(0, 0, dp(12), 0);
+        heroRow.addView(iconBox, ibLp);
 
-        Button manage = new Button(this);
-        manage.setText(uiText(R.string.settings_manage_models));
-        manage.setAllCaps(false);
-        manage.setTextSize(15);
-        manage.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        manage.setTextColor(FG);
-        manage.setBackground(ripple(SURFACE, LINE, 14));
-        manage.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { showModels(); }
+        LinearLayout heroText = new LinearLayout(this);
+        heroText.setOrientation(LinearLayout.VERTICAL);
+        TextView heroTitle = tv(15, FG, Typeface.NORMAL);
+        heroTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        heroTitle.setText(uiText(R.string.settings_manage_models));
+        heroText.addView(heroTitle);
+
+        TextView heroSub = tv(12, MUTED, Typeface.NORMAL);
+        String activeModelName = activeLabel();
+        int providerCount = providers().length();
+        heroSub.setText((activeModelName == null || activeModelName.trim().isEmpty())
+                ? uiText(R.string.settings_models_subtitle_empty)
+                : uiText(R.string.settings_models_subtitle, activeModelName, providerCount));
+        heroSub.setSingleLine(true);
+        heroSub.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(-1, -2);
+        hsLp.setMargins(0, dp(2), 0, 0);
+        heroText.addView(heroSub, hsLp);
+        heroRow.addView(heroText, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageView chev = new ImageView(this);
+        chev.setImageResource(R.drawable.ic_chevron_right_20);
+        chev.setImageTintList(ColorStateList.valueOf(MUTED));
+        heroRow.addView(chev, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        heroRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                lastModelsScrollY = 0;
+                showModels();
+            }
         });
-        LinearLayout.LayoutParams mglp = new LinearLayout.LayoutParams(-1, dp(50));
-        mglp.setMargins(0, dp(10), 0, 0);
-        panel.addView(manage, mglp);
+        modelsHero.addView(heroRow);
+        LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(-1, -2);
+        mhLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(modelsHero, mhLp);
 
+        // 2. Appearance & Language Card
         LinearLayout.LayoutParams appHeaderLp = new LinearLayout.LayoutParams(-1, -2);
-        appHeaderLp.setMargins(0, dp(22), 0, dp(6));
+        appHeaderLp.setMargins(dp(4), 0, 0, dp(6));
         panel.addView(sectionLabel(uiText(R.string.settings_section_appearance)), appHeaderLp);
 
+        LinearLayout appCard = settingsCard();
+        LinearLayout appInner = new LinearLayout(this);
+        appInner.setOrientation(LinearLayout.VERTICAL);
+        appInner.setPadding(dp(16), dp(14), dp(16), dp(14));
+
         String curThemeMode = store.themeMode();
-        String[] themeModes = { AppTheme.MODE_OLED, AppTheme.MODE_LIGHT };
-        int[] themeLabels = { R.string.settings_theme_oled, R.string.settings_theme_light };
-        LinearLayout themeRow = new LinearLayout(this);
-        themeRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams themeRowLp = new LinearLayout.LayoutParams(-1, dp(48));
-        themeRowLp.setMargins(0, dp(6), 0, 0);
-        for (int i = 0; i < themeModes.length; i++) {
-            final String tm = themeModes[i];
-            Button tb = new Button(this);
-            tb.setText(uiText(themeLabels[i]));
-            tb.setAllCaps(false);
-            tb.setTextSize(13);
-            tb.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            styleThinking(tb, tm.equals(curThemeMode));
-            tb.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) {
-                    store.setThemeMode(tm);
-                    applyThemePalette();
-                    buildChatScreen();
-                    updateSubtitle();
-                    showSettings();
-                }
-            });
-            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -1, 1);
-            blp.setMargins(0, 0, i == 0 ? dp(8) : 0, 0);
-            themeRow.addView(tb, blp);
-        }
-        panel.addView(themeRow, themeRowLp);
+        final String[] themeModes = { AppTheme.MODE_OLED, AppTheme.MODE_LIGHT };
+        int curThemeIdx = AppTheme.MODE_LIGHT.equalsIgnoreCase(curThemeMode) ? 1 : 0;
+        appInner.addView(segmentedTrack(
+                new String[] { uiText(R.string.settings_theme_oled), uiText(R.string.settings_theme_light) },
+                curThemeIdx,
+                new SegmentedSelectListener() {
+                    @Override public void onSelect(int idx) {
+                        store.setThemeMode(themeModes[idx]);
+                        applyThemePalette();
+                        buildChatScreen();
+                        updateSubtitle();
+                        showSettings();
+                    }
+                }));
 
         TextView accentLabel = tv(12, MUTED, Typeface.NORMAL);
+        accentLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         accentLabel.setText(uiText(R.string.settings_accent_color));
         LinearLayout.LayoutParams aclp = new LinearLayout.LayoutParams(-1, -2);
-        aclp.setMargins(0, dp(10), 0, dp(6));
-        panel.addView(accentLabel, aclp);
+        aclp.setMargins(0, dp(14), 0, dp(8));
+        appInner.addView(accentLabel, aclp);
 
         LinearLayout swatchRow = new LinearLayout(this);
         swatchRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1684,15 +1850,25 @@ public class MainActivity extends Activity {
         AppTheme.AccentPreset[] presets = AppTheme.AccentPreset.values();
         for (int i = 0; i < presets.length; i++) {
             final AppTheme.AccentPreset preset = presets[i];
-            View dot = new View(this);
             boolean active = preset.id().equals(curAccent);
+
+            FrameLayout dotWrap = new FrameLayout(this);
+            View dot = new View(this);
             GradientDrawable gd = new GradientDrawable();
             gd.setShape(GradientDrawable.OVAL);
             gd.setColor(preset.color());
-            gd.setStroke(active ? dp(3) : dp(1), active ? FG : LINE);
+            gd.setStroke(active ? dp(2) : dp(1), active ? FG : LINE);
             dot.setBackground(gd);
-            setButtonA11y(dot, preset.id());
-            dot.setOnClickListener(new View.OnClickListener() {
+            dotWrap.addView(dot, new FrameLayout.LayoutParams(-1, -1));
+
+            if (active) {
+                ImageView chk = new ImageView(this);
+                chk.setImageResource(R.drawable.ic_check_16);
+                chk.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
+                dotWrap.addView(chk, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+            }
+            setButtonA11y(dotWrap, preset.id());
+            dotWrap.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     store.setAccentPreset(preset.id());
                     applyThemePalette();
@@ -1701,32 +1877,168 @@ public class MainActivity extends Activity {
                     showSettings();
                 }
             });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(34), dp(34));
             dlp.setMargins(0, 0, i < presets.length - 1 ? dp(10) : 0, 0);
-            swatchRow.addView(dot, dlp);
+            swatchRow.addView(dotWrap, dlp);
         }
-        panel.addView(swatchRow, new LinearLayout.LayoutParams(-1, dp(44)));
+        appInner.addView(swatchRow, new LinearLayout.LayoutParams(-1, dp(38)));
 
+        TextView langLabel = tv(12, MUTED, Typeface.NORMAL);
+        langLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        langLabel.setText(uiText(R.string.settings_section_language));
+        LinearLayout.LayoutParams llLp = new LinearLayout.LayoutParams(-1, -2);
+        llLp.setMargins(0, dp(14), 0, dp(8));
+        appInner.addView(langLabel, llLp);
+
+        final String selectedLanguage = selectedLanguageMode();
+        final String[] languageModes = {
+                Store.LANGUAGE_SYSTEM, Store.LANGUAGE_INDONESIAN, Store.LANGUAGE_ENGLISH
+        };
+        int curLangIdx = 0;
+        for (int i = 0; i < languageModes.length; i++) {
+            if (languageModes[i].equals(selectedLanguage)) curLangIdx = i;
+        }
+        appInner.addView(segmentedTrack(
+                new String[] {
+                        uiText(R.string.settings_language_system),
+                        uiText(R.string.settings_language_indonesian),
+                        uiText(R.string.settings_language_english)
+                },
+                curLangIdx,
+                new SegmentedSelectListener() {
+                    @Override public void onSelect(int idx) {
+                        applyLanguageMode(languageModes[idx]);
+                    }
+                }));
+
+        appCard.addView(appInner);
+        appCard.addView(cardDivider());
         final Switch hapticsSwitch = new Switch(this);
-        hapticsSwitch.setText(uiText(R.string.settings_haptics));
-        hapticsSwitch.setTextColor(FG);
-        hapticsSwitch.setTextSize(14);
         hapticsSwitch.setChecked(store.hapticsEnabled());
-        hapticsSwitch.setMinHeight(dp(48));
-        hapticsSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
-                store.setHapticsEnabled(checked);
-            }
-        });
-        LinearLayout.LayoutParams hapLp = new LinearLayout.LayoutParams(-1, -2);
-        hapLp.setMargins(0, dp(6), 0, 0);
-        panel.addView(hapticsSwitch, hapLp);
+        View hapRow = settingToggleRow(uiText(R.string.settings_haptics), null, store.hapticsEnabled(),
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                        hapticsSwitch.setChecked(checked);
+                        store.setHapticsEnabled(checked);
+                    }
+                });
+        appCard.addView(hapRow);
+        LinearLayout.LayoutParams appCardLp = new LinearLayout.LayoutParams(-1, -2);
+        appCardLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(appCard, appCardLp);
 
+        // 3. Agent & Intelligence Card
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+        hlp.setMargins(dp(4), 0, 0, dp(6));
+        panel.addView(sectionLabel(uiText(R.string.settings_section_agent)), hlp);
+
+        LinearLayout agentCard = settingsCard();
+        LinearLayout agentTop = new LinearLayout(this);
+        agentTop.setOrientation(LinearLayout.VERTICAL);
+        agentTop.setPadding(dp(16), dp(14), dp(16), dp(12));
+
+        TextView thinkLbl = tv(12, MUTED, Typeface.NORMAL);
+        thinkLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        thinkLbl.setText(uiText(R.string.settings_section_thinking));
+        LinearLayout.LayoutParams thlLp = new LinearLayout.LayoutParams(-1, -2);
+        thlLp.setMargins(0, 0, 0, dp(8));
+        agentTop.addView(thinkLbl, thlLp);
+
+        final int[] thinking = { store.thinking() };
+        final EditText[] numRefs = new EditText[2]; // [0]=timeout, [1]=temp
+        final Switch[] switchRefs = new Switch[2]; // [0]=auto, [1]=fallback
+        switchRefs[0] = new Switch(this);
+        switchRefs[0].setChecked(store.autoRun());
+        switchRefs[1] = new Switch(this);
+        switchRefs[1].setChecked(store.modelFallbackEnabled());
+
+        agentTop.addView(segmentedTrack(
+                new String[] {
+                        uiText(R.string.thinking_auto),
+                        uiText(R.string.thinking_off),
+                        uiText(R.string.thinking_low),
+                        uiText(R.string.thinking_high)
+                },
+                Math.max(0, Math.min(3, thinking[0])),
+                new SegmentedSelectListener() {
+                    @Override public void onSelect(int idx) {
+                        thinking[0] = idx;
+                        store.save(
+                                parseSafeInt(numRefs[1], 0, 100, store.temperature()),
+                                parseSafeInt(numRefs[0], 20, 1800, store.timeoutSec()),
+                                switchRefs[0].isChecked(),
+                                thinking[0],
+                                switchRefs[1].isChecked());
+                    }
+                }));
+
+        // Side-by-side Timeout & Temperature
+        LinearLayout numRow = new LinearLayout(this);
+        numRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams nrLp = new LinearLayout.LayoutParams(-1, -2);
+        nrLp.setMargins(0, dp(4), 0, 0);
+
+        LinearLayout col1 = new LinearLayout(this);
+        col1.setOrientation(LinearLayout.VERTICAL);
+        final EditText timeout = softField(col1, uiText(R.string.settings_timeout_label),
+                String.valueOf(store.timeoutSec()), "180", false);
+        timeout.setInputType(InputType.TYPE_CLASS_NUMBER);
+        numRefs[0] = timeout;
+
+        LinearLayout col2 = new LinearLayout(this);
+        col2.setOrientation(LinearLayout.VERTICAL);
+        final EditText temp = softField(col2, uiText(R.string.settings_temperature_label),
+                String.valueOf(store.temperature()), "30", false);
+        temp.setInputType(InputType.TYPE_CLASS_NUMBER);
+        numRefs[1] = temp;
+
+        LinearLayout.LayoutParams c1Lp = new LinearLayout.LayoutParams(0, -2, 1f);
+        c1Lp.setMargins(0, 0, dp(10), 0);
+        numRow.addView(col1, c1Lp);
+        numRow.addView(col2, new LinearLayout.LayoutParams(0, -2, 1f));
+        agentTop.addView(numRow, nrLp);
+
+        TextView agentHelp = tv(11, MUTED, Typeface.NORMAL);
+        agentHelp.setText(uiText(R.string.settings_agent_help));
+        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(-1, -2);
+        helpLp.setMargins(0, dp(6), 0, 0);
+        agentTop.addView(agentHelp, helpLp);
+
+        agentCard.addView(agentTop);
+        agentCard.addView(cardDivider());
+        agentCard.addView(settingToggleRow(uiText(R.string.settings_auto_run), uiText(R.string.settings_auto_help),
+                store.autoRun(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                        switchRefs[0].setChecked(checked);
+                        store.save(
+                                parseSafeInt(temp, 0, 100, store.temperature()),
+                                parseSafeInt(timeout, 20, 1800, store.timeoutSec()),
+                                checked, thinking[0], switchRefs[1].isChecked());
+                    }
+                }));
+        agentCard.addView(cardDivider());
+        agentCard.addView(settingToggleRow(uiText(R.string.settings_model_fallback), uiText(R.string.settings_model_fallback_help),
+                store.modelFallbackEnabled(), new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                        switchRefs[1].setChecked(checked);
+                        store.setModelFallbackEnabled(checked);
+                    }
+                }));
+
+        LinearLayout.LayoutParams agCardLp = new LinearLayout.LayoutParams(-1, -2);
+        agCardLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(agentCard, agCardLp);
+
+        // 4. Personalization Card
         LinearLayout.LayoutParams persHeaderLp = new LinearLayout.LayoutParams(-1, -2);
-        persHeaderLp.setMargins(0, dp(22), 0, dp(6));
+        persHeaderLp.setMargins(dp(4), 0, 0, dp(6));
         panel.addView(sectionLabel(uiText(R.string.settings_section_personalization)), persHeaderLp);
 
-        final EditText customInstr = field(panel,
+        LinearLayout persCard = settingsCard();
+        LinearLayout persInner = new LinearLayout(this);
+        persInner.setOrientation(LinearLayout.VERTICAL);
+        persInner.setPadding(dp(16), dp(6), dp(16), dp(14));
+        final EditText customInstr = softField(persInner,
                 uiText(R.string.settings_custom_instructions_label),
                 store.customInstructions(),
                 uiText(R.string.settings_custom_instructions_hint), false);
@@ -1734,211 +2046,116 @@ public class MainActivity extends Activity {
         customInstr.setMinLines(2);
         customInstr.setMaxLines(5);
         customInstr.setGravity(Gravity.TOP | Gravity.START);
-
+        persCard.addView(persInner);
+        persCard.addView(cardDivider());
         final Switch recallSwitch = new Switch(this);
-        recallSwitch.setText(uiText(R.string.settings_reference_chat_history));
-        recallSwitch.setTextColor(FG);
-        recallSwitch.setTextSize(14);
         recallSwitch.setChecked(store.referenceChatHistory());
-        recallSwitch.setMinHeight(dp(48));
-        recallSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
-                store.setReferenceChatHistory(checked);
-            }
-        });
-        LinearLayout.LayoutParams recLp = new LinearLayout.LayoutParams(-1, -2);
-        recLp.setMargins(0, dp(10), 0, 0);
-        panel.addView(recallSwitch, recLp);
-        TextView recallHelp = tv(12, MUTED, Typeface.NORMAL);
-        recallHelp.setText(uiText(R.string.settings_reference_chat_history_help));
-        LinearLayout.LayoutParams recHelpLp = new LinearLayout.LayoutParams(-1, -2);
-        recHelpLp.setMargins(0, dp(2), 0, 0);
-        panel.addView(recallHelp, recHelpLp);
+        persCard.addView(settingToggleRow(uiText(R.string.settings_reference_chat_history),
+                uiText(R.string.settings_reference_chat_history_help),
+                store.referenceChatHistory(),
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                        recallSwitch.setChecked(checked);
+                        store.setReferenceChatHistory(checked);
+                    }
+                }));
+        LinearLayout.LayoutParams persCardLp = new LinearLayout.LayoutParams(-1, -2);
+        persCardLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(persCard, persCardLp);
 
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-        hlp.setMargins(0, dp(22), 0, 0);
-        panel.addView(sectionLabel(uiText(R.string.settings_section_agent)), hlp);
+        // 5. Security & Storage Card
+        LinearLayout.LayoutParams secHeaderLp = new LinearLayout.LayoutParams(-1, -2);
+        secHeaderLp.setMargins(dp(4), 0, 0, dp(6));
+        panel.addView(sectionLabel(uiText(R.string.settings_section_app_lock)), secHeaderLp);
 
-        LinearLayout agentFields = new LinearLayout(this);
-        agentFields.setOrientation(LinearLayout.VERTICAL);
-        agentFields.setPadding(0, dp(2), 0, dp(4));
-        final EditText timeout = field(agentFields, uiText(R.string.settings_timeout_label), String.valueOf(store.timeoutSec()), "180", false);
-        timeout.setInputType(InputType.TYPE_CLASS_NUMBER);
-        final EditText temp = field(agentFields, uiText(R.string.settings_temperature_label), String.valueOf(store.temperature()), "30", false);
-        temp.setInputType(InputType.TYPE_CLASS_NUMBER);
-        panel.addView(agentFields);
-        TextView agentHelp = tv(12, MUTED, Typeface.NORMAL);
-        agentHelp.setText(uiText(R.string.settings_agent_help));
-        LinearLayout.LayoutParams helpLp = new LinearLayout.LayoutParams(-1, -2);
-        helpLp.setMargins(0, dp(8), 0, 0);
-        panel.addView(agentHelp, helpLp);
-
-        LinearLayout.LayoutParams thlp = new LinearLayout.LayoutParams(-1, -2);
-        thlp.setMargins(0, dp(16), 0, dp(6));
-        panel.addView(sectionLabel(uiText(R.string.settings_section_thinking)), thlp);
-        final int[] thinking = { store.thinking() };
-        final int[] thinkingLabels = { R.string.thinking_auto, R.string.thinking_off, R.string.thinking_low, R.string.thinking_high };
-        final Button[] tbtns = new Button[4];
-        LinearLayout trow = new LinearLayout(this);
-        trow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < 4; i++) {
-            final int fi = i;
-            Button tb = new Button(this);
-            tb.setText(uiText(thinkingLabels[i]));
-            tb.setAllCaps(false);
-            tb.setTextSize(13);
-            tb.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            tb.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View x) {
-                    thinking[0] = fi;
-                    for (int k = 0; k < 4; k++) styleThinking(tbtns[k], k == fi);
-                }
-            });
-            tbtns[i] = tb;
-            styleThinking(tb, i == thinking[0]);
-            LinearLayout.LayoutParams tlp2 = new LinearLayout.LayoutParams(0, dp(48), 1);
-            tlp2.setMargins(0, 0, i < 3 ? dp(8) : 0, 0);
-            trow.addView(tb, tlp2);
-        }
-        panel.addView(trow);
-
-        final Switch auto = new Switch(this);
-        auto.setText(uiText(R.string.settings_auto_run));
-        auto.setTextColor(FG);
-        auto.setTextSize(14);
-        auto.setChecked(store.autoRun());
-        auto.setMinHeight(dp(48));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-1, -2);
-        alp.setMargins(0, dp(12), 0, 0);
-        panel.addView(auto, alp);
-        TextView autoHelp = tv(12, MUTED, Typeface.NORMAL);
-        autoHelp.setText(uiText(R.string.settings_auto_help));
-        LinearLayout.LayoutParams autoHelpLp = new LinearLayout.LayoutParams(-1, -2);
-        autoHelpLp.setMargins(0, dp(2), 0, 0);
-        panel.addView(autoHelp, autoHelpLp);
-
-        final Switch modelFallback = new Switch(this);
-        modelFallback.setText(uiText(R.string.settings_model_fallback));
-        modelFallback.setTextColor(FG);
-        modelFallback.setTextSize(14);
-        modelFallback.setChecked(store.modelFallbackEnabled());
-        modelFallback.setMinHeight(dp(48));
-        LinearLayout.LayoutParams fallbackLp = new LinearLayout.LayoutParams(-1, -2);
-        fallbackLp.setMargins(0, dp(12), 0, 0);
-        panel.addView(modelFallback, fallbackLp);
-        TextView fallbackHelp = tv(12, MUTED, Typeface.NORMAL);
-        fallbackHelp.setText(uiText(R.string.settings_model_fallback_help));
-        LinearLayout.LayoutParams fallbackHelpLp = new LinearLayout.LayoutParams(-1, -2);
-        fallbackHelpLp.setMargins(0, dp(2), 0, 0);
-        panel.addView(fallbackHelp, fallbackHelpLp);
-
-        LinearLayout.LayoutParams securityHeaderLp = new LinearLayout.LayoutParams(-1, -2);
-        securityHeaderLp.setMargins(0, dp(22), 0, dp(6));
-        panel.addView(sectionLabel(uiText(R.string.settings_section_app_lock)), securityHeaderLp);
-        TextView lockStatus = tv(12, MUTED, Typeface.NORMAL);
-        lockStatus.setText(store.appLockEnabled()
-                ? uiText(R.string.settings_lock_enabled)
-                : uiText(R.string.settings_lock_disabled));
-        panel.addView(lockStatus, new LinearLayout.LayoutParams(-1, -2));
-
-        final Switch appLock = new Switch(this);
-        appLock.setText(uiText(R.string.settings_require_password));
-        appLock.setTextColor(FG);
-        appLock.setTextSize(14);
-        appLock.setMinHeight(dp(48));
-        appLock.setChecked(store.appLockEnabled());
-        LinearLayout.LayoutParams appLockLp = new LinearLayout.LayoutParams(-1, -2);
-        appLockLp.setMargins(0, dp(8), 0, 0);
-        panel.addView(appLock, appLockLp);
-        appLock.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
-                if (checked == store.appLockEnabled()) return;
-                if (checked) passwordSetupDialog(); else disableAppLockDialog();
-            }
-        });
+        LinearLayout secCard = settingsCard();
+        secCard.addView(settingToggleRow(uiText(R.string.settings_require_password),
+                store.appLockEnabled() ? uiText(R.string.settings_lock_enabled) : uiText(R.string.settings_lock_disabled),
+                store.appLockEnabled(),
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                        if (checked == store.appLockEnabled()) return;
+                        if (checked) passwordSetupDialog(); else disableAppLockDialog();
+                    }
+                }));
 
         if (store.appLockEnabled()) {
-            Button changePassword = new Button(this);
-            changePassword.setText(uiText(R.string.settings_change_password));
-            changePassword.setAllCaps(false);
-            changePassword.setTextSize(14);
-            changePassword.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-            changePassword.setTextColor(FG);
-            changePassword.setBackground(ripple(TOOL_BG, LINE, 14));
-            changePassword.setOnClickListener(new View.OnClickListener() {
+            secCard.addView(cardDivider());
+            LinearLayout cpRow = new LinearLayout(this);
+            cpRow.setOrientation(LinearLayout.HORIZONTAL);
+            cpRow.setGravity(Gravity.CENTER_VERTICAL);
+            cpRow.setPadding(dp(16), dp(14), dp(14), dp(14));
+            cpRow.setBackground(ripple(Color.TRANSPARENT, 0, 0));
+            TextView cpTv = tv(14, FG, Typeface.NORMAL);
+            cpTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            cpTv.setText(uiText(R.string.settings_change_password));
+            cpRow.addView(cpTv, new LinearLayout.LayoutParams(0, -2, 1f));
+            ImageView cpChev = new ImageView(this);
+            cpChev.setImageResource(R.drawable.ic_chevron_right_20);
+            cpChev.setImageTintList(ColorStateList.valueOf(MUTED));
+            cpRow.addView(cpChev, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            cpRow.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { passwordSetupDialog(); }
             });
-            LinearLayout.LayoutParams changeLp = new LinearLayout.LayoutParams(-1, dp(48));
-            changeLp.setMargins(0, dp(4), 0, 0);
-            panel.addView(changePassword, changeLp);
+            secCard.addView(cpRow);
 
+            secCard.addView(cardDivider());
             final boolean fingerprintReady = canUseFingerprint();
             if (!fingerprintReady && store.fingerprintUnlockEnabled()) store.setFingerprintUnlockEnabled(false);
-            final Switch fingerprint = new Switch(this);
-            fingerprint.setText(uiText(R.string.settings_fingerprint));
-            fingerprint.setTextColor(FG);
-            fingerprint.setTextSize(14);
-            fingerprint.setMinHeight(dp(48));
-            fingerprint.setChecked(fingerprintReady && store.fingerprintUnlockEnabled());
-            fingerprint.setEnabled(fingerprintReady);
-            fingerprint.setAlpha(fingerprintReady ? 1f : 0.55f);
-            LinearLayout.LayoutParams fingerprintLp = new LinearLayout.LayoutParams(-1, -2);
-            fingerprintLp.setMargins(0, dp(6), 0, 0);
-            panel.addView(fingerprint, fingerprintLp);
-            fingerprint.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-                @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
-                    if (fingerprintReady) store.setFingerprintUnlockEnabled(checked);
-                }
-            });
-            TextView fingerprintHelp = tv(12, MUTED, Typeface.NORMAL);
-            fingerprintHelp.setText(fingerprintReady
-                    ? uiText(R.string.settings_fingerprint_ready)
-                    : uiText(R.string.settings_fingerprint_unready));
-            LinearLayout.LayoutParams fingerprintHelpLp = new LinearLayout.LayoutParams(-1, -2);
-            fingerprintHelpLp.setMargins(0, dp(2), 0, 0);
-            panel.addView(fingerprintHelp, fingerprintHelpLp);
+            View fpRow = settingToggleRow(uiText(R.string.settings_fingerprint),
+                    fingerprintReady ? uiText(R.string.settings_fingerprint_ready) : uiText(R.string.settings_fingerprint_unready),
+                    fingerprintReady && store.fingerprintUnlockEnabled(),
+                    new android.widget.CompoundButton.OnCheckedChangeListener() {
+                        @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                            if (fingerprintReady) store.setFingerprintUnlockEnabled(checked);
+                        }
+                    });
+            fpRow.setEnabled(fingerprintReady);
+            fpRow.setAlpha(fingerprintReady ? 1f : 0.55f);
+            secCard.addView(fpRow);
         }
 
-        LinearLayout.LayoutParams storageHeaderLp = new LinearLayout.LayoutParams(-1, -2);
-        storageHeaderLp.setMargins(0, dp(22), 0, dp(6));
-        panel.addView(sectionLabel(uiText(R.string.settings_section_storage)), storageHeaderLp);
-        TextView storageHelp = tv(12, MUTED, Typeface.NORMAL);
-        storageHelp.setText(uiText(R.string.settings_storage_help));
-        panel.addView(storageHelp, new LinearLayout.LayoutParams(-1, -2));
-        TextView storageUsage = tv(12, MUTED, Typeface.NORMAL);
-        storageUsage.setText(uiText(R.string.settings_storage_usage,
+        secCard.addView(cardDivider());
+        LinearLayout storageRow = new LinearLayout(this);
+        storageRow.setOrientation(LinearLayout.HORIZONTAL);
+        storageRow.setGravity(Gravity.CENTER_VERTICAL);
+        storageRow.setPadding(dp(16), dp(14), dp(14), dp(14));
+        LinearLayout stCol = new LinearLayout(this);
+        stCol.setOrientation(LinearLayout.VERTICAL);
+        TextView stTitle = tv(14, FG, Typeface.NORMAL);
+        stTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        stTitle.setText(uiText(R.string.settings_section_storage));
+        stCol.addView(stTitle);
+        TextView stSub = tv(12, MUTED, Typeface.NORMAL);
+        stSub.setText(uiText(R.string.settings_storage_usage,
                 StorageMaintenance.human(StorageMaintenance.managedBytes(getFilesDir()))));
-        LinearLayout.LayoutParams storageUsageLp = new LinearLayout.LayoutParams(-1, -2);
-        storageUsageLp.setMargins(0, dp(4), 0, 0);
-        panel.addView(storageUsage, storageUsageLp);
-        Button cleanStorage = new Button(this);
-        cleanStorage.setText(uiText(R.string.settings_clean_storage));
-        cleanStorage.setAllCaps(false);
-        cleanStorage.setTextSize(14);
-        cleanStorage.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        cleanStorage.setTextColor(FG);
-        cleanStorage.setBackground(ripple(TOOL_BG, LINE, 14));
-        cleanStorage.setOnClickListener(new View.OnClickListener() {
+        LinearLayout.LayoutParams stSubLp = new LinearLayout.LayoutParams(-1, -2);
+        stSubLp.setMargins(0, dp(2), 0, 0);
+        stCol.addView(stSub, stSubLp);
+        storageRow.addView(stCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView cleanPill = tv(12, FG, Typeface.NORMAL);
+        cleanPill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        cleanPill.setText(uiText(R.string.settings_clean_storage));
+        cleanPill.setPadding(dp(12), dp(7), dp(12), dp(7));
+        cleanPill.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 14));
+        cleanPill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showStorageCleanupDialog(); }
         });
-        LinearLayout.LayoutParams cleanLp = new LinearLayout.LayoutParams(-1, dp(48));
-        cleanLp.setMargins(0, dp(8), 0, 0);
-        panel.addView(cleanStorage, cleanLp);
+        storageRow.addView(cleanPill);
+        secCard.addView(storageRow);
 
-        Button save = new Button(this);
-        save.setText(uiText(R.string.common_save));
-        save.setAllCaps(false);
-        save.setTextSize(15);
-        save.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        save.setTextColor(FG);
-        save.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
-        save.setOnClickListener(new View.OnClickListener() {
+        LinearLayout.LayoutParams secCardLp = new LinearLayout.LayoutParams(-1, -2);
+        secCardLp.setMargins(0, 0, 0, dp(16));
+        panel.addView(secCard, secCardLp);
+
+        topSaveBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) {
                 Integer tempValue = wholeNumber(temp, 0, 100, "Temperature");
                 Integer timeoutValue = wholeNumber(timeout, 20, 1800, "Timeout");
                 if (tempValue == null || timeoutValue == null) return;
                 store.save(tempValue, timeoutValue,
-                        auto.isChecked(), thinking[0], modelFallback.isChecked());
+                        switchRefs[0].isChecked(), thinking[0], switchRefs[1].isChecked());
                 store.setCustomInstructions(customInstr.getText().toString());
                 store.setReferenceChatHistory(recallSwitch.isChecked());
                 store.setHapticsEnabled(hapticsSwitch.isChecked());
@@ -1946,10 +2163,6 @@ public class MainActivity extends Activity {
                 toast(uiText(R.string.settings_saved));
             }
         });
-        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(52));
-        slp.setMargins(0, dp(22), 0, dp(10));
-        panel.addView(save, slp);
-
 
         root.removeAllViews();
         root.addView(v, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -8908,7 +9121,7 @@ public class MainActivity extends Activity {
         String out = UntrustedDataBoundary.redactSensitiveData(
                 output == null || output.isEmpty() ? "(no output)" : output);
         if (AgentMemory.isEvidenceReadAction(action)) {
-            return UntrustedDataBoundary.wrap("historical evidence", InvestigationLedger.historicalRecord(out), 1600);
+            return UntrustedDataBoundary.wrap("historical evidence", InvestigationLedger.historicalRecord(out), 2800);
         }
         try {
             String id = taskMemory.evidence(safeAction, out);
@@ -8917,7 +9130,7 @@ public class MainActivity extends Activity {
                     AgentMemory.excerpt(out, 600), taskMemory.evidencePath(id)));
             String record = InvestigationLedger.modelRecord(safeAction, out, id)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
-            return UntrustedDataBoundary.wrap(safeAction, record, 1800);
+            return UntrustedDataBoundary.wrap(safeAction, record, 2800);
         } catch (Exception error) {
             String record = AgentMemory.excerpt(out, 1400)
                     + "\n[Evidence archive unavailable: " + error.getClass().getSimpleName() + "]";
@@ -10356,69 +10569,49 @@ public class MainActivity extends Activity {
 
     // ==================== models & providers screen ====================
 
+    private void refreshModelsPreservingScroll() {
+        lastModelsScrollY = activeModelsScroll != null ? activeModelsScroll.getScrollY() : 0;
+        showModels();
+    }
+
     private void showModels() {
         if (requireAppUnlock()) return;
         screen = 3;
         LinearLayout v = shell();
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(GUTTER), statusBarHeight() + dp(6), dp(12), dp(6));
-        bar.addView(iconBtn("\u2190", new View.OnClickListener() {
-            @Override public void onClick(View x) { showSettings(); }
-        }));
-        TextView t = tv(18, FG, Typeface.BOLD);
-        t.setText(uiText(R.string.models_title));
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
-        tlp.setMargins(dp(8), 0, 0, 0);
-        bar.addView(t, tlp);
-        bar.addView(iconBtn("\u002B", new View.OnClickListener() {
-            @Override public void onClick(View x) { addDialog(); }
-        }));
-        v.addView(bar);
+        v.addView(subScreenTopBar(
+                uiText(R.string.models_title),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) {
+                        lastModelsScrollY = 0;
+                        showSettings();
+                    }
+                },
+                topBarIcon(R.drawable.ic_add_24, FG, uiText(R.string.models_add_menu_title), new View.OnClickListener() {
+                    @Override public void onClick(View x) { addDialog(); }
+                })));
 
-        ScrollView sc = new ScrollView(this);
+        final ScrollView sc = new ScrollView(this);
+        activeModelsScroll = sc;
         keepScrollActionsAboveSystemBars(sc);
         LinearLayout list = new LinearLayout(this);
         list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(GUTTER), dp(4), dp(GUTTER), dp(24));
+        list.setPadding(dp(GUTTER), dp(8), dp(GUTTER), dp(28));
         sc.addView(list, new ScrollView.LayoutParams(-1, -2));
         v.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
         JSONArray ps = providers();
         JSONArray ms = models();
 
-        final Switch modelFallback = new Switch(this);
-        modelFallback.setText(uiText(R.string.settings_model_fallback));
-        modelFallback.setTextColor(FG);
-        modelFallback.setTextSize(14);
-        modelFallback.setChecked(store.modelFallbackEnabled());
-        modelFallback.setMinHeight(dp(48));
-        modelFallback.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                store.setModelFallbackEnabled(checked);
-                toast(uiText(R.string.settings_saved));
-            }
-        });
-        LinearLayout.LayoutParams fallbackSwitchLp = new LinearLayout.LayoutParams(-1, -2);
-        fallbackSwitchLp.setMargins(0, dp(6), 0, 0);
-        list.addView(modelFallback, fallbackSwitchLp);
-
-        TextView modelFallbackHelp = tv(12, MUTED, Typeface.NORMAL);
-        modelFallbackHelp.setText(uiText(R.string.settings_model_fallback_help));
-        LinearLayout.LayoutParams modelFallbackHelpLp = new LinearLayout.LayoutParams(-1, -2);
-        modelFallbackHelpLp.setMargins(0, dp(2), 0, dp(10));
-        list.addView(modelFallbackHelp, modelFallbackHelpLp);
-
         addLocalModelsSection(list);
 
         LinearLayout.LayoutParams h1 = new LinearLayout.LayoutParams(-1, -2);
-        h1.setMargins(0, dp(10), 0, dp(8));
+        h1.setMargins(0, dp(14), 0, dp(8));
         list.addView(sectionLabel("PROVIDERS \u00b7 " + ps.length()), h1);
         if (ps.length() == 0) {
             TextView e = tv(12, MUTED, Typeface.NORMAL);
             e.setText(uiText(R.string.models_no_providers));
+            e.setPadding(dp(4), 0, dp(4), dp(8));
             list.addView(e);
         }
         for (int i = 0; i < ps.length(); i++) {
@@ -10427,11 +10620,12 @@ public class MainActivity extends Activity {
         }
 
         LinearLayout.LayoutParams h2 = new LinearLayout.LayoutParams(-1, -2);
-        h2.setMargins(0, dp(24), 0, dp(8));
+        h2.setMargins(0, dp(22), 0, dp(8));
         list.addView(sectionLabel("MODELS \u00b7 " + ms.length()), h2);
         if (ms.length() == 0) {
             TextView e = tv(12, MUTED, Typeface.NORMAL);
             e.setText(uiText(R.string.models_no_models));
+            e.setPadding(dp(4), 0, dp(4), dp(8));
             list.addView(e);
         }
         for (int i = 0; i < ms.length(); i++) {
@@ -10439,41 +10633,54 @@ public class MainActivity extends Activity {
             if (m != null) list.addView(modelCard(m));
         }
 
-        TextView hint = tv(11, MUTED, Typeface.NORMAL);
+        TextView hint = tv(12, MUTED, Typeface.NORMAL);
         hint.setText(uiText(R.string.models_hint));
+        hint.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-        hlp.setMargins(0, dp(6), 0, 0);
+        hlp.setMargins(dp(4), dp(6), dp(4), 0);
         list.addView(hint, hlp);
+
+        LinearLayout footerRow = new LinearLayout(this);
+        footerRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(-1, -2);
+        frLp.setMargins(0, dp(18), 0, 0);
 
         Button addP = new Button(this);
         addP.setText(uiText(R.string.models_add_provider));
         addP.setAllCaps(false);
-        addP.setTextSize(15);
-        addP.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        addP.setTextSize(14);
+        addP.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         addP.setTextColor(FG);
-        addP.setBackground(ripple(SURFACE, LINE, 14));
+        addP.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 12));
         addP.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { providerDialog(null); }
         });
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, dp(50));
-        plp.setMargins(0, dp(22), 0, dp(10));
-        list.addView(addP, plp);
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        plp.setMargins(0, 0, dp(8), 0);
+        footerRow.addView(addP, plp);
 
         Button addM = new Button(this);
         addM.setText(uiText(R.string.models_add_model));
         addM.setAllCaps(false);
-        addM.setTextSize(15);
-        addM.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        addM.setTextSize(14);
+        addM.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         addM.setTextColor(FG);
-        addM.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
+        addM.setBackground(ripple(themePalette.accentBg, themePalette.accent, 12));
         addM.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { modelDialog(null); }
         });
-        list.addView(addM, new LinearLayout.LayoutParams(-1, dp(50)));
+        footerRow.addView(addM, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        list.addView(footerRow, frLp);
 
         root.removeAllViews();
         root.addView(v, new LinearLayout.LayoutParams(-1, 0, 1));
         root.requestApplyInsets();
+        if (lastModelsScrollY > 0) {
+            final int scrollTarget = lastModelsScrollY;
+            sc.post(new Runnable() {
+                @Override public void run() { sc.scrollTo(0, scrollTarget); }
+            });
+        }
     }
 
     private void addDialog() {
@@ -10490,49 +10697,88 @@ public class MainActivity extends Activity {
     }
 
     private View providerCard(final JSONObject p) {
+        final boolean isLocalProvider = com.aissistant.app.data.ModelRepository.isLocalProvider(p);
+        final String pName = p.optString("name", uiText(R.string.models_default_provider));
+        final boolean hasKey = !p.optString("apiKey", "").trim().isEmpty();
+
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ripple(SURFACE, LINE, 16));
-        card.setPadding(dp(14), dp(10), dp(6), dp(10));
+        card.setBackground(isLocalProvider
+                ? round(themePalette.surfaceCard, themePalette.border, 16)
+                : ripple(themePalette.surfaceCard, themePalette.border, 16));
+        card.setPadding(dp(14), dp(12), dp(10), dp(12));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        TextView t1 = tv(15, FG, Typeface.BOLD);
-        t1.setText(p.optString("name", uiText(R.string.models_default_provider)));
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView t1 = tv(15, FG, Typeface.NORMAL);
+        t1.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t1.setText(pName);
         t1.setSingleLine(true);
+        t1.setEllipsize(TextUtils.TruncateAt.END);
+        row1.addView(t1, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView badge;
+        if (isLocalProvider) {
+            badge = statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg);
+        } else if (hasKey) {
+            badge = statusPill(uiText(R.string.models_badge_key_set), OK, themePalette.diffAddBg);
+        } else {
+            badge = statusPill(uiText(R.string.models_badge_no_key), MUTED, themePalette.surfaceElevated);
+        }
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+        blp.setMargins(dp(8), 0, 0, 0);
+        row1.addView(badge, blp);
+        card.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(-1, -2);
+        r2lp.setMargins(0, dp(6), 0, 0);
+
         TextView t2 = tv(12, MUTED, Typeface.NORMAL);
-        boolean isLocalProvider = com.aissistant.app.data.ModelRepository.isLocalProvider(p);
-        t2.setText(isLocalProvider
-                ? uiText(R.string.local_provider_managed)
-                : (p.optString("apiKey", "").isEmpty() ? p.optString("baseUrl", "") : uiText(R.string.models_provider_summary, p.optString("baseUrl", ""), uiText(R.string.models_api_key_set))));
+        t2.setText(isLocalProvider ? uiText(R.string.local_provider_managed) : p.optString("baseUrl", ""));
         t2.setSingleLine(true);
         t2.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        info.addView(t1);
-        info.addView(t2);
-        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+        row2.addView(t2, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView testState = testStateView();
-        TextView test = actionChip(uiText(R.string.common_test), uiText(R.string.models_test_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))), new View.OnClickListener() {
+        TextView test = actionChip(uiText(R.string.common_test), uiText(R.string.models_test_provider_a11y, pName), new View.OnClickListener() {
             @Override public void onClick(View x) { testProvider(p, (TextView) x, testState); }
         });
-        row.addView(test, actionChipLayout());
+        row2.addView(test, actionChipLayout());
+
         if (!isLocalProvider) {
-            ImageButton edit = iconBtn(R.drawable.ic_tune_24, uiText(R.string.models_configure_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))), new View.OnClickListener() {
-                @Override public void onClick(View x) { providerDialog(p); }
-            });
-            row.addView(edit);
-            TextView remove = iconBtn("\u2715", new View.OnClickListener() {
-                @Override public void onClick(View x) { confirmDeleteProvider(p); }
-            });
-            setButtonA11y(remove, uiText(R.string.models_delete_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))));
-            row.addView(remove);
+            ImageButton more = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View anchor) {
+                            PopupMenu pm = new PopupMenu(MainActivity.this, anchor);
+                            pm.getMenu().add(0, 1, 0, uiText(R.string.models_action_configure));
+                            pm.getMenu().add(0, 2, 1, uiText(R.string.common_delete));
+                            pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+                                @Override public boolean onMenuItemClick(android.view.MenuItem item) {
+                                    if (item.getItemId() == 1) providerDialog(p);
+                                    else if (item.getItemId() == 2) confirmDeleteProvider(p);
+                                    return true;
+                                }
+                            });
+                            pm.show();
+                        }
+                    });
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
+            mlp.setMargins(dp(4), 0, 0, 0);
+            row2.addView(more, mlp);
         }
-        card.addView(row);
+        card.addView(row2, r2lp);
         addTestState(card, testState);
 
+        if (!isLocalProvider) {
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) { providerDialog(p); }
+            });
+        }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, 0, 0, dp(8));
         card.setLayoutParams(lp);
@@ -10541,18 +10787,43 @@ public class MainActivity extends Activity {
 
     private View modelCard(final JSONObject m) {
         final boolean enabled = m.optBoolean("enabled", true);
+        final boolean isActive = m.optString("id").equals(store.activeModelId());
+        final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(m);
+
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ripple(SURFACE, LINE, 16));
-        card.setPadding(dp(6), dp(6), dp(6), dp(8));
+        card.setBackground(ripple(themePalette.surfaceCard, isActive ? themePalette.accent : themePalette.border, 16));
+        card.setPadding(dp(14), dp(12), dp(10), dp(12));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView title = tv(15, enabled ? FG : MUTED, Typeface.NORMAL);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setText(shortLabel(m));
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        row1.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView pill = null;
+        if (isActive) {
+            pill = statusPill(uiText(R.string.models_badge_active), OK, themePalette.diffAddBg);
+        } else if (!enabled) {
+            pill = statusPill(uiText(R.string.models_badge_disabled), MUTED, themePalette.surfaceElevated);
+        } else if (isLocal) {
+            pill = statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg);
+        }
+        if (pill != null) {
+            LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+            plp.setMargins(dp(6), 0, 0, 0);
+            row1.addView(pill, plp);
+        }
+
         Switch on = new Switch(this);
         on.setText("");
         on.setChecked(enabled);
-        on.setMinHeight(dp(48));
+        on.setMinHeight(dp(36));
         on.setContentDescription(enabled ? uiText(R.string.models_disable, shortLabel(m)) : uiText(R.string.models_enable, shortLabel(m)));
         on.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
@@ -10568,52 +10839,67 @@ public class MainActivity extends Activity {
                 }
                 updateSubtitle();
                 toast(checked ? uiText(R.string.models_enabled, shortLabel(m)) : uiText(R.string.models_disabled, shortLabel(m)));
-                showModels();
+                refreshModelsPreservingScroll();
             }
         });
-        row.addView(on);
+        LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(-2, -2);
+        swLp.setMargins(dp(8), 0, 0, 0);
+        row1.addView(on, swLp);
+        card.addView(row1);
 
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-        boolean isActive = m.optString("id").equals(store.activeModelId());
-        TextView title = tv(15, enabled ? FG : MUTED, Typeface.BOLD);
-        title.setText(isActive ? uiText(R.string.models_active_indicator, shortLabel(m)) : shortLabel(m));
-        title.setSingleLine(true);
-        title.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(-1, -2);
+        r2lp.setMargins(0, dp(6), 0, 0);
+
         JSONObject provider = providerOf(m);
-        TextView modelId = tv(12, MUTED, Typeface.NORMAL);
-        modelId.setText(m.optString("name", ""));
-        modelId.setSingleLine(true);
-        modelId.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        TextView providerName = tv(11, provider == null ? DANGER : MUTED, Typeface.NORMAL);
-        providerName.setText(provider == null ? uiText(R.string.models_missing_provider) : provider.optString("name", uiText(R.string.models_default_provider)));
-        providerName.setSingleLine(true);
-        providerName.setEllipsize(TextUtils.TruncateAt.END);
-        info.addView(title);
-        info.addView(modelId);
-        info.addView(providerName);
-        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2, 1);
-        ilp.setMargins(dp(6), 0, dp(2), 0);
-        row.addView(info, ilp);
+        String mName = m.optString("name", "");
+        String pName = provider == null ? uiText(R.string.models_missing_provider) : provider.optString("name", uiText(R.string.models_default_provider));
+        TextView metaTv = tv(12, provider == null ? DANGER : MUTED, Typeface.NORMAL);
+        metaTv.setText(mName.isEmpty() ? pName : (mName + " \u00b7 " + pName));
+        metaTv.setSingleLine(true);
+        metaTv.setEllipsize(TextUtils.TruncateAt.END);
+        row2.addView(metaTv, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView testState = testStateView();
-        TextView test = actionChip(uiText(R.string.common_test), uiText(R.string.models_test_model_a11y, shortLabel(m)), new View.OnClickListener() {
+        final TextView test = actionChip(uiText(R.string.common_test), uiText(R.string.models_test_model_a11y, shortLabel(m)), new View.OnClickListener() {
             @Override public void onClick(View x) { testModel(m, (TextView) x, testState); }
         });
-        row.addView(test, actionChipLayout());
-        ImageButton edit = iconBtn(R.drawable.ic_tune_24, uiText(R.string.models_configure_model_a11y, shortLabel(m)), new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                if (com.aissistant.app.data.ModelRepository.isLocalModel(m)) localModelConfigDialog(m);
-                else modelDialog(m);
-            }
-        });
-        row.addView(edit);
-        TextView remove = iconBtn("\u2715", new View.OnClickListener() {
-            @Override public void onClick(View x) { confirmDeleteModel(m); }
-        });
-        setButtonA11y(remove, uiText(R.string.models_delete_model_a11y, shortLabel(m)));
-        row.addView(remove);
-        card.addView(row);
+        row2.addView(test, actionChipLayout());
+
+        ImageButton more = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
+                new View.OnClickListener() {
+                    @Override public void onClick(View anchor) {
+                        PopupMenu pm = new PopupMenu(MainActivity.this, anchor);
+                        if (!isActive && enabled) {
+                            pm.getMenu().add(0, 1, 0, uiText(R.string.models_action_use));
+                        }
+                        pm.getMenu().add(0, 2, 1, uiText(R.string.models_action_test));
+                        pm.getMenu().add(0, 3, 2, uiText(R.string.models_action_configure));
+                        pm.getMenu().add(0, 4, 3, uiText(R.string.common_delete));
+                        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+                            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
+                                int id = item.getItemId();
+                                if (id == 1) activateModel(m);
+                                else if (id == 2) testModel(m, test, testState);
+                                else if (id == 3) {
+                                    if (isLocal) localModelConfigDialog(m);
+                                    else modelDialog(m);
+                                } else if (id == 4) {
+                                    confirmDeleteModel(m);
+                                }
+                                return true;
+                            }
+                        });
+                        pm.show();
+                    }
+                });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        mlp.setMargins(dp(4), 0, 0, 0);
+        row2.addView(more, mlp);
+        card.addView(row2, r2lp);
+
         addTestState(card, testState);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { activateModel(m); }
@@ -10628,20 +10914,23 @@ public class MainActivity extends Activity {
     }
 
     private TextView actionChip(String text, String label, View.OnClickListener listener) {
-        TextView b = tv(10, ACCENT, Typeface.BOLD);
+        TextView b = tv(12, ACCENT, Typeface.NORMAL);
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         b.setText(text);
+        b.setSingleLine(true);
         b.setGravity(Gravity.CENTER);
-        b.setMinHeight(dp(48));
-        b.setPadding(dp(4), 0, dp(4), 0);
-        b.setBackground(ripple(SURFACE, ACCENT, 10));
+        b.setMinHeight(dp(34));
+        b.setMinWidth(dp(56));
+        b.setPadding(dp(12), dp(4), dp(12), dp(4));
+        b.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
         b.setOnClickListener(listener);
         setButtonA11y(b, label);
         return b;
     }
 
     private LinearLayout.LayoutParams actionChipLayout() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(40));
-        lp.setMargins(dp(2), 0, 0, 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(34));
+        lp.setMargins(dp(8), 0, 0, 0);
         return lp;
     }
 
@@ -10654,7 +10943,7 @@ public class MainActivity extends Activity {
 
     private void addTestState(LinearLayout card, TextView state) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(dp(56), dp(2), dp(8), 0);
+        lp.setMargins(0, dp(6), 0, 0);
         card.addView(state, lp);
     }
 
@@ -10793,20 +11082,20 @@ public class MainActivity extends Activity {
         store.setActiveModelId(m.optString("id"));
         updateSubtitle();
         toast(uiText(R.string.models_active, shortLabel(m)));
-        showModels();
+        refreshModelsPreservingScroll();
     }
 
     private void providerDialog(final JSONObject existing) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), dp(4));
-        final EditText name = field(box, uiText(R.string.models_field_name), existing == null ? "" : existing.optString("name", ""), "DeepSeek / OpenAI / Local", false);
-        final EditText url = field(box, uiText(R.string.models_field_base_url), existing == null ? "" : existing.optString("baseUrl", ""), "https://api.deepseek.com", false);
-        final EditText key = field(box, uiText(R.string.models_field_api_key), existing == null ? "" : existing.optString("apiKey", ""), uiText(R.string.models_api_key_hint), true);
+        final EditText name = softField(box, uiText(R.string.models_field_name), existing == null ? "" : existing.optString("name", ""), "DeepSeek / OpenAI / Local", false);
+        final EditText url = softField(box, uiText(R.string.models_field_base_url), existing == null ? "" : existing.optString("baseUrl", ""), "https://api.deepseek.com", false);
+        final EditText key = softField(box, uiText(R.string.models_field_api_key), existing == null ? "" : existing.optString("apiKey", ""), uiText(R.string.models_api_key_hint), true);
         if (existing == null) {
             TextView presetLbl = sectionLabel(uiText(R.string.local_presets_label));
             LinearLayout.LayoutParams plLbl = new LinearLayout.LayoutParams(-1, -2);
-            plLbl.setMargins(0, dp(10), 0, dp(4));
+            plLbl.setMargins(0, dp(12), 0, dp(6));
             box.addView(presetLbl, plLbl);
             HorizontalScrollView hsv = new HorizontalScrollView(this);
             hsv.setHorizontalScrollBarEnabled(false);
@@ -10819,12 +11108,13 @@ public class MainActivity extends Activity {
                 { "Termux llama :8080", "http://127.0.0.1:8080/v1", "" }
             };
             for (final String[] def : presetDefs) {
-                TextView chip = tv(11, ACCENT, Typeface.BOLD);
+                TextView chip = tv(12, ACCENT, Typeface.NORMAL);
+                chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                 chip.setText(def[0]);
-                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
-                chip.setBackground(ripple(SURFACE, LINE, 10));
+                chip.setPadding(dp(12), dp(7), dp(12), dp(7));
+                chip.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-                clp.setMargins(0, 0, dp(6), 0);
+                clp.setMargins(0, 0, dp(8), 0);
                 chip.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         name.setText(def[0]);
@@ -10888,7 +11178,7 @@ public class MainActivity extends Activity {
                             return;
                         }
                         dialog.dismiss();
-                        showModels();
+                        refreshModelsPreservingScroll();
                     }
                 });
             }
@@ -10912,13 +11202,17 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), dp(4));
-        final EditText name = field(box, uiText(R.string.models_field_model_id), existing == null ? "" : existing.optString("name", ""), "deepseek-flash / gpt-4o-mini", false);
-        final EditText label = field(box, uiText(R.string.models_field_label), existing == null ? "" : existing.optString("label", ""), uiText(R.string.models_label_hint), false);
+        final EditText name = softField(box, uiText(R.string.models_field_model_id), existing == null ? "" : existing.optString("name", ""), "deepseek-flash / gpt-4o-mini", false);
+        final EditText label = softField(box, uiText(R.string.models_field_label), existing == null ? "" : existing.optString("label", ""), uiText(R.string.models_label_hint), false);
         TextView providerLabel = sectionLabel(uiText(R.string.models_provider_section));
-        box.addView(providerLabel);
+        LinearLayout.LayoutParams pvLblLp = new LinearLayout.LayoutParams(-1, -2);
+        pvLblLp.setMargins(0, dp(12), 0, dp(4));
+        box.addView(providerLabel, pvLblLp);
         final android.widget.Spinner sp = new android.widget.Spinner(this);
         sp.setId(View.generateViewId());
         providerLabel.setLabelFor(sp.getId());
+        sp.setBackground(round(themePalette.surfaceElevated, themePalette.border, 12));
+        sp.setPadding(dp(8), 0, dp(8), 0);
         final ArrayList<String> pnames = new ArrayList<>();
         final ArrayList<String> pids = new ArrayList<>();
         for (int i = 0; i < ps.length(); i++) {
@@ -10933,7 +11227,7 @@ public class MainActivity extends Activity {
             if (idx >= 0) sp.setSelection(idx);
         }
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(48));
-        slp.setMargins(0, dp(6), 0, dp(4));
+        slp.setMargins(0, dp(4), 0, dp(6));
         box.addView(sp, slp);
         final Switch sees = new Switch(this);
         sees.setText(uiText(R.string.models_sees_images));
@@ -10990,7 +11284,7 @@ public class MainActivity extends Activity {
                             return;
                         }
                         dialog.dismiss();
-                        showModels();
+                        refreshModelsPreservingScroll();
                     }
                 });
             }
@@ -11025,7 +11319,7 @@ public class MainActivity extends Activity {
                         saveProviders(outP);
                         saveModels(outM);
                         ensureActiveStillValid();
-                        showModels();
+                        refreshModelsPreservingScroll();
                     }
                 })
                 .setNegativeButton(uiText(R.string.common_cancel), null)
@@ -11047,14 +11341,14 @@ public class MainActivity extends Activity {
                             if (f != null && f.exists()) f.delete();
                             modelRepository.removeLocalModel(m.optString("id"));
                             ensureActiveStillValid();
-                            showModels();
+                            refreshModelsPreservingScroll();
                         }
                     })
                     .setNeutralButton(uiText(R.string.local_delete_keep_file), new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface d, int w) {
                             modelRepository.removeLocalModel(m.optString("id"));
                             ensureActiveStillValid();
-                            showModels();
+                            refreshModelsPreservingScroll();
                         }
                     })
                     .setNegativeButton(uiText(R.string.common_cancel), null)
@@ -11074,7 +11368,7 @@ public class MainActivity extends Activity {
                         }
                         saveModels(out);
                         ensureActiveStillValid();
-                        showModels();
+                        refreshModelsPreservingScroll();
                     }
                 })
                 .setNegativeButton(uiText(R.string.common_cancel), null)
@@ -11085,13 +11379,14 @@ public class MainActivity extends Activity {
 
     private void addLocalModelsSection(LinearLayout list) {
         LinearLayout.LayoutParams h0 = new LinearLayout.LayoutParams(-1, -2);
-        h0.setMargins(0, dp(8), 0, dp(8));
+        h0.setMargins(0, dp(4), 0, dp(8));
         list.addView(sectionLabel(uiText(R.string.local_section_title)), h0);
 
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ripple(SURFACE, LINE, 16));
-        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout card = settingsCard();
+
+        LinearLayout topBlock = new LinearLayout(this);
+        topBlock.setOrientation(LinearLayout.VERTICAL);
+        topBlock.setPadding(dp(16), dp(14), dp(14), dp(12));
 
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -11099,7 +11394,16 @@ public class MainActivity extends Activity {
 
         LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
         boolean runtimeOk = LocalLlmManager.isRuntimeBinaryAvailable(this);
-        TextView statusTv = tv(14, ep != null ? OK : (runtimeOk ? FG : DANGER), Typeface.BOLD);
+
+        View dot = new View(this);
+        int dotColor = ep != null ? OK : (runtimeOk ? MUTED : DANGER);
+        dot.setBackground(round(dotColor, Color.TRANSPARENT, 4));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.setMargins(0, 0, dp(8), 0);
+        statusRow.addView(dot, dotLp);
+
+        TextView statusTv = tv(14, ep != null ? OK : (runtimeOk ? FG : DANGER), Typeface.NORMAL);
+        statusTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         if (!runtimeOk) {
             statusTv.setText(uiText(R.string.local_status_unsupported));
         } else if (ep != null) {
@@ -11111,58 +11415,57 @@ public class MainActivity extends Activity {
         } else {
             statusTv.setText(uiText(R.string.local_status_idle));
         }
-        statusRow.addView(statusTv, new LinearLayout.LayoutParams(0, -2, 1));
+        statusTv.setSingleLine(true);
+        statusTv.setEllipsize(TextUtils.TruncateAt.END);
+        statusRow.addView(statusTv, new LinearLayout.LayoutParams(0, -2, 1f));
         if (ep != null) {
             TextView unloadChip = actionChip(uiText(R.string.local_unload_btn), uiText(R.string.local_unload_btn), new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     LocalLlmManager.get().unload();
                     toast(uiText(R.string.local_unloaded_toast));
-                    showModels();
+                    refreshModelsPreservingScroll();
                 }
             });
             statusRow.addView(unloadChip, actionChipLayout());
         }
-        card.addView(statusRow);
+        topBlock.addView(statusRow);
 
         long ram = LocalModelStore.deviceTotalRamBytes(this);
         long free = LocalModelStore.freeBytes(LocalModelStore.modelsDir(this));
         TextView hwTv = tv(12, MUTED, Typeface.NORMAL);
         hwTv.setText(uiText(R.string.local_ram_summary, LocalModelCatalog.formatSizeGb(ram), LocalModelCatalog.formatSizeGb(free)));
         LinearLayout.LayoutParams hwLp = new LinearLayout.LayoutParams(-1, -2);
-        hwLp.setMargins(0, dp(4), 0, dp(8));
-        card.addView(hwTv, hwLp);
+        hwLp.setMargins(0, dp(4), 0, 0);
+        topBlock.addView(hwTv, hwLp);
+        card.addView(topBlock);
 
-        final Switch exposeSwitch = new Switch(this);
-        exposeSwitch.setText(uiText(R.string.local_api_expose));
-        exposeSwitch.setTextColor(FG);
-        exposeSwitch.setTextSize(13);
-        exposeSwitch.setMinHeight(dp(44));
-        exposeSwitch.setChecked(store.localApiServerExposed());
-        exposeSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                store.setLocalApiServerExposed(checked);
-                toast(uiText(R.string.settings_saved));
-            }
-        });
-        card.addView(exposeSwitch);
+        card.addView(cardDivider());
+        card.addView(settingToggleRow(
+                uiText(R.string.local_api_expose),
+                uiText(R.string.local_api_expose_help),
+                store.localApiServerExposed(),
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        store.setLocalApiServerExposed(checked);
+                        toast(uiText(R.string.settings_saved));
+                    }
+                }));
 
-        TextView exposeHelp = tv(11, MUTED, Typeface.NORMAL);
-        exposeHelp.setText(uiText(R.string.local_api_expose_help));
-        LinearLayout.LayoutParams ehlp = new LinearLayout.LayoutParams(-1, -2);
-        ehlp.setMargins(0, dp(2), 0, dp(10));
-        card.addView(exposeHelp, ehlp);
-
+        card.addView(cardDivider());
+        LinearLayout btnBox = new LinearLayout(this);
+        btnBox.setPadding(dp(16), dp(12), dp(16), dp(14));
         Button libBtn = new Button(this);
         libBtn.setText(uiText(R.string.local_library_btn));
         libBtn.setAllCaps(false);
         libBtn.setTextSize(14);
-        libBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        libBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         libBtn.setTextColor(FG);
-        libBtn.setBackground(ripple(ACCENT_BG, ACCENT_BG, 12));
+        libBtn.setBackground(ripple(themePalette.accentBg, themePalette.accent, 12));
         libBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showLocalModelLibrary(); }
         });
-        card.addView(libBtn, new LinearLayout.LayoutParams(-1, dp(46)));
+        btnBox.addView(libBtn, new LinearLayout.LayoutParams(-1, dp(44)));
+        card.addView(btnBox);
 
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
         cardLp.setMargins(0, 0, 0, dp(10));
@@ -11213,19 +11516,22 @@ public class MainActivity extends Activity {
 
                     LinearLayout card = new LinearLayout(MainActivity.this);
                     card.setOrientation(LinearLayout.VERTICAL);
-                    card.setBackground(ripple(SURFACE, LINE, 14));
-                    card.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    card.setBackground(round(themePalette.surfaceCard, themePalette.border, 14));
+                    card.setPadding(dp(14), dp(12), dp(14), dp(12));
 
-                    TextView title = tv(14, FG, Typeface.BOLD);
+                    TextView title = tv(14, FG, Typeface.NORMAL);
+                    title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                     title.setText(entry.name);
                     card.addView(title);
 
-                    TextView meta = tv(11, MUTED, Typeface.NORMAL);
+                    TextView meta = tv(12, MUTED, Typeface.NORMAL);
                     meta.setText(uiText(R.string.local_catalog_meta,
                             LocalModelCatalog.formatSizeGb(entry.sizeBytes),
                             entry.minRamGb,
                             entry.badge));
-                    card.addView(meta);
+                    LinearLayout.LayoutParams mlP = new LinearLayout.LayoutParams(-1, -2);
+                    mlP.setMargins(0, dp(2), 0, 0);
+                    card.addView(meta, mlP);
 
                     LocalModelCatalog.RamVerdict verdict = LocalModelCatalog.assessRam(totalRam, entry.minRamGb);
                     if (verdict != LocalModelCatalog.RamVerdict.OK) {
@@ -11233,20 +11539,39 @@ public class MainActivity extends Activity {
                         warn.setText(verdict == LocalModelCatalog.RamVerdict.INSUFFICIENT
                                 ? uiText(R.string.local_ram_insufficient, entry.minRamGb)
                                 : uiText(R.string.local_ram_tight, entry.minRamGb));
-                        card.addView(warn);
+                        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+                        wlp.setMargins(0, dp(4), 0, 0);
+                        card.addView(warn, wlp);
                     }
 
                     String stText = localDownloadStatus.get(entry.id);
                     if (stText != null && !stText.isEmpty()) {
                         TextView stv = tv(11, ACCENT, Typeface.NORMAL);
                         stv.setText(stText);
-                        card.addView(stv);
+                        LinearLayout.LayoutParams stlp = new LinearLayout.LayoutParams(-1, -2);
+                        stlp.setMargins(0, dp(4), 0, 0);
+                        card.addView(stv, stlp);
+                    }
+
+                    if (downloading || partial) {
+                        android.widget.ProgressBar pb = new android.widget.ProgressBar(
+                                MainActivity.this, null, android.R.attr.progressBarStyleHorizontal);
+                        pb.setMax(100);
+                        Integer pctObj = localDownloadPct.get(entry.id);
+                        int pctVal = pctObj != null ? pctObj
+                                : (entry.sizeBytes > 0L ? (int) Math.min(99L, (partFile.length() * 100L) / entry.sizeBytes) : 0);
+                        pb.setProgress(Math.max(0, Math.min(100, pctVal)));
+                        pb.setProgressTintList(ColorStateList.valueOf(ACCENT));
+                        pb.setProgressBackgroundTintList(ColorStateList.valueOf(themePalette.border));
+                        LinearLayout.LayoutParams pblp = new LinearLayout.LayoutParams(-1, dp(6));
+                        pblp.setMargins(0, dp(8), 0, dp(2));
+                        card.addView(pb, pblp);
                     }
 
                     LinearLayout btnRow = new LinearLayout(MainActivity.this);
                     btnRow.setOrientation(LinearLayout.HORIZONTAL);
                     LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
-                    brLp.setMargins(0, dp(6), 0, 0);
+                    brLp.setMargins(0, dp(8), 0, 0);
 
                     if (downloaded) {
                         TextView useBtn = actionChip(uiText(R.string.local_use_btn), entry.name, new View.OnClickListener() {
@@ -11268,7 +11593,7 @@ public class MainActivity extends Activity {
                                     toast(uiText(R.string.models_active, shortLabel(m)));
                                 }
                                 if (localLibraryDialog != null) localLibraryDialog.dismiss();
-                                showModels();
+                                refreshModelsPreservingScroll();
                             }
                         });
                         useBtn.setPadding(dp(14), 0, dp(14), 0);
@@ -11279,7 +11604,10 @@ public class MainActivity extends Activity {
                         });
                         pauseBtn.setPadding(dp(14), 0, dp(14), 0);
                         TextView cancelBtn = actionChip(uiText(R.string.common_cancel), uiText(R.string.common_cancel), new View.OnClickListener() {
-                            @Override public void onClick(View v) { LocalModelDownloader.cancel(entry.id); }
+                            @Override public void onClick(View v) {
+                                LocalModelDownloader.cancel(entry.id);
+                                localDownloadPct.remove(entry.id);
+                            }
                         });
                         cancelBtn.setPadding(dp(14), 0, dp(14), 0);
                         btnRow.addView(pauseBtn, localChipLayout());
@@ -11296,6 +11624,7 @@ public class MainActivity extends Activity {
                                 @Override public void onClick(View v) {
                                     LocalModelDownloader.clearPartial(MainActivity.this, entry.filename);
                                     localDownloadStatus.remove(entry.id);
+                                    localDownloadPct.remove(entry.id);
                                     if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
                                 }
                             });
@@ -11332,12 +11661,13 @@ public class MainActivity extends Activity {
     }
 
     private LinearLayout.LayoutParams localChipLayout() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(38));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
         lp.setMargins(0, 0, dp(8), 0);
         return lp;
     }
 
     private void startCatalogDownload(final LocalModelCatalog.Entry entry) {
+        localDownloadPct.put(entry.id, 0);
         localDownloadStatus.put(entry.id, uiText(R.string.local_download_progress,
                 0, "0 MB", LocalModelCatalog.formatSizeGb(entry.sizeBytes), "0 MB"));
         LocalModelDownloader.downloadAsync(this, entry, new LocalModelDownloader.Callback() {
@@ -11345,6 +11675,7 @@ public class MainActivity extends Activity {
                 final int pct = total > 0L ? (int) Math.min(99L, (downloaded * 100L) / total) : 0;
                 ui.post(new Runnable() {
                     @Override public void run() {
+                        localDownloadPct.put(entry.id, pct);
                         localDownloadStatus.put(entry.id, uiText(R.string.local_download_progress,
                                 pct,
                                 LocalModelCatalog.formatSizeGb(downloaded),
@@ -11363,10 +11694,11 @@ public class MainActivity extends Activity {
                         entry.defaultCtx, threads, entry.supportsTools, entry.uncensored);
                 ui.post(new Runnable() {
                     @Override public void run() {
+                        localDownloadPct.remove(entry.id);
                         localDownloadStatus.put(entry.id, uiText(R.string.local_downloaded_tag));
                         toast(uiText(R.string.local_download_done, entry.name));
                         if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
-                        if (screen == 3) showModels();
+                        if (screen == 3) refreshModelsPreservingScroll();
                     }
                 });
             }
@@ -11375,8 +11707,11 @@ public class MainActivity extends Activity {
                 ui.post(new Runnable() {
                     @Override public void run() {
                         if (downloaded <= 0L) {
+                            localDownloadPct.remove(entry.id);
                             localDownloadStatus.remove(entry.id);
                         } else {
+                            int pPct = total > 0L ? (int) Math.min(99L, (downloaded * 100L) / total) : 0;
+                            localDownloadPct.put(entry.id, pPct);
                             localDownloadStatus.put(entry.id,
                                     uiText(R.string.local_download_paused, entry.name)
                                             + " (" + LocalModelCatalog.formatSizeGb(downloaded)
@@ -11390,6 +11725,7 @@ public class MainActivity extends Activity {
             @Override public void onError(final String message) {
                 ui.post(new Runnable() {
                     @Override public void run() {
+                        localDownloadPct.remove(entry.id);
                         localDownloadStatus.put(entry.id, uiText(R.string.local_download_failed, shortTestText(message)));
                         toast(uiText(R.string.local_download_failed, shortTestText(message)));
                         if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
@@ -11451,11 +11787,11 @@ public class MainActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(20), dp(8), dp(20), dp(4));
 
-        final EditText label = field(box, uiText(R.string.models_field_label), m.optString("label", ""), "", false);
-        final EditText ctx = field(box, uiText(R.string.local_config_ctx),
+        final EditText label = softField(box, uiText(R.string.models_field_label), m.optString("label", ""), "", false);
+        final EditText ctx = softField(box, uiText(R.string.local_config_ctx),
                 String.valueOf(m.optInt("ctxSize", 4096)), "4096", false);
         ctx.setInputType(InputType.TYPE_CLASS_NUMBER);
-        final EditText threads = field(box, uiText(R.string.local_config_threads),
+        final EditText threads = softField(box, uiText(R.string.local_config_threads),
                 String.valueOf(m.optInt("threads", 0)), "0", false);
         threads.setInputType(InputType.TYPE_CLASS_NUMBER);
 
@@ -11491,7 +11827,7 @@ public class MainActivity extends Activity {
                                 curM.put("toolsEnabled", toolsSw.isChecked());
                                 saveModels(ms);
                                 toast(uiText(R.string.settings_saved));
-                                showModels();
+                                refreshModelsPreservingScroll();
                             } catch (Throwable ignored) { }
                         }
                     }

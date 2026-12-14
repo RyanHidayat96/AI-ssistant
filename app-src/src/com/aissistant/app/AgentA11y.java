@@ -9,6 +9,9 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -150,9 +153,35 @@ public class AgentA11y extends AccessibilityService {
                     .append(" window=").append(target.windowId)
                     .append('\n');
             b.append("AI-ssistant overlay excluded. Use act_app with node ids below.\n");
-            int[] count = new int[]{0};
-            walk(target.root, "", 0, b, refs, target.packageName, count);
-            if (count[0] == 0) {
+            ArrayList<CapturedNode> collected = new ArrayList<CapturedNode>();
+            walkCaptured(target.root, "", 0, collected, "");
+            ArrayList<CapturedNode> emitted = new ArrayList<CapturedNode>();
+            for (CapturedNode c : collected) {
+                if (c.absorbedByClickableParent) continue;
+                boolean interactive = c.click || c.longClick || c.edit || c.scroll || c.check;
+                if (!interactive && c.text.isEmpty() && c.desc.isEmpty()) continue;
+                if (collected.size() > 1 && c.path.isEmpty() && !interactive && c.text.isEmpty() && c.desc.isEmpty()) continue;
+                emitted.add(c);
+            }
+            if (emitted.isEmpty()) emitted.addAll(collected);
+            Collections.sort(emitted, new Comparator<CapturedNode>() {
+                @Override public int compare(CapturedNode a, CapturedNode d) {
+                    int rowA = a.bounds.top / 24;
+                    int rowB = d.bounds.top / 24;
+                    if (rowA != rowB) return Integer.compare(rowA, rowB);
+                    int leftCmp = Integer.compare(a.bounds.left, d.bounds.left);
+                    if (leftCmp != 0) return leftCmp;
+                    return Integer.compare(a.order, d.order);
+                }
+            });
+            int emittedCount = 0;
+            for (CapturedNode c : emitted) {
+                if (b.length() > 60000 || emittedCount >= MAX_NODES) break;
+                String id = "n" + emittedCount++;
+                refs.put(id, new NodeRef(target.packageName, c.path, c.node));
+                b.append(id).append(' ').append(describeCompact(c)).append('\n');
+            }
+            if (emittedCount == 0) {
                 b.append("(no useful target nodes; canvas/game UI may need shell fallback)\n");
             }
             synchronized (LOCK) {
@@ -203,7 +232,18 @@ public class AgentA11y extends AccessibilityService {
             boolean ok;
             if ("click".equals(act)) {
                 AccessibilityNodeInfo c = clickable(node);
-                if (c == null) return "[act_app refused: node is not clickable]";
+                if (c == null) c = firstClickableDescendant(node, 2);
+                if (c == null) {
+                    Rect r = new Rect();
+                    try { node.getBoundsInScreen(r); } catch (Throwable ignored) { }
+                    int cx = Math.max(1, r.centerX());
+                    int cy = Math.max(1, r.centerY());
+                    return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
+                            + " action=click ok=false\n[act_app refused: node is not clickable ("
+                            + describe(node, ref.path) + "). Pick a node marked 'click'/'edit', "
+                            + "or if this custom UI lacks Accessibility click semantics, use root shell `input tap "
+                            + cx + " " + cy + "`.]";
+                }
                 AgentBorder.pulseAccessibilityOperation(s);
                 ok = c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             } else if ("long_click".equals(act)) {
@@ -214,25 +254,55 @@ public class AgentA11y extends AccessibilityService {
                 ok = node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
             } else if ("set_text".equals(act)) {
                 AccessibilityNodeInfo edit = editable(node);
-                if (edit == null) return "[act_app refused: node is not editable]";
+                if (edit == null) edit = firstEditableDescendant(node, 3);
+                if (edit == null) {
+                    return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
+                            + " action=set_text ok=false\n[act_app refused: node is not editable ("
+                            + describe(node, ref.path) + "). Click the search/input bar first, call observe_app, "
+                            + "then call set_text on the node marked 'edit'.]";
+                }
                 Bundle b = new Bundle();
                 b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text == null ? "" : text);
                 edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
                 AgentBorder.pulseAccessibilityOperation(s);
                 ok = edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+            } else if ("submit".equals(act)) {
+                AccessibilityNodeInfo targetNode = editable(node);
+                if (targetNode == null) targetNode = firstEditableDescendant(node, 3);
+                if (targetNode == null) targetNode = node;
+                AgentBorder.pulseAccessibilityOperation(s);
+                targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                ok = false;
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        ok = targetNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                    } catch (Throwable ignored) { }
+                }
+                if (!ok && Boolean.TRUE.equals(RootShell.state())) {
+                    String keyOut = RootShell.run("input keyevent 66", 4);
+                    if (keyOut != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(keyOut)) {
+                        ok = true;
+                    }
+                }
             } else if ("scroll_forward".equals(act)) {
                 AccessibilityNodeInfo scroll = scrollable(node);
-                if (scroll == null) return "[act_app refused: node is not scrollable]";
+                if (scroll == null) {
+                    return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
+                            + " action=" + act + " ok=false\n[act_app refused: node is not scrollable]";
+                }
                 AgentBorder.pulseAccessibilityOperation(s);
                 ok = scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
             } else if ("scroll_backward".equals(act)) {
                 AccessibilityNodeInfo scroll = scrollable(node);
-                if (scroll == null) return "[act_app refused: node is not scrollable]";
+                if (scroll == null) {
+                    return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
+                            + " action=" + act + " ok=false\n[act_app refused: node is not scrollable]";
+                }
                 AgentBorder.pulseAccessibilityOperation(s);
                 ok = scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
             } else {
                 return "[act_app error: unsupported action " + act
-                        + ". Use click, long_click, focus, set_text, scroll_forward, scroll_backward.]";
+                        + ". Use click, long_click, focus, set_text, submit, scroll_forward, scroll_backward.]";
             }
             String detail = describe(node, ref.path);
             // Any successful node action can change hierarchy/focus. Never let a later tool call
@@ -631,21 +701,110 @@ public class AgentA11y extends AccessibilityService {
         }
     }
 
-    private static void walk(AccessibilityNodeInfo n, String path, int depth, StringBuilder b,
-            HashMap<String, NodeRef> refs, String packageName, int[] count) {
-        if (n == null || depth > 14 || b.length() > 60000 || count[0] >= MAX_NODES) return;
+    private static void walkCaptured(AccessibilityNodeInfo n, String path, int depth,
+            ArrayList<CapturedNode> out, String clickableAncestorLabel) {
+        if (n == null || depth > 14 || out.size() >= MAX_NODES * 2) return;
+        String nextAncestorLabel = clickableAncestorLabel;
         if (visible(n) && useful(n)) {
-            String id = "n" + count[0]++;
-            refs.put(id, new NodeRef(packageName, path, n));
-            b.append(id).append(' ').append(describe(n, path)).append('\n');
+            Rect r = new Rect();
+            try { n.getBoundsInScreen(r); } catch (Throwable ignored) { }
+            String cls = text(n.getClassName());
+            int dot = cls.lastIndexOf('.');
+            String shortCls = cls.isEmpty() ? "" : (dot >= 0 ? cls.substring(dot + 1) : cls);
+            String t = clean(text(n.getText()));
+            String d = clean(text(n.getContentDescription()));
+            String id = clean(text(n.getViewIdResourceName())).replace(":id/", "/");
+            boolean click = safe(n, "click");
+            boolean longClick = safe(n, "long");
+            boolean edit = safe(n, "edit");
+            boolean scroll = safe(n, "scroll");
+            boolean focus = safe(n, "focus");
+            boolean check = safe(n, "check");
+
+            String descLabel = "";
+            if ((click || edit) && t.isEmpty() && d.isEmpty()) {
+                descLabel = collectDescendantLabel(n, 0, 70);
+            }
+            boolean interactive = click || longClick || edit || scroll || check;
+            String ownLabel = !t.isEmpty() ? t : d;
+            boolean absorbed = !interactive && clickableAncestorLabel != null && !clickableAncestorLabel.isEmpty()
+                    && !ownLabel.isEmpty()
+                    && clickableAncestorLabel.toLowerCase(Locale.ENGLISH).contains(ownLabel.toLowerCase(Locale.ENGLISH));
+            out.add(new CapturedNode(path, n, r, shortCls, t, d, id,
+                    click, longClick, edit, scroll, focus, check, descLabel, absorbed, out.size()));
+            if (click || edit) {
+                String combined = !descLabel.isEmpty() ? descLabel
+                        : (!t.isEmpty() && !d.isEmpty() && !t.equalsIgnoreCase(d) ? (t + " " + d) : ownLabel);
+                if (!combined.isEmpty()) nextAncestorLabel = combined;
+            }
         }
         int children;
         try { children = n.getChildCount(); } catch (Throwable t) { children = 0; }
-        for (int i = 0; i < children && count[0] < MAX_NODES; i++) {
+        for (int i = 0; i < children && out.size() < MAX_NODES * 2; i++) {
             AccessibilityNodeInfo child;
             try { child = n.getChild(i); } catch (Throwable t) { child = null; }
-            walk(child, path.isEmpty() ? String.valueOf(i) : path + "." + i, depth + 1, b, refs, packageName, count);
+            walkCaptured(child, path.isEmpty() ? String.valueOf(i) : path + "." + i, depth + 1, out, nextAncestorLabel);
         }
+    }
+
+    private static String collectDescendantLabel(AccessibilityNodeInfo n, int depth, int cap) {
+        if (n == null || depth > 5) return "";
+        StringBuilder sb = new StringBuilder();
+        collectDescendantText(n, depth, cap, sb);
+        return sb.toString();
+    }
+
+    private static void collectDescendantText(AccessibilityNodeInfo n, int depth, int cap, StringBuilder sb) {
+        if (n == null || depth > 5 || sb.length() >= cap) return;
+        int children;
+        try { children = n.getChildCount(); } catch (Throwable t) { children = 0; }
+        for (int i = 0; i < children && sb.length() < cap; i++) {
+            AccessibilityNodeInfo child;
+            try { child = n.getChild(i); } catch (Throwable t) { child = null; }
+            if (child == null || !visible(child)) continue;
+            String t = clean(text(child.getText()));
+            String d = clean(text(child.getContentDescription()));
+            String piece = !t.isEmpty() ? t : d;
+            if (!piece.isEmpty()) {
+                String cur = sb.toString();
+                if (!cur.toLowerCase(Locale.ENGLISH).contains(piece.toLowerCase(Locale.ENGLISH))) {
+                    if (sb.length() > 0) sb.append(" \u00b7 ");
+                    int remain = cap - sb.length();
+                    if (remain > 0) {
+                        sb.append(piece.length() <= remain ? piece : piece.substring(0, remain));
+                    }
+                }
+            }
+            collectDescendantText(child, depth + 1, cap, sb);
+        }
+    }
+
+    private static String describeCompact(CapturedNode c) {
+        StringBuilder b = new StringBuilder();
+        if (!c.cls.isEmpty()) b.append("class=").append(c.cls);
+        String shownText = !c.text.isEmpty() ? c.text : c.descendantLabel;
+        if (!shownText.isEmpty()) {
+            if (b.length() > 0) b.append(' ');
+            b.append("text=\"").append(limit(shownText)).append('"');
+        }
+        if (!c.desc.isEmpty() && !c.desc.equalsIgnoreCase(shownText)) {
+            if (b.length() > 0) b.append(' ');
+            b.append("desc=\"").append(limit(c.desc)).append('"');
+        }
+        if (!c.viewId.isEmpty() && !c.viewId.toLowerCase(Locale.ENGLISH).contains("obfuscated")) {
+            if (b.length() > 0) b.append(' ');
+            b.append("id=").append(limit(c.viewId));
+        }
+        if (b.length() > 0) b.append(' ');
+        b.append("bounds=").append(c.bounds.left).append(',').append(c.bounds.top)
+                .append('-').append(c.bounds.right).append(',').append(c.bounds.bottom);
+        if (c.click) b.append(" click");
+        if (c.longClick) b.append(" long");
+        if (c.edit) b.append(" edit");
+        if (c.scroll) b.append(" scroll");
+        if (c.focus && !c.click && !c.edit) b.append(" focus");
+        if (c.check) b.append(" check");
+        return b.toString();
     }
 
     private static AccessibilityNodeInfo byPath(AccessibilityNodeInfo root, String path) {
@@ -669,10 +828,40 @@ public class AgentA11y extends AccessibilityService {
         return null;
     }
 
+    private static AccessibilityNodeInfo firstClickableDescendant(AccessibilityNodeInfo n, int maxDepth) {
+        if (n == null || maxDepth < 0) return null;
+        try { if (n.isClickable()) return n; } catch (Throwable ignored) { }
+        if (maxDepth == 0) return null;
+        int children;
+        try { children = n.getChildCount(); } catch (Throwable ignored) { children = 0; }
+        for (int i = 0; i < children; i++) {
+            AccessibilityNodeInfo child;
+            try { child = n.getChild(i); } catch (Throwable ignored) { child = null; }
+            AccessibilityNodeInfo found = firstClickableDescendant(child, maxDepth - 1);
+            if (found != null) return found;
+        }
+        return null;
+    }
+
     private static AccessibilityNodeInfo editable(AccessibilityNodeInfo n) {
         for (int i = 0; i < 8 && n != null; i++) {
             try { if (n.isEditable()) return n; } catch (Throwable ignored) { }
             try { n = n.getParent(); } catch (Throwable t) { return null; }
+        }
+        return null;
+    }
+
+    private static AccessibilityNodeInfo firstEditableDescendant(AccessibilityNodeInfo n, int maxDepth) {
+        if (n == null || maxDepth < 0) return null;
+        try { if (n.isEditable()) return n; } catch (Throwable ignored) { }
+        if (maxDepth == 0) return null;
+        int children;
+        try { children = n.getChildCount(); } catch (Throwable ignored) { children = 0; }
+        for (int i = 0; i < children; i++) {
+            AccessibilityNodeInfo child;
+            try { child = n.getChild(i); } catch (Throwable ignored) { child = null; }
+            AccessibilityNodeInfo found = firstEditableDescendant(child, maxDepth - 1);
+            if (found != null) return found;
         }
         return null;
     }
@@ -751,6 +940,46 @@ public class AgentA11y extends AccessibilityService {
     private static boolean empty(String s) { return s == null || s.trim().isEmpty(); }
     private static String clean(String s) { return s == null ? "" : s.replace('\n', ' ').replace('\r', ' ').trim(); }
     private static String limit(String s) { return s.length() <= 90 ? s : s.substring(0, 90) + "..."; }
+
+    private static final class CapturedNode {
+        final String path;
+        final AccessibilityNodeInfo node;
+        final Rect bounds;
+        final String cls;
+        final String text;
+        final String desc;
+        final String viewId;
+        final boolean click;
+        final boolean longClick;
+        final boolean edit;
+        final boolean scroll;
+        final boolean focus;
+        final boolean check;
+        final String descendantLabel;
+        final boolean absorbedByClickableParent;
+        final int order;
+
+        CapturedNode(String path, AccessibilityNodeInfo node, Rect bounds, String cls, String text,
+                String desc, String viewId, boolean click, boolean longClick, boolean edit, boolean scroll,
+                boolean focus, boolean check, String descendantLabel, boolean absorbedByClickableParent, int order) {
+            this.path = path == null ? "" : path;
+            this.node = node;
+            this.bounds = bounds;
+            this.cls = cls;
+            this.text = text;
+            this.desc = desc;
+            this.viewId = viewId;
+            this.click = click;
+            this.longClick = longClick;
+            this.edit = edit;
+            this.scroll = scroll;
+            this.focus = focus;
+            this.check = check;
+            this.descendantLabel = descendantLabel;
+            this.absorbedByClickableParent = absorbedByClickableParent;
+            this.order = order;
+        }
+    }
 
     private static final class Target {
         final AccessibilityNodeInfo root;

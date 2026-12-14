@@ -584,4 +584,16 @@
     <string name="suggest_inspect_title">System &amp; Deep Inspect</string>
     <string name="suggest_inspect_desc">Storage, root environment, APK &amp; native inspection</string>
     <string name="suggest_inspect_prompt">check disk storage usage, root status, SELinux, and active system processes</string>
+    <string name="settings_models_subtitle">%1$s \u00b7 %2$d providers</string>
+    <string name="settings_models_subtitle_empty">Add a provider or local GGUF model</string>
+    <string name="models_badge_active">Active</string>
+    <string name="models_badge_disabled">Off</string>
+    <string name="models_badge_local">On-device</string>
+    <string name="models_badge_key_set">Key set</string>
+    <string name="models_badge_no_key">No key</string>
+    <string name="models_action_configure">Configure</string>
+    <string name="models_action_use">Set as active</string>
+    <string name="models_action_test">Test connection</string>
+    <string name="settings_saved_inline">Saved</string>
+    <string name="local_badge_open_api">OpenAI API</string>
 </resources>

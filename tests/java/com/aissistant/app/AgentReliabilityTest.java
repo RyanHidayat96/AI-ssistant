@@ -447,9 +447,16 @@ public final class AgentReliabilityTest {
         check(memory.runtimeState().contains("phase=ACT"), "runtime state round-trip");
         memory.clearRuntimeState();
         check(memory.runtimeState().isEmpty(), "runtime state clears after verification");
-        String id = memory.evidence("inspect", "first\n" + repeat('x', 7000) + "\nlast");
+        String id = memory.evidence("inspect", "first\n" + repeat('x', 3400) + "MIDDLE_MARKER_SEARCH_BAR" + repeat('x', 3600) + "\nlast");
         String page = memory.readEvidence(id, 0);
-        check(page.contains("ACTION: inspect") && page.contains("HISTORICAL EVIDENCE"), "evidence round-trip");
+        check(page.contains("ACTION: inspect") && page.contains("HISTORICAL EVIDENCE")
+                && page.contains("[NEXT OFFSET: "), "evidence round-trip");
+        int nextOffset = Integer.parseInt(page.replaceAll("(?s).*\\[NEXT OFFSET: (\\d+) of \\d+\\].*", "$1"));
+        String page2 = memory.readEvidence(id, nextOffset);
+        String wrappedPage2 = com.aissistant.app.runtime.UntrustedDataBoundary.wrap("historical evidence",
+                InvestigationLedger.historicalRecord(page2), 2800);
+        check(wrappedPage2.contains("MIDDLE_MARKER_SEARCH_BAR") && !wrappedPage2.contains("omitted"),
+                "sequential read_evidence preserves middle evidence without double-truncation");
         String secretEvidence = memory.evidence("inspect api_key=private-test-token-123456",
                 "Authorization: Bearer private-test-token-123456");
         check(!memory.readEvidence(secretEvidence, 0).contains("private-test-token-123456"),
@@ -728,6 +735,8 @@ public final class AgentReliabilityTest {
                 "target observations are never cached as idempotent effects");
         check(TaskRunPolicy.failed("act_app token=1 package=com.example.target node=n0 action=click ok=false"),
                 "an Accessibility action rejected by its target is not verified or cached");
+        check(TaskRunPolicy.failed("act_app token=1 package=com.example.target node=n51 action=click ok=false\n[act_app refused: node is not clickable]"),
+                "refused act_app with ok=false is classified as failure");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();

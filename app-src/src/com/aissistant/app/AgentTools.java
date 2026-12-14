@@ -271,7 +271,7 @@ public final class AgentTools {
         props.put("node", new JSONObject().put("type", "string")
                 .put("description", "Node id returned by observe_app, for example n3."));
         props.put("action", new JSONObject().put("type", "string")
-                .put("description", "click, long_click, focus, set_text, scroll_forward, or scroll_backward."));
+                .put("description", "click, long_click, focus, set_text, submit, scroll_forward, or scroll_backward."));
         props.put("text", new JSONObject().put("type", "string")
                 .put("description", "Text for set_text. Optional for other actions."));
         JSONObject params = new JSONObject().put("type", "object").put("properties", props)
