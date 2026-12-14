@@ -1,6 +1,7 @@
 package com.aissistant.app.rea.engine;
 
 import com.aissistant.app.runtime.ApkInspector;
+import rustanything.AissistantCoreNative;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -142,7 +143,8 @@ public final class ReaAndroidEngine {
                 res.put("version_code", report.versionCode);
                 res.put("min_sdk", report.minSdk);
                 res.put("target_sdk", report.targetSdk);
-                res.put("dex_count", DexBytecodeReader.countDexEntries(apkFile));
+                res.put("dex_count", AissistantCoreNative.callInt(
+                        "rea-dex-rs", "countDexEntries", apkFile.getAbsolutePath()));
                 res.put("sha256", report.sha256);
                 res.put("size_bytes", report.fileSizeBytes);
                 res.put("debuggable", report.debuggable);
@@ -344,7 +346,8 @@ public final class ReaAndroidEngine {
                 }
             }
             if (found && !res.has("dex_entry")) {
-                String dexEntry = DexBytecodeReader.findClassDexEntry(apkOrDexFile, normClass);
+                String dexEntry = AissistantCoreNative.callString(
+                        "rea-dex-rs", "findClassDexEntry", apkOrDexFile.getAbsolutePath(), normClass);
                 if (!dexEntry.isEmpty()) res.put("dex_entry", dexEntry);
             }
             res.put("found", found);
@@ -356,184 +359,18 @@ public final class ReaAndroidEngine {
     }
 
     /**
-     * Parses a class's fields and methods directly from the DEX class_data table, in-process.
-     * Streams one DEX entry at a time via {@link DexBytecodeReader}.
+     * Parses a class's fields and methods directly from the DEX class_data table via Rust {@code rea-dex-rs}.
      */
-    private JSONObject parseClassMembers(File apkOrDexFile, final String desc) {
+    private JSONObject parseClassMembers(File apkOrDexFile, String desc) {
         if (apkOrDexFile == null || !apkOrDexFile.exists() || desc == null || desc.isEmpty()) return null;
-        final JSONObject[] holder = new JSONObject[1];
-        DexBytecodeReader.forEachDex(apkOrDexFile, new DexBytecodeReader.DexVisitor() {
-            @Override public boolean visit(String entry, byte[] dex) {
-                JSONObject parsed = parseClassMembersInDex(dex, desc);
-                if (parsed != null) {
-                    try { parsed.put("dex_entry", entry); } catch (JSONException ignored) { }
-                    holder[0] = parsed;
-                    return false;
-                }
-                return true;
-            }
-        });
-        return holder[0];
-    }
-
-    /** One DEX blob: locate {@code desc} in the class_defs table and decode its class_data. */
-    private JSONObject parseClassMembersInDex(byte[] dex, String desc) {
-        if (dex == null || dex.length < 112) return null;
-        if (dex[0] != 0x64 || dex[1] != 0x65 || dex[2] != 0x78 || dex[3] != 0x0a) return null;
-
-        int stringIdsSize = readInt(dex, 56);
-        int stringIdsOff = readInt(dex, 60);
-        int typeIdsSize = readInt(dex, 64);
-        int typeIdsOff = readInt(dex, 68);
-        int protoIdsOff = readInt(dex, 76);
-        int fieldIdsOff = readInt(dex, 84);
-        int methodIdsOff = readInt(dex, 92);
-        int classDefsSize = readInt(dex, 96);
-        int classDefsOff = readInt(dex, 100);
-
-        for (int i = 0; i < classDefsSize; i++) {
-            int defPos = classDefsOff + (i * 32);
-            if (defPos + 32 > dex.length) return null;
-            int classIdx = readInt(dex, defPos);
-            if (classIdx < 0 || classIdx >= typeIdsSize) continue;
-            String className = typeDescriptor(dex, typeIdsOff, classIdx, stringIdsOff, stringIdsSize);
-            if (!desc.equals(className)) continue;
-
-            JSONObject out = new JSONObject();
-            try {
-                out.put("class_name", desc);
-                int accessFlags = readInt(dex, defPos + 4);
-                int superIdx = readInt(dex, defPos + 8);
-                out.put("access_flags", "0x" + Integer.toHexString(accessFlags));
-                if (superIdx >= 0 && superIdx < typeIdsSize) {
-                    out.put("superclass", typeDescriptor(dex, typeIdsOff, superIdx, stringIdsOff, stringIdsSize));
-                }
-                int classDataOff = readInt(dex, defPos + 24);
-                JSONArray methods = new JSONArray();
-                JSONArray fields = new JSONArray();
-                if (classDataOff > 0 && classDataOff < dex.length) {
-                    int[] pos = new int[]{classDataOff};
-                    int staticFields = uleb(dex, pos);
-                    int instanceFields = uleb(dex, pos);
-                    int directMethods = uleb(dex, pos);
-                    int virtualMethods = uleb(dex, pos);
-
-                    int fieldIdx = 0;
-                    for (int f = 0; f < staticFields + instanceFields; f++) {
-                        fieldIdx += uleb(dex, pos);
-                        int flags = uleb(dex, pos);
-                        JSONObject item = fieldEntry(dex, fieldIdsOff, fieldIdx, stringIdsOff,
-                                stringIdsSize, typeIdsOff, typeIdsSize);
-                        if (item != null) {
-                            item.put("access", "0x" + Integer.toHexString(flags));
-                            fields.put(item);
-                        }
-                    }
-
-                    int methodIdx = 0;
-                    for (int m = 0; m < directMethods + virtualMethods; m++) {
-                        methodIdx += uleb(dex, pos);
-                        int flags = uleb(dex, pos);
-                        uleb(dex, pos);   // code_off
-                        JSONObject item = methodEntry(dex, methodIdsOff, methodIdx, stringIdsOff,
-                                stringIdsSize, typeIdsOff, typeIdsSize, protoIdsOff);
-                        if (item != null) {
-                            item.put("access", "0x" + Integer.toHexString(flags));
-                            item.put("is_native", (flags & 0x0100) != 0);
-                            methods.put(item);
-                        }
-                    }
-                }
-                out.put("methods", methods);
-                out.put("fields", fields);
-            } catch (Throwable error) {
-                return null;
-            }
-            return out;
-        }
-        return null;
-    }
-
-    private String typeDescriptor(byte[] dex, int typeIdsOff, int typeIdx,
-                                  int stringIdsOff, int stringIdsSize) {
-        int pos = typeIdsOff + (typeIdx * 4);
-        if (pos + 4 > dex.length) return "";
-        return readStringById(dex, readInt(dex, pos), stringIdsOff, stringIdsSize);
-    }
-
-    /** field_ids_item: class_idx u16, type_idx u16, name_idx u32. */
-    private JSONObject fieldEntry(byte[] dex, int fieldIdsOff, int fieldIdx,
-                                  int stringIdsOff, int stringIdsSize,
-                                  int typeIdsOff, int typeIdsSize) {
-        int pos = fieldIdsOff + (fieldIdx * 8);
-        if (pos + 8 > dex.length) return null;
-        int typeIdx = ((dex[pos + 2] & 0xFF) | ((dex[pos + 3] & 0xFF) << 8));
-        int nameIdx = readInt(dex, pos + 4);
         try {
-            JSONObject item = new JSONObject();
-            item.put("name", readStringById(dex, nameIdx, stringIdsOff, stringIdsSize));
-            item.put("type", typeDescriptor(dex, typeIdsOff, typeIdx, stringIdsOff, stringIdsSize));
-            return item;
-        } catch (JSONException error) {
+            String raw = AissistantCoreNative.callString(
+                    "rea-dex-rs", "parseClassMembers", apkOrDexFile.getAbsolutePath(), desc);
+            JSONObject obj = new JSONObject(raw);
+            return obj.optBoolean("found", false) ? obj : null;
+        } catch (Throwable ignored) {
             return null;
         }
-    }
-
-    /** method_ids_item: class_idx u16, proto_idx u16, name_idx u32. */
-    private JSONObject methodEntry(byte[] dex, int methodIdsOff, int methodIdx,
-                                   int stringIdsOff, int stringIdsSize,
-                                   int typeIdsOff, int typeIdsSize, int protoIdsOff) {
-        int pos = methodIdsOff + (methodIdx * 8);
-        if (pos + 8 > dex.length) return null;
-        int protoIdx = ((dex[pos + 2] & 0xFF) | ((dex[pos + 3] & 0xFF) << 8));
-        int nameIdx = readInt(dex, pos + 4);
-        try {
-            JSONObject item = new JSONObject();
-            item.put("name", readStringById(dex, nameIdx, stringIdsOff, stringIdsSize));
-            item.put("signature", protoSignature(dex, protoIdsOff, protoIdx, typeIdsOff,
-                    typeIdsSize, stringIdsOff, stringIdsSize));
-            return item;
-        } catch (JSONException error) {
-            return null;
-        }
-    }
-
-    /** proto_ids_item: shorty_idx u32, return_type_idx u32, parameters_off u32. */
-    private String protoSignature(byte[] dex, int protoIdsOff, int protoIdx, int typeIdsOff,
-                                  int typeIdsSize, int stringIdsOff, int stringIdsSize) {
-        int pos = protoIdsOff + (protoIdx * 12);
-        if (pos + 12 > dex.length) return "";
-        int returnTypeIdx = readInt(dex, pos + 4);
-        int paramsOff = readInt(dex, pos + 8);
-        StringBuilder sig = new StringBuilder("(");
-        if (paramsOff > 0 && paramsOff + 4 <= dex.length) {
-            int count = readInt(dex, paramsOff);
-            for (int i = 0; i < count; i++) {
-                int tPos = paramsOff + 4 + (i * 2);
-                if (tPos + 2 > dex.length) break;
-                int typeIdx = ((dex[tPos] & 0xFF) | ((dex[tPos + 1] & 0xFF) << 8));
-                sig.append(typeDescriptor(dex, typeIdsOff, typeIdx, stringIdsOff, stringIdsSize));
-            }
-        }
-        sig.append(")");
-        sig.append(typeDescriptor(dex, typeIdsOff, returnTypeIdx, stringIdsOff, stringIdsSize));
-        return sig.toString();
-    }
-
-    /** ULEB128 at {@code pos[0]}, advancing it past the value. */
-    private static int uleb(byte[] dex, int[] pos) {
-        int result = 0;
-        int shift = 0;
-        int p = pos[0];
-        while (p < dex.length) {
-            int b = dex[p++] & 0xFF;
-            result |= (b & 0x7F) << shift;
-            if ((b & 0x80) == 0) break;
-            shift += 7;
-            if (shift > 28) break;
-        }
-        pos[0] = p;
-        return result;
     }
 
     /**
@@ -549,7 +386,10 @@ public final class ReaAndroidEngine {
             res.put("class_name", normClass);
             res.put("method_name", normMethod);
 
-            JSONObject inProc = DexBytecodeReader.disassembleMethod(apkOrDexFile, normClass, normMethod);
+            JSONObject inProc = (apkOrDexFile != null && apkOrDexFile.exists() && !normClass.isEmpty() && !normMethod.isEmpty())
+                    ? new JSONObject(AissistantCoreNative.callString(
+                            "rea-dex-rs", "disassembleMethod", apkOrDexFile.getAbsolutePath(), normClass, normMethod))
+                    : new JSONObject();
             if (inProc.optBoolean("found", false)) {
                 res.put("found", true);
                 res.put("dex_entry", inProc.optString("dex_entry", ""));
@@ -606,7 +446,10 @@ public final class ReaAndroidEngine {
         JSONObject res = new JSONObject();
         try {
             res.put("query", query == null ? "" : query);
-            JSONArray callers = DexBytecodeReader.traceMethodOrClassReferences(apkOrDexFile, query, 40);
+            JSONArray callers = (apkOrDexFile != null && apkOrDexFile.exists() && query != null && !query.trim().isEmpty())
+                    ? new JSONArray(AissistantCoreNative.callString(
+                            "rea-dex-rs", "traceMethodOrClassReferences", apkOrDexFile.getAbsolutePath(), query, 40))
+                    : new JSONArray();
             res.put("callers", callers);
             res.put("caller_count", callers.length());
 
@@ -648,7 +491,8 @@ public final class ReaAndroidEngine {
                 for (String p : report.declaredPermissions) perms.put(p);
                 graph.put("permissions", perms);
                 graph.put("native_libraries", new JSONArray(report.nativeLibraries));
-                graph.put("jni_bindings", DexBytecodeReader.discoverJniBindings(apkFile, 30));
+                graph.put("jni_bindings", new JSONObject(AissistantCoreNative.callString(
+                        "rea-dex-rs", "discoverJniBindings", apkFile.getAbsolutePath(), 30)));
             }
         } catch (Throwable ignored) { }
         return graph;

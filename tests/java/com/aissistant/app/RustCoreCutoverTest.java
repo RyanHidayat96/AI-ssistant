@@ -15,6 +15,7 @@ import com.aissistant.app.rea.engine.ReaBinaryEngine;
 import com.aissistant.app.rea.engine.ReaFridaEngine;
 import com.aissistant.app.rea.engine.ReaManagedEngine;
 import com.aissistant.app.rea.model.ReconstructionLedger;
+import com.aissistant.app.runtime.ApkInspector;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.PlanCardRenderer;
@@ -52,8 +53,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 29,
-                "Expected 29 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 31,
+                "Expected 31 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -200,9 +201,19 @@ public final class RustCoreCutoverTest {
             check("Thought for 5s".equals(MarkdownBlockParser.formatThinkingDuration(5000L, false)),
                     "formatThinkingDuration");
         });
+        // 30. runtime-apk-rs
+        verifyUnit("runtime-apk-rs", () -> {
+            check(ApkInspector.findSiblingSplitApks(new java.io.File("nonexistent.apk")).isEmpty(),
+                    "runtime-apk-rs findSiblingSplitApks");
+        });
+        // 31. rea-dex-rs
+        verifyUnit("rea-dex-rs", () -> {
+            int dexCount = AissistantCoreNative.callInt("rea-dex-rs", "countDexEntries", "nonexistent.apk");
+            check(dexCount == 0, "rea-dex-rs countDexEntries");
+        });
 
-        check(verifiedUnits == 29, "Expected 29 verified units, got " + verifiedUnits);
-        System.out.println("29/29 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 31, "Expected 31 verified units, got " + verifiedUnits);
+        System.out.println("31/31 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

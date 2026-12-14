@@ -23,24 +23,32 @@ fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
         "parseClassMembers" => {
             let path: String = arg(args, 0)?;
             let desc: String = arg(args, 1)?;
-            port::parse_class_members(&path, &desc)
+            Ok(Value::String(
+                port::parse_class_members(&path, &desc)?.to_string(),
+            ))
         }
         "disassembleMethod" => {
             let path: String = arg(args, 0)?;
             let cls: String = arg(args, 1)?;
             let mtd: String = arg(args, 2)?;
-            port::disassemble_method(&path, &cls, &mtd)
+            Ok(Value::String(
+                port::disassemble_method(&path, &cls, &mtd)?.to_string(),
+            ))
         }
         "traceMethodOrClassReferences" => {
             let path: String = arg(args, 0)?;
             let query: String = arg(args, 1)?;
             let limit: i64 = arg(args, 2)?;
-            port::trace_method_or_class_references(&path, &query, limit)
+            Ok(Value::String(
+                port::trace_method_or_class_references(&path, &query, limit)?.to_string(),
+            ))
         }
         "discoverJniBindings" => {
             let path: String = arg(args, 0)?;
             let limit: i64 = arg(args, 1)?;
-            port::discover_jni_bindings(&path, limit)
+            Ok(Value::String(
+                port::discover_jni_bindings(&path, limit)?.to_string(),
+            ))
         }
         _ => Err(format!("no function `{name}`")),
     }

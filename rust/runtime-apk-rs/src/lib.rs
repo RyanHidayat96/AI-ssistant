@@ -14,7 +14,7 @@ fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "inspectApk" => {
             let path: String = arg(args, 0)?;
-            port::inspect_apk(&path)
+            Ok(Value::String(port::inspect_apk(&path)?.to_string()))
         }
         "findSiblingSplitApks" => {
             let path: String = arg(args, 0)?;

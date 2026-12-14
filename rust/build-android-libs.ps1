@@ -1,7 +1,7 @@
 param(
   [string[]]$Crates,
   [switch]$AllPerCrate,
-  [string]$Ndk = "C:\Users\exery\Documents\MyProject\Causentry\tools\sdk\ndk\26.1.10909125"
+  [string]$Ndk = "C:\Android\ndk\28.2.13676358"
 )
 
 $ErrorActionPreference = "Stop"
