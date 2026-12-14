@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
     private TextView barTitle, subtitle;
     private TextView composerModelChip;
     private View topBarDivider;
-    private TextView tempToggleChip;
+    private ImageButton tempToggleChip;
     private TextView tempBanner;
     private int regeneratingBubbleIndex = -1;
     private boolean temporaryChat;
@@ -2266,29 +2266,35 @@ public class MainActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(12), statusBarHeight() + dp(6), dp(8), dp(6));
-        bar.addView(iconBtn("\u2630", new View.OnClickListener() {
-            @Override public void onClick(View x) { openSessionDrawer(); }
-        }));
+        bar.setPadding(dp(8), statusBarHeight() + dp(6), dp(8), dp(6));
+        bar.setMinimumHeight(dp(54));
+        bar.addView(topBarIcon(R.drawable.ic_menu_24, FG, uiText(R.string.a11y_open_chats),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) { openSessionDrawer(); }
+                }));
 
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.VERTICAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        head.setPadding(dp(8), dp(4), dp(6), dp(4));
+        head.setBackground(ripple(Color.TRANSPARENT, Color.TRANSPARENT, 12));
+        head.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showModelTeamworkPopover(view); }
+        });
+        setButtonA11y(head, uiText(R.string.chat_choose_model_a11y));
 
         composerModelChip = new TextView(this);
-        composerModelChip.setTextSize(14);
+        composerModelChip.setTextSize(15);
         composerModelChip.setTextColor(FG);
-        composerModelChip.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        composerModelChip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         composerModelChip.setSingleLine(true);
         composerModelChip.setEllipsize(TextUtils.TruncateAt.END);
         composerModelChip.setGravity(Gravity.CENTER_VERTICAL);
-        composerModelChip.setPadding(dp(12), dp(6), dp(12), dp(6));
-        composerModelChip.setMinimumHeight(dp(36));
-        composerModelChip.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 18));
-        composerModelChip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { showModelTeamworkPopover(view); }
-        });
-        setButtonA11y(composerModelChip, uiText(R.string.chat_choose_model_a11y));
+        composerModelChip.setIncludeFontPadding(false);
+        composerModelChip.setCompoundDrawablesRelativeWithIntrinsicBounds(
+                0, 0, R.drawable.ic_chevron_down_16, 0);
+        composerModelChip.setCompoundDrawablePadding(dp(5));
+        composerModelChip.setCompoundDrawableTintList(ColorStateList.valueOf(MUTED));
         head.addView(composerModelChip, new LinearLayout.LayoutParams(-2, -2));
 
         barTitle = tv(11, MUTED, Typeface.NORMAL);
@@ -2301,38 +2307,36 @@ public class MainActivity extends Activity {
         subtitle = tv(11, MUTED, Typeface.NORMAL);
         subtitle.setSingleLine(true);
         subtitle.setEllipsize(TextUtils.TruncateAt.END);
+        subtitle.setIncludeFontPadding(false);
         LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
-        subLp.setMargins(dp(4), dp(2), 0, 0);
+        subLp.setMargins(0, dp(2), 0, 0);
         head.addView(subtitle, subLp);
 
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, -2, 1);
-        hlp.setMargins(dp(6), 0, dp(4), 0);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(0, -2, 1f);
+        hlp.setMargins(dp(2), 0, dp(4), 0);
         bar.addView(head, hlp);
 
-        tempToggleChip = tv(11, MUTED, Typeface.BOLD);
-        tempToggleChip.setText("\u25CC " + uiText(R.string.temp_pill_label));
-        tempToggleChip.setGravity(Gravity.CENTER);
-        tempToggleChip.setPadding(dp(10), 0, dp(10), 0);
-        tempToggleChip.setMinimumHeight(dp(36));
-        setButtonA11y(tempToggleChip, uiText(R.string.a11y_temp_chat_toggle));
-        tempToggleChip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { toggleTemporaryChat(); }
-        });
-        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, dp(36));
-        tlp.setMargins(0, 0, dp(4), 0);
+        tempToggleChip = topBarIcon(R.drawable.ic_temp_chat_24, MUTED, uiText(R.string.a11y_temp_chat_toggle),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { toggleTemporaryChat(); }
+                });
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        tlp.setMargins(0, 0, dp(2), 0);
         bar.addView(tempToggleChip, tlp);
 
-        Button newBtn = iconBtn("\u270E", new View.OnClickListener() {
-            @Override public void onClick(View x) { newChat(); }
-        });
-        setButtonA11y(newBtn, uiText(R.string.a11y_new_chat));
-        bar.addView(newBtn);
+        ImageButton newBtn = topBarIcon(R.drawable.ic_new_chat_24, FG, uiText(R.string.a11y_new_chat),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) { newChat(); }
+                });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        nlp.setMargins(0, 0, dp(2), 0);
+        bar.addView(newBtn, nlp);
 
-        final Button more = iconBtn("\u22EE", null);
-        more.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { menu(x); }
-        });
-        bar.addView(more);
+        ImageButton more = topBarIcon(R.drawable.ic_more_vert_24, MUTED, uiText(R.string.a11y_more_options),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) { menu(x); }
+                });
+        bar.addView(more, new LinearLayout.LayoutParams(dp(42), dp(42)));
         chatScreen.addView(bar);
 
         topBarDivider = new View(this);
@@ -3415,12 +3419,12 @@ public class MainActivity extends Activity {
             meta.addView(time, timeLp);
         }
         if (user && !busy) {
-            meta.addView(bubbleAction(R.drawable.ic_edit_20, uiText(R.string.a11y_edit_message),
+            meta.addView(bubbleActionSmall(R.drawable.ic_edit_20, MUTED, uiText(R.string.a11y_edit_message),
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { beginMessageEdit(bubbleIndex, text); }
                     }));
         }
-        meta.addView(bubbleAction(R.drawable.ic_copy_20, uiText(R.string.a11y_copy_message),
+        meta.addView(bubbleActionSmall(R.drawable.ic_copy_20, MUTED, uiText(R.string.a11y_copy_message),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { copyMessage(text); }
                 }));
@@ -3449,20 +3453,20 @@ public class MainActivity extends Activity {
                         });
                 meta.addView(nextVar);
             }
-            meta.addView(compactMetaBtn("\u21BB", MUTED, uiText(R.string.action_regenerate),
+            meta.addView(bubbleActionSmall(R.drawable.ic_refresh_20, MUTED, uiText(R.string.action_regenerate),
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { regenerateAssistantBubble(bubbleIndex, null); }
                     }));
             boolean richOrLong = text != null && (text.length() > 1200 || text.contains("```") || text.contains("|"));
             if (richOrLong) {
-                meta.addView(compactMetaBtn("\u2922", MUTED, uiText(R.string.action_expand_canvas),
+                meta.addView(bubbleActionSmall(R.drawable.ic_expand_20, MUTED, uiText(R.string.action_expand_canvas),
                         new View.OnClickListener() {
                             @Override public void onClick(View v) {
                                 openCanvasViewer(uiText(R.string.canvas_title_default), text, "", false);
                             }
                         }));
             }
-            meta.addView(compactMetaBtn("\u22EF", MUTED, uiText(R.string.a11y_more_actions),
+            meta.addView(bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_actions),
                     new View.OnClickListener() {
                         @Override public void onClick(View anchor) {
                             showBubbleMoreMenu(anchor, text, bubbleIndex);
@@ -3474,6 +3478,32 @@ public class MainActivity extends Activity {
         lp.gravity = user ? Gravity.END : Gravity.START;
         lp.setMargins(user ? 0 : dp(2), 0, user ? dp(2) : 0, 0);
         row.addView(meta, lp);
+    }
+
+    private ImageButton topBarIcon(int drawable, int tint, String label, View.OnClickListener listener) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(drawable);
+        b.setImageTintList(ColorStateList.valueOf(tint));
+        b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(dp(10), dp(10), dp(10), dp(10));
+        b.setBackground(ripple(Color.TRANSPARENT, 0, 22));
+        if (listener != null) b.setOnClickListener(listener);
+        setButtonA11y(b, label);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(44), dp(44)));
+        return b;
+    }
+
+    private ImageButton bubbleActionSmall(int drawable, int tint, String label, View.OnClickListener listener) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(drawable);
+        b.setImageTintList(ColorStateList.valueOf(tint));
+        b.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        b.setPadding(dp(9), dp(9), dp(9), dp(9));
+        b.setBackground(ripple(Color.TRANSPARENT, 0, 19));
+        if (listener != null) b.setOnClickListener(listener);
+        setButtonA11y(b, label);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
+        return b;
     }
 
     private void showBubbleMoreMenu(View anchor, final String text, final int bubbleIndex) {
@@ -4819,19 +4849,37 @@ public class MainActivity extends Activity {
         if (subtitle == null) return;
         JSONObject m = activeModelObj();
         if (m == null) {
+            subtitle.setVisibility(View.VISIBLE);
             subtitle.setText(uiText(R.string.chat_no_model));
         } else if (!m.optBoolean("enabled", true)) {
+            subtitle.setVisibility(View.VISIBLE);
             subtitle.setText(activeLabel() + uiText(R.string.chat_model_disabled_suffix));
         } else {
             boolean isLocal = ModelRepository.isLocalModel(m);
-            StringBuilder sb = new StringBuilder(uiText(isLocal ? R.string.chat_ready_local : R.string.chat_ready_cloud));
-            if (store != null && store.agentTeamworkEnabled()) {
-                sb.append(" \u00B7 ").append(uiText(R.string.chat_ready_teamwork));
+            boolean teamwork = store != null && store.agentTeamworkEnabled();
+            SpannableStringBuilder sb = new SpannableStringBuilder();
+            if (teamwork) {
+                int dotStart = sb.length();
+                sb.append("\u25CF ");
+                sb.setSpan(new ForegroundColorSpan(ACCENT), dotStart, sb.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                sb.append(uiText(R.string.chat_ready_teamwork));
+            }
+            if (isLocal) {
+                if (sb.length() > 0) sb.append(" \u00B7 ");
+                sb.append(uiText(R.string.chat_ready_local));
             }
             if (!lastUsage.isEmpty()) {
-                sb.append(uiText(R.string.chat_usage_suffix, lastUsage));
+                if (sb.length() > 0) sb.append(" \u00B7 ");
+                sb.append(lastUsage.trim());
             }
-            subtitle.setText(sb.toString());
+            if (sb.length() == 0) {
+                subtitle.setVisibility(View.GONE);
+                subtitle.setText("");
+            } else {
+                subtitle.setVisibility(View.VISIBLE);
+                subtitle.setText(sb);
+            }
         }
         refreshComposerModelChip();
     }
@@ -4840,11 +4888,8 @@ public class MainActivity extends Activity {
         if (composerModelChip == null) return;
         String label = activeLabel();
         String base = (label == null || label.trim().isEmpty())
-                ? uiText(R.string.chat_choose_model) : label;
-        if (store != null && store.agentTeamworkEnabled()) {
-            base = base + " \u00b7 " + uiText(R.string.teamwork_badge);
-        }
-        composerModelChip.setText(base + " \u25BE");
+                ? uiText(R.string.chat_choose_model) : label.trim();
+        composerModelChip.setText(base);
     }
 
     private void showModelTeamworkPopover(View anchor) {
@@ -4957,10 +5002,10 @@ public class MainActivity extends Activity {
 
     private void refreshTopBarChips() {
         if (tempToggleChip != null) {
-            tempToggleChip.setTextColor(temporaryChat ? ON_ACCENT : MUTED);
-            tempToggleChip.setBackground(round(
-                    temporaryChat ? ACCENT : themePalette.surfaceCard,
-                    temporaryChat ? ACCENT : themePalette.border, 18));
+            tempToggleChip.setImageTintList(ColorStateList.valueOf(temporaryChat ? ACCENT : MUTED));
+            tempToggleChip.setBackground(temporaryChat
+                    ? round(themePalette.accentBg, themePalette.accent, 21)
+                    : ripple(Color.TRANSPARENT, 0, 21));
         }
         if (tempBanner != null) {
             tempBanner.setVisibility(temporaryChat ? View.VISIBLE : View.GONE);
@@ -5126,7 +5171,10 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() {
                 try {
-                    if (busy && subtitle != null) subtitle.setText(status);
+                    if (busy && subtitle != null) {
+                        subtitle.setVisibility(View.VISIBLE);
+                        subtitle.setText(status);
+                    }
                     AgentService.status(MainActivity.this, status);
                 } catch (Throwable ignored) { }
             }
@@ -7337,6 +7385,7 @@ public class MainActivity extends Activity {
                         String thinkingSuffix = thinkBase == 3
                                 ? uiText(R.string.chat_thinking_suffix, thinkNow) : "";
                         String status = uiText(R.string.chat_working_progress, stepNow, thinkingSuffix);
+                        subtitle.setVisibility(View.VISIBLE);
                         subtitle.setText(status);
                         AgentService.status(MainActivity.this, status);
                         refreshLiveExecutionOrRender();
@@ -7594,7 +7643,7 @@ public class MainActivity extends Activity {
                             : uiText(R.string.runtime_provider_retry, reply.retries));
                 }
                 if (reply.promptTokens + reply.completionTokens > 0) {
-                    lastUsage = tok(reply.promptTokens) + "\u2192" + tok(reply.completionTokens) + " tok";
+                    lastUsage = tok(reply.promptTokens) + " / " + tok(reply.completionTokens) + " tok";
                     if (reply.tokensPerSecond > 0.0) {
                         LocalLlmManager.get().setLastTokensPerSec(reply.tokensPerSecond);
                         lastUsage = uiText(R.string.local_tps_suffix, lastUsage, reply.tokensPerSecond);
