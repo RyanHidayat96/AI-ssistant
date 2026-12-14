@@ -6,8 +6,10 @@ import rustanything.AissistantCoreNative;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Pure-Java model and native bridge for interleaved Markdown block parsing,
@@ -95,36 +97,95 @@ public final class MarkdownBlockParser {
         }
     }
 
+    private static final int MAX_CACHE_ENTRIES = 64;
+    private static final int MAX_CACHE_INPUT_CHARS = 24000;
+
+    private static final Map<String, List<Block>> BLOCK_CACHE =
+            Collections.synchronizedMap(new LinkedHashMap<String, List<Block>>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, List<Block>> eldest) {
+                    return size() > MAX_CACHE_ENTRIES;
+                }
+            });
+
+    private static final Map<String, List<HighlightSpan>> HIGHLIGHT_CACHE =
+            Collections.synchronizedMap(new LinkedHashMap<String, List<HighlightSpan>>(64, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, List<HighlightSpan>> eldest) {
+                    return size() > MAX_CACHE_ENTRIES;
+                }
+            });
+
     private MarkdownBlockParser() { }
+
+    /** Evicts cached parse/highlight trees under memory pressure. */
+    public static void clearCaches() {
+        BLOCK_CACHE.clear();
+        HIGHLIGHT_CACHE.clear();
+    }
+
+    /** Returns current cache entry counts [blocks, highlightSpans]. */
+    public static int[] cacheSizes() {
+        return new int[] { BLOCK_CACHE.size(), HIGHLIGHT_CACHE.size() };
+    }
 
     public static List<Block> parseBlocks(String markdown) {
         if (markdown == null || markdown.isEmpty()) {
             return Collections.emptyList();
         }
+        boolean cacheable = markdown.length() <= MAX_CACHE_INPUT_CHARS;
+        if (cacheable) {
+            List<Block> cached = BLOCK_CACHE.get(markdown);
+            if (cached != null) return cached;
+        }
+        List<Block> parsed = null;
         if (AissistantCoreNative.canUseNative(markdown)) {
             try {
                 String json = AissistantCoreNative.parseMarkdownBlocks(markdown);
-                return decodeBlocksJson(json);
+                parsed = decodeBlocksJson(json);
             } catch (Throwable ignored) {
                 // Fall back cleanly if native JSON decode fails
             }
         }
-        return parseBlocksJava(markdown);
+        if (parsed == null) {
+            parsed = parseBlocksJava(markdown);
+        }
+        if (cacheable) {
+            BLOCK_CACHE.put(markdown, parsed);
+        }
+        return parsed;
     }
 
     public static List<HighlightSpan> highlightCode(String lang, String code) {
         if (code == null || code.isEmpty()) {
             return Collections.emptyList();
         }
-        if (AissistantCoreNative.canUseNative(lang, code)) {
+        String normLang = lang == null ? "" : lang.trim().toLowerCase(Locale.ROOT);
+        boolean cacheable = code.length() <= MAX_CACHE_INPUT_CHARS;
+        String key = cacheable ? (normLang + "\0" + code) : null;
+        if (cacheable) {
+            List<HighlightSpan> cached = HIGHLIGHT_CACHE.get(key);
+            if (cached != null) return cached;
+        }
+        List<HighlightSpan> spans = null;
+        if (AissistantCoreNative.canUseNative(lang, code) && !isExtendedHighlightLang(normLang)) {
             try {
                 String json = AissistantCoreNative.highlightCode(lang == null ? "" : lang, code);
-                return decodeSpansJson(json);
+                spans = decodeSpansJson(json);
             } catch (Throwable ignored) {
                 // Fall back cleanly
             }
         }
-        return highlightCodeJava(lang, code);
+        if (spans == null || (spans.isEmpty() && !normLang.isEmpty())) {
+            List<HighlightSpan> javaSpans = highlightCodeJava(normLang, code);
+            if (spans == null || !javaSpans.isEmpty()) {
+                spans = javaSpans;
+            }
+        }
+        if (cacheable && spans != null) {
+            HIGHLIGHT_CACHE.put(key, spans);
+        }
+        return spans == null ? Collections.<HighlightSpan>emptyList() : spans;
     }
 
     public static String formatThinkingDuration(long durationMs, boolean active) {
@@ -429,8 +490,26 @@ public final class MarkdownBlockParser {
         return sb.toString();
     }
 
+    private static boolean isExtendedHighlightLang(String lk) {
+        return "diff".equals(lk) || "patch".equals(lk)
+                || "log".equals(lk) || "logcat".equals(lk) || "stacktrace".equals(lk)
+                || "asm".equals(lk) || "arm64".equals(lk) || "aarch64".equals(lk) || "s".equals(lk)
+                || "hex".equals(lk) || "yaml".equals(lk) || "yml".equals(lk)
+                || "sql".equals(lk) || "go".equals(lk) || "golang".equals(lk);
+    }
+
     static List<HighlightSpan> highlightCodeJava(String lang, String code) {
         String lk = lang == null ? "" : lang.trim().toLowerCase(Locale.ROOT);
+        if ("diff".equals(lk) || "patch".equals(lk)) {
+            return highlightDiff(code);
+        }
+        if ("log".equals(lk) || "logcat".equals(lk) || "stacktrace".equals(lk)) {
+            return highlightLog(code);
+        }
+        boolean isAsm = "asm".equals(lk) || "arm64".equals(lk) || "aarch64".equals(lk) || "s".equals(lk) || "hex".equals(lk);
+        boolean isYaml = "yaml".equals(lk) || "yml".equals(lk);
+        boolean isSql = "sql".equals(lk);
+        boolean isGo = "go".equals(lk) || "golang".equals(lk);
         boolean isShell = "sh".equals(lk) || "bash".equals(lk) || "zsh".equals(lk) || "shell".equals(lk);
         boolean isJava = "java".equals(lk) || "kotlin".equals(lk) || "kt".equals(lk) || "kts".equals(lk);
         boolean isRust = "rust".equals(lk) || "rs".equals(lk);
@@ -441,30 +520,46 @@ public final class MarkdownBlockParser {
         boolean isXml = "xml".equals(lk) || "html".equals(lk) || "smali".equals(lk);
         boolean isC = "c".equals(lk) || "h".equals(lk) || "cpp".equals(lk) || "cc".equals(lk)
                 || "cxx".equals(lk) || "hpp".equals(lk);
-        if (!isShell && !isJava && !isRust && !isPy && !isJs && !isJson && !isXml && !isC) {
+        if (!isShell && !isJava && !isRust && !isPy && !isJs && !isJson && !isXml && !isC
+                && !isAsm && !isYaml && !isSql && !isGo) {
             return Collections.emptyList();
         }
 
         List<HighlightSpan> spans = new ArrayList<>();
         int n = code.length();
-        boolean hashCmt = isShell || isPy || isXml;
-        boolean slashCmt = isJava || isRust || isJs || isC;
+        boolean hashCmt = isShell || isPy || isXml || isYaml || isAsm;
+        boolean slashCmt = isJava || isRust || isJs || isC || isGo || isJson;
+        boolean dashCmt = isSql;
         int i = 0;
         while (i < n) {
             char c = code.charAt(i);
-            if ((hashCmt && c == '#') || (slashCmt && c == '/' && i + 1 < n && code.charAt(i + 1) == '/')) {
+            if ((hashCmt && c == '#')
+                    || (isAsm && c == ';')
+                    || (dashCmt && c == '-' && i + 1 < n && code.charAt(i + 1) == '-')
+                    || (slashCmt && c == '/' && i + 1 < n && code.charAt(i + 1) == '/')) {
                 int s = i;
                 while (i < n && code.charAt(i) != '\n') i++;
                 spans.add(new HighlightSpan(s, i, "cmt"));
                 continue;
             }
-            if (slashCmt && c == '/' && i + 1 < n && code.charAt(i + 1) == '*') {
+            if ((slashCmt || isSql) && c == '/' && i + 1 < n && code.charAt(i + 1) == '*') {
                 int s = i;
                 i += 2;
                 while (i + 1 < n && !(code.charAt(i) == '*' && code.charAt(i + 1) == '/')) i++;
                 i = (i + 1 < n) ? i + 2 : n;
                 spans.add(new HighlightSpan(s, i, "cmt"));
                 continue;
+            }
+            if (isYaml && (i == 0 || code.charAt(i - 1) == '\n')) {
+                int k = i;
+                while (k < n && (code.charAt(k) == ' ' || code.charAt(k) == '-')) k++;
+                int keyStart = k;
+                while (k < n && code.charAt(k) != ':' && code.charAt(k) != '\n' && code.charAt(k) != '#') k++;
+                if (k > keyStart && k < n && code.charAt(k) == ':') {
+                    spans.add(new HighlightSpan(keyStart, k, "kw"));
+                    i = k + 1;
+                    continue;
+                }
             }
             if (c == '"' || (c == '\'' && !isRust)) {
                 char q = c;
@@ -478,7 +573,7 @@ public final class MarkdownBlockParser {
                 spans.add(new HighlightSpan(s, i, "str"));
                 continue;
             }
-            if (isShell && c == '$' && i + 1 < n) {
+            if ((isShell || isAsm) && c == '$' && i + 1 < n) {
                 char nx = code.charAt(i + 1);
                 if (nx == '{' || Character.isLetterOrDigit(nx) || nx == '_') {
                     int s = i++;
@@ -507,13 +602,81 @@ public final class MarkdownBlockParser {
                 int s = i++;
                 while (i < n && (Character.isLetterOrDigit(code.charAt(i)) || code.charAt(i) == '_')) i++;
                 String word = code.substring(s, i);
-                if (isJavaFallbackKw(word)) spans.add(new HighlightSpan(s, i, "kw"));
-                else if (i < n && code.charAt(i) == '(') spans.add(new HighlightSpan(s, i, "fn"));
+                if (isJavaFallbackKw(word) || (isSql && isSqlKeyword(word)) || (isGo && isGoKeyword(word))) {
+                    spans.add(new HighlightSpan(s, i, "kw"));
+                } else if (i < n && code.charAt(i) == '(') {
+                    spans.add(new HighlightSpan(s, i, "fn"));
+                }
                 continue;
             }
             i++;
         }
         return Collections.unmodifiableList(spans);
+    }
+
+    private static List<HighlightSpan> highlightDiff(String code) {
+        List<HighlightSpan> spans = new ArrayList<>();
+        int n = code.length();
+        int i = 0;
+        while (i < n) {
+            int lineStart = i;
+            int nl = code.indexOf('\n', i);
+            int lineEnd = nl < 0 ? n : nl;
+            if (lineEnd > lineStart) {
+                char first = code.charAt(lineStart);
+                String line = code.substring(lineStart, lineEnd);
+                if (line.startsWith("@@") || line.startsWith("diff ") || line.startsWith("index ")) {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "hunk"));
+                } else if (line.startsWith("+++") || line.startsWith("---")) {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "cmt"));
+                } else if (first == '+') {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "add"));
+                } else if (first == '-') {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "del"));
+                }
+            }
+            i = nl < 0 ? n : nl + 1;
+        }
+        return Collections.unmodifiableList(spans);
+    }
+
+    private static List<HighlightSpan> highlightLog(String code) {
+        List<HighlightSpan> spans = new ArrayList<>();
+        int n = code.length();
+        int i = 0;
+        while (i < n) {
+            int lineStart = i;
+            int nl = code.indexOf('\n', i);
+            int lineEnd = nl < 0 ? n : nl;
+            if (lineEnd > lineStart) {
+                String low = code.substring(lineStart, lineEnd).toLowerCase(Locale.ROOT);
+                if (low.contains("fatal") || low.contains("exception") || low.contains("error")
+                        || low.contains("caused by:") || low.contains("failed") || low.startsWith("e ")) {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "del"));
+                } else if (low.contains("warn") || low.startsWith("w ")) {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "num"));
+                } else if (low.contains("pass") || low.contains("ok ")) {
+                    spans.add(new HighlightSpan(lineStart, lineEnd, "add"));
+                }
+            }
+            i = nl < 0 ? n : nl + 1;
+        }
+        return Collections.unmodifiableList(spans);
+    }
+
+    private static boolean isSqlKeyword(String w) {
+        String u = w.toUpperCase(Locale.ROOT);
+        return "SELECT".equals(u) || "FROM".equals(u) || "WHERE".equals(u) || "INSERT".equals(u)
+                || "INTO".equals(u) || "UPDATE".equals(u) || "SET".equals(u) || "DELETE".equals(u)
+                || "CREATE".equals(u) || "TABLE".equals(u) || "JOIN".equals(u) || "ON".equals(u)
+                || "GROUP".equals(u) || "ORDER".equals(u) || "BY".equals(u) || "LIMIT".equals(u)
+                || "AND".equals(u) || "OR".equals(u) || "NOT".equals(u) || "NULL".equals(u);
+    }
+
+    private static boolean isGoKeyword(String w) {
+        return "func".equals(w) || "package".equals(w) || "import".equals(w) || "var".equals(w)
+                || "type".equals(w) || "struct".equals(w) || "interface".equals(w) || "defer".equals(w)
+                || "go".equals(w) || "chan".equals(w) || "range".equals(w) || "err".equals(w) || "nil".equals(w);
     }
 
     private static boolean isJavaFallbackKw(String w) {

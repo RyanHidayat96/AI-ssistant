@@ -1,0 +1,181 @@
+package com.aissistant.app;
+
+import com.aissistant.app.runtime.RunActivitySummary;
+import com.aissistant.app.ui.model.ToolPresentation;
+import com.aissistant.app.ui.model.UiMessageItem;
+import com.aissistant.app.ui.render.BubbleViewFactory;
+import com.aissistant.app.ui.render.InlineMarkdownParser;
+import com.aissistant.app.ui.render.MarkdownBlockParser;
+import com.aissistant.app.ui.theme.AppTheme;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.List;
+
+/**
+ * Unit tests for Professional Agent UI & UX upgrades:
+ * ToolPresentation semantic summaries + internal noise filtering,
+ * RunActivitySummary file-change extraction for LocalFileTools,
+ * MarkdownBlockParser LRU caching & extended diff/log/asm/yaml/sql/go highlights,
+ * InlineMarkdownParser formatting safety, and WCAG AA diff contrast.
+ */
+public final class UiProfessionalUxTest {
+
+    private static void check(boolean condition, String msg) {
+        if (!condition) {
+            throw new AssertionError("UiProfessionalUxTest failed: " + msg);
+        }
+    }
+
+    private UiProfessionalUxTest() { }
+
+    public static void main(String[] args) throws Exception {
+        run();
+    }
+
+    public static void run() throws Exception {
+        testToolPresentationCodingAndShell();
+        testToolPresentationUiReaAndTeamwork();
+        testToolPresentationInternalDirectiveFilter();
+        testRunActivitySummaryLocalFileToolsChangedFiles();
+        testMarkdownCacheAndExtendedHighlights();
+        testInlineMarkdownParser();
+        testThemeDiffContrastWcagAa();
+        testBubbleViewFactoryLightweight();
+        System.out.println("UiProfessionalUxTest: PASS");
+    }
+
+    private static void testToolPresentationCodingAndShell() throws Exception {
+        JSONObject readArgs = new JSONObject().put("path", "/sdcard/work/MainActivity.java").put("offset", 10).put("limit", 50);
+        ToolPresentation.Entry readEntry = ToolPresentation.fromToolCall(
+                "read_file", readArgs, "FILE: /sdcard/work/MainActivity.java\n10: foo\n[Shown lines 10-59 of 400]", 85L);
+        check("Read MainActivity.java".equals(readEntry.headline()), "read headline: " + readEntry.headline());
+        check("L10-59".equals(readEntry.detail), "read detail: " + readEntry.detail);
+        check(readEntry.ok && ToolPresentation.KIND_FILE.equals(readEntry.kind), "read kind ok");
+
+        JSONObject editArgs = new JSONObject().put("path", "src/Foo.java");
+        String diffOut = "Edited /data/local/tmp/src/Foo.java [strategy=exact, line=4, snapshot=s1]\n"
+                + "@@ -2 +2 @@\n context\n-oldLine()\n+newLineA()\n+newLineB()";
+        ToolPresentation.Entry editEntry = ToolPresentation.fromToolCall("edit_file", editArgs, diffOut, 420L);
+        check("Edited Foo.java".equals(editEntry.headline()), "edit headline");
+        check(editEntry.hasDiff && editEntry.diffAdd == 2 && editEntry.diffDel == 1,
+                "diff counts +2/-1 got +" + editEntry.diffAdd + "/-" + editEntry.diffDel);
+        check(editEntry.compactRowLabel().contains("+2 -1"), "compact row shows diff badge");
+
+        JSONObject shellArgs = new JSONObject().put("command", "pytest tests/");
+        ToolPresentation.Entry failShell = ToolPresentation.fromToolCall(
+                "run_shell", shellArgs, "AssertionError: boom\n[exit 2]", 1350L);
+        check(!failShell.ok && failShell.exitCode == 2, "failed shell exitCode=2");
+        check("1.4s".equals(failShell.durationLabel()), "duration 1.4s got " + failShell.durationLabel());
+        check(failShell.compactRowLabel().contains("\u2715 Run pytest tests/"), "failed shell compact row");
+    }
+
+    private static void testToolPresentationUiReaAndTeamwork() throws Exception {
+        ToolPresentation.Entry ui = ToolPresentation.fromToolCall(
+                "scroll_app", new JSONObject().put("direction", "forward").put("duration_ms", 3000), "steps=6 ok=true", 3050L);
+        check(ToolPresentation.KIND_UI.equals(ui.kind) && ui.headline().contains("forward"), "scroll ui entry");
+
+        ToolPresentation.Entry rea = ToolPresentation.fromToolCall(
+                "rea_dispatch", new JSONObject().put("op", "android_inspect").put("path", "/tmp/sample.apk"), "pkg=ok", 250L);
+        check(ToolPresentation.KIND_REA.equals(rea.kind) && rea.headline().contains("android_inspect"), "rea entry");
+
+        ToolPresentation.Entry tm = ToolPresentation.fromToolCall(
+                "spawn_teammate", new JSONObject().put("name", "explorer").put("role", "explore"), "Spawned teammate", 12L);
+        check(ToolPresentation.KIND_TEAM.equals(tm.kind) && tm.headline().contains("explorer (explore)"), "teamwork entry");
+    }
+
+    private static void testToolPresentationInternalDirectiveFilter() {
+        ToolPresentation.Entry internal1 = ToolPresentation.fromToolCall(
+                "run_shell", null, "[RUNTIME NOT_EXECUTED: TARGET_UI_BASELINE_REQUIRED]", 5L);
+        ToolPresentation.Entry internal2 = ToolPresentation.fromToolCall(
+                "read_evidence", null, "[EVIDENCE LOOP STOPPED: historical evidence budget exhausted.]", 5L);
+        ToolPresentation.Entry visibleErr = ToolPresentation.fromToolCall(
+                "edit_file", null, "[TOOL ERROR: old_string not found]", 5L);
+        check(internal1.internalOnly, "RUNTIME NOT_EXECUTED filtered");
+        check(internal2.internalOnly, "EVIDENCE LOOP STOPPED filtered");
+        check(!visibleErr.internalOnly && !visibleErr.ok, "TOOL ERROR stays visible as error");
+    }
+
+    private static void testRunActivitySummaryLocalFileToolsChangedFiles() throws Exception {
+        JSONArray bubbles = new JSONArray();
+        bubbles.put(new JSONObject().put("role", "tool")
+                .put("text", "Edited /storage/work/Main.java [strategy=exact, line=10]\n@@ -9 +9 @@\n-a\n+b")
+                .put("tool_kind", "edit")
+                .put("tool_target_path", "/storage/work/Main.java"));
+        bubbles.put(new JSONObject().put("role", "tool")
+                .put("text", "Created /storage/work/Helper.java (24 lines, 640 bytes)"));
+        bubbles.put(new JSONObject().put("role", "tool")
+                .put("text", "Overwrote /storage/work/Config.json (10 lines, 120 bytes)"));
+        bubbles.put(new JSONObject().put("role", "tool")
+                .put("text", "--- a/old/Foo.kt\n+++ b/src/Foo.kt\n@@ -1 +1 @@\n-x\n+y"));
+
+        List<String> changed = RunActivitySummary.changedFiles(bubbles, 0, bubbles.length(), 10);
+        check(changed.contains("/storage/work/Main.java"), "captures Edited path: " + changed);
+        check(changed.contains("/storage/work/Helper.java"), "captures Created path: " + changed);
+        check(changed.contains("/storage/work/Config.json"), "captures Overwrote path: " + changed);
+        check(changed.contains("src/Foo.kt"), "retains git diff path: " + changed);
+    }
+
+    private static void testMarkdownCacheAndExtendedHighlights() {
+        MarkdownBlockParser.clearCaches();
+        String sampleMd = "# Title\n\n```diff\n@@ -1,2 +1,2 @@\n-old\n+new\n```\n";
+        List<MarkdownBlockParser.Block> b1 = MarkdownBlockParser.parseBlocks(sampleMd);
+        List<MarkdownBlockParser.Block> b2 = MarkdownBlockParser.parseBlocks(sampleMd);
+        check(b1 == b2, "LRU cache returns identical cached immutable block list");
+        check(MarkdownBlockParser.cacheSizes()[0] >= 1, "block cache populated");
+
+        String diffCode = "@@ -10,2 +10,2 @@\n-badLine\n+goodLine";
+        List<MarkdownBlockParser.HighlightSpan> dSpans = MarkdownBlockParser.highlightCode("diff", diffCode);
+        check(dSpans.size() == 3, "diff highlight produces hunk/del/add spans: " + dSpans.size());
+        check("hunk".equals(dSpans.get(0).kind) && "del".equals(dSpans.get(1).kind) && "add".equals(dSpans.get(2).kind),
+                "diff highlight kinds");
+
+        List<MarkdownBlockParser.HighlightSpan> logSpans = MarkdownBlockParser.highlightCode("log",
+                "I ok ready\nW low memory\nE Fatal Exception: boom");
+        check(logSpans.size() >= 2, "log highlight produces warn/error spans");
+
+        List<MarkdownBlockParser.HighlightSpan> ymlSpans = MarkdownBlockParser.highlightCode("yaml",
+                "name: ai-ssistant\nversion: 1 # tag");
+        check(!ymlSpans.isEmpty(), "yaml highlight produces spans");
+
+        MarkdownBlockParser.clearCaches();
+        check(MarkdownBlockParser.cacheSizes()[0] == 0 && MarkdownBlockParser.cacheSizes()[1] == 0,
+                "clearCaches empties both LRU caches");
+    }
+
+    private static void testInlineMarkdownParser() {
+        List<InlineMarkdownParser.Segment> segs = InlineMarkdownParser.parse(
+                "See **bold** and *italic* and _emph_ plus ~~old~~ `cmd` foo_bar_baz [docs](https://example.org/a)");
+        boolean hasBold = false, hasItalic = false, hasEmph = false, hasStrike = false, hasCode = false, hasLink = false, hasSnake = false;
+        for (InlineMarkdownParser.Segment s : segs) {
+            if (s.style == InlineMarkdownParser.Style.BOLD && "bold".equals(s.text)) hasBold = true;
+            if (s.style == InlineMarkdownParser.Style.ITALIC && "italic".equals(s.text)) hasItalic = true;
+            if (s.style == InlineMarkdownParser.Style.ITALIC && "emph".equals(s.text)) hasEmph = true;
+            if (s.style == InlineMarkdownParser.Style.STRIKE && "old".equals(s.text)) hasStrike = true;
+            if (s.style == InlineMarkdownParser.Style.CODE && "cmd".equals(s.text)) hasCode = true;
+            if (s.style == InlineMarkdownParser.Style.LINK && "docs".equals(s.text) && "https://example.org/a".equals(s.url)) hasLink = true;
+            if (s.style == InlineMarkdownParser.Style.TEXT && s.text.contains("foo_bar_baz")) hasSnake = true;
+        }
+        check(hasBold && hasItalic && hasEmph && hasStrike && hasCode && hasLink && hasSnake,
+                "inline parser supports all styles while leaving snake_case literal");
+    }
+
+    private static void testThemeDiffContrastWcagAa() {
+        AppTheme.ThemePalette oled = AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, "emerald");
+        AppTheme.ThemePalette light = AppTheme.ThemePalette.forMode(AppTheme.MODE_LIGHT, "indigo");
+        check(AppTheme.isWcagAaCompliant(oled.diffAddFg, oled.diffAddBg), "OLED diffAdd AA contrast");
+        check(AppTheme.isWcagAaCompliant(oled.diffDelFg, oled.diffDelBg), "OLED diffDel AA contrast");
+        check(AppTheme.isWcagAaCompliant(light.diffAddFg, light.diffAddBg), "Light diffAdd AA contrast");
+        check(AppTheme.isWcagAaCompliant(light.diffDelFg, light.diffDelBg), "Light diffDel AA contrast");
+    }
+
+    private static void testBubbleViewFactoryLightweight() {
+        String txt = "<think>Check diff</think>\n```sh\nid\n```\n| A | B |\n|---|---|\n| 1 | 2 |";
+        UiMessageItem item = new UiMessageItem("m1", UiMessageItem.ROLE_ASSISTANT, txt, 100L, false, "m", "", null);
+        BubbleViewFactory.BubbleSpec light = BubbleViewFactory.createSpecLightweight(item);
+        check(light.thinkingResult != null && light.thinkingResult.hasThinking(), "lightweight spec extracts thinking");
+        check(light.codeBlocks.isEmpty() && light.tableModel == null, "lightweight spec skips double-parse");
+        check(light.formattedText.contains("```sh"), "lightweight spec retains markdown body");
+    }
+}

@@ -146,15 +146,7 @@ public final class CanvasArtifactSheet {
             HorizontalScrollView hScroll = new HorizontalScrollView(context);
             hScroll.setHorizontalScrollBarEnabled(true);
             TextView codeView = new TextView(context);
-            SpannableString ss = new SpannableString(raw);
-            List<MarkdownBlockParser.HighlightSpan> spans = MarkdownBlockParser.highlightCode(lang, raw);
-            int maxLen = ss.length();
-            for (MarkdownBlockParser.HighlightSpan sp : spans) {
-                if (sp.start >= 0 && sp.end <= maxLen && sp.start < sp.end) {
-                    ss.setSpan(new ForegroundColorSpan(pal.syntaxColor(sp.kind)),
-                            sp.start, sp.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                }
-            }
+            SpannableString ss = AndroidBubbleRenderer.formatCodeOrDiff(lang, raw, pal);
             codeView.setText(ss);
             codeView.setTextColor(pal.codeFg);
             codeView.setTextSize(12);

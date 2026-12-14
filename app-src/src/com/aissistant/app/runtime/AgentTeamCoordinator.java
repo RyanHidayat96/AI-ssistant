@@ -191,6 +191,30 @@ public final class AgentTeamCoordinator {
         return joined.length() > 6000 ? joined.substring(0, 6000) + "\n...[truncated]" : joined;
     }
 
+    public static final class TeammateSnapshot {
+        public final String name;
+        public final String role;
+        public final String taskId;
+        public final boolean done;
+        public final String summary;
+
+        TeammateSnapshot(String name, String role, String taskId, boolean done, String summary) {
+            this.name = name;
+            this.role = role;
+            this.taskId = taskId;
+            this.done = done;
+            this.summary = summary == null ? "" : summary;
+        }
+    }
+
+    public synchronized List<TeammateSnapshot> snapshotTeammates() {
+        List<TeammateSnapshot> out = new ArrayList<TeammateSnapshot>(handles.size());
+        for (TeammateHandle h : handles.values()) {
+            out.add(new TeammateSnapshot(h.name, h.role, h.taskId, h.done, h.finalSummary));
+        }
+        return Collections.unmodifiableList(out);
+    }
+
     public synchronized int activeCount() {
         int count = 0;
         for (TeammateHandle h : handles.values()) {

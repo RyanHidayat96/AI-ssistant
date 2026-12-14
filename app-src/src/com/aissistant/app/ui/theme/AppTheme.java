@@ -84,6 +84,11 @@ public final class AppTheme {
         public final int synType;
         public final int synFunction;
         public final int synVar;
+        public final int diffAddBg;
+        public final int diffAddFg;
+        public final int diffDelBg;
+        public final int diffDelFg;
+        public final int diffHunkFg;
 
         private ThemePalette(boolean dark, String mode, AccentPreset preset) {
             this.dark = dark;
@@ -121,6 +126,11 @@ public final class AppTheme {
                 this.synType = 0xFF67E8F9;
                 this.synFunction = 0xFF60A5FA;
                 this.synVar = 0xFF34D399;
+                this.diffAddBg = 0xFF0E2A1E;
+                this.diffAddFg = 0xFF86EFAC;
+                this.diffDelBg = 0xFF2D1216;
+                this.diffDelFg = 0xFFFCA5A5;
+                this.diffHunkFg = 0xFF67E8F9;
             } else {
                 this.bg = 0xFFFFFFFF;
                 this.drawer = 0xFFF7F7F8;
@@ -150,6 +160,11 @@ public final class AppTheme {
                 this.synType = 0xFF0E7490;
                 this.synFunction = 0xFF1D4ED8;
                 this.synVar = 0xFF0F766E;
+                this.diffAddBg = 0xFFE6F7EC;
+                this.diffAddFg = 0xFF14532D;
+                this.diffDelBg = 0xFFFDECEC;
+                this.diffDelFg = 0xFF991B1B;
+                this.diffHunkFg = 0xFF0E7490;
             }
         }
 
@@ -168,6 +183,9 @@ public final class AppTheme {
                 case "typ": return synType;
                 case "fn": return synFunction;
                 case "var": return synVar;
+                case "add": return diffAddFg;
+                case "del": return diffDelFg;
+                case "hunk": return diffHunkFg;
                 default: return codeFg;
             }
         }

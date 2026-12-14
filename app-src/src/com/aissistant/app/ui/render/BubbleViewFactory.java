@@ -57,6 +57,43 @@ public final class BubbleViewFactory {
     private BubbleViewFactory() { }
 
     /**
+     * Creates a lightweight specification for AndroidBubbleRenderer without double-parsing
+     * code blocks or tables (AndroidBubbleRenderer parses interleaved blocks once via MarkdownBlockParser).
+     */
+    public static BubbleSpec createSpecLightweight(UiMessageItem item) {
+        if (item == null) {
+            return new BubbleSpec("note", "", AppTheme.COLOR_SURFACE_CARD, AppTheme.COLOR_TEXT_PRIMARY,
+                    AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP,
+                    false, true, null, null, null);
+        }
+        if (item.isUser()) {
+            return createUserBubbleSpec(item.rawText());
+        } else if (item.isAssistant()) {
+            CollapsibleThinkingView.ThinkingResult thinking =
+                    CollapsibleThinkingView.extractThinking(item.rawText(), item.thinkingContent());
+            return new BubbleSpec(
+                    UiMessageItem.ROLE_ASSISTANT,
+                    thinking.cleanedVisibleText(),
+                    AppTheme.COLOR_SURFACE_ASSISTANT,
+                    AppTheme.COLOR_TEXT_PRIMARY,
+                    AppTheme.RADIUS_BUBBLE_DP,
+                    AppTheme.RADIUS_BUBBLE_DP,
+                    AppTheme.RADIUS_BUBBLE_DP,
+                    AppTheme.RADIUS_BUBBLE_DP,
+                    false,
+                    false,
+                    null,
+                    null,
+                    thinking
+            );
+        } else if (item.isToolOrProgress()) {
+            return createToolBubbleSpec(item.role(), item.rawText());
+        } else {
+            return createNoteBubbleSpec(item.rawText());
+        }
+    }
+
+    /**
      * Creates a complete visual specification for rendering a message item.
      */
     public static BubbleSpec createSpec(UiMessageItem item) {

@@ -146,7 +146,7 @@ public final class RunActivitySummary {
         return -1;
     }
 
-    /** Returns only paths that a tool result explicitly reported as changed. */
+    /** Returns only paths that a tool result or structured tool metadata explicitly reported as changed. */
     public static List<String> changedFiles(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
         LinkedHashSet<String> files = new LinkedHashSet<>();
         if (bubbles == null || max <= 0) return new ArrayList<>();
@@ -155,6 +155,13 @@ public final class RunActivitySummary {
         for (int i = from; i < to && files.size() < max; i++) {
             JSONObject bubble = bubbles.optJSONObject(i);
             if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
+            if ("edit".equals(bubble.optString("tool_kind", ""))) {
+                String targetPath = bubble.optString("tool_target_path", "").trim();
+                if (!targetPath.isEmpty()) {
+                    addNormalizedPath(files, targetPath, max);
+                    if (files.size() >= max) break;
+                }
+            }
             String output = bubble.optString("text", "");
             if (output.startsWith("$ ")) continue;
             String[] lines = output.split("\\r?\\n");
@@ -223,9 +230,28 @@ public final class RunActivitySummary {
         String line = raw.trim();
         String path = "";
         if (line.startsWith("--- a/") || line.startsWith("+++ b/")) path = line.substring(6).trim();
+        else if (line.startsWith("Edited ")) path = extractFileToolsPath(line.substring(7), " [");
+        else if (line.startsWith("Created ")) path = extractFileToolsPath(line.substring(8), " (");
+        else if (line.startsWith("Overwrote ")) path = extractFileToolsPath(line.substring(10), " (");
+        else if (line.startsWith("Reverted creation (deleted ")) {
+            String rest = line.substring(27);
+            int rp = rest.indexOf(')');
+            path = rp > 0 ? rest.substring(0, rp).trim() : rest.trim();
+        } else if (line.startsWith("Reverted ")) path = extractFileToolsPath(line.substring(9), " (");
         else if (line.matches("^[MADRCTU?!]{1,2}\\s+.+$")) path = line.replaceFirst("^[MADRCTU?!]{1,2}\\s+", "");
         else if (line.matches("^.+?\\s+\\|\\s+\\d+.*$")) path = line.replaceFirst("^(.+?)\\s+\\|\\s+\\d+.*$", "$1").trim();
-        path = path.replace('\\', '/').trim();
+        addNormalizedPath(files, path, max);
+    }
+
+    private static String extractFileToolsPath(String rest, String delimiter) {
+        if (rest == null) return "";
+        int idx = rest.indexOf(delimiter);
+        return (idx > 0 ? rest.substring(0, idx) : rest).trim();
+    }
+
+    private static void addNormalizedPath(LinkedHashSet<String> files, String rawPath, int max) {
+        if (rawPath == null || files.size() >= max) return;
+        String path = rawPath.replace('\\', '/').trim();
         if (path.startsWith("/dev/null") || path.startsWith("-") || path.length() > 240) return;
         if (!(path.contains("/") || path.contains("."))) return;
         if (path.matches(".*[\\[\\]{}<>|].*")) return;
