@@ -28,7 +28,7 @@ public final class AgentTeamCoordinator {
     public static final int MAX_CLOUD_CONCURRENCY = 3;
     public static final int MAX_LOCAL_CONCURRENCY = 1;
     public static final int MAX_TEAMMATES_PER_RUN = 6;
-    public static final int MAX_TEAMMATE_TURNS = 8;
+    public static final int MAX_TEAMMATE_TURNS = 12;
 
     public static final class ModelTurn {
         public final boolean ok;
@@ -196,6 +196,7 @@ public final class AgentTeamCoordinator {
         public final String role;
         public final String taskId;
         public final boolean done;
+        public final boolean succeeded;
         public final String summary;
 
         TeammateSnapshot(String name, String role, String taskId, boolean done, String summary) {
@@ -204,6 +205,12 @@ public final class AgentTeamCoordinator {
             this.taskId = taskId;
             this.done = done;
             this.summary = summary == null ? "" : summary;
+            this.succeeded = done
+                    && !this.summary.startsWith("[TEAMMATE_MAX_TURNS:")
+                    && !this.summary.startsWith("[MODEL ERROR:")
+                    && !this.summary.startsWith("[CANCELLED]")
+                    && !this.summary.startsWith("[FAILED:")
+                    && !this.summary.startsWith("[STILL_RUNNING:");
         }
     }
 
@@ -364,11 +371,20 @@ public final class AgentTeamCoordinator {
         }
         String action = "run_shell".equals(toolName) ? args.optString("command", "") : toolName;
         if (readOnly) {
-            boolean blocked = "edit_file".equals(toolName) || "write_file".equals(toolName)
-                    || "revert_file".equals(toolName) || "act_app".equals(toolName) || "scroll_app".equals(toolName)
-                    || ("run_shell".equals(toolName)
-                    ? (!isBenignReadOnlyShell(action) && TaskStepController.mayHaveSideEffect(toolName, action))
-                    : TaskStepController.mayHaveSideEffect(toolName, action));
+            boolean blocked;
+            if ("rea_dispatch".equals(toolName)) {
+                String reaOp = args == null ? "" : args.optString("tool", args.optString("op", "")).toLowerCase(Locale.US);
+                blocked = reaOp.contains("install") || reaOp.contains("patch")
+                        || reaOp.contains("start_adb") || reaOp.contains("stop_adb")
+                        || reaOp.contains("frida") || reaOp.contains("reboot")
+                        || reaOp.contains("delete") || reaOp.contains("write");
+            } else {
+                blocked = "edit_file".equals(toolName) || "write_file".equals(toolName)
+                        || "revert_file".equals(toolName) || "act_app".equals(toolName) || "scroll_app".equals(toolName)
+                        || ("run_shell".equals(toolName)
+                        ? (!isBenignReadOnlyShell(action) && TaskStepController.mayHaveSideEffect(toolName, action))
+                        : TaskStepController.mayHaveSideEffect(toolName, action));
+            }
             if (blocked) {
                 return "[TEAM_READONLY: '" + toolName + "' mutation blocked for role=" + handle.role + "]";
             }

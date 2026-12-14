@@ -147,9 +147,10 @@ public final class AgentTeamworkTest {
         final AtomicInteger turnIdx = new AtomicInteger(0);
         final AtomicInteger execCalled = new AtomicInteger(0);
 
-        // Role=explore must block recursive spawn_teammate AND block edit_file mutation
+        // Role=explore must block recursive spawn_teammate AND block edit_file + mutating rea_dispatch,
+        // while permitting static inspect rea_dispatch and benign uname -m.
         AgentTeamCoordinator coord = new AgentTeamCoordinator(
-                board, 2, false, false, false,
+                board, 2, false, true, false,
                 new AgentTeamCoordinator.ModelCaller() {
                     @Override
                     public AgentTeamCoordinator.ModelTurn call(JSONArray messages, JSONArray tools, boolean isFencedText) {
@@ -170,10 +171,23 @@ public final class AgentTeamworkTest {
                                                     .put("arguments", "{\"command\":\"rm -rf /tmp/x\"}")));
                             return new AgentTeamCoordinator.ModelTurn(true, "", calls, "");
                         }
+                        if (step == 1) {
+                            String msgDump = messages.toString();
+                            check(msgDump.contains("TEAM_GUARD") && msgDump.contains("TEAM_READONLY")
+                                            && msgDump.contains("aarch64-ok"),
+                                    "teammate sees guard errors for recursive spawn/mutation and allows benign uname -m");
+                            JSONArray reaCalls = new JSONArray()
+                                    .put(new JSONObject().put("id", "c5").put("type", "function")
+                                            .put("function", new JSONObject().put("name", "rea_dispatch")
+                                                    .put("arguments", "{\"tool\":\"inspect_android_class\",\"target\":\"/tmp/a.apk\"}")))
+                                    .put(new JSONObject().put("id", "c6").put("type", "function")
+                                            .put("function", new JSONObject().put("name", "rea_dispatch")
+                                                    .put("arguments", "{\"tool\":\"install_adb_package\",\"target\":\"/tmp/a.apk\"}")));
+                            return new AgentTeamCoordinator.ModelTurn(true, "", reaCalls, "");
+                        }
                         String msgDump = messages.toString();
-                        check(msgDump.contains("TEAM_GUARD") && msgDump.contains("TEAM_READONLY")
-                                        && msgDump.contains("aarch64-ok"),
-                                "teammate sees guard errors for recursive spawn/mutation and allows benign uname -m");
+                        check(msgDump.contains("rea-ro-ok") && msgDump.contains("install_adb_package"),
+                                "teammate allows read-only REA while blocking mutating REA");
                         return new AgentTeamCoordinator.ModelTurn(true, "read-only audit finished", null, "");
                     }
                 },
@@ -182,6 +196,9 @@ public final class AgentTeamworkTest {
                     public String execute(String toolName, JSONObject args) {
                         if ("run_shell".equals(toolName) && "uname -m".equals(args.optString("command"))) {
                             return "aarch64-ok";
+                        }
+                        if ("rea_dispatch".equals(toolName) && "inspect_android_class".equals(args.optString("tool"))) {
+                            return "rea-ro-ok";
                         }
                         execCalled.incrementAndGet();
                         return "unexpected execution";
@@ -192,8 +209,31 @@ public final class AgentTeamworkTest {
             String res = coord.waitForTeammates(null, 15);
             check(execCalled.get() == 0 && res.contains("read-only audit finished"),
                     "blocked teammate calls never reach ToolExecutor");
+            List<AgentTeamCoordinator.TeammateSnapshot> snaps = coord.snapshotTeammates();
+            check(snaps.size() == 1 && snaps.get(0).done && snaps.get(0).succeeded,
+                    "successful teammate snapshot marks done && succeeded");
         } finally {
             coord.shutdown();
+        }
+
+        // Max-turns teammate failure must set succeeded=false
+        AgentTeamCoordinator limitCoord = new AgentTeamCoordinator(
+                board, 1, false, true, false,
+                new AgentTeamCoordinator.ModelCaller() {
+                    @Override public AgentTeamCoordinator.ModelTurn call(JSONArray m, JSONArray t, boolean f) {
+                        JSONArray calls = new JSONArray().put(new JSONObject().put("id", "c").put("type", "function")
+                                .put("function", new JSONObject().put("name", "team_board_read").put("arguments", "{}")));
+                        return new AgentTeamCoordinator.ModelTurn(true, "", calls, "");
+                    }
+                }, null, null);
+        try {
+            limitCoord.spawnTeammate("spinner", "explore", "spin", "");
+            String limOut = limitCoord.waitForTeammates(null, 15);
+            List<AgentTeamCoordinator.TeammateSnapshot> snaps = limitCoord.snapshotTeammates();
+            check(limOut.contains("TEAMMATE_MAX_TURNS") && !snaps.get(0).succeeded,
+                    "max-turns teammate sets succeeded=false");
+        } finally {
+            limitCoord.shutdown();
         }
 
         // Teammate prompt check
@@ -229,9 +269,9 @@ public final class AgentTeamworkTest {
                 "explore", AgentExecutionRouter.AgentMode.BUILD, true));
         List<String> workerMate = toolNames(AgentTools.definitionsForTeammate(
                 "worker", AgentExecutionRouter.AgentMode.BUILD, true));
-        check(exploreMate.contains("read_file") && !exploreMate.contains("edit_file")
-                        && !exploreMate.contains("spawn_teammate"),
-                "explore teammate excludes write tools & recursive spawn");
+        check(exploreMate.contains("read_file") && exploreMate.contains("rea_dispatch")
+                        && !exploreMate.contains("edit_file") && !exploreMate.contains("spawn_teammate"),
+                "explore teammate gets read-only rea_dispatch while excluding write tools & recursive spawn");
         check(workerMate.contains("edit_file") && workerMate.contains("rea_dispatch")
                         && !workerMate.contains("spawn_teammate"),
                 "worker teammate has edit/rea tools and no recursive spawn");

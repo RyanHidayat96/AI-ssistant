@@ -427,6 +427,7 @@
     <string name="chat_pin_session">Sematkan sesi</string>
     <string name="chat_unpin_session">Lepas sematan sesi</string>
     <string name="chat_task_activity_files">Mengedit %1$d file</string>
+    <string name="chat_task_activity_file_one">Mengedit 1 file</string>
     <string name="chat_command_group_duration">%1$ds</string>
     <string name="chat_command_group_failed">gagal</string>
     <string name="chat_action_hide_details">Sembunyikan detail</string>

@@ -427,6 +427,7 @@
     <string name="chat_pin_session">Pin session</string>
     <string name="chat_unpin_session">Unpin session</string>
     <string name="chat_task_activity_files">Edited %1$d files</string>
+    <string name="chat_task_activity_file_one">Edited 1 file</string>
     <string name="chat_command_group_duration">%1$ds</string>
     <string name="chat_command_group_failed">failed</string>
     <string name="chat_action_hide_details">Hide details</string>

@@ -100,6 +100,26 @@ public final class UiProfessionalUxTest {
                 "OK", 90L);
         check("Copy".equals(chainedCp.displayVerb()) && "app-base.apk".equals(chainedCp.displayTarget()),
                 "unspaced semicolon splits shell tokens cleanly: " + chainedCp.displayHeadline());
+
+        ToolPresentation.Entry reaCls = ToolPresentation.fromToolCall("rea_dispatch",
+                new JSONObject().put("tool", "inspect_android_class").put("target", "/tmp/base.apk")
+                        .put("options", new JSONObject().put("class", "com.example.vip.SubscriptionInfo")),
+                "found=true", 100L);
+        check("Inspect class".equals(reaCls.displayVerb()) && "SubscriptionInfo".equals(reaCls.displayTarget()),
+                "REA inspect_android_class surfaces class name: " + reaCls.displayHeadline());
+
+        ToolPresentation.Entry reaMethod = ToolPresentation.fromToolCall("rea_dispatch",
+                new JSONObject().put("tool", "inspect_android_method").put("target", "/tmp/base.apk")
+                        .put("options", new JSONObject().put("class", "com.example.vip.VipManager").put("method", "k")),
+                "found=true", 80L);
+        check("Disassemble method".equals(reaMethod.displayVerb()) && "VipManager.k".equals(reaMethod.displayTarget()),
+                "REA inspect_android_method surfaces Class.method: " + reaMethod.displayHeadline());
+
+        ToolPresentation.Entry echoLs = ToolPresentation.fromToolCall("run_shell",
+                new JSONObject().put("command", "echo \"== .tools ==\"; ls -la .tools"),
+                "total 0", 50L);
+        check("Browse".equals(echoLs.displayVerb()) && ".tools".equals(echoLs.displayTarget()),
+                "leading echo banner skipped cleanly before ls: " + echoLs.displayHeadline());
     }
 
     private static void testToolPresentationUiReaAndTeamwork() throws Exception {

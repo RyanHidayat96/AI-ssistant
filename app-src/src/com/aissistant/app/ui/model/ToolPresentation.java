@@ -321,11 +321,11 @@ public final class ToolPresentation {
                     : "";
             String label = op + (target.isEmpty() ? "" : " \u00B7 " + basenameOf(target));
             String cleanVerb = humanizeReaOp(op, false);
-            String cleanTarget = compactReaTarget(target);
+            String cleanTarget = semanticReaTarget(args, target);
             return new Entry(name, "REA", compact(label, 52), target, "", KIND_REA, ok, exitCode, durationMs,
                     0, 0, false, internalOnly,
                     cleanVerb, cleanTarget,
-                    op + (target.isEmpty() ? "" : " " + target), capPreview(result, 4000));
+                    op + (cleanTarget.isEmpty() ? "" : " " + cleanTarget), capPreview(result, 4000));
         }
 
         if ("delegate_explore".equals(name)) {
@@ -550,7 +550,9 @@ public final class ToolPresentation {
             if (isSep) {
                 String seg = normalized.substring(segStart, i).trim();
                 int nextStart = atEnd ? len : (isAmp ? i + 2 : i + 1);
-                if (seg.isEmpty() || isBoilerplateSegment(seg)) {
+                if (seg.isEmpty() || isBoilerplateSegment(seg)
+                        || (!atEnd && (seg.equalsIgnoreCase("echo") || seg.toLowerCase(Locale.US).startsWith("echo "))
+                        && !normalized.substring(nextStart).trim().isEmpty())) {
                     segStart = nextStart;
                     if (isAmp) i += 2; else i++;
                     continue;
@@ -628,7 +630,7 @@ public final class ToolPresentation {
                     args.optString("className", args.optString("class_name", args.optString("method", ""))))))
                     : "";
             String verb = humanizeReaOp(op, true);
-            String cleanTarget = compactReaTarget(target);
+            String cleanTarget = semanticReaTarget(args, target);
             return cleanTarget.isEmpty() ? verb + "\u2026" : verb + " \u00B7 " + cleanTarget;
         }
         if ("run_shell".equals(name)) {
@@ -744,7 +746,8 @@ public final class ToolPresentation {
             String pathArg = "";
             for (int i = 1; i < tokens.size(); i++) {
                 String t = tokens.get(i);
-                if ("|".equals(t) || ";".equals(t) || "&&".equals(t)) break;
+                if ("|".equals(t) || ";".equals(t) || "&&".equals(t) || "||".equals(t)) break;
+                if (t.contains(">") || t.contains("<")) continue;
                 if (!t.startsWith("-") && !t.startsWith("!")) { pathArg = t; break; }
             }
             return new String[] {"Browse", compact(shortenAndroidPaths(pathArg), 42), "Browsing"};
@@ -787,6 +790,52 @@ public final class ToolPresentation {
         if (key.equals("disassemble_binary_function")) return progressive ? "Disassembling binary" : "Disassemble binary";
         if (key.equals("patch_binary_bytes")) return progressive ? "Patching binary" : "Patch binary";
         return humanizeSnakeCase(key, progressive);
+    }
+
+    private static String semanticReaTarget(JSONObject args, String fallbackTarget) {
+        if (args != null) {
+            JSONObject opts = args.optJSONObject("options");
+            String cls = pickNonEmpty(opts, args, "class", "class_name", "className");
+            String method = pickNonEmpty(opts, args, "method", "method_name", "methodName", "symbol");
+            String query = pickNonEmpty(opts, args, "query", "keyword", "q");
+            if (!cls.isEmpty() && !method.isEmpty()) {
+                return compact(shortClassName(cls) + "." + method, 42);
+            }
+            if (!cls.isEmpty()) {
+                return compact(shortClassName(cls), 42);
+            }
+            if (!query.isEmpty()) {
+                return "\"" + compact(query, 32) + "\"";
+            }
+            if (!method.isEmpty()) {
+                return compact(method, 40);
+            }
+        }
+        return compactReaTarget(fallbackTarget);
+    }
+
+    private static String pickNonEmpty(JSONObject opts, JSONObject top, String... keys) {
+        for (String k : keys) {
+            if (opts != null) {
+                String v = opts.optString(k, "").trim();
+                if (!v.isEmpty()) return v;
+            }
+            if (top != null) {
+                String v = top.optString(k, "").trim();
+                if (!v.isEmpty()) return v;
+            }
+        }
+        return "";
+    }
+
+    private static String shortClassName(String cls) {
+        String c = nonNull(cls).trim();
+        if (c.startsWith("L") && c.endsWith(";")) {
+            c = c.substring(1, c.length() - 1).replace('/', '.');
+        }
+        int dot = c.lastIndexOf('.');
+        if (dot >= 0 && dot + 1 < c.length()) return c.substring(dot + 1);
+        return c;
     }
 
     private static String compactReaTarget(String target) {

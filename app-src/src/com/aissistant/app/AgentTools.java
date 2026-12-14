@@ -167,9 +167,9 @@ public final class AgentTools {
                 "read_skill", "team_board_read", "team_task_update", "team_message"));
         boolean readOnly = (mode == AgentExecutionRouter.AgentMode.PLAN_READONLY)
                 || "explore".equalsIgnoreCase(role) || "reviewer".equalsIgnoreCase(role);
+        if (includeRea) allow.add("rea_dispatch");
         if (!readOnly) {
             allow.addAll(Arrays.asList("edit_file", "write_file", "revert_file"));
-            if (includeRea) allow.add("rea_dispatch");
         }
         JSONArray all = definitions();
         JSONArray filtered = new JSONArray();

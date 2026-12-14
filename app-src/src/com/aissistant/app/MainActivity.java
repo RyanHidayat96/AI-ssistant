@@ -276,6 +276,7 @@ public class MainActivity extends Activity {
     private final java.util.List<ToolPresentation.Entry> liveRecentTools =
             java.util.Collections.synchronizedList(new java.util.ArrayList<ToolPresentation.Entry>());
     private final java.util.Set<String> expandedActionRows = new java.util.HashSet<>();
+    private static final ThreadLocal<Boolean> IN_TEAMMATE_EXEC = new ThreadLocal<>();
     private String pendingPath = null;
     private String pendingName = null;
     private boolean pickerOpen = false;
@@ -3445,7 +3446,7 @@ public class MainActivity extends Activity {
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ripple(TOOL_BG, LINE, 14));
+        card.setBackground(round(TOOL_BG, LINE, 14));
         card.setPadding(dp(12), dp(9), dp(12), dp(9));
 
         String outcome = normalizedActivityOutcome(summary.optString("outcome", "completed"));
@@ -3463,6 +3464,7 @@ public class MainActivity extends Activity {
         LinearLayout headerRow = new LinearLayout(this);
         headerRow.setOrientation(LinearLayout.HORIZONTAL);
         headerRow.setGravity(Gravity.CENTER_VERTICAL);
+        headerRow.setBackground(ripple(Color.TRANSPARENT, 0, 10));
 
         TextView icon = tv(13, completedOk ? OK : ("stopped".equals(outcome) ? WARN : MUTED), Typeface.BOLD);
         icon.setText(completedOk ? "\u2713 " : ("stopped".equals(outcome) ? "\u25A0 " : "\u23F8 "));
@@ -3485,7 +3487,9 @@ public class MainActivity extends Activity {
                     : uiText(R.string.live_exec_actions_count, toolBubbles));
         }
         if (fileCount > 0) {
-            compactSummary.append(" \u00B7 ").append(uiText(R.string.chat_task_activity_files, fileCount));
+            compactSummary.append(" \u00B7 ").append(fileCount == 1
+                    ? uiText(R.string.chat_task_activity_file_one)
+                    : uiText(R.string.chat_task_activity_files, fileCount));
         }
         title.setText(compactSummary.toString());
         title.setSingleLine(true);
@@ -3615,7 +3619,9 @@ public class MainActivity extends Activity {
 
             if (fileCount > 0) {
                 TextView filesTitle = tv(12, FG, Typeface.BOLD);
-                filesTitle.setText(uiText(R.string.chat_task_activity_files, fileCount));
+                filesTitle.setText(fileCount == 1
+                        ? uiText(R.string.chat_task_activity_file_one)
+                        : uiText(R.string.chat_task_activity_files, fileCount));
                 LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, -2);
                 flp.setMargins(0, dp(7), 0, 0);
                 card.addView(filesTitle, flp);
@@ -3657,19 +3663,21 @@ public class MainActivity extends Activity {
             }
         }
 
-        card.setOnClickListener(new View.OnClickListener() {
+        headerRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (open) expandedRunActivity.remove(key); else expandedRunActivity.add(key);
                 renderTranscript();
             }
         });
-        setButtonA11y(card, uiText(open ? R.string.a11y_hide_task_activity : R.string.a11y_show_task_activity,
+        setButtonA11y(headerRow, uiText(open ? R.string.a11y_hide_task_activity : R.string.a11y_show_task_activity,
                 updates, commands));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, dp(12), 0, 0);
         chatLog.addView(card, lp);
         int cardIndex = chatLog.getChildCount() - 1;
-        if (open) addRunActivityDetails(summary);
+        boolean hasStructuredTimeline = summary.optJSONArray("recent_tools") != null
+                && summary.optJSONArray("recent_tools").length() > 0;
+        if (open && !hasStructuredTimeline) addRunActivityDetails(summary);
         return cardIndex;
     }
 
@@ -5056,7 +5064,7 @@ public class MainActivity extends Activity {
         synchronized (liveRecentTools) {
             liveRecentTools.add(entry);
             liveToolTotalCount++;
-            while (liveRecentTools.size() > 30) {
+            while (liveRecentTools.size() > 50) {
                 liveRecentTools.remove(0);
             }
         }
@@ -5097,7 +5105,9 @@ public class MainActivity extends Activity {
             } else if (AiClient.retryWaitActive() || AiClient.modelWaitExpired()
                     || (AiClient.inFlight() && !AiClient.modelResponded()
                     && AiClient.modelQuietForMs() >= MODEL_WAIT_LABEL_GRACE_MS)) {
-                txt = modelWaitStatus(Math.max(1, stepNow));
+                txt = modelWaitStatus(Math.max(1, stepNow))
+                        .replace(" - step " + stepNow, "")
+                        .replace(" - langkah " + stepNow, "");
             } else {
                 txt = uiText(R.string.live_exec_thinking);
             }
@@ -5147,9 +5157,9 @@ public class MainActivity extends Activity {
                 if (liveExecPlanExpanded) {
                     for (PlanStep s : plan.steps()) {
                         String st = s.status();
-                        String icon = PlanStep.STATUS_COMPLETED.equals(st) ? "\u2714 "
-                                : PlanStep.STATUS_IN_PROGRESS.equals(st) ? "\u25B6 "
-                                : PlanStep.STATUS_BLOCKED.equals(st) ? "\u2716 " : "\u23F3 ";
+                        String icon = PlanStep.STATUS_COMPLETED.equals(st) ? "\u2713 "
+                                : PlanStep.STATUS_IN_PROGRESS.equals(st) ? "\u25CF "
+                                : PlanStep.STATUS_BLOCKED.equals(st) ? "\u2715 " : "\u25CB ";
                         int col = PlanStep.STATUS_COMPLETED.equals(st) ? OK
                                 : PlanStep.STATUS_IN_PROGRESS.equals(st) ? ACCENT
                                 : PlanStep.STATUS_BLOCKED.equals(st) ? DANGER : MUTED;
@@ -5192,10 +5202,16 @@ public class MainActivity extends Activity {
                 liveExecTeamBoardBtn.setVisibility(View.VISIBLE);
                 liveExecTeamList.removeAllViews();
                 for (com.aissistant.app.runtime.AgentTeamCoordinator.TeammateSnapshot tm : mates) {
-                    TextView rowTv = tv(12, tm.done ? OK : FG, Typeface.NORMAL);
-                    rowTv.setText((tm.done ? "\u2713 " : "\u25C9 ") + tm.name + " (" + tm.role + ")"
+                    boolean mateOk = !tm.done || tm.succeeded;
+                    boolean maxTurns = tm.done && !tm.succeeded && tm.summary.contains("MAX_TURNS");
+                    int mateCol = !tm.done ? FG : (tm.succeeded ? OK : (maxTurns ? WARN : DANGER));
+                    String mateIcon = !tm.done ? "\u25CF " : (tm.succeeded ? "\u2713 " : "\u2715 ");
+                    String mateState = !tm.done ? " \u00B7 working"
+                            : (tm.succeeded ? " \u00B7 done" : (maxTurns ? " \u00B7 limit" : " \u00B7 failed"));
+                    TextView rowTv = tv(12, mateCol, Typeface.NORMAL);
+                    rowTv.setText(mateIcon + tm.name + " (" + tm.role + ")"
                             + (tm.taskId.isEmpty() ? "" : " \u00B7 " + tm.taskId)
-                            + (tm.done ? " \u00B7 done" : " \u00B7 working"));
+                            + mateState);
                     rowTv.setSingleLine(true);
                     rowTv.setEllipsize(TextUtils.TruncateAt.END);
                     LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
@@ -5206,7 +5222,7 @@ public class MainActivity extends Activity {
                     boolean d = com.aissistant.app.runtime.AgentTeamBoard.STATUS_DONE.equals(t.status);
                     boolean ip = com.aissistant.app.runtime.AgentTeamBoard.STATUS_IN_PROGRESS.equals(t.status);
                     TextView taskTv = tv(11, d ? OK : (ip ? ACCENT : MUTED), Typeface.NORMAL);
-                    String stIcon = d ? "\u2714 " : (ip ? "\u25B6 " : "\u23F3 ");
+                    String stIcon = d ? "\u2713 " : (ip ? "\u25CF " : "\u25CB ");
                     taskTv.setText(stIcon + t.id + " " + t.title
                             + (t.owner.isEmpty() ? "" : " (" + t.owner + ")"));
                     taskTv.setSingleLine(true);
@@ -6668,7 +6684,7 @@ public class MainActivity extends Activity {
             metadata.put("files", files);
             java.util.List<ToolPresentation.Entry> snapshotTools;
             synchronized (liveRecentTools) {
-                int sFrom = Math.max(0, liveRecentTools.size() - 24);
+                int sFrom = Math.max(0, liveRecentTools.size() - 50);
                 snapshotTools = new java.util.ArrayList<>(liveRecentTools.subList(sFrom, liveRecentTools.size()));
             }
             if (!snapshotTools.isEmpty()) {
@@ -9304,7 +9320,8 @@ public class MainActivity extends Activity {
             return semanticGuard;
         }
         final String wd = workDir();
-        if (echoCommand) addToolCommandBubble(cmd);
+        final boolean isTeammateExec = Boolean.TRUE.equals(IN_TEAMMATE_EXEC.get());
+        if (echoCommand && !isTeammateExec) addToolCommandBubble(cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
         // in the shared cache and bind target/task-specific helpers to this session workspace.
         String boot = ToolWorkspace.bootstrap(wd, toolsDir())
@@ -9387,9 +9404,11 @@ public class MainActivity extends Activity {
         JSONObject shellArgs = new JSONObject();
         try { shellArgs.put("command", cmd); } catch (Throwable ignored) { }
         ToolPresentation.Entry shellEntry = ToolPresentation.fromToolCall("run_shell", shellArgs, out, shellDurationMs);
-        recordLiveRecentTool(shellEntry);
-        if (!shellEntry.internalOnly) {
-            addBubble("tool", out, shellEntry.toMetadataJson());
+        if (!isTeammateExec) {
+            recordLiveRecentTool(shellEntry);
+            if (!shellEntry.internalOnly) {
+                addBubble("tool", out, shellEntry.toMetadataJson());
+            }
         }
         return out;
     }
@@ -10291,7 +10310,12 @@ public class MainActivity extends Activity {
                 new com.aissistant.app.runtime.AgentTeamCoordinator.ToolExecutor() {
                     @Override
                     public String execute(String toolName, JSONObject args) throws Exception {
-                        return dispatchTool(toolName, args);
+                        IN_TEAMMATE_EXEC.set(Boolean.TRUE);
+                        try {
+                            return dispatchTool(toolName, args);
+                        } finally {
+                            IN_TEAMMATE_EXEC.remove();
+                        }
                     }
                 };
         com.aissistant.app.runtime.AgentTeamCoordinator.StatusListener statusCb =
