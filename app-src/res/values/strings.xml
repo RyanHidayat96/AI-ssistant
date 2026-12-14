@@ -571,6 +571,13 @@
     <string name="live_exec_team_header">Agent Team \u00b7 %1$d/%2$d tasks done</string>
     <string name="live_exec_recent_tools">Recent activity</string>
     <string name="live_exec_view_board">Board \u2197</string>
+    <string name="live_exec_actions_count">%1$d actions</string>
+    <string name="live_exec_action_one">1 action</string>
+    <string name="live_exec_step_badge">Step %1$d</string>
+    <string name="chat_load_earlier_messages">\u2191 Load earlier messages (%1$d)</string>
+    <string name="chat_task_activity_worked">Worked for %1$s</string>
+    <string name="chat_task_activity_stopped_for">Stopped after %1$s</string>
+    <string name="chat_task_activity_paused_for">Paused after %1$s</string>
     <string name="chat_activity_steps_count">%1$d steps</string>
     <string name="chat_activity_tools_count">%1$d actions</string>
     <string name="suggest_qa_title">Quick Q&amp;A &amp; Explain</string>

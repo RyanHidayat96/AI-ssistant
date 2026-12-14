@@ -571,6 +571,13 @@
     <string name="live_exec_team_header">Tim Agent \u00b7 %1$d/%2$d tugas selesai</string>
     <string name="live_exec_recent_tools">Aktivitas terbaru</string>
     <string name="live_exec_view_board">Papan \u2197</string>
+    <string name="live_exec_actions_count">%1$d aksi</string>
+    <string name="live_exec_action_one">1 aksi</string>
+    <string name="live_exec_step_badge">Langkah %1$d</string>
+    <string name="chat_load_earlier_messages">\u2191 Muat pesan sebelumnya (%1$d)</string>
+    <string name="chat_task_activity_worked">Selesai dalam %1$s</string>
+    <string name="chat_task_activity_stopped_for">Dihentikan setelah %1$s</string>
+    <string name="chat_task_activity_paused_for">Dijeda setelah %1$s</string>
     <string name="chat_activity_steps_count">%1$d langkah</string>
     <string name="chat_activity_tools_count">%1$d aksi</string>
     <string name="suggest_qa_title">Tanya Jawab &amp; Penjelasan</string>

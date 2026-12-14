@@ -75,6 +75,23 @@ public final class UiProfessionalUxTest {
         ToolPresentation.Entry cleanShell = ToolPresentation.fromToolCall("run_shell", boilerplateArgs, "OK", 120L);
         check("Run unzip -o -q base.apk 'classes*.dex'".equals(cleanShell.headline()),
                 "shell boilerplate stripped, got: " + cleanShell.headline());
+        check("Extract".equals(cleanShell.displayVerb()) && "base.apk".equals(cleanShell.displayTarget()),
+                "clean shell display summary: " + cleanShell.displayHeadline());
+
+        ToolPresentation.Entry cpBase = ToolPresentation.fromToolCall("run_shell",
+                new JSONObject().put("command", "cp \"/data/app/~~hash123==/pkg.demo/base.apk\" \"/data/user/0/com.aissistant.app/files/work/app-base.apk\""),
+                "OK", 180L);
+        ToolPresentation.Entry cpSplit = ToolPresentation.fromToolCall("run_shell",
+                new JSONObject().put("command", "cp \"/data/app/~~hash123==/pkg.demo/split_arm64.apk\" \"/data/user/0/com.aissistant.app/files/work/app-split.apk\""),
+                "OK", 150L);
+        check("Copy".equals(cpBase.displayVerb()) && "app-base.apk".equals(cpBase.displayTarget()),
+                "cp distinguishes base apk: " + cpBase.displayHeadline());
+        check("Copy".equals(cpSplit.displayVerb()) && "app-split.apk".equals(cpSplit.displayTarget()),
+                "cp distinguishes split apk: " + cpSplit.displayHeadline());
+        check(ToolPresentation.inFlightLabel("rea_dispatch",
+                new JSONObject().put("op", "inspect_android_package").put("path", "/tmp/sample.apk"))
+                .equals("Inspecting APK \u00B7 sample.apk"),
+                "inFlightLabel humanizes REA ops cleanly");
     }
 
     private static void testToolPresentationUiReaAndTeamwork() throws Exception {

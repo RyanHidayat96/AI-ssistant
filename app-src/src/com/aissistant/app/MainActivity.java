@@ -254,15 +254,24 @@ public class MainActivity extends Activity {
     private LinearLayout liveExecContainer;
     private View liveExecDot;
     private TextView liveExecTitle;
+    private TextView liveExecPhaseBadge;
     private TextView liveExecTimer;
+    private LinearLayout liveExecThoughtBox;
+    private TextView liveExecThoughtText;
     private TextView liveExecPlanHeader;
     private LinearLayout liveExecPlanList;
     private TextView liveExecTeamHeader;
     private TextView liveExecTeamBoardBtn;
     private LinearLayout liveExecTeamList;
+    private View liveExecToolsDivider;
     private TextView liveExecToolsHeader;
+    private TextView liveExecToolsChevron;
     private LinearLayout liveExecToolList;
     private boolean liveExecPlanExpanded = true;
+    private boolean liveExecToolsExpanded = false;
+    private int liveToolTotalCount = 0;
+    private volatile String liveActiveToolLabel = "";
+    private volatile String liveThoughtPreview = "";
     private final java.util.List<ToolPresentation.Entry> liveRecentTools =
             java.util.Collections.synchronizedList(new java.util.ArrayList<ToolPresentation.Entry>());
     private String pendingPath = null;
@@ -397,6 +406,7 @@ public class MainActivity extends Activity {
     private int renderFrom = 0;
     private int renderTo = Integer.MAX_VALUE;
     private boolean loadingOlder;
+    private boolean userLoadedOlder = false;
     private final java.util.List<String> groupKeys = new java.util.ArrayList<>();
     private final java.util.List<int[]> groupSpans = new java.util.ArrayList<>();
     private static ArrayList<AppEntry> installedApps = null;
@@ -1211,6 +1221,7 @@ public class MainActivity extends Activity {
         renderFrom = Integer.MAX_VALUE;
         renderTo = Integer.MAX_VALUE;
         loadingOlder = false;
+        userLoadedOlder = false;
         chatAtBottom = true;
         jumpCount = 0;
         jumpTotal = 0;
@@ -2743,7 +2754,7 @@ public class MainActivity extends Activity {
                         requestedOlder = false;
                         break;
                     case MotionEvent.ACTION_MOVE:
-                        if (!requestedOlder && e.getY() < downY - dp(12)) {
+                        if (!requestedOlder && e.getY() > downY + dp(12)) {
                             requestedOlder = requestOlderFromGesture();
                         }
                         break;
@@ -2947,13 +2958,18 @@ public class MainActivity extends Activity {
         liveExecContainer = null;
         liveExecDot = null;
         liveExecTitle = null;
+        liveExecPhaseBadge = null;
         liveExecTimer = null;
+        liveExecThoughtBox = null;
+        liveExecThoughtText = null;
         liveExecPlanHeader = null;
         liveExecPlanList = null;
         liveExecTeamHeader = null;
         liveExecTeamBoardBtn = null;
         liveExecTeamList = null;
+        liveExecToolsDivider = null;
         liveExecToolsHeader = null;
+        liveExecToolsChevron = null;
         liveExecToolList = null;
         busyLabel = null;
         busyView = null;
@@ -2970,31 +2986,37 @@ public class MainActivity extends Activity {
             jumpCount = 0; jumpTotal = 0; jumpAnnounced = false; chatAtBottom = false;
             hideJumpControls();
         } else {
+            if (forceBottom) userLoadedOlder = false;
             int total = snap.size();
             // Keep a small tail window for ordinary history. A live or interrupted task is
             // different: every persisted explanation and its collapsed command group must stay
-            // visible until completion, even when the session itself is long.
+            // visible until completion, while still letting the user page upward into history.
             boolean progressiveHistory = store == null || store.releaseFlagEnabled(ReleaseRollout.PROGRESSIVE_HISTORY);
             int activityStart = activeOrLatestActivityStart(snap);
             if (activityStart >= 0) {
-                renderFrom = Math.max(0, activityStart - 1); // retain triggering user request
+                if (!userLoadedOlder) {
+                    renderFrom = Math.max(0, activityStart - 1); // retain triggering user request
+                } else {
+                    renderFrom = Math.max(0, Math.min(renderFrom, Math.max(0, activityStart - 1)));
+                }
                 renderTo = total;
             } else if (!progressiveHistory || total <= WINDOW_PAGE) {
                 renderFrom = 0;
                 renderTo = total;
-            } else if (chatAtBottom || forceBottom) {
+            } else if ((chatAtBottom || forceBottom) && !userLoadedOlder) {
                 renderTo = total;
                 renderFrom = total - WINDOW_PAGE;
             } else {
-                renderTo = Math.max(1, Math.min(renderTo, total));
+                renderTo = Math.max(1, Math.min((userLoadedOlder && chatAtBottom) ? total : renderTo, total));
                 renderFrom = Math.max(0, Math.min(renderFrom, renderTo - 1));
-                if (renderTo - renderFrom > WINDOW_LIMIT) renderTo = renderFrom + WINDOW_LIMIT;
+                if (!userLoadedOlder && renderTo - renderFrom > WINDOW_LIMIT) renderTo = renderFrom + WINDOW_LIMIT;
             }
             // never cut a tool run in half, or its collapse key would differ from the stored one
             while (renderFrom > 0 && "tool".equals((String) snap.get(renderFrom)[0])
                     && "tool".equals((String) snap.get(renderFrom - 1)[0])) renderFrom--;
             while (renderTo < total && "tool".equals((String) snap.get(renderTo - 1)[0])
                     && "tool".equals((String) snap.get(renderTo)[0])) renderTo++;
+            if (renderFrom > 0) addLoadOlderPill(renderFrom);
             java.util.Set<Integer> collapsedActivity = collapsedActivityIndexes(snap, renderFrom, renderTo);
             java.util.Map<Integer, Object[]> completionCards = completionCardsBeforeFinal(snap, renderFrom, renderTo);
             java.util.Set<Integer> movedCompletionCards = new java.util.HashSet<>();
@@ -3172,6 +3194,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void addLoadOlderPill(int hiddenCount) {
+        if (chatLog == null || hiddenCount <= 0) return;
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
+        wlp.setMargins(0, dp(4), 0, dp(10));
+        TextView pill = tv(12, ACCENT, Typeface.BOLD);
+        pill.setText(uiText(R.string.chat_load_earlier_messages, hiddenCount));
+        pill.setBackground(ripple(TOOL_BG, LINE, 18));
+        pill.setPadding(dp(14), dp(7), dp(14), dp(7));
+        pill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                chatAtBottom = false;
+                loadOlder();
+            }
+        });
+        wrap.addView(pill);
+        chatLog.addView(wrap, wlp);
+    }
+
     /** Load one older page at the top while retaining a bounded, anchored transcript window. */
     private void loadOlder() {
         if (loadingOlder || chatLog == null || chatScroll == null || cur == null || renderFrom <= 0) return;
@@ -3179,6 +3221,7 @@ public class MainActivity extends Activity {
         synchronized (lock) { total = bubblesOf(cur).length(); }
         if (total <= 0) return;
         loadingOlder = true;
+        userLoadedOlder = true;
         final int anchorIndex = firstVisibleTranscriptIndex();
         final int anchorOffset = firstVisibleTranscriptOffset();
         final int savedScroll = chatScroll.getScrollY();
@@ -3186,8 +3229,9 @@ public class MainActivity extends Activity {
         int oldFrom = renderFrom;
         int oldTo = Math.max(oldFrom + 1, Math.min(renderTo, total));
         renderFrom = Math.max(0, oldFrom - WINDOW_PAGE);
-        renderTo = oldTo - renderFrom > WINDOW_LIMIT
-                ? Math.min(total, renderFrom + WINDOW_LIMIT)
+        int maxSpan = WINDOW_LIMIT * 3;
+        renderTo = oldTo - renderFrom > maxSpan
+                ? Math.min(total, renderFrom + maxSpan)
                 : oldTo;
         renderTranscript(false);
         chatLog.post(new Runnable() {
@@ -3206,15 +3250,16 @@ public class MainActivity extends Activity {
         });
     }
 
-    /** Auto-page only when the user deliberately reaches the older edge, never on initial tail load. */
+    /** Auto-page when the user reaches the top edge, including shorter transcripts scrolled to 0. */
     private void autoLoadOlderIfNeeded() {
-        if (loadingOlder || chatAtBottom || renderFrom <= 0 || chatScroll == null || chatLog == null) return;
+        if (loadingOlder || renderFrom <= 0 || chatScroll == null || chatLog == null) return;
         if (screen != 0 || chatScreen == null || !chatScreen.isShown()) return;
+        if (chatAtBottom && chatScroll.getScrollY() > 0) return;
         if (chatScroll.getScrollY() > dp(OLDER_PRELOAD_DISTANCE)) return;
         loadOlder();
     }
 
-    /** Fallback for an upward drag when a compact/collapsed tail cannot physically scroll. */
+    /** Fallback for a downward pull at the top edge when a compact tail cannot physically scroll. */
     private boolean requestOlderFromGesture() {
         if (loadingOlder || renderFrom <= 0 || chatScroll == null || chatLog == null) return false;
         if (screen != 0 || chatScreen == null || !chatScreen.isShown()) return false;
@@ -3424,21 +3469,25 @@ public class MainActivity extends Activity {
         icon.setText(completedOk ? "\u2713 " : ("stopped".equals(outcome) ? "\u25A0 " : "\u23F8 "));
         headerRow.addView(icon);
 
-        int titleRes = "running".equals(outcome) ? R.string.chat_task_activity_working
-                : "stopped".equals(outcome) ? R.string.chat_task_activity_stopped
-                : "paused".equals(outcome) ? R.string.chat_task_activity_paused
-                : R.string.chat_task_activity_completed;
+        String headerLead = "completed".equals(outcome)
+                ? uiText(R.string.chat_task_activity_worked, elapsed)
+                : "stopped".equals(outcome)
+                ? uiText(R.string.chat_task_activity_stopped) + " \u00B7 " + elapsed
+                : "paused".equals(outcome)
+                ? uiText(R.string.chat_task_activity_paused) + " \u00B7 " + elapsed
+                : uiText(R.string.chat_task_activity_working);
         TextView title = tv(12, FG, Typeface.BOLD);
-        StringBuilder compactSummary = new StringBuilder(uiText(titleRes));
+        StringBuilder compactSummary = new StringBuilder(headerLead);
         if (totalSteps > 0) {
             compactSummary.append(" \u00B7 ").append(uiText(R.string.chat_activity_steps_count, totalSteps));
         } else if (toolBubbles > 0) {
-            compactSummary.append(" \u00B7 ").append(uiText(R.string.chat_activity_tools_count, toolBubbles));
+            compactSummary.append(" \u00B7 ").append(toolBubbles == 1
+                    ? uiText(R.string.live_exec_action_one)
+                    : uiText(R.string.live_exec_actions_count, toolBubbles));
         }
         if (fileCount > 0) {
             compactSummary.append(" \u00B7 ").append(uiText(R.string.chat_task_activity_files, fileCount));
         }
-        compactSummary.append(" \u00B7 ").append(elapsed);
         title.setText(compactSummary.toString());
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -3451,13 +3500,47 @@ public class MainActivity extends Activity {
         card.addView(headerRow);
 
         if (open) {
-            TextView state = tv(11, MUTED, Typeface.NORMAL);
-            state.setText(totalSteps > 0
-                    ? uiText(R.string.chat_task_activity_status, elapsed, completedSteps, totalSteps)
-                    : uiText(R.string.chat_task_activity_elapsed, elapsed));
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-            slp.setMargins(0, dp(4), 0, 0);
-            card.addView(state, slp);
+            View div = new View(this);
+            div.setBackgroundColor(LINE);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, 1);
+            dlp.setMargins(0, dp(8), 0, dp(6));
+            card.addView(div, dlp);
+
+            JSONArray recentTools = summary.optJSONArray("recent_tools");
+            if (recentTools != null && recentTools.length() > 0) {
+                for (int i = 0; i < recentTools.length(); i++) {
+                    JSONObject rt = recentTools.optJSONObject(i);
+                    if (rt == null) continue;
+                    ToolPresentation.Entry rowEntry = new ToolPresentation.Entry(
+                            rt.optString("name", ""),
+                            rt.optString("verb", "Action"),
+                            rt.optString("target", ""),
+                            "",
+                            rt.optString("detail", ""),
+                            ToolPresentation.KIND_OTHER,
+                            rt.optBoolean("ok", true),
+                            rt.optInt("exit_code", -1),
+                            rt.optLong("duration_ms", 0L),
+                            rt.optInt("diff_add", 0),
+                            rt.optInt("diff_del", 0),
+                            rt.optBoolean("has_diff", false),
+                            false,
+                            rt.optString("verb", "Action"),
+                            rt.optString("target", ""),
+                            rt.optString("raw_command", ""),
+                            rt.optString("preview", "")
+                    );
+                    card.addView(buildActionTimelineRow(rowEntry, rt.optInt("repeat", 1)));
+                }
+            }
+
+            if (totalSteps > 0) {
+                TextView state = tv(11, MUTED, Typeface.NORMAL);
+                state.setText(uiText(R.string.chat_task_activity_status, elapsed, completedSteps, totalSteps));
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+                slp.setMargins(0, dp(6), 0, 0);
+                card.addView(state, slp);
+            }
 
             JSONArray planSteps = summary.optJSONArray("plan_steps");
             if (planSteps != null && planSteps.length() > 0) {
@@ -4549,6 +4632,7 @@ public class MainActivity extends Activity {
         jumpCount = 0;
         jumpAnnounced = false;
         chatAtBottom = true;
+        userLoadedOlder = false;
         renderFrom = Integer.MAX_VALUE;      // re-anchor the window on the newest bubbles
         renderTo = Integer.MAX_VALUE;
         hideJumpControls();
@@ -4679,9 +4763,9 @@ public class MainActivity extends Activity {
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setBackground(round(themePalette.surfaceCard, themePalette.border, 16));
-        inner.setPadding(dp(12), dp(10), dp(12), dp(10));
+        inner.setPadding(dp(13), dp(11), dp(13), dp(11));
 
-        // Top header: pulse dot + status label + elapsed timer
+        // Top header: pulse dot + honest live status + step pill + elapsed timer
         LinearLayout head = new LinearLayout(this);
         head.setOrientation(LinearLayout.HORIZONTAL);
         head.setGravity(Gravity.CENTER_VERTICAL);
@@ -4689,7 +4773,7 @@ public class MainActivity extends Activity {
         View dot = new View(this);
         dot.setBackground(circle(ACCENT));
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dlp.setMargins(0, 0, dp(8), 0);
+        dlp.setMargins(0, 0, dp(9), 0);
         head.addView(dot, dlp);
         Animation pulse = new AlphaAnimation(0.35f, 1f);
         pulse.setDuration(700);
@@ -4706,16 +4790,47 @@ public class MainActivity extends Activity {
         busyLabel = title;
         liveExecTitle = title;
 
+        TextView stepBadge = tv(10, MUTED, Typeface.BOLD);
+        stepBadge.setBackground(round(TOOL_BG, LINE, 10));
+        stepBadge.setPadding(dp(6), dp(2), dp(6), dp(2));
+        stepBadge.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sblp = new LinearLayout.LayoutParams(-2, -2);
+        sblp.setMargins(dp(6), 0, 0, 0);
+        head.addView(stepBadge, sblp);
+        liveExecPhaseBadge = stepBadge;
+
         TextView timer = tv(11, STAMP, Typeface.NORMAL);
+        timer.setTypeface(Typeface.MONOSPACE);
         timer.setPadding(dp(8), 0, 0, 0);
         head.addView(timer);
         liveExecTimer = timer;
         inner.addView(head, new LinearLayout.LayoutParams(-1, -2));
 
+        // Live thought preview (visible only while reasoning between tools)
+        LinearLayout thoughtBox = new LinearLayout(this);
+        thoughtBox.setOrientation(LinearLayout.HORIZONTAL);
+        thoughtBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams thBoxLp = new LinearLayout.LayoutParams(-1, -2);
+        thBoxLp.setMargins(dp(3), dp(8), 0, 0);
+        View thoughtBar = new View(this);
+        thoughtBar.setBackgroundColor(ACCENT);
+        thoughtBar.setAlpha(0.55f);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(dp(2), -1);
+        barLp.setMargins(0, dp(2), dp(8), dp(2));
+        thoughtBox.addView(thoughtBar, barLp);
+        TextView thoughtTv = tv(12, MUTED, Typeface.ITALIC);
+        thoughtTv.setMaxLines(2);
+        thoughtTv.setEllipsize(TextUtils.TruncateAt.END);
+        thoughtTv.setLineSpacing(dp(2), 1f);
+        thoughtBox.addView(thoughtTv, new LinearLayout.LayoutParams(0, -2, 1f));
+        inner.addView(thoughtBox, thBoxLp);
+        liveExecThoughtBox = thoughtBox;
+        liveExecThoughtText = thoughtTv;
+
         // Plan section (hidden until Plan has steps)
         TextView planHdr = tv(11, MUTED, Typeface.BOLD);
         LinearLayout.LayoutParams phLp = new LinearLayout.LayoutParams(-1, -2);
-        phLp.setMargins(0, dp(8), 0, dp(2));
+        phLp.setMargins(0, dp(9), 0, dp(2));
         planHdr.setVisibility(View.GONE);
         inner.addView(planHdr, phLp);
         liveExecPlanHeader = planHdr;
@@ -4765,19 +4880,43 @@ public class MainActivity extends Activity {
         inner.addView(teamList, new LinearLayout.LayoutParams(-1, -2));
         liveExecTeamList = teamList;
 
-        // Recent tool calls section (max 3 latest)
+        // Divider + expandable activity timeline section
+        View toolsDiv = new View(this);
+        toolsDiv.setBackgroundColor(LINE);
+        toolsDiv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams tdLp = new LinearLayout.LayoutParams(-1, 1);
+        tdLp.setMargins(0, dp(9), 0, dp(6));
+        inner.addView(toolsDiv, tdLp);
+        liveExecToolsDivider = toolsDiv;
+
+        LinearLayout toolsHeadRow = new LinearLayout(this);
+        toolsHeadRow.setOrientation(LinearLayout.HORIZONTAL);
+        toolsHeadRow.setGravity(Gravity.CENTER_VERTICAL);
+        toolsHeadRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                liveExecToolsExpanded = !liveExecToolsExpanded;
+                updateLiveExecutionCardInPlace();
+            }
+        });
         TextView toolsHdr = tv(11, MUTED, Typeface.BOLD);
         toolsHdr.setText(uiText(R.string.live_exec_recent_tools));
-        LinearLayout.LayoutParams tlLp = new LinearLayout.LayoutParams(-1, -2);
-        tlLp.setMargins(0, dp(8), 0, dp(2));
         toolsHdr.setVisibility(View.GONE);
-        inner.addView(toolsHdr, tlLp);
+        toolsHeadRow.addView(toolsHdr, new LinearLayout.LayoutParams(0, -2, 1f));
         liveExecToolsHeader = toolsHdr;
+
+        TextView toolsChev = tv(11, MUTED, Typeface.BOLD);
+        toolsChev.setPadding(dp(6), 0, dp(2), 0);
+        toolsChev.setVisibility(View.GONE);
+        toolsHeadRow.addView(toolsChev);
+        liveExecToolsChevron = toolsChev;
+        inner.addView(toolsHeadRow, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout toolList = new LinearLayout(this);
         toolList.setOrientation(LinearLayout.VERTICAL);
         toolList.setVisibility(View.GONE);
-        inner.addView(toolList, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout.LayoutParams toolListLp = new LinearLayout.LayoutParams(-1, -2);
+        toolListLp.setMargins(0, dp(4), 0, 0);
+        inner.addView(toolList, toolListLp);
         liveExecToolList = toolList;
 
         card.addView(inner, new LinearLayout.LayoutParams(-1, -2));
@@ -4787,11 +4926,65 @@ public class MainActivity extends Activity {
         return card;
     }
 
+    private LinearLayout buildActionTimelineRow(final ToolPresentation.Entry e, int repeatCount) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(ripple(Color.TRANSPARENT, 0, 8));
+        row.setPadding(dp(4), dp(4), dp(4), dp(4));
+
+        TextView icon = tv(11, e.ok ? OK : DANGER, Typeface.BOLD);
+        icon.setText(e.ok ? "\u2713 " : "\u2715 ");
+        row.addView(icon);
+
+        String vText = e.displayVerb();
+        String tText = e.displayTarget();
+        TextView verbTv = tv(12, e.ok ? FG : DANGER, Typeface.BOLD);
+        verbTv.setText(tText.isEmpty() ? vText : vText + " ");
+        verbTv.setSingleLine(true);
+        row.addView(verbTv);
+
+        TextView targetTv = tv(12, MUTED, Typeface.NORMAL);
+        targetTv.setText(repeatCount > 1 ? tText + " \u00D7" + repeatCount : tText);
+        targetTv.setSingleLine(true);
+        targetTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        row.addView(targetTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        String rightMeta = "";
+        int metaColor = STAMP;
+        if (e.hasDiff && (e.diffAdd > 0 || e.diffDel > 0)) {
+            rightMeta = "+" + e.diffAdd + " -" + e.diffDel;
+            metaColor = OK;
+        } else {
+            String dur = e.durationLabel();
+            if (!dur.isEmpty()) rightMeta = dur;
+            else if (!e.detail.isEmpty() && !e.detail.equals(tText)) rightMeta = e.detail;
+        }
+        if (!rightMeta.isEmpty()) {
+            TextView metaTv = tv(10, metaColor, Typeface.NORMAL);
+            metaTv.setTypeface(Typeface.MONOSPACE);
+            metaTv.setText(rightMeta);
+            metaTv.setPadding(dp(8), 0, 0, 0);
+            row.addView(metaTv);
+        }
+
+        if (!e.rawCommand.isEmpty() || !e.rawOutputPreview.isEmpty()) {
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    openCanvasViewer(e.displayHeadline(), e.inspectBody(), "markdown", false);
+                }
+            });
+        }
+        return row;
+    }
+
     private void recordLiveRecentTool(ToolPresentation.Entry entry) {
+        liveActiveToolLabel = "";
         if (entry == null || entry.internalOnly) return;
         synchronized (liveRecentTools) {
             liveRecentTools.add(entry);
-            while (liveRecentTools.size() > 6) {
+            liveToolTotalCount++;
+            while (liveRecentTools.size() > 30) {
                 liveRecentTools.remove(0);
             }
         }
@@ -4817,8 +5010,9 @@ public class MainActivity extends Activity {
         }
         if (!busy || liveExecContainer == null || liveExecTitle == null) return;
 
-        // 1. Header status + live elapsed timer
+        // 1. Header status + step badge + live elapsed timer
         String txt;
+        String activeNow = liveActiveToolLabel;
         if (stop) {
             txt = uiText(R.string.busy_stopping);
         } else {
@@ -4826,29 +5020,43 @@ public class MainActivity extends Activity {
             int teamActive = coord == null ? 0 : coord.activeCount();
             if (teamActive > 0) {
                 txt = uiText(R.string.teamwork_running_status, teamActive, coord.activeNames());
-            } else if (!liveRecentTools.isEmpty()) {
-                ToolPresentation.Entry latest;
-                synchronized (liveRecentTools) {
-                    latest = liveRecentTools.get(liveRecentTools.size() - 1);
-                }
-                txt = latest.headline();
-            } else if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION && stepNow <= 1) {
-                txt = AiClient.modelQuietForMs() >= MODEL_WAIT_LABEL_GRACE_MS || AiClient.retryWaitActive()
-                        ? modelWaitStatus(Math.max(1, stepNow))
-                        : uiText(R.string.live_exec_thinking);
-            } else if (stepNow > 0) {
-                txt = modelWaitStatus(stepNow);
+            } else if (activeNow != null && !activeNow.isEmpty()) {
+                txt = activeNow;
+            } else if (AiClient.retryWaitActive() || AiClient.modelWaitExpired()
+                    || (AiClient.inFlight() && !AiClient.modelResponded()
+                    && AiClient.modelQuietForMs() >= MODEL_WAIT_LABEL_GRACE_MS)) {
+                txt = modelWaitStatus(Math.max(1, stepNow));
             } else {
-                txt = uiText(R.string.live_exec_working);
+                txt = uiText(R.string.live_exec_thinking);
             }
         }
         try { liveExecTitle.setText(txt); } catch (Throwable ignored) { }
+
+        if (liveExecPhaseBadge != null) {
+            if (stepNow > 0 && !stop) {
+                liveExecPhaseBadge.setText(uiText(R.string.live_exec_step_badge, stepNow));
+                liveExecPhaseBadge.setVisibility(View.VISIBLE);
+            } else {
+                liveExecPhaseBadge.setVisibility(View.GONE);
+            }
+        }
 
         if (liveExecTimer != null) {
             String elapsed = runStartMs > 0L
                     ? RunActivitySummary.elapsedLabel(runStartMs, 0L, System.currentTimeMillis())
                     : "0s";
             liveExecTimer.setText(elapsed);
+        }
+
+        // 1b. Live thought preview (while reasoning between tools)
+        if (liveExecThoughtBox != null && liveExecThoughtText != null) {
+            String preview = (activeNow == null || activeNow.isEmpty()) ? liveThoughtPreview : "";
+            if (!stop && preview != null && !preview.isEmpty()) {
+                liveExecThoughtText.setText(preview);
+                liveExecThoughtBox.setVisibility(View.VISIBLE);
+            } else {
+                liveExecThoughtBox.setVisibility(View.GONE);
+            }
         }
 
         // 2. Plan checklist
@@ -4943,31 +5151,51 @@ public class MainActivity extends Activity {
             }
         }
 
-        // 4. Recent tool calls (up to 3 newest)
+        // 4. Structured semantic action timeline (collapsed: latest 4; expanded: all)
         if (liveExecToolsHeader != null && liveExecToolList != null) {
-            java.util.List<ToolPresentation.Entry> snapshot;
-            int total;
+            java.util.List<ToolPresentation.Entry> allEntries;
+            int countTotal;
             synchronized (liveRecentTools) {
-                total = liveRecentTools.size();
-                int from = Math.max(0, total - 3);
-                snapshot = new java.util.ArrayList<>(liveRecentTools.subList(from, total));
+                allEntries = new java.util.ArrayList<>(liveRecentTools);
+                countTotal = Math.max(liveToolTotalCount, allEntries.size());
             }
-            if (!snapshot.isEmpty()) {
-                liveExecToolsHeader.setText(uiText(R.string.chat_task_activity_recent_steps) + " \u00b7 " + total);
+            if (!allEntries.isEmpty()) {
+                if (liveExecToolsDivider != null) liveExecToolsDivider.setVisibility(View.VISIBLE);
+                String actionCountLabel = countTotal == 1
+                        ? uiText(R.string.live_exec_action_one)
+                        : uiText(R.string.live_exec_actions_count, countTotal);
+                liveExecToolsHeader.setText(actionCountLabel);
                 liveExecToolsHeader.setVisibility(View.VISIBLE);
+                if (liveExecToolsChevron != null) {
+                    liveExecToolsChevron.setText(liveExecToolsExpanded ? "\u25BE" : "\u25B8");
+                    liveExecToolsChevron.setVisibility(View.VISIBLE);
+                }
+                // Merge adjacent identical (displayHeadline, ok) entries so repeated checks stay crisp
+                java.util.List<ToolPresentation.Entry> compactEntries = new java.util.ArrayList<>();
+                java.util.List<Integer> compactCounts = new java.util.ArrayList<>();
+                for (ToolPresentation.Entry e : allEntries) {
+                    if (!compactEntries.isEmpty()) {
+                        int lastIdx = compactEntries.size() - 1;
+                        ToolPresentation.Entry prev = compactEntries.get(lastIdx);
+                        if (prev.ok == e.ok && prev.displayHeadline().equals(e.displayHeadline())) {
+                            compactEntries.set(lastIdx, e);
+                            compactCounts.set(lastIdx, compactCounts.get(lastIdx) + 1);
+                            continue;
+                        }
+                    }
+                    compactEntries.add(e);
+                    compactCounts.add(1);
+                }
+                int showFrom = liveExecToolsExpanded ? 0 : Math.max(0, compactEntries.size() - 4);
                 liveExecToolList.removeAllViews();
-                for (ToolPresentation.Entry e : snapshot) {
-                    TextView rowTv = tv(12, e.ok ? OUTPUT : DANGER, Typeface.NORMAL);
-                    rowTv.setText(e.compactRowLabel());
-                    rowTv.setSingleLine(true);
-                    rowTv.setEllipsize(TextUtils.TruncateAt.END);
-                    LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(-1, -2);
-                    rlp2.setMargins(dp(4), dp(3), 0, 0);
-                    liveExecToolList.addView(rowTv, rlp2);
+                for (int idx = showFrom; idx < compactEntries.size(); idx++) {
+                    liveExecToolList.addView(buildActionTimelineRow(compactEntries.get(idx), compactCounts.get(idx)));
                 }
                 liveExecToolList.setVisibility(View.VISIBLE);
             } else {
+                if (liveExecToolsDivider != null) liveExecToolsDivider.setVisibility(View.GONE);
                 liveExecToolsHeader.setVisibility(View.GONE);
+                if (liveExecToolsChevron != null) liveExecToolsChevron.setVisibility(View.GONE);
                 liveExecToolList.setVisibility(View.GONE);
             }
         }
@@ -6091,6 +6319,7 @@ public class MainActivity extends Activity {
         runCoordinator.reset();
         renderFrom = Integer.MAX_VALUE;
         renderTo = Integer.MAX_VALUE;
+        userLoadedOlder = false;
         chatAtBottom = true;
         jumpCount = 0;
         jumpTotal = 0;
@@ -6185,6 +6414,10 @@ public class MainActivity extends Activity {
         refusalBlockedModels.clear();
         evidenceLoopStops = 0;
         liveRecentTools.clear();
+        liveToolTotalCount = 0;
+        liveActiveToolLabel = "";
+        liveThoughtPreview = "";
+        liveExecToolsExpanded = false;
         lastLiveActivityPersistMs = 0L;
         lastAdaptiveStreamPaintMs = 0L;
         liveExecPlanExpanded = true;
@@ -6348,6 +6581,41 @@ public class MainActivity extends Activity {
             JSONArray files = new JSONArray();
             for (String file : RunActivitySummary.changedFiles(bubbles, start, end, 12)) files.put(file);
             metadata.put("files", files);
+            java.util.List<ToolPresentation.Entry> snapshotTools;
+            synchronized (liveRecentTools) {
+                int sFrom = Math.max(0, liveRecentTools.size() - 24);
+                snapshotTools = new java.util.ArrayList<>(liveRecentTools.subList(sFrom, liveRecentTools.size()));
+            }
+            if (!snapshotTools.isEmpty()) {
+                JSONArray rTools = new JSONArray();
+                for (ToolPresentation.Entry te : snapshotTools) {
+                    if (rTools.length() > 0) {
+                        JSONObject prev = rTools.optJSONObject(rTools.length() - 1);
+                        if (prev != null && prev.optBoolean("ok", true) == te.ok
+                                && prev.optString("verb", "").equals(te.displayVerb())
+                                && prev.optString("target", "").equals(te.displayTarget())) {
+                            prev.put("repeat", prev.optInt("repeat", 1) + 1);
+                            prev.put("duration_ms", prev.optLong("duration_ms", 0L) + te.durationMs);
+                            continue;
+                        }
+                    }
+                    JSONObject ro = new JSONObject();
+                    ro.put("name", te.toolName);
+                    ro.put("verb", te.displayVerb());
+                    ro.put("target", te.displayTarget());
+                    ro.put("detail", te.detail);
+                    ro.put("ok", te.ok);
+                    ro.put("exit_code", te.exitCode);
+                    ro.put("duration_ms", te.durationMs);
+                    ro.put("diff_add", te.diffAdd);
+                    ro.put("diff_del", te.diffDel);
+                    ro.put("has_diff", te.hasDiff);
+                    if (!te.rawCommand.isEmpty()) ro.put("raw_command", te.rawCommand);
+                    if (!te.rawOutputPreview.isEmpty()) ro.put("preview", te.rawOutputPreview);
+                    rTools.put(ro);
+                }
+                metadata.put("recent_tools", rTools);
+            }
         } catch (Throwable ignored) { }
         return metadata;
     }
@@ -6830,6 +7098,11 @@ public class MainActivity extends Activity {
         }
         taskPolicy.modelProgress(now);
         if (!snap.shouldPaint) return;
+        if (snap.displayContent.isEmpty() && !snap.displayThinking.isEmpty()) {
+            liveThoughtPreview = extractThoughtPreviewLine(snap.displayThinking);
+        } else {
+            liveThoughtPreview = "";
+        }
         int len = snap.displayContent.length();
         long minInterval = len > 6000 ? 180L : (len > 2000 ? 120L : LiveStreamBuffer.THROTTLE_MS);
         if (lastAdaptiveStreamPaintMs > 0L && (now - lastAdaptiveStreamPaintMs) < minInterval
@@ -6866,9 +7139,23 @@ public class MainActivity extends Activity {
                     liveStreamContainer.setVisibility(View.VISIBLE);
                     streamView.setVisibility(View.GONE);
                 }
+                updateLiveExecutionCardInPlace();
                 if (chatAtBottom) scrollToBottom(false);
             }
         });
+    }
+
+    private static String extractThoughtPreviewLine(String thinking) {
+        if (thinking == null || thinking.isEmpty()) return "";
+        String[] lines = thinking.split("\\r?\\n");
+        for (int i = lines.length - 1; i >= 0; i--) {
+            String s = lines[i].trim().replaceAll("\\s+", " ");
+            if (s.length() >= 8) {
+                return s.length() > 140 ? s.substring(0, 139) + "\u2026" : s;
+            }
+        }
+        String single = thinking.trim().replaceAll("\\s+", " ");
+        return single.length() > 140 ? single.substring(0, 139) + "\u2026" : single;
     }
 
     private void ensureLiveStreamContainer() {
@@ -8035,6 +8322,9 @@ public class MainActivity extends Activity {
                             ? execProfile.maxOutputTokens
                             : Math.min(baseMaxOut, execProfile.maxOutputTokens)))
                             : 0;
+                    liveActiveToolLabel = "";
+                    liveThoughtPreview = "";
+                    updateLiveExecutionCardInPlace();
                     AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
                     beginStreamAttempt();
                     reply = AiClient.complete(reqBaseUrl, reqApiKey,
@@ -8301,6 +8591,9 @@ public class MainActivity extends Activity {
                                                     idempKey,
                                                     UntrustedDataBoundary.redactSensitiveData(cmd), "",
                                                     ToolInvocation.STATE_UNVERIFIED, toolStartedAtMs, 0L, toolContract));
+                                            liveActiveToolLabel = ToolPresentation.inFlightLabel(toolName, args);
+                                            liveThoughtPreview = "";
+                                            updateLiveExecutionCardInPlace();
                                             result = dispatchTool(toolName, args);
                                         } else {
                                             result = durabilityStop;

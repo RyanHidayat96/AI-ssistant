@@ -45,10 +45,22 @@ public final class ToolPresentation {
         public final int diffDel;
         public final boolean hasDiff;
         public final boolean internalOnly;
+        public final String displayVerb;
+        public final String displayTarget;
+        public final String rawCommand;
+        public final String rawOutputPreview;
 
         public Entry(String toolName, String verb, String target, String targetPath, String detail,
                      String kind, boolean ok, int exitCode, long durationMs,
                      int diffAdd, int diffDel, boolean hasDiff, boolean internalOnly) {
+            this(toolName, verb, target, targetPath, detail, kind, ok, exitCode, durationMs,
+                    diffAdd, diffDel, hasDiff, internalOnly, verb, target, "", "");
+        }
+
+        public Entry(String toolName, String verb, String target, String targetPath, String detail,
+                     String kind, boolean ok, int exitCode, long durationMs,
+                     int diffAdd, int diffDel, boolean hasDiff, boolean internalOnly,
+                     String displayVerb, String displayTarget, String rawCommand, String rawOutputPreview) {
             this.toolName = nonNull(toolName);
             this.verb = nonNull(verb);
             this.target = nonNull(target);
@@ -62,6 +74,47 @@ public final class ToolPresentation {
             this.diffDel = Math.max(0, diffDel);
             this.hasDiff = hasDiff;
             this.internalOnly = internalOnly;
+            this.displayVerb = nonNull(displayVerb).isEmpty() ? this.verb : nonNull(displayVerb);
+            this.displayTarget = nonNull(displayTarget).isEmpty() ? this.target : nonNull(displayTarget);
+            this.rawCommand = nonNull(rawCommand);
+            this.rawOutputPreview = nonNull(rawOutputPreview);
+        }
+
+        public String displayVerb() {
+            return displayVerb.isEmpty() ? verb : displayVerb;
+        }
+
+        public String displayTarget() {
+            return displayTarget.isEmpty() ? target : displayTarget;
+        }
+
+        public String displayHeadline() {
+            String v = displayVerb();
+            String t = displayTarget();
+            if (t.isEmpty()) return v;
+            if (v.isEmpty()) return t;
+            return v + " \u00B7 " + t;
+        }
+
+        public String inspectBody() {
+            StringBuilder md = new StringBuilder();
+            md.append("## ").append(displayHeadline()).append("\n\n");
+            md.append("- Status: **").append(ok ? "Completed" : "Failed").append("**");
+            if (exitCode >= 0) md.append(" (exit `").append(exitCode).append("`)");
+            String dur = durationLabel();
+            if (!dur.isEmpty()) md.append(" \u00B7 Duration: `").append(dur).append("`");
+            if (hasDiff && (diffAdd > 0 || diffDel > 0)) {
+                md.append(" \u00B7 Diff: `+").append(diffAdd).append(" -").append(diffDel).append("`");
+            }
+            if (!detail.isEmpty() && !hasDiff) md.append(" \u00B7 ").append(detail);
+            md.append("\n");
+            if (!rawCommand.isEmpty()) {
+                md.append("\n### Command / Target\n```sh\n").append(rawCommand.trim()).append("\n```\n");
+            }
+            if (!rawOutputPreview.isEmpty()) {
+                md.append("\n### Output\n```\n").append(rawOutputPreview.trim()).append("\n```\n");
+            }
+            return md.toString();
         }
 
         public String headline() {
@@ -114,6 +167,8 @@ public final class ToolPresentation {
                     obj.put("diff_del", diffDel);
                 }
                 if (internalOnly) obj.put("internal_only", true);
+                if (!displayVerb.isEmpty() && !displayVerb.equals(verb)) obj.put("display_verb", displayVerb);
+                if (!displayTarget.isEmpty() && !displayTarget.equals(target)) obj.put("display_target", displayTarget);
             } catch (Exception ignored) { }
             return obj;
         }
@@ -196,14 +251,17 @@ public final class ToolPresentation {
         if ("run_shell".equals(name)) {
             String cmd = args != null ? args.optString("command", "") : "";
             String det = exitCode > 0 ? ("exit " + exitCode) : (ok ? "" : "failed");
+            String[] shellSummary = summarizeShell(cmd);
             return new Entry(name, "Run", compactCommand(cmd, 64), "", det, KIND_SHELL, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, shellSummary[0], shellSummary[1],
+                    stripShellBoilerplate(cmd), capPreview(result, 4000));
         }
 
         if ("observe_app".equals(name)) {
             String pkg = args != null ? args.optString("package", "") : "";
             return new Entry(name, "Observe UI", pkg.isEmpty() ? "active window" : compact(pkg, 42), "", "",
-                    KIND_UI, ok, exitCode, durationMs, 0, 0, false, internalOnly);
+                    KIND_UI, ok, exitCode, durationMs, 0, 0, false, internalOnly,
+                    "Observe UI", pkg.isEmpty() ? "active window" : compact(pkg, 36), "", capPreview(result, 4000));
         }
 
         if ("act_app".equals(name)) {
@@ -211,7 +269,8 @@ public final class ToolPresentation {
             String node = args != null ? args.optString("node", "") : "";
             String target = action + (node.isEmpty() ? "" : " \u00B7 " + compact(node, 32));
             return new Entry(name, "UI", target, "", "", KIND_UI, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly,
+                    "UI " + compact(action, 18), compact(node, 36), "", capPreview(result, 2000));
         }
 
         if ("scroll_app".equals(name)) {
@@ -219,17 +278,23 @@ public final class ToolPresentation {
             int dur = args != null ? args.optInt("duration_ms", 0) : 0;
             String target = dir + (dur > 0 ? " \u00B7 " + dur + "ms" : "");
             return new Entry(name, "Scroll UI", target, "", "", KIND_UI, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly,
+                    "Scroll UI", target, "", capPreview(result, 2000));
         }
 
         if ("rea_dispatch".equals(name) || name.startsWith("rea_")) {
             String op = args != null ? args.optString("op", args.optString("tool", name)) : name;
             String target = args != null
-                    ? args.optString("target", args.optString("path", args.optString("package", "")))
+                    ? args.optString("target", args.optString("path", args.optString("package",
+                    args.optString("className", args.optString("class_name", args.optString("method", ""))))))
                     : "";
             String label = op + (target.isEmpty() ? "" : " \u00B7 " + basenameOf(target));
+            String cleanVerb = humanizeReaOp(op, false);
+            String cleanTarget = compactReaTarget(target);
             return new Entry(name, "REA", compact(label, 52), target, "", KIND_REA, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly,
+                    cleanVerb, cleanTarget,
+                    op + (target.isEmpty() ? "" : " " + target), capPreview(result, 4000));
         }
 
         if ("delegate_explore".equals(name)) {
@@ -285,10 +350,12 @@ public final class ToolPresentation {
         String toolName = bubble.optString("tool_name", "");
         if (!toolName.isEmpty() || !bubble.optString("tool_verb", "").isEmpty()) {
             boolean internalOnly = bubble.optBoolean("internal_only", false) || isInternalRuntimeDirective(text);
+            String tv = bubble.optString("tool_verb", toolName);
+            String tt = bubble.optString("tool_target", "");
             return new Entry(
                     toolName,
-                    bubble.optString("tool_verb", toolName),
-                    bubble.optString("tool_target", ""),
+                    tv,
+                    tt,
                     bubble.optString("tool_target_path", ""),
                     bubble.optString("tool_detail", ""),
                     bubble.optString("tool_kind", KIND_OTHER),
@@ -298,7 +365,11 @@ public final class ToolPresentation {
                     bubble.optInt("diff_add", 0),
                     bubble.optInt("diff_del", 0),
                     bubble.optBoolean("has_diff", false),
-                    internalOnly
+                    internalOnly,
+                    bubble.optString("display_verb", tv),
+                    bubble.optString("display_target", tt),
+                    "",
+                    capPreview(text, 4000)
             );
         }
 
@@ -478,6 +549,281 @@ public final class ToolPresentation {
         if (s == null) return "";
         String one = s.replaceAll("\\s+", " ").trim();
         return one.length() <= max ? one : one.substring(0, Math.max(1, max - 1)).trim() + "\u2026";
+    }
+
+    /** Human-readable progressive status label while a tool call is currently executing. */
+    public static String inFlightLabel(String toolName, JSONObject args) {
+        String name = toolName == null ? "" : toolName.trim();
+        if ("read_file".equals(name)) {
+            String path = args != null ? args.optString("path", "") : "";
+            String base = basenameOf(path);
+            return base.isEmpty() ? "Reading file\u2026" : "Reading " + base;
+        }
+        if ("edit_file".equals(name)) {
+            String path = args != null ? args.optString("path", "") : "";
+            String base = basenameOf(path);
+            return base.isEmpty() ? "Editing file\u2026" : "Editing " + base;
+        }
+        if ("write_file".equals(name)) {
+            String path = args != null ? args.optString("path", "") : "";
+            String base = basenameOf(path);
+            return base.isEmpty() ? "Writing file\u2026" : "Writing " + base;
+        }
+        if ("grep_files".equals(name)) {
+            String pat = args != null ? args.optString("pattern", "") : "";
+            return pat.isEmpty() ? "Searching codebase\u2026" : "Searching \"" + compact(pat, 28) + "\"";
+        }
+        if ("glob_files".equals(name)) {
+            String pat = args != null ? args.optString("pattern", "") : "";
+            return pat.isEmpty() ? "Finding files\u2026" : "Finding " + compact(pat, 30);
+        }
+        if ("observe_app".equals(name)) {
+            String pkg = args != null ? args.optString("package", "") : "";
+            return pkg.isEmpty() ? "Observing screen\u2026" : "Observing " + compact(pkg, 32);
+        }
+        if ("act_app".equals(name)) {
+            String action = args != null ? args.optString("action", "") : "";
+            return action.isEmpty() ? "Interacting with UI\u2026" : "Interacting \u00B7 " + compact(action, 24);
+        }
+        if ("scroll_app".equals(name)) {
+            return "Scrolling screen\u2026";
+        }
+        if ("rea_dispatch".equals(name) || name.startsWith("rea_")) {
+            String op = args != null ? args.optString("op", args.optString("tool", name)) : name;
+            String target = args != null
+                    ? args.optString("target", args.optString("path", args.optString("package",
+                    args.optString("className", args.optString("class_name", args.optString("method", ""))))))
+                    : "";
+            String verb = humanizeReaOp(op, true);
+            String cleanTarget = compactReaTarget(target);
+            return cleanTarget.isEmpty() ? verb + "\u2026" : verb + " \u00B7 " + cleanTarget;
+        }
+        if ("run_shell".equals(name)) {
+            String cmd = args != null ? args.optString("command", "") : "";
+            String[] summary = summarizeShell(cmd);
+            if (summary[1].isEmpty()) return summary[2] + "\u2026";
+            return summary[2] + " " + compact(summary[1], 36);
+        }
+        if ("delegate_explore".equals(name)) {
+            String focus = args != null ? args.optString("focus", args.optString("prompt", "")) : "";
+            return focus.isEmpty() ? "Exploring\u2026" : "Exploring \u00B7 " + compact(focus, 32);
+        }
+        if ("spawn_teammate".equals(name) || name.startsWith("team_")) {
+            return "Coordinating team\u2026";
+        }
+        if (name.isEmpty()) return "Working\u2026";
+        return humanizeSnakeCase(name, true) + "\u2026";
+    }
+
+    /** General semantic shell command summarizer: [nounVerb, compactTarget, progressiveVerb]. */
+    public static String[] summarizeShell(String cmd) {
+        String clean = stripShellBoilerplate(cmd);
+        if (clean.isEmpty()) clean = nonNull(cmd).trim();
+        if (clean.isEmpty()) return new String[] {"Run", "", "Running"};
+        // Inspect the first substantive segment before any trailing pipe if needed, or whole short cmd
+        java.util.List<String> tokens = splitShellTokens(clean);
+        if (tokens.isEmpty()) return new String[] {"Run", shortenAndroidPaths(compact(clean, 48)), "Running"};
+        String bin = basenameOf(tokens.get(0)).toLowerCase(Locale.US);
+
+        if ("cp".equals(bin) || "mv".equals(bin)) {
+            boolean isMove = "mv".equals(bin);
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            for (int i = 1; i < tokens.size(); i++) {
+                String tok = tokens.get(i);
+                if ("&&".equals(tok) || ";".equals(tok) || "|".equals(tok)) break;
+                if (tok.startsWith("-")) continue;
+                paths.add(tok);
+            }
+            String chosen = "";
+            if (paths.size() >= 2) {
+                String dst = paths.get(paths.size() - 1);
+                String src = paths.get(paths.size() - 2);
+                String dstBase = basenameOf(dst);
+                String srcBase = basenameOf(src);
+                // Prefer destination name if it is a filename (has extension and isn't trailing slash/dir), else source basename
+                boolean dstIsFile = !dst.endsWith("/") && dstBase.contains(".");
+                chosen = dstIsFile ? dstBase : (!srcBase.isEmpty() ? srcBase : dstBase);
+            } else if (!paths.isEmpty()) {
+                chosen = basenameOf(paths.get(0));
+            }
+            return new String[] {
+                    isMove ? "Move" : "Copy",
+                    compact(shortenAndroidPaths(chosen), 44),
+                    isMove ? "Moving" : "Copying"
+            };
+        }
+
+        if ("pm".equals(bin) && tokens.size() >= 2) {
+            String sub = tokens.get(1).toLowerCase(Locale.US);
+            if ("path".equals(sub)) {
+                String pkg = tokens.size() >= 3 ? tokens.get(2) : "";
+                return new String[] {"Locate APK", compact(pkg, 42), "Locating APK"};
+            }
+            if ("list".equals(sub)) {
+                String arg = tokens.size() >= 4 ? tokens.get(tokens.size() - 1) : "";
+                return new String[] {"List packages", arg.startsWith("-") ? "" : compact(arg, 36), "Listing packages"};
+            }
+            if ("install".equals(sub)) {
+                String arg = tokens.get(tokens.size() - 1);
+                return new String[] {"Install APK", basenameOf(arg), "Installing APK"};
+            }
+        }
+
+        if ("unzip".equals(bin)) {
+            String archive = "";
+            for (int i = 1; i < tokens.size(); i++) {
+                String tok = tokens.get(i);
+                if (tok.startsWith("-")) {
+                    if ("-d".equals(tok) && i + 1 < tokens.size()) i++;
+                    continue;
+                }
+                if (tok.endsWith(".apk") || tok.endsWith(".zip") || tok.endsWith(".apkm") || tok.endsWith(".jar")) {
+                    archive = basenameOf(tok);
+                    break;
+                }
+            }
+            return new String[] {"Extract", compact(archive, 42), "Extracting"};
+        }
+
+        if ("dumpsys".equals(bin)) {
+            String svc = tokens.size() >= 2 && !tokens.get(1).startsWith("-") ? tokens.get(1) : "system";
+            return new String[] {"Inspect system", compact(svc, 36), "Inspecting"};
+        }
+
+        if ("am".equals(bin) && tokens.size() >= 2) {
+            String sub = tokens.get(1).toLowerCase(Locale.US);
+            if ("start".equals(sub) || "force-stop".equals(sub)) {
+                String target = "";
+                for (int i = 2; i < tokens.size(); i++) {
+                    if ("-n".equals(tokens.get(i)) && i + 1 < tokens.size()) { target = tokens.get(i + 1); break; }
+                    if (!tokens.get(i).startsWith("-")) target = tokens.get(i);
+                }
+                boolean stop = "force-stop".equals(sub);
+                return new String[] {
+                        stop ? "Stop app" : "Launch app",
+                        compact(target, 40),
+                        stop ? "Stopping app" : "Launching app"
+                };
+            }
+        }
+
+        if ("ls".equals(bin) || "find".equals(bin)) {
+            String pathArg = "";
+            for (int i = 1; i < tokens.size(); i++) {
+                String t = tokens.get(i);
+                if ("|".equals(t) || ";".equals(t) || "&&".equals(t)) break;
+                if (!t.startsWith("-") && !t.startsWith("!")) { pathArg = t; break; }
+            }
+            return new String[] {"Browse", compact(shortenAndroidPaths(pathArg), 42), "Browsing"};
+        }
+
+        if ("grep".equals(bin) || "rg".equals(bin)) {
+            String pat = "";
+            for (int i = 1; i < tokens.size(); i++) {
+                String t = tokens.get(i);
+                if (!t.startsWith("-")) { pat = t; break; }
+            }
+            return new String[] {"Search", compact(pat, 38), "Searching"};
+        }
+
+        if ("rm".equals(bin)) {
+            String pathArg = "";
+            for (int i = 1; i < tokens.size(); i++) {
+                String t = tokens.get(i);
+                if (!t.startsWith("-")) { pathArg = basenameOf(t); break; }
+            }
+            return new String[] {"Remove", compact(pathArg, 38), "Removing"};
+        }
+
+        return new String[] {"Run", shortenAndroidPaths(compactCommand(clean, 52)), "Running"};
+    }
+
+    public static String humanizeReaOp(String op, boolean progressive) {
+        String key = nonNull(op).trim().toLowerCase(Locale.US);
+        if (key.equals("inspect_android_package") || key.equals("inspect_adb_package") || key.equals("android_inspect")) {
+            return progressive ? "Inspecting APK" : "Inspect APK";
+        }
+        if (key.equals("search_android_classes")) return progressive ? "Searching classes" : "Search classes";
+        if (key.equals("inspect_android_class")) return progressive ? "Inspecting class" : "Inspect class";
+        if (key.equals("inspect_android_method")) return progressive ? "Disassembling method" : "Disassemble method";
+        if (key.equals("trace_android_references")) return progressive ? "Tracing references" : "Trace refs";
+        if (key.equals("project_android_application_graph")) return progressive ? "Mapping app graph" : "Map app graph";
+        if (key.equals("decode_android_resources")) return progressive ? "Decoding resources" : "Decode resources";
+        if (key.equals("instrument_with_frida")) return progressive ? "Running Frida hook" : "Frida hook";
+        if (key.equals("open_binary") || key.equals("inspect_elf_sections")) return progressive ? "Analyzing binary" : "Analyze binary";
+        if (key.equals("disassemble_binary_function")) return progressive ? "Disassembling binary" : "Disassemble binary";
+        if (key.equals("patch_binary_bytes")) return progressive ? "Patching binary" : "Patch binary";
+        return humanizeSnakeCase(key, progressive);
+    }
+
+    private static String compactReaTarget(String target) {
+        String t = nonNull(target).trim();
+        if (t.isEmpty()) return "";
+        if (t.contains("/") || t.contains("\\")) return compact(basenameOf(t), 40);
+        // Compact long Java class descriptor e.g. Lcom/foo/bar/VipManager; -> VipManager
+        if (t.startsWith("L") && t.endsWith(";") && t.contains("/")) {
+            int slash = t.lastIndexOf('/');
+            return compact(t.substring(slash + 1, t.length() - 1), 40);
+        }
+        return compact(t, 40);
+    }
+
+    private static String humanizeSnakeCase(String s, boolean progressive) {
+        String clean = nonNull(s).trim().replaceFirst("^rea_", "");
+        if (clean.isEmpty()) return progressive ? "Working" : "Action";
+        String[] parts = clean.split("[_-]+");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            String p = parts[i].trim();
+            if (p.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            if (i == 0 && progressive) {
+                sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
+            } else if (i == 0) {
+                sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
+            } else {
+                sb.append(p);
+            }
+        }
+        return sb.length() == 0 ? (progressive ? "Working" : "Action") : sb.toString();
+    }
+
+    public static String shortenAndroidPaths(String text) {
+        if (text == null || text.isEmpty()) return "";
+        String out = text.replaceAll("/data/app/~~[^/\\s\"']+/([^/\\s\"']+)/", "$1/");
+        out = out.replaceAll("/data/user/\\d+/[^/\\s\"']+/files/agent-work/", "<work>/");
+        out = out.replaceAll("/data/user/\\d+/[^/\\s\"']+/files/", "<app>/");
+        out = out.replace("/data/local/tmp/", "<tmp>/");
+        return out;
+    }
+
+    private static java.util.List<String> splitShellTokens(String cmd) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (cmd == null) return out;
+        StringBuilder cur = new StringBuilder();
+        boolean inSq = false;
+        boolean inDq = false;
+        boolean esc = false;
+        for (int i = 0; i < cmd.length(); i++) {
+            char ch = cmd.charAt(i);
+            if (esc) { cur.append(ch); esc = false; continue; }
+            if (ch == '\\' && !inSq) { esc = true; continue; }
+            if (ch == '\'' && !inDq) { inSq = !inSq; continue; }
+            if (ch == '"' && !inSq) { inDq = !inDq; continue; }
+            if (!inSq && !inDq && Character.isWhitespace(ch)) {
+                if (cur.length() > 0) { out.add(cur.toString()); cur.setLength(0); }
+                continue;
+            }
+            cur.append(ch);
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    private static String capPreview(String text, int maxChars) {
+        if (text == null || text.isEmpty()) return "";
+        if (text.length() <= maxChars) return text;
+        return text.substring(0, maxChars) + "\n\u2026 [truncated]";
     }
 
     private static String nonNull(String s) {

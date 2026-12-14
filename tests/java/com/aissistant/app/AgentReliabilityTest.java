@@ -1164,6 +1164,12 @@ public final class AgentReliabilityTest {
                         && main.contains("renderFrom = Math.max(0, activityStart - 1)")
                         && main.contains("renderTo = total"),
                 "active or interrupted task renders every durable progress row and collapsed command group");
+        check(main.contains("userLoadedOlder")
+                        && main.contains("e.getY() > downY + dp(12)")
+                        && main.contains("addLoadOlderPill(renderFrom)")
+                        && main.contains("liveActiveToolLabel")
+                        && main.contains("buildActionTimelineRow("),
+                "chat scroll-up history pagination stays unlocked and live task card tracks active phase");
         check(main.contains("retainStreamingProgress(visible, true)")
                         && main.contains("if (!finished || taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return;")
                         && !main.contains("retainStreamingProgress(content, false)"),
