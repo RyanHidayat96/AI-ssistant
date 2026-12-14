@@ -82,6 +82,14 @@ public final class ToolPolicy {
         Matcher known = Pattern.compile("(?:^|[;&\\n]\\s*)agent_tool_acquire_known\\s+(\\S+)(?:\\s+(\\S+))?(?:\\s+(\\S+))?(?:\\s+(\\S+))?")
                 .matcher(cmd);
         if (known.find() && known.group(4) == null) return ToolWorkspaceError.integrityRequired();
+        Matcher apk = Pattern.compile("(?:^|[;&\\n]\\s*)agent_app_install\\s+(\\S+)\\s+(\\S+)(?:\\s+(\\S+))?")
+                .matcher(cmd);
+        if (apk.find()) {
+            if (apk.group(3) == null) return ToolWorkspaceError.integrityRequired();
+            ToolSourceRegistry.Validation result = ToolSourceRegistry.validateApkSource(
+                    apk.group(1), apk.group(2), apk.group(3));
+            return result.allowed ? "" : ToolWorkspaceError.from(result);
+        }
         return "";
     }
 

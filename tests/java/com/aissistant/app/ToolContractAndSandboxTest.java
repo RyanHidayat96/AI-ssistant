@@ -11,6 +11,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -315,6 +316,68 @@ public final class ToolContractAndSandboxTest {
         check(ToolPolicy.toolAcquisitionIntegrityError(
                         "agent_tool_setup jadx 1.5.1 arm64-v8a https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip " + digest)
                         .isEmpty(), "Runtime accepts a valid direct setup command");
+
+        // Trusted release hosts allow auto verification while untrusted external hosts still require SHA-256
+        ToolSourceRegistry.Validation trustedAuto = ToolSourceRegistry.validate("fdroid-cli", "1.0.0",
+                "https://github.com/example/repo/releases/download/v1.0.0/tool.tar.gz", "auto");
+        check(trustedAuto.allowed && "OK_AUTO_VERIFY".equals(trustedAuto.code),
+                "Trusted host permits auto digest verification");
+        ToolSourceRegistry.Validation untrustedAuto = ToolSourceRegistry.validate("custom-tool", "1.0.0",
+                "https://downloads.example.org/custom-tool.tar.gz", "auto");
+        check(!untrustedAuto.allowed && "INTEGRITY_REQUIRED".equals(untrustedAuto.code),
+                "Untrusted host still requires explicit SHA-256 instead of auto");
+
+        check(ToolPolicy.toolAcquisitionIntegrityError(
+                        "agent_tool_setup mytool 1.0 arm64-v8a https://github.com/org/repo/releases/download/v1/mytool.tgz auto")
+                        .isEmpty(), "Runtime accepts agent_tool_setup with auto on trusted host");
+        check(ToolPolicy.toolAcquisitionIntegrityError(
+                        "agent_app_install org.fdroid.fdroid https://f-droid.org/F-Droid.apk auto")
+                        .isEmpty(), "Runtime accepts agent_app_install with auto on trusted host");
+        check(ToolPolicy.toolAcquisitionIntegrityError(
+                        "agent_app_install org.example.app https://downloads.example.org/app.apk auto")
+                        .contains("INTEGRITY_REQUIRED"), "Runtime rejects agent_app_install auto on untrusted host");
+
+        // Shell lifecycle extensions stay compatible with POSIX sh and cover pkg + APK flows
+        String ext = ToolWorkspace.lifecycleExtensions();
+        check(ext.contains("tool_index_route()") && ext.contains("agent_tool_register_shared()")
+                        && ext.contains("agent_tool_trusted_host()") && ext.contains("agent_tool_pkg_install()")
+                        && ext.contains("agent_app_resolve()") && ext.contains("agent_app_install()"),
+                "Lifecycle extensions provide deduplicating registry, package manager, and APK helpers");
+
+        // ReferenceReader permits GitHub release API and Maven metadata
+        try {
+            ReferenceReader.validate(new URL("https://api.github.com/repos/skylot/jadx/releases/latest"));
+            ReferenceReader.validate(new URL("https://repo1.maven.org/maven2/org/smali/smali/"));
+        } catch (Exception e) {
+            throw new AssertionError("ReferenceReader must permit official metadata endpoints: " + e.getMessage(), e);
+        }
+
+        // ToolMemory prioritizes SHARED installed tools/APKs ahead of many DEVICE_RUNTIME binaries
+        try {
+            Path memDir = Files.createTempDirectory("aissistant-toolmem-test");
+            try {
+                StringBuilder manyRuntime = new StringBuilder();
+                for (int i = 0; i < 20; i++) {
+                    String name = String.format("a%02dtool", i);
+                    manyRuntime.append(name).append("=/system/bin/").append(name).append(' ');
+                }
+                ToolMemory.recordProbe(memDir.toFile(), manyRuntime.toString());
+                ToolMemory.recordProbe(memDir.toFile(),
+                        "zcustom\t1.0\tarm64\t/data/adb/ai-ssistant/tools/shared/zcustom/1.0/arm64/zcustom\texecutable\n"
+                                + "zapk\tapk\tnoarch\t/data/adb/ai-ssistant/tools/apks/zapk.apk\tandroid-apk\n"
+                                + "zpip=/data/adb/ai-ssistant/tools/py/bin/zpip");
+                String summary = ToolMemory.summary(memDir.toFile());
+                check(summary.contains("zcustom:") && summary.contains("zapk:") && summary.contains("zpip:"),
+                        "ToolMemory surfaces SHARED tools and APKs ahead of alphabetical device binaries");
+                String compact = ToolMemory.compactSummary(memDir.toFile(), 3, 400);
+                check(compact.contains("CACHED TOOLS:") && compact.length() <= 400 && compact.contains("zcustom:"),
+                        "Compact ToolMemory summary stays bounded and prioritized");
+            } finally {
+                deleteRecursively(memDir.toFile());
+            }
+        } catch (Exception e) {
+            throw new AssertionError("ToolMemory prioritization test failed: " + e.getMessage(), e);
+        }
     }
 
     private static void check(boolean condition, String message) {

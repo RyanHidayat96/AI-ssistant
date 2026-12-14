@@ -439,6 +439,7 @@ public class MainActivity extends Activity {
     private boolean foreignTmpWarned;
     /** tool acquisition must first inspect persistent cache and registry */
     private boolean toolInventorySeen;
+    private int manualToolDiscoveryRedirects;
     private final List<JSONObject> messages = new ArrayList<>();
     private final List<String> pending = new ArrayList<>();
 
@@ -6772,6 +6773,7 @@ public class MainActivity extends Activity {
         repeatGuardTotal = 0;
         meaninglessProbeStreak = 0;
         toolInventorySeen = false;
+        manualToolDiscoveryRedirects = 0;
         observedTargetUi.clear();
         targetUiAnchors.clear();
         targetSourceAnchorLocated = false;
@@ -7064,6 +7066,7 @@ public class MainActivity extends Activity {
         repeatGuardTotal = 0;
         meaninglessProbeStreak = 0;
         toolInventorySeen = false;
+        manualToolDiscoveryRedirects = 0;
         observedTargetUi.clear();
         targetUiAnchors.clear();
         targetSourceAnchorLocated = false;
@@ -8700,7 +8703,23 @@ public class MainActivity extends Activity {
             addBubble("tool", integrityError);
             return integrityError;
         }
-        if (ToolPolicy.usesToolInventory(cmd)) toolInventorySeen = true;
+        String cmdLower = cmd.toLowerCase(Locale.ENGLISH);
+        if (ToolPolicy.usesToolInventory(cmd)
+                || cmdLower.contains("agent_tool_pkg_install")
+                || cmdLower.contains("agent_app_resolve")
+                || cmdLower.contains("agent_app_install")) {
+            toolInventorySeen = true;
+        }
+        if (!toolInventorySeen && manualToolDiscoveryRedirects < 2
+                && ToolPolicy.manualToolRouteDiscovery(cmd)) {
+            manualToolDiscoveryRedirects++;
+            String blocked = "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not manually scan runtime, Termux, or "
+                    + "tool-cache directories first. Call agent_tool_resolve <name> (or agent_tool_list) once - "
+                    + "it checks remembered routes, shared cache, Termux, and system paths in one step.]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
+        }
         if (touchesForeignTmp(cmd)) {
             String blocked = "[WORKSPACE ISOLATION: this command points outside this session workspace ("
                     + workDir() + "). It was NOT executed. Use current-session artifacts or obtain a fresh, "
@@ -8858,7 +8877,7 @@ public class MainActivity extends Activity {
                 .replace("export LD_LIBRARY_PATH=\"$RT/lib:$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"",
                         "[ -n \"$RT\" ] && [ -d \"$RT/lib\" ] && export LD_LIBRARY_PATH=\"$RT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"; "
                                 + "[ -d \"$TOOLS/tlib\" ] && export LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"");
-        String exec = boot + ToolWorkspace.resolverOverrides() + cmd;
+        String exec = boot + ToolWorkspace.resolverOverrides() + ToolWorkspace.lifecycleExtensions() + cmd;
         boolean rawInput = needsRawInputPassThrough(cmd);
         boolean rawVisual = needsRawVisualIsolation(cmd);
         boolean targetScreenCommand = AgentBorder.drivesTargetAppCommand(cmd);
@@ -8910,6 +8929,12 @@ public class MainActivity extends Activity {
         }
         String out = UntrustedDataBoundary.redactSensitiveData(
                 withRecovery(foldLong(AgentWindowFilter.hideSelfOverlays(raw, getPackageName())), cmd));
+        if ((cmdLower.contains("agent_tool_setup") || cmdLower.contains("agent_tool_acquire_known")
+                || cmdLower.contains("agent_tool_register_shared") || cmdLower.contains("agent_tool_pkg_install")
+                || cmdLower.contains("agent_app_install"))
+                && raw != null && !raw.contains("[TOOL ERROR:") && !raw.contains("tool setup:")) {
+            refreshToolProbe(true);
+        }
         learnTargetUiAnchors(out);
         if (isTargetSourceRead(cmd) && usesTargetUiAnchor(cmd)) {
             targetSourceAnchorAttempts++;
@@ -9276,8 +9301,11 @@ public class MainActivity extends Activity {
             }
         }
         if (!missingTool.isEmpty()) {
-            h.append("- `").append(missingTool).append("` is not available. If it is a registered local tool, check with `agent_tool_resolve ")
-                    .append(missingTool).append("`. Otherwise pivot to standard Android/Java/root inspection tools or `rea_dispatch`.\n");
+            h.append("- `").append(missingTool).append("` is not available. Run `agent_tool_resolve ").append(missingTool)
+                    .append("` first. If missing and needed on-device, install via `agent_tool_pkg_install` (when Termux/pip/npm fits) "
+                            + "or find its official release via `search_reference` + `read_reference` and install persistently into `$TOOLS` via "
+                            + "`agent_tool_setup ").append(missingTool).append(" <version> <abi> <https-url> <sha256|auto> [entry]` "
+                            + "(or `agent_app_resolve`/`agent_app_install` for third-party Android apps); otherwise pivot to standard Android/Java/root tools or `rea_dispatch`.\n");
         }
         if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
                 || lo.contains("no camera") || lo.contains("hardware not supported") || lo.contains("operation not supported")) {
@@ -9676,6 +9704,7 @@ public class MainActivity extends Activity {
         repeatGuardTotal = 0;
         meaninglessProbeStreak = 0;
         toolInventorySeen = false;
+        manualToolDiscoveryRedirects = 0;
         observedTargetUi.clear();
         targetUiAnchors.clear();
         targetSourceAnchorLocated = false;
@@ -10023,7 +10052,8 @@ public class MainActivity extends Activity {
                 + "root_manager() { if [ -d /data/adb/ksu ]; then echo KernelSU; elif [ -d /data/adb/magisk ]; then echo Magisk; elif [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then echo APatch; elif command -v su >/dev/null 2>&1; then echo su; else echo none; fi; }; echo \"android=$(getprop ro.build.version.release) root=$(root_manager)\"; "
                 + "echo 'TOOL CANDIDATES (verify selected candidate once):'; "
                 + "[ -x " + cache + "/jdk/bin/java ] && echo 'runtime java=" + cache + "/jdk/bin/java (java wrapper sets LD_LIBRARY_PATH)'; "
-                + "for F in " + cache + "/bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
+                + "for F in " + cache + "/bin/* " + cache + "/py/bin/* " + cache + "/npm/node_modules/.bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
+                + "for F in " + cache + "/apks/*.apk; do [ -f \"$F\" ] && echo \"cached-apk ${F##*/}=$F\"; done; "
                 + "for F in " + cache + "/*.jar " + cache + "/lib/*.jar " + cache + "/shared/*/*/*.jar " + cache + "/shared/*/*/*/lib/*.jar; do [ -f \"$F\" ] && echo \"java-archive ${F##*/}=$F (invoke through java wrapper)\"; done; "
                 + "if [ -f " + cache + "/tool-index.tsv ]; then head -c 4000 " + cache + "/tool-index.tsv; fi; "
                 + "if [ -f " + cache + "/tool-sources.tsv ]; then head -c 4000 " + cache + "/tool-sources.tsv; fi; "
@@ -10133,6 +10163,7 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) { }
                 compactFacts = compactFacts == null ? "" : compactFacts.replace('\n', ' ').trim();
             }
+            String compactTools = profile.needsDeviceProbe ? ToolMemory.compactSummary(getFilesDir(), 6, 400) : "";
             prompt = AgentPrompt.buildLocalFencedAgent(
                     workDir(),
                     Boolean.TRUE.equals(RootShell.state()),
@@ -10141,6 +10172,7 @@ public class MainActivity extends Activity {
                     profile.includeReaTools,
                     taskPolicy.systemInstruction(),
                     compactFacts,
+                    compactTools,
                     userPrefsStr);
         } else {
             String facts = "";

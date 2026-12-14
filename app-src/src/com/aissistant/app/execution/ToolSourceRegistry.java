@@ -1,22 +1,44 @@
 package com.aissistant.app.execution;
 
 import java.net.URI;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
  * Small, deterministic policy for artifacts stored in the shared tool cache.
  *
- * <p>The registry deliberately does not invent release digests. A source can be a known
- * curated route, or an externally researched HTTPS route, but neither is installable until
- * the caller supplies a published SHA-256 value. This keeps autonomous recovery possible
- * without treating an arbitrary successful download as a trusted tool.</p>
+ * <p>The registry validates public HTTPS sources and enforces integrity verification: callers
+ * may supply a published 64-character SHA-256 digest, or pass {@code "auto"} only for curated
+ * or trusted public upstream release hosts so the computed digest is verified and recorded.</p>
  */
 public final class ToolSourceRegistry {
     private static final Pattern PART = Pattern.compile("[A-Za-z0-9._+-]+$");
     private static final Pattern SHA256 = Pattern.compile("(?i)[a-f0-9]{64}$");
+    private static final Set<String> TRUSTED_RELEASE_HOSTS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            "github.com",
+            "objects.githubusercontent.com",
+            "release-assets.githubusercontent.com",
+            "raw.githubusercontent.com",
+            "repo1.maven.org",
+            "f-droid.org",
+            "files.pythonhosted.org",
+            "registry.npmjs.org",
+            "gitlab.com",
+            "deb.debian.org",
+            "packages.termux.dev",
+            "packages-cf.termux.dev"
+    )));
 
     private ToolSourceRegistry() { }
+
+    public static boolean isTrustedReleaseHost(String host) {
+        if (host == null) return false;
+        return TRUSTED_RELEASE_HOSTS.contains(host.trim().toLowerCase(Locale.ROOT));
+    }
 
     public static final class Validation {
         public final boolean allowed;
@@ -37,9 +59,6 @@ public final class ToolSourceRegistry {
         if (!part(name) || !part(version)) {
             return deny("INVALID_TOOL_ID", "Tool name and version must use safe identifier characters.");
         }
-        if (!SHA256.matcher(nullToEmpty(sha256)).matches()) {
-            return deny("INTEGRITY_REQUIRED", "Provide the official 64-character SHA-256 before download.");
-        }
         URI uri;
         try {
             uri = URI.create(nullToEmpty(url));
@@ -51,9 +70,25 @@ public final class ToolSourceRegistry {
                 || uri.getUserInfo() != null || isLocalHost(host)) {
             return deny("UNTRUSTED_SOURCE", "Use a public HTTPS release URL without credentials or local hosts.");
         }
+        String digest = nullToEmpty(sha256).trim();
+        if ("auto".equalsIgnoreCase(digest)) {
+            if (isTrustedReleaseHost(host)) {
+                return new Validation(true, curated(name, version, uri), "OK_AUTO_VERIFY",
+                        "Trusted public release host accepted; SHA-256 will be computed and recorded after artifact verification.");
+            }
+            return deny("INTEGRITY_REQUIRED", "External host requires an explicit 64-character SHA-256 digest.");
+        }
+        if (!SHA256.matcher(digest).matches()) {
+            return deny("INTEGRITY_REQUIRED", "Provide the official 64-character SHA-256 before download.");
+        }
         return new Validation(true, curated(name, version, uri), "OK",
                 curated(name, version, uri) ? "Matches a curated release route." :
                         "External source accepted only with caller-supplied official SHA-256.");
+    }
+
+    /** Validates a third-party Android APK download before caching and installation. */
+    public static Validation validateApkSource(String name, String url, String sha256) {
+        return validate(name, "apk", url, sha256);
     }
 
     /** Returns true only for sources maintained by this app as known release routes. */

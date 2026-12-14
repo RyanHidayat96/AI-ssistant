@@ -23,7 +23,7 @@ final class ToolMemory {
     private static final String FILE_NAME = "tool-routes.json";
     private static final int MAX_ROUTES = 48;
     /* Routes are durable and fully listable; provider context needs only a compact reusable cache. */
-    private static final int MAX_SUMMARY_ROUTES = 10;
+    private static final int MAX_SUMMARY_ROUTES = 18;
     private static final int MAX_SUMMARY_CHARS = 1800;
     private static final Pattern ASSIGNMENT = Pattern.compile(
             "(?:^|\\s)([A-Za-z][A-Za-z0-9_.+-]{0,63})=(/[^\\s;()]{1,500})");
@@ -50,24 +50,50 @@ final class ToolMemory {
 
     /** Historical context for later sessions. Every route still needs agent_tool_require. */
     static String summary(File filesDir) {
-        if (filesDir == null) return "";
+        return summaryWithLimits(filesDir, MAX_SUMMARY_ROUTES, MAX_SUMMARY_CHARS,
+                "KNOWN TOOL MEMORY (device-scoped routes observed in earlier probes; "
+                        + "call agent_tool_require before use and re-probe only if that route fails):");
+    }
+
+    /** Compact device-scoped route summary for bounded local models. */
+    static String compactSummary(File filesDir, int maxRoutes, int maxChars) {
+        return summaryWithLimits(filesDir, maxRoutes, maxChars, "CACHED TOOLS:");
+    }
+
+    private static String summaryWithLimits(File filesDir, int maxRoutes, int maxChars, String header) {
+        if (filesDir == null || maxRoutes <= 0 || maxChars <= 0) return "";
         try {
             TreeMap<String, Route> routes = load(filesDir);
             if (routes.isEmpty()) return "";
-            StringBuilder text = new StringBuilder(
-                    "KNOWN TOOL MEMORY (device-scoped routes observed in earlier probes; "
-                            + "call agent_tool_require before use and re-probe only if that route fails):");
+            List<Route> ordered = new java.util.ArrayList<>(routes.values());
+            java.util.Collections.sort(ordered, new java.util.Comparator<Route>() {
+                @Override public int compare(Route a, Route b) {
+                    boolean aShared = "SHARED".equals(a.scope);
+                    boolean bShared = "SHARED".equals(b.scope);
+                    if (aShared != bShared) return aShared ? -1 : 1;
+                    if (aShared && bShared) {
+                        int ts = Long.compare(b.observedAt, a.observedAt);
+                        if (ts != 0) return ts;
+                    }
+                    return a.name.compareTo(b.name);
+                }
+            });
+            StringBuilder text = new StringBuilder(header);
             int count = 0;
-            for (Route route : routes.values()) {
-                if (count++ >= MAX_SUMMARY_ROUTES || text.length() >= MAX_SUMMARY_CHARS) break;
+            for (Route route : ordered) {
+                if (count++ >= maxRoutes || text.length() >= maxChars) break;
+                String lowerPath = route.path.toLowerCase(java.util.Locale.US);
                 text.append("\n- ").append(route.name).append(": ").append(route.path)
-                        .append(route.path.toLowerCase(java.util.Locale.US).endsWith(".jar")
+                        .append(lowerPath.endsWith(".jar")
                                 ? " [JAR; invoke with agent_tool_exec " + route.name + "]"
-                                : "")
+                                : lowerPath.endsWith(".apk") ? " [APK]" : "")
                         .append(" [").append(route.source).append("]")
                         .append(route.version.isEmpty() ? "" : " [v" + route.version + ", " + route.scope + "]")
                         .append(" [owner=" + route.owner + "]")
                         .append(route.sha256.isEmpty() ? "" : " [SHA-256 verified]");
+            }
+            if (text.length() > maxChars) {
+                return text.substring(0, Math.max(0, maxChars - 3)) + "...";
             }
             return text.toString();
         } catch (Throwable ignored) {
@@ -156,7 +182,9 @@ final class ToolMemory {
         if (safeUrl.isEmpty() && previous != null) safeUrl = previous.sourceUrl;
         String safeSha = SHA256.matcher(sha256 == null ? "" : sha256).matches()
                 ? sha256.toLowerCase(java.util.Locale.US) : previous == null ? "" : previous.sha256;
-        String scope = path.contains("/shared/") ? "SHARED" : "DEVICE_RUNTIME";
+        String scope = (path.contains("/shared/") || path.contains("/apks/")
+                || path.contains("/py/bin/") || path.contains("/npm/")
+                || source.startsWith("shared ")) ? "SHARED" : "DEVICE_RUNTIME";
         routes.put(name, new Route(name, path, source, observedAt, safeVersion, safeAbi, safeUrl, safeSha, scope));
     }
 
