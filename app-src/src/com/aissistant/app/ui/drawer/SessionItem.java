@@ -1,13 +1,11 @@
 package com.aissistant.app.ui.drawer;
 
-import com.aissistant.app.data.SessionMetadata;
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 /**
- * Encapsulates session item metadata for presentation in the slide-out navigation drawer:
- * Title, timestamp, active model badge, message preview snippet, and active selection state.
+ * Navigation drawer session item DTO backed by Rust {@code ui-markdown-inline-rs} normalization.
  */
 public final class SessionItem {
 
@@ -72,34 +70,25 @@ public final class SessionItem {
 
     public static SessionItem fromJson(JSONObject o, String currentActiveId) {
         if (o == null) return new SessionItem("", "New Chat", 0L, "", "", 0, false);
-        String sid = o.optString("id", "");
-        boolean active = sid.equals(currentActiveId);
-        JSONArray bubbles = o.optJSONArray("bubbles");
-        int count = bubbles != null ? bubbles.length() : 0;
-
-        String preview = "";
-        if (bubbles != null && bubbles.length() > 0) {
-            JSONObject last = bubbles.optJSONObject(bubbles.length() - 1);
-            if (last != null) {
-                preview = last.optString("text", "").replace("\n", " ").trim();
-                if (preview.length() > 80) preview = preview.substring(0, 80) + "...";
-            }
+        String raw = AissistantCoreNative.callString(
+                "ui-markdown-inline-rs", "parseSessionItem",
+                o.toString(), currentActiveId == null ? "" : currentActiveId);
+        try {
+            JSONObject d = new JSONObject(raw);
+            return new SessionItem(
+                    d.optString("id", ""),
+                    d.optString("title", "New Chat"),
+                    d.optLong("updatedAtMs", 0L),
+                    d.optString("modelLabel", ""),
+                    d.optString("previewSnippet", ""),
+                    d.optInt("bubbleCount", 0),
+                    d.optBoolean("isActive", false),
+                    d.optBoolean("isPinned", false),
+                    d.optString("status", ""),
+                    d.optString("tags", "")
+            );
+        } catch (Throwable ignored) {
+            return new SessionItem("", "New Chat", 0L, "", "", 0, false);
         }
-        JSONObject meta = o.optJSONObject(SessionMetadata.KEY);
-        if (meta == null) meta = new JSONObject();
-        JSONArray tags = meta.optJSONArray("tags");
-
-        return new SessionItem(
-                sid,
-                o.optString("title", "New Chat"),
-                o.optLong("updated", o.optLong("t", 0L)),
-                o.optString("model", ""),
-                preview,
-                count,
-                active,
-                meta.optBoolean("pinned", false),
-                SessionMetadata.status(o),
-                tags == null ? "" : tags.toString()
-        );
     }
 }

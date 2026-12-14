@@ -93,8 +93,18 @@ fn all_28_crates_dispatch_live() {
             r#"["secret","00112233","PBKDF2WithHmacSHA256",10000]"#,
         ),
         ("theme-rs", "relativeLuminance", r#"[-1]"#),
-        ("runtime-apk-rs", "findSiblingSplitApks", r#"["nonexistent.apk"]"#),
+        (
+            "runtime-apk-rs",
+            "findSiblingSplitApks",
+            r#"["nonexistent.apk"]"#,
+        ),
         ("rea-dex-rs", "countDexEntries", r#"["nonexistent.apk"]"#),
+        ("ui-markdown-inline-rs", "parseInline", r#"["**ok**"]"#),
+        (
+            "runtime-fenced-parser-rs",
+            "isKnownTool",
+            r#"["run_shell"]"#,
+        ),
     ];
     assert_eq!(cases.len(), CRATE_COUNT);
     for (crate_name, fn_name, args_json) in cases {

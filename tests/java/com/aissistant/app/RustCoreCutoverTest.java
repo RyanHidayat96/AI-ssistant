@@ -17,21 +17,28 @@ import com.aissistant.app.rea.engine.ReaManagedEngine;
 import com.aissistant.app.rea.model.ReconstructionLedger;
 import com.aissistant.app.runtime.ApkInspector;
 import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.FencedToolCallParser;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.PlanCardRenderer;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
 import com.aissistant.app.security.AppLock;
+import com.aissistant.app.ui.drawer.SessionItem;
+import com.aissistant.app.ui.drawer.SessionTimeGrouper;
 import com.aissistant.app.ui.format.ResponseStyleFormatter;
+import com.aissistant.app.ui.model.ToolPresentation;
+import com.aissistant.app.ui.render.InlineMarkdownParser;
 import com.aissistant.app.ui.render.MarkdownBlockParser;
 import com.aissistant.app.ui.theme.AppTheme;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 28 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 33 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -53,8 +60,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 31,
-                "Expected 31 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 33,
+                "Expected 33 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -211,9 +218,31 @@ public final class RustCoreCutoverTest {
             int dexCount = AissistantCoreNative.callInt("rea-dex-rs", "countDexEntries", "nonexistent.apk");
             check(dexCount == 0, "rea-dex-rs countDexEntries");
         });
+        // 32. ui-markdown-inline-rs
+        verifyUnit("ui-markdown-inline-rs", () -> {
+            List<InlineMarkdownParser.Segment> segs = InlineMarkdownParser.parse("**bold** foo_bar");
+            check(segs.size() == 2 && segs.get(0).style == InlineMarkdownParser.Style.BOLD,
+                    "ui-markdown-inline-rs parse");
+            String bucket = SessionTimeGrouper.categorize(1_792_801_000_000L, 1_792_801_800_000L, ZoneOffset.UTC);
+            check(SessionTimeGrouper.GROUP_TODAY.equals(bucket), "SessionTimeGrouper categorize");
+            try {
+                SessionItem item = SessionItem.fromJson(new JSONObject().put("id", "s1").put("title", "Test"), "s1");
+                check(item.isActive(), "SessionItem active");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+        // 33. runtime-fenced-parser-rs
+        verifyUnit("runtime-fenced-parser-rs", () -> {
+            check(FencedToolCallParser.isKnownTool("team_interrupt"), "team_interrupt known");
+            check(FencedToolCallParser.extractToolCalls("```tool\n{\"tool\":\"observe_app\"}\n```").length() == 1,
+                    "extractToolCalls");
+            ToolPresentation.Entry pe = ToolPresentation.fromToolCall("run_shell", null, "OK", 100L);
+            check("Run".equals(pe.verb), "ToolPresentation fromToolCall");
+        });
 
-        check(verifiedUnits == 31, "Expected 31 verified units, got " + verifiedUnits);
-        System.out.println("31/31 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 33, "Expected 33 verified units, got " + verifiedUnits);
+        System.out.println("33/33 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

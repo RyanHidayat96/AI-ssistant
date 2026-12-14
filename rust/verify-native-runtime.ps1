@@ -44,6 +44,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\InvestigationLedger.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\UntrustedDataBoundary.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\ApkInspector.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\FencedToolCallParser.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\PlanCardRenderer.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\adapter\DeviceCapabilities.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\adapter\ToolAdapter.java"),
@@ -80,6 +81,10 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\rea\adapter\ReaToolAdapter.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ui\theme\AppTheme.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ui\render\MarkdownBlockParser.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\ui\render\InlineMarkdownParser.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\ui\drawer\SessionItem.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\ui\drawer\SessionTimeGrouper.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\ui\model\ToolPresentation.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ui\format\ResponseStyleFormatter.java"),
   (Join-Path $Root "tests\java\android\util\Log.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\RustCoreCutoverTest.java")
