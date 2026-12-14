@@ -38,7 +38,7 @@ if ($unifiedDefault) {
     $abiDir = Join-Path $JniLibs $t.Abi
     if (Test-Path $abiDir) {
       Get-ChildItem -LiteralPath $abiDir -File -Filter "*.so" | Where-Object {
-        $_.Name -ne "libaissistant_core.so"
+        $_.Name -notin @("libaissistant_core.so", "libllama_server.so")
       } | Remove-Item -Force
     }
   }

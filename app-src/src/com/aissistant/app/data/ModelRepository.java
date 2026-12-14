@@ -12,6 +12,11 @@ import java.util.Set;
  */
 public final class ModelRepository {
 
+    public static final String PROVIDER_TYPE_OPENAI = "openai";
+    public static final String PROVIDER_TYPE_LOCAL_GGUF = "local_gguf";
+    public static final String LOCAL_PROVIDER_ID = "local-gguf-provider";
+    public static final String LOCAL_BASE_URL = "local://gguf";
+
     private final ModelStore store;
     private final ProviderSecretStore secretStore;
 
@@ -71,7 +76,90 @@ public final class ModelRepository {
 
     public boolean activeModelSupportsVision() {
         JSONObject model = activeModel();
-        return model == null || model.optBoolean("vision", true);
+        if (model == null) return true;
+        return model.optBoolean("vision", !isLocalModel(model));
+    }
+
+    public static boolean isLocalProvider(JSONObject provider) {
+        if (provider == null) return false;
+        return PROVIDER_TYPE_LOCAL_GGUF.equals(provider.optString("type", ""))
+                || LOCAL_BASE_URL.equalsIgnoreCase(provider.optString("baseUrl", "").trim())
+                || LOCAL_PROVIDER_ID.equals(provider.optString("id", ""));
+    }
+
+    public static boolean isLocalModel(JSONObject model) {
+        if (model == null) return false;
+        return LOCAL_PROVIDER_ID.equals(model.optString("providerId", ""))
+                || !model.optString("localPath", "").trim().isEmpty();
+    }
+
+    public JSONObject ensureLocalProvider(String displayName) {
+        JSONArray ps = providers();
+        JSONObject existing = findById(ps, LOCAL_PROVIDER_ID);
+        if (existing != null) return existing;
+        JSONObject p = new JSONObject();
+        try {
+            p.put("id", LOCAL_PROVIDER_ID);
+            p.put("type", PROVIDER_TYPE_LOCAL_GGUF);
+            p.put("name", (displayName == null || displayName.trim().isEmpty())
+                    ? "Local GGUF (On-Device)" : displayName.trim());
+            p.put("baseUrl", LOCAL_BASE_URL);
+            ps.put(p);
+            saveProviders(ps);
+        } catch (Throwable ignored) { }
+        return p;
+    }
+
+    public JSONObject upsertLocalModel(String id, String label, String filename, String localPath,
+                                       long sizeBytes, int ctxSize, int threads,
+                                       boolean toolsEnabled, boolean uncensored) {
+        ensureLocalProvider(null);
+        JSONArray ms = models();
+        String safeId = (id == null || id.trim().isEmpty())
+                ? "local-" + Math.abs((localPath == null ? label : localPath).hashCode())
+                : id.trim();
+        JSONObject target = findById(ms, safeId);
+        boolean isNew = (target == null);
+        if (isNew) {
+            target = new JSONObject();
+            ms.put(target);
+        }
+        try {
+            target.put("id", safeId);
+            target.put("providerId", LOCAL_PROVIDER_ID);
+            target.put("name", (filename == null || filename.trim().isEmpty()) ? safeId : filename.trim());
+            target.put("label", (label == null || label.trim().isEmpty()) ? target.optString("name") : label.trim());
+            target.put("localPath", localPath == null ? "" : localPath.trim());
+            target.put("sizeBytes", Math.max(0L, sizeBytes));
+            target.put("ctxSize", Math.max(1024, ctxSize));
+            target.put("threads", Math.max(0, threads));
+            target.put("toolsEnabled", toolsEnabled);
+            target.put("uncensored", uncensored);
+            target.put("vision", false);
+            if (isNew || !target.has("enabled")) target.put("enabled", true);
+            saveModels(ms);
+        } catch (Throwable ignored) { }
+        return target;
+    }
+
+    public boolean removeLocalModel(String id) {
+        if (id == null || id.trim().isEmpty()) return false;
+        JSONArray ms = models();
+        JSONArray next = new JSONArray();
+        boolean removed = false;
+        for (int i = 0; i < ms.length(); i++) {
+            JSONObject row = ms.optJSONObject(i);
+            if (row != null && id.equals(row.optString("id"))) {
+                removed = true;
+            } else if (row != null) {
+                next.put(row);
+            }
+        }
+        if (removed) {
+            saveModels(next);
+            ensureActiveSelection();
+        }
+        return removed;
     }
 
     public String label(JSONObject model) {

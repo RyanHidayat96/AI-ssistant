@@ -47,6 +47,8 @@ public final class AiClient {
         int promptTokens;
         int cacheHitTokens;
         int completionTokens;
+        /** Decoded generation speed reported by local llama.cpp timings (tokens/sec), 0 if absent. */
+        double tokensPerSecond;
         /** Number of safe transport retries completed before this result. */
         int retries;
         /** A streamed response already reached the UI; replaying it could duplicate work. */
@@ -823,6 +825,13 @@ public final class AiClient {
                     android.util.Log.i("AIssistant", "usage prompt=" + out.promptTokens
                             + " cacheHit=" + out.cacheHitTokens + " completion=" + out.completionTokens);
                 }
+                JSONObject timings = chunk.optJSONObject("timings");
+                if (timings != null) {
+                    double tps = timings.optDouble("predicted_per_second", 0.0);
+                    if (tps > 0.0) out.tokensPerSecond = tps;
+                    if (out.promptTokens == 0) out.promptTokens = timings.optInt("prompt_n", 0);
+                    if (out.completionTokens == 0) out.completionTokens = timings.optInt("predicted_n", 0);
+                }
                 JSONArray choices = chunk.optJSONArray("choices");
                 if (choices == null || choices.length() == 0) continue;
                 JSONObject choice = choices.optJSONObject(0);
@@ -955,6 +964,13 @@ public final class AiClient {
             if (usage != null) {
                 out.promptTokens = usage.optInt("prompt_tokens", 0);
                 out.completionTokens = usage.optInt("completion_tokens", 0);
+            }
+            JSONObject timings = resp.optJSONObject("timings");
+            if (timings != null) {
+                double tps = timings.optDouble("predicted_per_second", 0.0);
+                if (tps > 0.0) out.tokensPerSecond = tps;
+                if (out.promptTokens == 0) out.promptTokens = timings.optInt("prompt_n", 0);
+                if (out.completionTokens == 0) out.completionTokens = timings.optInt("predicted_n", 0);
             }
             return out;
         } catch (java.net.SocketTimeoutException t) {

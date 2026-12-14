@@ -1,0 +1,67 @@
+[
+  {
+    "id": "gemma-2-2b-abliterated",
+    "name": "Gemma 2 2B IT Abliterated (Q4_K_M)",
+    "filename": "gemma-2-2b-it-abliterated-Q4_K_M.gguf",
+    "url": "https://huggingface.co/bartowski/gemma-2-2b-it-abliterated-GGUF/resolve/main/gemma-2-2b-it-abliterated-Q4_K_M.gguf",
+    "sizeBytes": 1708582400,
+    "minRamGb": 4,
+    "defaultCtx": 4096,
+    "supportsTools": false,
+    "uncensored": true,
+    "badge": "UNCENSORED · FASTEST",
+    "recommended": true
+  },
+  {
+    "id": "dolphin-3-llama32-3b",
+    "name": "Dolphin 3.0 Llama 3.2 3B (Q4_K_M)",
+    "filename": "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
+    "url": "https://huggingface.co/bartowski/Dolphin3.0-Llama3.2-3B-GGUF/resolve/main/Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf",
+    "sizeBytes": 2019344000,
+    "minRamGb": 6,
+    "defaultCtx": 4096,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · BALANCED",
+    "recommended": false
+  },
+  {
+    "id": "qwen3-4b-abliterated",
+    "name": "Qwen3 4B Abliterated (Q4_K_M)",
+    "filename": "Qwen3-4B-abliterated.Q4_K_M.gguf",
+    "url": "https://huggingface.co/mradermacher/Qwen3-4B-abliterated-GGUF/resolve/main/Qwen3-4B-abliterated.Q4_K_M.gguf",
+    "sizeBytes": 2497000000,
+    "minRamGb": 6,
+    "defaultCtx": 8192,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · THINK + TOOLS",
+    "recommended": false
+  },
+  {
+    "id": "dolphin-29-llama3-8b",
+    "name": "Dolphin 2.9 Llama 3 8B (Q4_K_M)",
+    "filename": "dolphin-2.9-llama3-8b-Q4_K_M.gguf",
+    "url": "https://huggingface.co/bartowski/dolphin-2.9-llama3-8b-GGUF/resolve/main/dolphin-2.9-llama3-8b-Q4_K_M.gguf",
+    "sizeBytes": 4920740000,
+    "minRamGb": 8,
+    "defaultCtx": 8192,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · 8B",
+    "recommended": false
+  },
+  {
+    "id": "gemma-4-heretic",
+    "name": "Gemma 4 E4B Heretic (Q4_K_M)",
+    "filename": "gemma-4-E4B-it-ultra-uncensored-heretic-Q4_K_M.gguf",
+    "url": "https://huggingface.co/llmfan46/gemma-4-E4B-it-ultra-uncensored-heretic-GGUF/resolve/main/gemma-4-E4B-it-ultra-uncensored-heretic-Q4_K_M.gguf",
+    "sizeBytes": 5340000000,
+    "minRamGb": 8,
+    "defaultCtx": 8192,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · HERETIC",
+    "recommended": false
+  }
+]

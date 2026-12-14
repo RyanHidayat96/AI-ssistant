@@ -64,6 +64,14 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
     public boolean autoRun() { return true; }  // always live; a stored "false" from earlier builds must not queue commands
     public boolean modelFallbackEnabled() { return sp.getBoolean("modelFallbackEnabled", false); }
     public void setModelFallbackEnabled(boolean enabled) { sp.edit().putBoolean("modelFallbackEnabled", enabled).apply(); }
+    public int localDefaultCtxSize() { return Math.max(0, sp.getInt("localDefaultCtxSize", 0)); }
+    public void setLocalDefaultCtxSize(int ctx) { sp.edit().putInt("localDefaultCtxSize", Math.max(0, ctx)).apply(); }
+    public int localThreads() { return Math.max(0, sp.getInt("localThreads", 0)); }
+    public void setLocalThreads(int threads) { sp.edit().putInt("localThreads", Math.max(0, threads)).apply(); }
+    public int localIdleUnloadMinutes() { return Math.max(0, sp.getInt("localIdleUnloadMinutes", 10)); }
+    public void setLocalIdleUnloadMinutes(int mins) { sp.edit().putInt("localIdleUnloadMinutes", Math.max(0, mins)).apply(); }
+    public boolean localApiServerExposed() { return sp.getBoolean("localApiServerExposed", false); }
+    public void setLocalApiServerExposed(boolean exposed) { sp.edit().putBoolean("localApiServerExposed", exposed).apply(); }
     public int thinking() { return sp.getInt("thinking", 3); }   // 0 off, 1 low, 2 high, 3 auto
 
     /** Provider cooldown survives a turn/app restart so a 429 cannot become a request storm. */

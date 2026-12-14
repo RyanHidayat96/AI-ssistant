@@ -59,6 +59,10 @@ import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.SessionSearch;
 import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
+import com.aissistant.app.local.LocalLlmManager;
+import com.aissistant.app.local.LocalModelCatalog;
+import com.aissistant.app.local.LocalModelDownloader;
+import com.aissistant.app.local.LocalModelStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.LiveStreamBuffer;
@@ -385,6 +389,10 @@ public class MainActivity extends Activity {
     }
     private static final int REQ_ATTACH = 7;
     private static final int REQ_EXPORT_SESSION = 8;
+    private static final int REQ_IMPORT_GGUF = 9;
+    private final java.util.Map<String, String> localDownloadStatus = new java.util.concurrent.ConcurrentHashMap<>();
+    private AlertDialog localLibraryDialog;
+    private Runnable refreshLocalLibraryUi;
 
     private JSONArray sessions = new JSONArray();
     /** durable per-session log: bubbles land on disk the moment they exist, so a kill/restart
@@ -641,8 +649,17 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         cancelFingerprintPrompt();
         stopVoiceInput(false);
+        if (isFinishing()) {
+            try { LocalLlmManager.get().unload(); } catch (Throwable ignored) { }
+        }
         if (instance == this) instance = null;
         super.onDestroy();
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        try { LocalLlmManager.get().onTrimMemory(level); } catch (Throwable ignored) { }
     }
 
     @Override
@@ -5513,6 +5530,7 @@ public class MainActivity extends Activity {
         stop = true;
         persistStoppedRecovery();
         AiClient.cancel();
+        LocalLlmManager.get().cancelLoad();
         ReferenceReader.cancel();
         RootShell.cancel();
         try { AgentService.clearPermissionRequired(this); } catch (Throwable ignored) { }
@@ -6741,12 +6759,64 @@ public class MainActivity extends Activity {
                     prefillNext = false;
                     // Each provider candidate gets its own quiet window. A timed-out first
                     // candidate must not carry its cancelled state into the fallback request.
-                    AiClient.beginModelWait(fallbackModels ? 30 : 60);
+                    String reqBaseUrl = provider.optString("baseUrl", "");
+                    String reqApiKey = provider.optString("apiKey", "");
+                    String reqModelName = requestModel.optString("name", "");
+                    JSONArray reqTools = finalTurn ? null : tools();
+                    final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
+                    if (isLocal) {
+                        if (!requestModel.optBoolean("toolsEnabled", false)) reqTools = null;
+                        setRunStatus(uiText(R.string.local_loading_model, modelLabel));
+                        long ramBytes = LocalModelStore.deviceTotalRamBytes(MainActivity.this);
+                        int cfgCtx = requestModel.optInt("ctxSize", 0);
+                        if (cfgCtx <= 0) cfgCtx = store.localDefaultCtxSize() > 0
+                                ? store.localDefaultCtxSize() : LocalModelCatalog.recommendedCtxSize(ramBytes);
+                        int cfgThreads = requestModel.optInt("threads", 0);
+                        if (cfgThreads <= 0) cfgThreads = store.localThreads() > 0
+                                ? store.localThreads() : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                        LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
+                                requestModel.optString("localPath", ""),
+                                cfgCtx,
+                                cfgThreads,
+                                store.localApiServerExposed()
+                        );
+                        try {
+                            LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(MainActivity.this, localCfg, null);
+                            reqBaseUrl = ep.baseUrl;
+                            reqApiKey = ep.apiKey;
+                            if (reqModelName.isEmpty()) reqModelName = "local";
+                        } catch (Throwable loadErr) {
+                            reply = new AiClient.Reply();
+                            reply.error = loadErr.getMessage() == null ? loadErr.toString() : loadErr.getMessage();
+                            if ("stopped".equalsIgnoreCase(reply.error)) {
+                                stop = true;
+                                break;
+                            }
+                            retainInterruptedStreamProgress();
+                            streamReset();
+                            if (!fallbackModels || !shouldFallbackModel(reply)) break;
+                            JSONObject nextModel = nextFallbackModelAfter(modelId, fallbackProviderKey,
+                                    triedModelIds, rateLimitedProviders);
+                            if (nextModel == null) {
+                                addBubble("note", uiText(R.string.runtime_model_no_fallback));
+                                break;
+                            }
+                            addBubble("note", uiText(R.string.runtime_model_switching,
+                                    modelLabel, shortLabel(nextModel)));
+                            requestModel = nextModel;
+                            continue;
+                        }
+                        if (stop) break;
+                    }
+                    AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
                     beginStreamAttempt();
-                    reply = AiClient.complete(provider.optString("baseUrl", ""), provider.optString("apiKey", ""),
-                            requestModel.optString("name", ""), msgs, (finalTurn ? null : tools()),
-                            store.temperature() / 100.0, thinkNow, fallbackModels ? 30 : 60,
+                    reply = AiClient.complete(reqBaseUrl, reqApiKey,
+                            reqModelName, msgs, reqTools,
+                            store.temperature() / 100.0, thinkNow, isLocal ? 180 : (fallbackModels ? 30 : 60),
                             modelOutputBudget(finalTurn, thinkNow), streamCb, false, statusCb, usePrefill);
+                    if (isLocal) {
+                        LocalLlmManager.get().touchActivity(store.localIdleUnloadMinutes() * 60_000L);
+                    }
                     if (reply.imagePartsStripped) {
                         addBubble("note", uiText(R.string.runtime_image_retry));
                     }
@@ -6787,6 +6857,13 @@ public class MainActivity extends Activity {
                 }
                 if (reply.promptTokens + reply.completionTokens > 0) {
                     lastUsage = tok(reply.promptTokens) + "\u2192" + tok(reply.completionTokens) + " tok";
+                    if (reply.tokensPerSecond > 0.0) {
+                        LocalLlmManager.get().setLastTokensPerSec(reply.tokensPerSecond);
+                        lastUsage = uiText(R.string.local_tps_suffix, lastUsage, reply.tokensPerSecond);
+                    }
+                } else if (reply.tokensPerSecond > 0.0) {
+                    LocalLlmManager.get().setLastTokensPerSec(reply.tokensPerSecond);
+                    lastUsage = String.format(Locale.US, "%.1f tok/s", reply.tokensPerSecond);
                 }
                 if (!reply.ok) {
                     long cooldownMs = reply.cooldownRemainingMs;
@@ -8443,8 +8520,13 @@ public class MainActivity extends Activity {
                 userPrefs.append("Relevant saved chats:\n").append(recall);
             }
         }
-        String prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
-                learnings, selectedSkills, knownTools, userPrefs.toString());
+        JSONObject activeForPrompt = activeModelObj();
+        boolean isLocalPrompt = com.aissistant.app.data.ModelRepository.isLocalModel(activeForPrompt);
+        String prompt = isLocalPrompt
+                ? AgentPrompt.buildLocal(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
+                        learnings, selectedSkills, knownTools, userPrefs.toString())
+                : AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
+                        learnings, selectedSkills, knownTools, userPrefs.toString());
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
                 + " stableHeadEnd=" + prompt.lastIndexOf("COMPLETION STATUS")
@@ -9079,6 +9161,8 @@ public class MainActivity extends Activity {
         modelFallbackHelpLp.setMargins(0, dp(2), 0, dp(10));
         list.addView(modelFallbackHelp, modelFallbackHelpLp);
 
+        addLocalModelsSection(list);
+
         LinearLayout.LayoutParams h1 = new LinearLayout.LayoutParams(-1, -2);
         h1.setMargins(0, dp(10), 0, dp(8));
         list.addView(sectionLabel("PROVIDERS \u00b7 " + ps.length()), h1);
@@ -9170,7 +9254,10 @@ public class MainActivity extends Activity {
         t1.setText(p.optString("name", uiText(R.string.models_default_provider)));
         t1.setSingleLine(true);
         TextView t2 = tv(12, MUTED, Typeface.NORMAL);
-        t2.setText(p.optString("apiKey", "").isEmpty() ? p.optString("baseUrl", "") : uiText(R.string.models_provider_summary, p.optString("baseUrl", ""), uiText(R.string.models_api_key_set)));
+        boolean isLocalProvider = com.aissistant.app.data.ModelRepository.isLocalProvider(p);
+        t2.setText(isLocalProvider
+                ? uiText(R.string.local_provider_managed)
+                : (p.optString("apiKey", "").isEmpty() ? p.optString("baseUrl", "") : uiText(R.string.models_provider_summary, p.optString("baseUrl", ""), uiText(R.string.models_api_key_set))));
         t2.setSingleLine(true);
         t2.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         info.addView(t1);
@@ -9182,15 +9269,17 @@ public class MainActivity extends Activity {
             @Override public void onClick(View x) { testProvider(p, (TextView) x, testState); }
         });
         row.addView(test, actionChipLayout());
-        ImageButton edit = iconBtn(R.drawable.ic_tune_24, uiText(R.string.models_configure_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))), new View.OnClickListener() {
-            @Override public void onClick(View x) { providerDialog(p); }
-        });
-        row.addView(edit);
-        TextView remove = iconBtn("\u2715", new View.OnClickListener() {
-            @Override public void onClick(View x) { confirmDeleteProvider(p); }
-        });
-        setButtonA11y(remove, uiText(R.string.models_delete_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))));
-        row.addView(remove);
+        if (!isLocalProvider) {
+            ImageButton edit = iconBtn(R.drawable.ic_tune_24, uiText(R.string.models_configure_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))), new View.OnClickListener() {
+                @Override public void onClick(View x) { providerDialog(p); }
+            });
+            row.addView(edit);
+            TextView remove = iconBtn("\u2715", new View.OnClickListener() {
+                @Override public void onClick(View x) { confirmDeleteProvider(p); }
+            });
+            setButtonA11y(remove, uiText(R.string.models_delete_provider_a11y, p.optString("name", uiText(R.string.models_default_provider))));
+            row.addView(remove);
+        }
         card.addView(row);
         addTestState(card, testState);
 
@@ -9263,7 +9352,10 @@ public class MainActivity extends Activity {
         });
         row.addView(test, actionChipLayout());
         ImageButton edit = iconBtn(R.drawable.ic_tune_24, uiText(R.string.models_configure_model_a11y, shortLabel(m)), new View.OnClickListener() {
-            @Override public void onClick(View x) { modelDialog(m); }
+            @Override public void onClick(View x) {
+                if (com.aissistant.app.data.ModelRepository.isLocalModel(m)) localModelConfigDialog(m);
+                else modelDialog(m);
+            }
         });
         row.addView(edit);
         TextView remove = iconBtn("\u2715", new View.OnClickListener() {
@@ -9321,6 +9413,24 @@ public class MainActivity extends Activity {
     }
 
     private void testProvider(final JSONObject provider, TextView action, TextView state) {
+        if (com.aissistant.app.data.ModelRepository.isLocalProvider(provider)) {
+            runConnectionTest(action, state, uiText(R.string.local_test_ok), new ConnectionProbe() {
+                @Override public AiClient.Probe run() {
+                    AiClient.Probe out = new AiClient.Probe();
+                    if (!LocalLlmManager.isArm64Device()) {
+                        out.error = uiText(R.string.local_status_unsupported);
+                        return out;
+                    }
+                    if (!LocalLlmManager.isRuntimeBinaryAvailable(MainActivity.this)) {
+                        out.error = "libllama_server.so missing";
+                        return out;
+                    }
+                    out.ok = true;
+                    return out;
+                }
+            });
+            return;
+        }
         runConnectionTest(action, state, uiText(R.string.models_provider_connected), new ConnectionProbe() {
             @Override public AiClient.Probe run() {
                 return AiClient.probeProvider(provider.optString("baseUrl", ""),
@@ -9329,7 +9439,26 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void testModel(JSONObject model, TextView action, TextView state) {
+    private void testModel(final JSONObject model, TextView action, TextView state) {
+        if (com.aissistant.app.data.ModelRepository.isLocalModel(model)) {
+            runConnectionTest(action, state, uiText(R.string.local_test_ok), new ConnectionProbe() {
+                @Override public AiClient.Probe run() {
+                    AiClient.Probe out = new AiClient.Probe();
+                    if (!LocalLlmManager.isRuntimeBinaryAvailable(MainActivity.this)) {
+                        out.error = uiText(R.string.local_status_unsupported);
+                        return out;
+                    }
+                    java.io.File f = new java.io.File(model.optString("localPath", ""));
+                    if (!LocalModelStore.validateGgufHeader(f)) {
+                        out.error = "Invalid or missing GGUF: " + f.getName();
+                        return out;
+                    }
+                    out.ok = true;
+                    return out;
+                }
+            });
+            return;
+        }
         final JSONObject provider = providerOf(model);
         if (provider == null) {
             state.setText(uiText(R.string.models_test_failed_provider_missing));
@@ -9424,6 +9553,41 @@ public class MainActivity extends Activity {
         final EditText name = field(box, uiText(R.string.models_field_name), existing == null ? "" : existing.optString("name", ""), "DeepSeek / OpenAI / Local", false);
         final EditText url = field(box, uiText(R.string.models_field_base_url), existing == null ? "" : existing.optString("baseUrl", ""), "https://api.deepseek.com", false);
         final EditText key = field(box, uiText(R.string.models_field_api_key), existing == null ? "" : existing.optString("apiKey", ""), uiText(R.string.models_api_key_hint), true);
+        if (existing == null) {
+            TextView presetLbl = sectionLabel(uiText(R.string.local_presets_label));
+            LinearLayout.LayoutParams plLbl = new LinearLayout.LayoutParams(-1, -2);
+            plLbl.setMargins(0, dp(10), 0, dp(4));
+            box.addView(presetLbl, plLbl);
+            HorizontalScrollView hsv = new HorizontalScrollView(this);
+            hsv.setHorizontalScrollBarEnabled(false);
+            LinearLayout presets = new LinearLayout(this);
+            presets.setOrientation(LinearLayout.HORIZONTAL);
+            final String[][] presetDefs = {
+                { "Uncensored Local AI :4891", "http://127.0.0.1:4891/v1", "local" },
+                { "Ollama :11434", "http://127.0.0.1:11434/v1", "" },
+                { "LM Studio :1234", "http://127.0.0.1:1234/v1", "" },
+                { "Termux llama :8080", "http://127.0.0.1:8080/v1", "" }
+            };
+            for (final String[] def : presetDefs) {
+                TextView chip = tv(11, ACCENT, Typeface.BOLD);
+                chip.setText(def[0]);
+                chip.setPadding(dp(10), dp(6), dp(10), dp(6));
+                chip.setBackground(ripple(SURFACE, LINE, 10));
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                clp.setMargins(0, 0, dp(6), 0);
+                chip.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        name.setText(def[0]);
+                        url.setText(def[1]);
+                        key.setText(def[2]);
+                        toast(uiText(R.string.local_preset_applied, def[0]));
+                    }
+                });
+                presets.addView(chip, clp);
+            }
+            hsv.addView(presets);
+            box.addView(hsv, new LinearLayout.LayoutParams(-1, -2));
+        }
         TextView privacy = tv(12, MUTED, Typeface.NORMAL);
         privacy.setText(uiText(R.string.models_provider_privacy));
         privacy.setLineSpacing(dp(2), 1f);
@@ -9610,6 +9774,34 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDeleteModel(final JSONObject m) {
+        if (com.aissistant.app.data.ModelRepository.isLocalModel(m)) {
+            final String path = m.optString("localPath", "");
+            final java.io.File f = path.isEmpty() ? null : new java.io.File(path);
+            String sizeLabel = (f != null && f.isFile()) ? LocalModelCatalog.formatSizeGb(f.length()) : "0 MB";
+            new AlertDialog.Builder(this)
+                    .setTitle(uiText(R.string.models_delete_model_title))
+                    .setMessage(uiText(R.string.local_delete_file_msg, shortLabel(m), sizeLabel))
+                    .setPositiveButton(uiText(R.string.local_delete_with_file), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
+                            if (ep != null && path.equals(ep.modelPath)) LocalLlmManager.get().unload();
+                            if (f != null && f.exists()) f.delete();
+                            modelRepository.removeLocalModel(m.optString("id"));
+                            ensureActiveStillValid();
+                            showModels();
+                        }
+                    })
+                    .setNeutralButton(uiText(R.string.local_delete_keep_file), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            modelRepository.removeLocalModel(m.optString("id"));
+                            ensureActiveStillValid();
+                            showModels();
+                        }
+                    })
+                    .setNegativeButton(uiText(R.string.common_cancel), null)
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle(uiText(R.string.models_delete_model_title))
                 .setMessage(shortLabel(m) + "  \u00b7  " + m.optString("name", ""))
@@ -9630,6 +9822,425 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    // ==================== local GGUF models UI ====================
+
+    private void addLocalModelsSection(LinearLayout list) {
+        LinearLayout.LayoutParams h0 = new LinearLayout.LayoutParams(-1, -2);
+        h0.setMargins(0, dp(8), 0, dp(8));
+        list.addView(sectionLabel(uiText(R.string.local_section_title)), h0);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(ripple(SURFACE, LINE, 16));
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
+        boolean runtimeOk = LocalLlmManager.isRuntimeBinaryAvailable(this);
+        TextView statusTv = tv(14, ep != null ? OK : (runtimeOk ? FG : DANGER), Typeface.BOLD);
+        if (!runtimeOk) {
+            statusTv.setText(uiText(R.string.local_status_unsupported));
+        } else if (ep != null) {
+            String fname = new java.io.File(ep.modelPath).getName();
+            double tps = LocalLlmManager.get().lastTokensPerSec();
+            statusTv.setText(tps > 0.0
+                    ? uiText(R.string.local_status_loaded_tps, fname, tps)
+                    : uiText(R.string.local_status_loaded, fname));
+        } else {
+            statusTv.setText(uiText(R.string.local_status_idle));
+        }
+        statusRow.addView(statusTv, new LinearLayout.LayoutParams(0, -2, 1));
+        if (ep != null) {
+            TextView unloadChip = actionChip(uiText(R.string.local_unload_btn), uiText(R.string.local_unload_btn), new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    LocalLlmManager.get().unload();
+                    toast(uiText(R.string.local_unloaded_toast));
+                    showModels();
+                }
+            });
+            statusRow.addView(unloadChip, actionChipLayout());
+        }
+        card.addView(statusRow);
+
+        long ram = LocalModelStore.deviceTotalRamBytes(this);
+        long free = LocalModelStore.freeBytes(LocalModelStore.modelsDir(this));
+        TextView hwTv = tv(12, MUTED, Typeface.NORMAL);
+        hwTv.setText(uiText(R.string.local_ram_summary, LocalModelCatalog.formatSizeGb(ram), LocalModelCatalog.formatSizeGb(free)));
+        LinearLayout.LayoutParams hwLp = new LinearLayout.LayoutParams(-1, -2);
+        hwLp.setMargins(0, dp(4), 0, dp(8));
+        card.addView(hwTv, hwLp);
+
+        final Switch exposeSwitch = new Switch(this);
+        exposeSwitch.setText(uiText(R.string.local_api_expose));
+        exposeSwitch.setTextColor(FG);
+        exposeSwitch.setTextSize(13);
+        exposeSwitch.setMinHeight(dp(44));
+        exposeSwitch.setChecked(store.localApiServerExposed());
+        exposeSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                store.setLocalApiServerExposed(checked);
+                toast(uiText(R.string.settings_saved));
+            }
+        });
+        card.addView(exposeSwitch);
+
+        TextView exposeHelp = tv(11, MUTED, Typeface.NORMAL);
+        exposeHelp.setText(uiText(R.string.local_api_expose_help));
+        LinearLayout.LayoutParams ehlp = new LinearLayout.LayoutParams(-1, -2);
+        ehlp.setMargins(0, dp(2), 0, dp(10));
+        card.addView(exposeHelp, ehlp);
+
+        Button libBtn = new Button(this);
+        libBtn.setText(uiText(R.string.local_library_btn));
+        libBtn.setAllCaps(false);
+        libBtn.setTextSize(14);
+        libBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        libBtn.setTextColor(FG);
+        libBtn.setBackground(ripple(ACCENT_BG, ACCENT_BG, 12));
+        libBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showLocalModelLibrary(); }
+        });
+        card.addView(libBtn, new LinearLayout.LayoutParams(-1, dp(46)));
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.setMargins(0, 0, 0, dp(10));
+        list.addView(card, cardLp);
+    }
+
+    private List<LocalModelCatalog.Entry> loadLocalCatalogEntries() {
+        try (java.io.InputStream in = getAssets().open("local_models_catalog.json")) {
+            java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+            return LocalModelCatalog.parse(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    private void showLocalModelLibrary() {
+        final ScrollView sc = new ScrollView(this);
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(18), dp(10), dp(18), dp(10));
+        sc.addView(box, new ScrollView.LayoutParams(-1, -2));
+
+        final long totalRam = LocalModelStore.deviceTotalRamBytes(this);
+        final java.io.File modelsDir = LocalModelStore.modelsDir(this);
+        final List<LocalModelCatalog.Entry> catalog = loadLocalCatalogEntries();
+
+        refreshLocalLibraryUi = new Runnable() {
+            @Override public void run() {
+                if (isFinishing()) return;
+                box.removeAllViews();
+                TextView hw = tv(12, MUTED, Typeface.NORMAL);
+                hw.setText(uiText(R.string.local_ram_summary,
+                        LocalModelCatalog.formatSizeGb(totalRam),
+                        LocalModelCatalog.formatSizeGb(LocalModelStore.freeBytes(modelsDir))));
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+                hlp.setMargins(0, 0, 0, dp(10));
+                box.addView(hw, hlp);
+
+                for (final LocalModelCatalog.Entry entry : catalog) {
+                    final java.io.File targetFile = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(entry.filename));
+                    final java.io.File partFile = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(entry.filename) + ".part");
+                    final boolean downloaded = targetFile.isFile() && LocalModelStore.validateGgufHeader(targetFile);
+                    final boolean downloading = LocalModelDownloader.isDownloading(entry.id);
+                    final boolean partial = !downloaded && partFile.isFile() && partFile.length() > 0L;
+
+                    LinearLayout card = new LinearLayout(MainActivity.this);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setBackground(ripple(SURFACE, LINE, 14));
+                    card.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+                    TextView title = tv(14, FG, Typeface.BOLD);
+                    title.setText(entry.name);
+                    card.addView(title);
+
+                    TextView meta = tv(11, MUTED, Typeface.NORMAL);
+                    meta.setText(uiText(R.string.local_catalog_meta,
+                            LocalModelCatalog.formatSizeGb(entry.sizeBytes),
+                            entry.minRamGb,
+                            entry.badge));
+                    card.addView(meta);
+
+                    LocalModelCatalog.RamVerdict verdict = LocalModelCatalog.assessRam(totalRam, entry.minRamGb);
+                    if (verdict != LocalModelCatalog.RamVerdict.OK) {
+                        TextView warn = tv(11, DANGER, Typeface.NORMAL);
+                        warn.setText(verdict == LocalModelCatalog.RamVerdict.INSUFFICIENT
+                                ? uiText(R.string.local_ram_insufficient, entry.minRamGb)
+                                : uiText(R.string.local_ram_tight, entry.minRamGb));
+                        card.addView(warn);
+                    }
+
+                    String stText = localDownloadStatus.get(entry.id);
+                    if (stText != null && !stText.isEmpty()) {
+                        TextView stv = tv(11, ACCENT, Typeface.NORMAL);
+                        stv.setText(stText);
+                        card.addView(stv);
+                    }
+
+                    LinearLayout btnRow = new LinearLayout(MainActivity.this);
+                    btnRow.setOrientation(LinearLayout.HORIZONTAL);
+                    LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
+                    brLp.setMargins(0, dp(6), 0, 0);
+
+                    if (downloaded) {
+                        TextView useBtn = actionChip(uiText(R.string.local_use_btn), entry.name, new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                int threads = LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                                JSONObject m = modelRepository.upsertLocalModel(
+                                        "local-" + entry.id,
+                                        entry.name,
+                                        entry.filename,
+                                        targetFile.getAbsolutePath(),
+                                        targetFile.length(),
+                                        entry.defaultCtx,
+                                        threads,
+                                        entry.supportsTools,
+                                        entry.uncensored);
+                                if (m != null) {
+                                    store.setActiveModelId(m.optString("id"));
+                                    updateSubtitle();
+                                    toast(uiText(R.string.models_active, shortLabel(m)));
+                                }
+                                if (localLibraryDialog != null) localLibraryDialog.dismiss();
+                                showModels();
+                            }
+                        });
+                        useBtn.setPadding(dp(14), 0, dp(14), 0);
+                        btnRow.addView(useBtn, localChipLayout());
+                    } else if (downloading) {
+                        TextView pauseBtn = actionChip(uiText(R.string.local_pause_btn), uiText(R.string.local_pause_btn), new View.OnClickListener() {
+                            @Override public void onClick(View v) { LocalModelDownloader.pause(entry.id); }
+                        });
+                        pauseBtn.setPadding(dp(14), 0, dp(14), 0);
+                        TextView cancelBtn = actionChip(uiText(R.string.common_cancel), uiText(R.string.common_cancel), new View.OnClickListener() {
+                            @Override public void onClick(View v) { LocalModelDownloader.cancel(entry.id); }
+                        });
+                        cancelBtn.setPadding(dp(14), 0, dp(14), 0);
+                        btnRow.addView(pauseBtn, localChipLayout());
+                        btnRow.addView(cancelBtn, localChipLayout());
+                    } else {
+                        String dlLabel = partial ? uiText(R.string.local_resume_btn) : uiText(R.string.local_download_btn);
+                        TextView dlBtn = actionChip(dlLabel, entry.name, new View.OnClickListener() {
+                            @Override public void onClick(View v) { startCatalogDownload(entry); }
+                        });
+                        dlBtn.setPadding(dp(14), 0, dp(14), 0);
+                        btnRow.addView(dlBtn, localChipLayout());
+                        if (partial) {
+                            TextView cancelBtn = actionChip(uiText(R.string.common_cancel), uiText(R.string.common_cancel), new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    LocalModelDownloader.clearPartial(MainActivity.this, entry.filename);
+                                    localDownloadStatus.remove(entry.id);
+                                    if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                                }
+                            });
+                            cancelBtn.setPadding(dp(14), 0, dp(14), 0);
+                            btnRow.addView(cancelBtn, localChipLayout());
+                        }
+                    }
+                    card.addView(btnRow, brLp);
+
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+                    clp.setMargins(0, 0, 0, dp(8));
+                    box.addView(card, clp);
+                }
+            }
+        };
+        refreshLocalLibraryUi.run();
+
+        AlertDialog dlg = new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.local_library_title))
+                .setView(sc)
+                .setNeutralButton(uiText(R.string.local_import_btn), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { launchGgufFilePicker(); }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .create();
+        localLibraryDialog = dlg;
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                localLibraryDialog = null;
+                refreshLocalLibraryUi = null;
+            }
+        });
+        dlg.show();
+    }
+
+    private LinearLayout.LayoutParams localChipLayout() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(38));
+        lp.setMargins(0, 0, dp(8), 0);
+        return lp;
+    }
+
+    private void startCatalogDownload(final LocalModelCatalog.Entry entry) {
+        localDownloadStatus.put(entry.id, uiText(R.string.local_download_progress,
+                0, "0 MB", LocalModelCatalog.formatSizeGb(entry.sizeBytes), "0 MB"));
+        LocalModelDownloader.downloadAsync(this, entry, new LocalModelDownloader.Callback() {
+            @Override public void onProgress(final long downloaded, final long total, final long bps) {
+                final int pct = total > 0L ? (int) Math.min(99L, (downloaded * 100L) / total) : 0;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        localDownloadStatus.put(entry.id, uiText(R.string.local_download_progress,
+                                pct,
+                                LocalModelCatalog.formatSizeGb(downloaded),
+                                LocalModelCatalog.formatSizeGb(total),
+                                LocalModelCatalog.formatSizeGb(bps)));
+                        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                    }
+                });
+            }
+
+            @Override public void onCompleted(final java.io.File modelFile) {
+                int threads = LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                modelRepository.upsertLocalModel(
+                        "local-" + entry.id, entry.name, entry.filename,
+                        modelFile.getAbsolutePath(), modelFile.length(),
+                        entry.defaultCtx, threads, entry.supportsTools, entry.uncensored);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        localDownloadStatus.put(entry.id, uiText(R.string.local_downloaded_tag));
+                        toast(uiText(R.string.local_download_done, entry.name));
+                        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                        if (screen == 3) showModels();
+                    }
+                });
+            }
+
+            @Override public void onPaused(final long downloaded, final long total) {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (downloaded <= 0L) {
+                            localDownloadStatus.remove(entry.id);
+                        } else {
+                            localDownloadStatus.put(entry.id,
+                                    uiText(R.string.local_download_paused, entry.name)
+                                            + " (" + LocalModelCatalog.formatSizeGb(downloaded)
+                                            + " / " + LocalModelCatalog.formatSizeGb(total) + ")");
+                        }
+                        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                    }
+                });
+            }
+
+            @Override public void onError(final String message) {
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        localDownloadStatus.put(entry.id, uiText(R.string.local_download_failed, shortTestText(message)));
+                        toast(uiText(R.string.local_download_failed, shortTestText(message)));
+                        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                    }
+                });
+            }
+        });
+        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+    }
+
+    private void launchGgufFilePicker() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(i, REQ_IMPORT_GGUF);
+        } catch (Throwable t) {
+            toast(uiText(R.string.attachment_no_picker, t));
+        }
+    }
+
+    private void importLocalGgufUri(final android.net.Uri uri) {
+        toast(uiText(R.string.local_importing));
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    java.io.File imported = LocalModelStore.importFromUri(MainActivity.this, uri, null, null);
+                    long ram = LocalModelStore.deviceTotalRamBytes(MainActivity.this);
+                    int ctx = LocalModelCatalog.recommendedCtxSize(ram);
+                    int threads = LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                    final JSONObject m = modelRepository.upsertLocalModel(
+                            null, imported.getName(), imported.getName(),
+                            imported.getAbsolutePath(), imported.length(),
+                            ctx, threads, false, true);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (m != null) {
+                                store.setActiveModelId(m.optString("id"));
+                                updateSubtitle();
+                            }
+                            toast(uiText(R.string.local_import_done, imported.getName()));
+                            if (screen == 3) showModels();
+                        }
+                    });
+                } catch (final Throwable t) {
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            toast(uiText(R.string.local_import_failed,
+                                    t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()));
+                        }
+                    });
+                }
+            }
+        }, "import-gguf").start();
+    }
+
+    private void localModelConfigDialog(final JSONObject m) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+
+        final EditText label = field(box, uiText(R.string.models_field_label), m.optString("label", ""), "", false);
+        final EditText ctx = field(box, uiText(R.string.local_config_ctx),
+                String.valueOf(m.optInt("ctxSize", 4096)), "4096", false);
+        ctx.setInputType(InputType.TYPE_CLASS_NUMBER);
+        final EditText threads = field(box, uiText(R.string.local_config_threads),
+                String.valueOf(m.optInt("threads", 0)), "0", false);
+        threads.setInputType(InputType.TYPE_CLASS_NUMBER);
+
+        final Switch toolsSw = new Switch(this);
+        toolsSw.setText(uiText(R.string.local_config_tools));
+        toolsSw.setTextColor(FG);
+        toolsSw.setTextSize(14);
+        toolsSw.setMinHeight(dp(48));
+        toolsSw.setChecked(m.optBoolean("toolsEnabled", false));
+        box.addView(toolsSw);
+
+        TextView help = tv(12, MUTED, Typeface.NORMAL);
+        help.setText(uiText(R.string.local_config_tools_help));
+        box.addView(help);
+
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.local_config_title))
+                .setView(box)
+                .setPositiveButton(uiText(R.string.common_save), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        int c = 4096;
+                        try { c = Math.max(1024, Math.min(32768, Integer.parseInt(ctx.getText().toString().trim()))); } catch (Throwable ignored) { }
+                        int th = 0;
+                        try { th = Math.max(0, Math.min(16, Integer.parseInt(threads.getText().toString().trim()))); } catch (Throwable ignored) { }
+                        JSONArray ms = models();
+                        JSONObject curM = findById(ms, m.optString("id"));
+                        if (curM != null) {
+                            try {
+                                String lbl = label.getText().toString().trim();
+                                if (!lbl.isEmpty()) curM.put("label", lbl);
+                                curM.put("ctxSize", c);
+                                curM.put("threads", th);
+                                curM.put("toolsEnabled", toolsSw.isChecked());
+                                saveModels(ms);
+                                toast(uiText(R.string.settings_saved));
+                                showModels();
+                            } catch (Throwable ignored) { }
+                        }
+                    }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .show();
+    }
+
     // ==================== attachments ====================
 
     @Override
@@ -9643,6 +10254,8 @@ public class MainActivity extends Activity {
             if (res == RESULT_OK && data != null && data.getData() != null && snapshot != null) {
                 writeSessionExport(data.getData(), snapshot);
             }
+        } else if (req == REQ_IMPORT_GGUF && res == RESULT_OK && data != null && data.getData() != null) {
+            importLocalGgufUri(data.getData());
         }
     }
 
