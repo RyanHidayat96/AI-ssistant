@@ -6738,6 +6738,7 @@ public class MainActivity extends Activity {
                         + "For BLOCKED, start exactly with BLOCKED then list: requested outcome; missing required capability; observed evidence; meaningful approaches attempted and why they failed; what you prepared or can still prepare; minimum compatible item/spec/action required from user; and exact resume/verification step. "
                         + "Budget exhaustion alone is never a blocker.]"));
                 }
+                AgentBorder.setLocalThinkWindow(execProfile.usesBoundedLocalBudget());
                 AgentBorder.handoffToSessionIfLongThinking();
                 android.util.Log.i("AIssistant", "req step=" + stepNow + " msgs=" + msgs.length()
                         + " payloadChars=" + msgs.toString().length());

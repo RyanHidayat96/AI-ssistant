@@ -575,53 +575,60 @@ public class AgentA11y extends AccessibilityService {
     /** Bounded root-shell swipe fallback when an app hides its Accessibility tree or window. */
     private static String scrollViaRootShell(AgentA11y s, String packageName, String way,
                                              int durationMs, int intervalMs) {
-        if (s != null && !empty(packageName)) {
-            relaunchTarget(s, packageName);
-            pause(1500L);
-        } else if (!empty(packageName)) {
-            RootShell.run("monkey -p " + RootShell.posixQuote(packageName)
-                    + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 8);
-            pause(1500L);
-        }
-        int w = 1080;
-        int h = 2400;
-        String wmOut = RootShell.run("wm size", 5);
-        if (wmOut != null) {
-            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(wmOut);
-            if (m.find()) {
-                try {
-                    w = Math.max(320, Integer.parseInt(m.group(1)));
-                    h = Math.max(480, Integer.parseInt(m.group(2)));
-                } catch (Throwable ignored) { }
+        Context borderCtx = s != null ? s : MainActivity.instance;
+        boolean borderActive = borderCtx != null && AgentBorder.beginOperation(borderCtx, "input swipe");
+        try {
+            if (s != null && !empty(packageName)) {
+                relaunchTarget(s, packageName);
+                pause(1500L);
+            } else if (!empty(packageName)) {
+                RootShell.run("monkey -p " + RootShell.posixQuote(packageName)
+                        + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 8);
+                pause(1500L);
             }
-        }
-        int x = w / 2;
-        int yStart = "forward".equals(way) ? (int) (h * 0.72) : (int) (h * 0.28);
-        int yEnd = "forward".equals(way) ? (int) (h * 0.28) : (int) (h * 0.72);
-        int swipeMs = Math.max(180, Math.min(350, intervalMs));
-        String swipeCmd = "input swipe " + x + " " + yStart + " " + x + " " + yEnd + " " + swipeMs;
+            if (borderActive) AgentBorder.showForBackgroundOperation(borderCtx);
+            int w = 1080;
+            int h = 2400;
+            String wmOut = RootShell.run("wm size", 5);
+            if (wmOut != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(wmOut);
+                if (m.find()) {
+                    try {
+                        w = Math.max(320, Integer.parseInt(m.group(1)));
+                        h = Math.max(480, Integer.parseInt(m.group(2)));
+                    } catch (Throwable ignored) { }
+                }
+            }
+            int x = w / 2;
+            int yStart = "forward".equals(way) ? (int) (h * 0.72) : (int) (h * 0.28);
+            int yEnd = "forward".equals(way) ? (int) (h * 0.28) : (int) (h * 0.72);
+            int swipeMs = Math.max(180, Math.min(350, intervalMs));
+            String swipeCmd = "input swipe " + x + " " + yStart + " " + x + " " + yEnd + " " + swipeMs;
 
-        long started = android.os.SystemClock.elapsedRealtime();
-        long deadline = started + durationMs;
-        int steps = 0;
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            long stepStart = android.os.SystemClock.elapsedRealtime();
-            RootShell.run(swipeCmd, 8);
-            steps++;
-            long elapsedStep = android.os.SystemClock.elapsedRealtime() - stepStart;
-            long remain = deadline - android.os.SystemClock.elapsedRealtime();
-            if (remain <= 0L) break;
-            long wait = Math.min(Math.max(0L, intervalMs - elapsedStep), remain);
-            if (wait > 0L && !pause(wait)) break;
+            long started = android.os.SystemClock.elapsedRealtime();
+            long deadline = started + durationMs;
+            int steps = 0;
+            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+                long stepStart = android.os.SystemClock.elapsedRealtime();
+                RootShell.run(swipeCmd, 8);
+                steps++;
+                long elapsedStep = android.os.SystemClock.elapsedRealtime() - stepStart;
+                long remain = deadline - android.os.SystemClock.elapsedRealtime();
+                if (remain <= 0L) break;
+                long wait = Math.min(Math.max(0L, intervalMs - elapsedStep), remain);
+                if (wait > 0L && !pause(wait)) break;
+            }
+            long elapsed = android.os.SystemClock.elapsedRealtime() - started;
+            String doneNote = steps > 0
+                    ? ("\nScroll action completed (" + steps + " steps, " + elapsed
+                    + " ms). If no further action was requested, give a brief final reply in plain text now without calling more tools.")
+                    : "";
+            return "scroll_app package=" + (packageName == null ? "" : packageName)
+                    + " mode=root_swipe direction=" + way + " elapsed_ms=" + elapsed
+                    + " steps=" + steps + " stopped=duration reached" + doneNote;
+        } finally {
+            if (borderActive) AgentBorder.endOperation();
         }
-        long elapsed = android.os.SystemClock.elapsedRealtime() - started;
-        String doneNote = steps > 0
-                ? ("\nScroll action completed (" + steps + " steps, " + elapsed
-                + " ms). If no further action was requested, give a brief final reply in plain text now without calling more tools.")
-                : "";
-        return "scroll_app package=" + (packageName == null ? "" : packageName)
-                + " mode=root_swipe direction=" + way + " elapsed_ms=" + elapsed
-                + " steps=" + steps + " stopped=duration reached" + doneNote;
     }
 
     private static void walk(AccessibilityNodeInfo n, String path, int depth, StringBuilder b,

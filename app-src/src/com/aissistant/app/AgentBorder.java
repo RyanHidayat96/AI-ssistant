@@ -35,7 +35,9 @@ public final class AgentBorder {
     /** A launch returns before Activity.onPause on many devices; retain its edge through that handoff. */
     private static final long LAUNCH_BORDER_SETTLE_MS = 900L;
     /** Short model thinking stays on target app; long thinking returns the session page. */
-    private static final long LONG_THINK_SESSION_RETURN_MS = 8000L;
+    private static final long LONG_THINK_SESSION_RETURN_MS = 15000L;
+    /** Local on-device models need longer prefill/decode windows before bouncing back to main. */
+    private static final long LOCAL_LONG_THINK_SESSION_RETURN_MS = 45000L;
 
     private static View view;
     private static WindowManager wm;
@@ -53,8 +55,15 @@ public final class AgentBorder {
     private static final int MODE_HOLD = 2;
     /** Active = bright control, hold = dim reserved target while model plans next UI step. */
     private static int visualMode;
+    /** Local on-device models use a wider thinking window before leaving target app. */
+    private static volatile boolean preferLocalThinkWindow;
 
     private AgentBorder() { }
+
+    /** Sets whether current run uses a local GGUF model needing a longer thinking grace window. */
+    public static void setLocalThinkWindow(boolean localModel) {
+        preferLocalThinkWindow = localModel;
+    }
 
     /** Start one command that controls or observes another app. Always pair with {@link #endOperation()}. */
     public static boolean beginOperation(Context ctx, String cmd) {
@@ -313,6 +322,11 @@ public final class AgentBorder {
 
     /** Model thinking often emits the next UI action quickly; avoid bouncing unless it takes long. */
     public static void handoffToSessionIfLongThinking() {
+        handoffToSessionIfLongThinking(preferLocalThinkWindow);
+    }
+
+    /** Adaptive long-thinking handoff: local GGUF models get a wider window before leaving target. */
+    public static void handoffToSessionIfLongThinking(final boolean localModel) {
         H.post(new Runnable() { @Override public void run() {
             cancelQueuedReturnToMain();
             if (activeOperations != 0 || !targetAppSession) return;
@@ -327,7 +341,8 @@ public final class AgentBorder {
                     returnToSessionIfIdleOnMain();
                 }
             };
-            H.postDelayed(pendingReturnToMain, LONG_THINK_SESSION_RETURN_MS);
+            long timeoutMs = localModel ? LOCAL_LONG_THINK_SESSION_RETURN_MS : LONG_THINK_SESSION_RETURN_MS;
+            H.postDelayed(pendingReturnToMain, timeoutMs);
         } });
     }
 
@@ -385,35 +400,77 @@ public final class AgentBorder {
         } catch (Throwable ignored) { }
     }
 
+    private static WindowManager.LayoutParams buildOverlayParams(int windowType) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.setTitle("AI-ssistant Border");
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            lp.setFitInsetsTypes(0);
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        }
+        return lp;
+    }
+
+    /** Prefer TYPE_ACCESSIBILITY_OVERLAY when Accessibility is live, falling back to TYPE_APPLICATION_OVERLAY. */
+    private static boolean addBorderWindow(Context fallbackCtx, Edge e, String modeTag) {
+        AgentA11y a11y = AgentA11y.live;
+        if (a11y != null) {
+            try {
+                WindowManager a11yWm = (WindowManager) a11y.getSystemService(Context.WINDOW_SERVICE);
+                if (a11yWm != null) {
+                    a11yWm.addView(e, buildOverlayParams(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY));
+                    wm = a11yWm;
+                    android.util.Log.i("AIssistant", modeTag + " (a11y)");
+                    return true;
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("AIssistant", "a11y border attach failed, trying overlay: " + t);
+            }
+        }
+        if (fallbackCtx != null && android.provider.Settings.canDrawOverlays(fallbackCtx)) {
+            try {
+                WindowManager appWm = (WindowManager) fallbackCtx.getSystemService(Context.WINDOW_SERVICE);
+                if (appWm != null) {
+                    appWm.addView(e, buildOverlayParams(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY));
+                    wm = appWm;
+                    android.util.Log.i("AIssistant", modeTag + " (overlay)");
+                    return true;
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("AIssistant", modeTag + " FAILED: " + t);
+            }
+        } else {
+            android.util.Log.w("AIssistant", modeTag + " skipped: no overlay or a11y surface permission");
+        }
+        return false;
+    }
+
+    private static void onEdgeDetached(Edge detached) {
+        if (Looper.myLooper() != Looper.getMainLooper() || view != detached) return;
+        if (pulse != null) { pulse.stop(); pulse = null; }
+        view = null;
+    }
+
     /** Reserved target-app state: visible cue without claiming an input/scroll is currently firing. */
     private static void showReserved(Context ctx) {
         try {
             if (ctx == null || MainActivity.appVisible || view != null) return;
             lastContext = ctx;
-            wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-            if (wm == null) return;
             Edge e = new Edge(ctx);
             e.setHold(true);
             e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | WindowManager.LayoutParams.FLAG_SECURE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                    PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.TOP | Gravity.START;
-            if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);
-            if (android.os.Build.VERSION.SDK_INT >= 30)
-                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            wm.addView(e, lp);
+            if (!addBorderWindow(ctx, e, "border hold window added")) return;
             view = e;
             pulse = new Pulse(e);
             pulse.start();
-            android.util.Log.i("AIssistant", "border hold window added");
         } catch (Throwable t) { android.util.Log.w("AIssistant", "border hold show FAILED: " + t); }
     }
 
@@ -431,32 +488,15 @@ public final class AgentBorder {
     /** onPause has already proved the app left foreground even though onStop may not run yet. */
     private static void show(Context ctx, boolean duringBackgroundTransition) {
         try {
-            // This edge is secure, non-touchable and hidden from Accessibility. Active mode means touch/scroll/input;
+            // Non-touchable and hidden from Accessibility. Active mode means touch/scroll/input;
             // hold mode means the target app is still reserved while the model plans the next UI action.
             if (activeOperations <= 0 || (MainActivity.appVisible && !duringBackgroundTransition)) return;
             visualMode = MODE_ACTIVE;
             if (view instanceof Edge) { ((Edge) view).setHold(false); if (pulse != null) pulse.bump(); return; }
             lastContext = ctx;
-            wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
-            if (wm == null) return;
             Edge e = new Edge(ctx);
             e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-            WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
-                    WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-                            | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                            | WindowManager.LayoutParams.FLAG_SECURE
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-                            | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-                            | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
-                    PixelFormat.TRANSLUCENT);
-            lp.gravity = Gravity.TOP | Gravity.START;
-            if (android.os.Build.VERSION.SDK_INT >= 30) lp.setFitInsetsTypes(0);   // no status/nav bar inset
-            if (android.os.Build.VERSION.SDK_INT >= 30)
-                lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
-            wm.addView(e, lp);
-            android.util.Log.i("AIssistant", "border window added");
+            if (!addBorderWindow(ctx, e, "border window added")) return;
             view = e;
             pulse = new Pulse(e);
             pulse.start();
@@ -477,6 +517,7 @@ public final class AgentBorder {
         private RuntimeShader runtime;
         private Fallback fallback;
         private boolean hold;
+        private float innerCutoutInset;
         private float tlX, tlY, tlR;
         private float trX, trY, trR;
         private float brX, brY, brR;
@@ -538,6 +579,8 @@ public final class AgentBorder {
             if (Build.VERSION.SDK_INT >= 33) initRuntimeShader();
         }
 
+        boolean isHold() { return hold; }
+
         void setHold(boolean hold) {
             if (this.hold == hold) return;
             this.hold = hold;
@@ -571,6 +614,11 @@ public final class AgentBorder {
             post(new Runnable() { @Override public void run() { rebuildScreenShape(getRootWindowInsets()); } });
         }
 
+        @Override protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            onEdgeDetached(this);
+        }
+
         @Override public WindowInsets onApplyWindowInsets(WindowInsets insets) {
             rebuildScreenShape(insets);
             return super.onApplyWindowInsets(insets);
@@ -591,6 +639,8 @@ public final class AgentBorder {
             // Keep the rim continuous across them; the display compositor naturally hides pixels
             // where a device has no usable panel.
             physicalScreen = shape;
+            float maxR = Math.max(Math.max(tlR, trR), Math.max(brR, blR));
+            innerCutoutInset = Math.max(40f * density, maxR * 0.35f + 36f * density);
             if (runtime != null) {
                 setRuntimeSize(w, h);
                 setRuntimeCorners();
@@ -645,6 +695,10 @@ public final class AgentBorder {
             if (physicalScreen != null) {
                 clipped = c.save();
                 c.clipPath(physicalScreen);
+                if (innerCutoutInset > 0f && getWidth() > innerCutoutInset * 2f && getHeight() > innerCutoutInset * 2f) {
+                    c.clipOutRect(innerCutoutInset, innerCutoutInset,
+                            getWidth() - innerCutoutInset, getHeight() - innerCutoutInset);
+                }
             }
             if (runtime != null) drawRuntime(c);
             else if (fallback != null) fallback.draw(c, p, (System.currentTimeMillis() - t0) / 1000f, hold);
@@ -714,22 +768,39 @@ public final class AgentBorder {
         }
     }
 
-    /** Vsync pacing keeps the full-screen shader smooth without timer jitter. */
+    /** Vsync pacing keeps the perimeter shader smooth while capping redraws (~30 FPS active, ~15 FPS hold). */
     private static final class Pulse implements Choreographer.FrameCallback {
-        private final View v;
+        private final Edge edge;
         private boolean on;
+        private long lastDrawNs;
 
-        Pulse(View v) { this.v = v; }
+        Pulse(Edge edge) { this.edge = edge; }
 
-        void start() { on = true; Choreographer.getInstance().postFrameCallback(this); }
-        void stop() { on = false; Choreographer.getInstance().removeFrameCallback(this); }
-        void bump() { if (on) v.postInvalidateOnAnimation(); }
+        void start() {
+            on = true;
+            lastDrawNs = 0L;
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
+        void stop() {
+            on = false;
+            Choreographer.getInstance().removeFrameCallback(this);
+        }
+
+        void bump() {
+            if (on) {
+                lastDrawNs = 0L;
+                edge.postInvalidateOnAnimation();
+            }
+        }
 
         @Override public void doFrame(long frameTimeNanos) {
             if (!on) return;
-            try {
-                v.invalidate();
-            } catch (Throwable ignored) { }
+            long minIntervalNs = edge.isHold() ? 66_000_000L : 33_000_000L;
+            if (lastDrawNs == 0L || (frameTimeNanos - lastDrawNs) >= minIntervalNs) {
+                lastDrawNs = frameTimeNanos;
+                try { edge.invalidate(); } catch (Throwable ignored) { }
+            }
             if (on) Choreographer.getInstance().postFrameCallback(this);
         }
     }
