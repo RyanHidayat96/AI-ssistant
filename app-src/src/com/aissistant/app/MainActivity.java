@@ -270,6 +270,7 @@ public class MainActivity extends Activity {
     private boolean liveExecPlanExpanded = true;
     private boolean liveExecToolsExpanded = false;
     private int liveToolTotalCount = 0;
+    private String liveExecToolsRenderSig = "";
     private volatile String liveActiveToolLabel = "";
     private volatile String liveThoughtPreview = "";
     private final java.util.List<ToolPresentation.Entry> liveRecentTools =
@@ -2969,6 +2970,7 @@ public class MainActivity extends Activity {
         liveExecToolsHeader = null;
         liveExecToolsChevron = null;
         liveExecToolList = null;
+        liveExecToolsRenderSig = "";
         busyLabel = null;
         busyView = null;
         groupKeys.clear();
@@ -4934,7 +4936,7 @@ public class MainActivity extends Activity {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(ripple(Color.TRANSPARENT, 0, 8));
-        row.setPadding(dp(4), dp(5), dp(4), dp(5));
+        row.setPadding(dp(4), dp(6), dp(4), dp(6));
 
         TextView icon = tv(11, e.ok ? OK : DANGER, Typeface.BOLD);
         icon.setText(e.ok ? "\u2713 " : "\u2715 ");
@@ -4971,10 +4973,11 @@ public class MainActivity extends Activity {
             row.addView(metaTv);
         }
 
-        final TextView chevTv = hasDetail ? tv(10, expanded ? ACCENT : MUTED, Typeface.BOLD) : null;
+        final TextView chevTv = hasDetail ? tv(13, expanded ? ACCENT : FG, Typeface.BOLD) : null;
         if (chevTv != null) {
+            chevTv.setAlpha(expanded ? 1f : 0.8f);
             chevTv.setText(expanded ? "\u25BE" : "\u25B8");
-            chevTv.setPadding(dp(6), 0, 0, 0);
+            chevTv.setPadding(dp(8), dp(2), dp(2), dp(2));
             row.addView(chevTv);
         }
         container.addView(row, new LinearLayout.LayoutParams(-1, -2));
@@ -5256,14 +5259,22 @@ public class MainActivity extends Activity {
                     compactCounts.add(1);
                 }
                 int showFrom = liveExecToolsExpanded ? 0 : Math.max(0, compactEntries.size() - 4);
-                liveExecToolList.removeAllViews();
-                for (int idx = showFrom; idx < compactEntries.size(); idx++) {
-                    ToolPresentation.Entry entry = compactEntries.get(idx);
-                    liveExecToolList.addView(buildActionTimelineRow(entry, compactCounts.get(idx),
-                            "live:" + System.identityHashCode(entry)));
+                ToolPresentation.Entry lastEntry = compactEntries.get(compactEntries.size() - 1);
+                String sig = liveExecToolsExpanded + ":" + countTotal + ":" + compactEntries.size()
+                        + ":" + compactCounts.get(compactCounts.size() - 1)
+                        + ":" + System.identityHashCode(lastEntry);
+                if (!sig.equals(liveExecToolsRenderSig)) {
+                    liveExecToolsRenderSig = sig;
+                    liveExecToolList.removeAllViews();
+                    for (int idx = showFrom; idx < compactEntries.size(); idx++) {
+                        ToolPresentation.Entry entry = compactEntries.get(idx);
+                        liveExecToolList.addView(buildActionTimelineRow(entry, compactCounts.get(idx),
+                                "live:" + System.identityHashCode(entry)));
+                    }
                 }
                 liveExecToolList.setVisibility(View.VISIBLE);
             } else {
+                liveExecToolsRenderSig = "";
                 if (liveExecToolsDivider != null) liveExecToolsDivider.setVisibility(View.GONE);
                 liveExecToolsHeader.setVisibility(View.GONE);
                 if (liveExecToolsChevron != null) liveExecToolsChevron.setVisibility(View.GONE);
@@ -6488,6 +6499,7 @@ public class MainActivity extends Activity {
         liveRecentTools.clear();
         expandedActionRows.clear();
         liveToolTotalCount = 0;
+        liveExecToolsRenderSig = "";
         liveActiveToolLabel = "";
         liveThoughtPreview = "";
         liveExecToolsExpanded = false;
@@ -7193,7 +7205,10 @@ public class MainActivity extends Activity {
                     performHaptic(chatLog, HapticFeedbackConstants.CONTEXT_CLICK);
                 }
                 ensureLiveStreamContainer();
-                if (!snap.displayThinking.isEmpty()) {
+                boolean hideFloatingThinking = liveExecContainer != null
+                        && liveExecContainer.getParent() == chatLog
+                        && snap.displayContent.isEmpty();
+                if (!snap.displayThinking.isEmpty() && !hideFloatingThinking) {
                     boolean activeThinking = snap.displayContent.isEmpty();
                     String dur = com.aissistant.app.ui.render.MarkdownBlockParser
                             .formatThinkingDuration(snap.thinkingMs, activeThinking);
@@ -7209,9 +7224,11 @@ public class MainActivity extends Activity {
                     liveStreamContainer.setVisibility(View.VISIBLE);
                     streamView.setVisibility(View.VISIBLE);
                     streamView.setText(markdownText(snap.displayContent));
-                } else if (!snap.displayThinking.isEmpty()) {
+                } else if (!snap.displayThinking.isEmpty() && !hideFloatingThinking) {
                     liveStreamContainer.setVisibility(View.VISIBLE);
                     streamView.setVisibility(View.GONE);
+                } else {
+                    liveStreamContainer.setVisibility(View.GONE);
                 }
                 updateLiveExecutionCardInPlace();
                 if (chatAtBottom) scrollToBottom(false);
@@ -7224,11 +7241,12 @@ public class MainActivity extends Activity {
         String[] lines = thinking.split("\\r?\\n");
         for (int i = lines.length - 1; i >= 0; i--) {
             String s = lines[i].trim().replaceAll("\\s+", " ");
-            if (s.length() >= 8) {
+            if (s.length() >= 18) {
                 return s.length() > 140 ? s.substring(0, 139) + "\u2026" : s;
             }
         }
         String single = thinking.trim().replaceAll("\\s+", " ");
+        if (single.length() < 18) return "";
         return single.length() > 140 ? single.substring(0, 139) + "\u2026" : single;
     }
 
@@ -8249,6 +8267,18 @@ public class MainActivity extends Activity {
                 synchronized (messages) {
                     for (JSONObject m : messages) msgs.put(m);
                 }
+                if (step == 1 && !finalTurn && activeTeamCoordinator != null && activeTeamBoard != null
+                        && activeTeamBoard.listTasks().isEmpty()
+                        && (execProfile.intent == AgentExecutionRouter.TurnIntent.REVERSE_ENG
+                        || execProfile.intent == AgentExecutionRouter.TurnIntent.CODING_REVIEW
+                        || execProfile.intent == AgentExecutionRouter.TurnIntent.DEVICE_DEBUG
+                        || execProfile.intent == AgentExecutionRouter.TurnIntent.DEVICE_OPS)) {
+                    msgs.put(new JSONObject().put("role", "user").put("content",
+                            "[TEAMWORK DIRECTIVE: Agent Teamwork is enabled for this multi-step task. "
+                                    + "First create 2-3 independent tasks with team_task_create and launch parallel specialists "
+                                    + "with spawn_teammate (explore / worker / verifier) giving each a self-contained brief, "
+                                    + "then call team_wait before synthesizing or applying the final step.]"));
+                }
                 if (finalTurn) {
                     String activeTaskScope = AgentMemory.excerpt(runTaskText == null ? "" : runTaskText, 480);
                     String finalDirective = outcomeVerified
@@ -9114,6 +9144,7 @@ public class MainActivity extends Activity {
             toolInventorySeen = true;
         }
         if (!toolInventorySeen && manualToolDiscoveryRedirects < 2
+                && !isRootModuleInspectionOnly(cmdLower)
                 && (ToolPolicy.manualToolRouteDiscovery(cmd) || isManualToolsDirListing(cmdLower))) {
             manualToolDiscoveryRedirects++;
             String blocked = "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not manually scan runtime, Termux, or "
@@ -9680,6 +9711,15 @@ public class MainActivity extends Activity {
         if (!(cmdLower.contains("/ai-ssistant/tools") || cmdLower.contains("$tools"))) return false;
         if (cmdLower.contains("agent_tool_") || cmdLower.contains("agent_app_")) return false;
         return cmdLower.matches("(?s).*\\b(?:ls|find|cat)\\b.*");
+    }
+
+    /** Checking root Magisk/LSPosed module directories is system inspection, not AI-ssistant tool-cache discovery. */
+    private static boolean isRootModuleInspectionOnly(String cmdLower) {
+        if (cmdLower == null || cmdLower.isEmpty()) return false;
+        if (cmdLower.contains("/ai-ssistant/tools") || cmdLower.contains("$tools") || cmdLower.contains("com.termux")) {
+            return false;
+        }
+        return cmdLower.contains("/data/adb/modules") || cmdLower.contains("/data/adb/lspd");
     }
 
     /** turn a raw failure into a next step: concrete hints + ground truth, so the model recovers alone */

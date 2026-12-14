@@ -1170,6 +1170,9 @@ public final class AgentReliabilityTest {
                         && main.contains("e.getY() > downY + dp(12)")
                         && main.contains("addLoadOlderPill(renderFrom)")
                         && main.contains("liveActiveToolLabel")
+                        && main.contains("liveExecToolsRenderSig")
+                        && main.contains("[TEAMWORK DIRECTIVE:")
+                        && main.contains("isRootModuleInspectionOnly(cmdLower)")
                         && main.contains("buildActionTimelineRow("),
                 "chat scroll-up history pagination stays unlocked and live task card tracks active phase");
         check(main.contains("retainStreamingProgress(visible, true)")
