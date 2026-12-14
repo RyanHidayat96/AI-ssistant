@@ -329,6 +329,8 @@ public class MainActivity extends Activity {
 
     /** how many times each exact command ran during the current run (anti-repeat-loop guard) */
     private final java.util.Map<String, Integer> runCounts = new java.util.HashMap<>();
+    /** how many times each exact (id, offset) read_evidence call ran in the current run */
+    private final java.util.Map<String, Integer> readEvidenceCounts = new java.util.HashMap<>();
     /** first output of each command, replayed when the model insists on repeating it */
     private final java.util.Map<String, String> runOutputs = new java.util.HashMap<>();
     /** how many times the guard had to refuse each command; cached output becomes a model nudge */
@@ -6771,6 +6773,7 @@ public class MainActivity extends Activity {
         busy = true;
         stop = false;
         runCounts.clear();
+        readEvidenceCounts.clear();
         runOutputs.clear();
         guardHits.clear();
         repeatGuardTotal = 0;
@@ -7064,6 +7067,7 @@ public class MainActivity extends Activity {
         busy = true;
         stop = false;
         runCounts.clear();
+        readEvidenceCounts.clear();
         runOutputs.clear();
         guardHits.clear();
         repeatGuardTotal = 0;
@@ -7666,7 +7670,18 @@ public class MainActivity extends Activity {
         }
         if ("save_learning".equals(name)) return taskMemory.saveLearning(args.getString("summary"));
         if ("read_learnings".equals(name)) return taskMemory.readLearnings();
-        if ("read_evidence".equals(name)) return taskMemory.readEvidence(args.getString("id"), args.optInt("offset", 0));
+        if ("read_evidence".equals(name)) {
+            String evId = args.getString("id");
+            int evOff = args.optInt("offset", 0);
+            String evKey = evId + "@" + evOff;
+            int seen = readEvidenceCounts.containsKey(evKey) ? readEvidenceCounts.get(evKey) : 0;
+            readEvidenceCounts.put(evKey, seen + 1);
+            if (seen >= 1) {
+                return "[DUPLICATE EVIDENCE READ: you already read " + evId + " at offset " + evOff
+                        + " in this run. Do not re-read the same slice; advance offset or take a materially different action.]";
+            }
+            return taskMemory.readEvidence(evId, evOff);
+        }
         if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
         if ("rea_dispatch".equals(name) || name.startsWith("rea_")) {
             // REA launches used to call RootShell through the adapter without telling the UI that
@@ -7844,7 +7859,7 @@ public class MainActivity extends Activity {
                 if (execProfile.usesBoundedLocalBudget()) {
                     compactMessages(execProfile.historyCharBudget(sysLen));
                 } else {
-                    compactMessages(Math.max(8_000, 24_000 - sysLen));
+                    compactMessages(Math.max(36_000, 72_000 - sysLen));
                 }
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
@@ -8707,14 +8722,18 @@ public class MainActivity extends Activity {
             return integrityError;
         }
         String cmdLower = cmd.toLowerCase(Locale.ENGLISH);
-        if (ToolPolicy.usesToolInventory(cmd)
+        if (cmdLower.contains("agent_tool_list")
+                || cmdLower.contains("agent_tool_find")
+                || cmdLower.contains("agent_tool_resolve")
+                || cmdLower.contains("agent_tool_acquire")
+                || cmdLower.contains("agent_tool_setup")
                 || cmdLower.contains("agent_tool_pkg_install")
                 || cmdLower.contains("agent_app_resolve")
                 || cmdLower.contains("agent_app_install")) {
             toolInventorySeen = true;
         }
         if (!toolInventorySeen && manualToolDiscoveryRedirects < 2
-                && ToolPolicy.manualToolRouteDiscovery(cmd)) {
+                && (ToolPolicy.manualToolRouteDiscovery(cmd) || isManualToolsDirListing(cmdLower))) {
             manualToolDiscoveryRedirects++;
             String blocked = "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not manually scan runtime, Termux, or "
                     + "tool-cache directories first. Call agent_tool_resolve <name> (or agent_tool_list) once - "
@@ -9275,6 +9294,13 @@ public class MainActivity extends Activity {
                 || c.matches("(?s).*\\buiautomator\\s+dump\\b.*");
     }
 
+    private static boolean isManualToolsDirListing(String cmdLower) {
+        if (cmdLower == null || cmdLower.isEmpty()) return false;
+        if (!(cmdLower.contains("/ai-ssistant/tools") || cmdLower.contains("$tools"))) return false;
+        if (cmdLower.contains("agent_tool_") || cmdLower.contains("agent_app_")) return false;
+        return cmdLower.matches("(?s).*\\b(?:ls|find|cat)\\b.*");
+    }
+
     /** turn a raw failure into a next step: concrete hints + ground truth, so the model recovers alone */
     private String withRecovery(String out, String cmd) {
         if (out == null) return "";
@@ -9297,18 +9323,19 @@ public class MainActivity extends Activity {
         if (lo.contains("no such file or directory")) {
             h.append("- that file or directory was not found. Verify the exact path or check the parent directory with `ls` before referencing it.\n");
         }
-        if (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]")) {
-            h.append("- a command path is unavailable. If this is a required toolchain helper, verify its path in $TOOLS/shared or Termux prefix. If it is an external/desktop runtime not designed for on-device Android (such as desktop .NET/dotnet compilers), do not attempt to install or acquire it; pivot immediately to standard Android tools (smali, baksmali, apktool, frida) or native `rea_dispatch`.\n");
-            if (cmd != null && cmd.toLowerCase(Locale.US).matches("(?s).*\\bjadx\\b.*")) {
-                h.append("- JADX: never assume a version path. Resolve the jar at run time with `jadx_jar` (checks $TOOLS/lib and $TOOLS/shared/jadx/*/*/lib), then `java -jar \"$(jadx_jar)\" <args>`; the java wrapper redirects it to the tested CLI entry point with compatible libraries and temp directory.\n");
-            }
+        if (missingTool.isEmpty() && (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]"))) {
+            h.append("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `rea_dispatch`.\n");
         }
         if (!missingTool.isEmpty()) {
-            h.append("- `").append(missingTool).append("` is not available. Run `agent_tool_resolve ").append(missingTool)
-                    .append("` first. If missing and needed on-device, install via `agent_tool_pkg_install` (when Termux/pip/npm fits) "
-                            + "or find its official release via `search_reference` + `read_reference` and install persistently into `$TOOLS` via "
-                            + "`agent_tool_setup ").append(missingTool).append(" <version> <abi> <https-url> <sha256|auto> [entry]` "
-                            + "(or `agent_app_resolve`/`agent_app_install` for third-party Android apps); otherwise pivot to standard Android/Java/root tools or `rea_dispatch`.\n");
+            if ("java".equals(missingTool)) {
+                h.append("- `java` is not installed on this device. Do NOT re-list `$TOOLS/shared` or run JVM-based tools (jadx/apktool/smali/baksmali) until a JVM exists. Either install a compatible runtime/native tool via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to non-JVM on-device inspection (UI via `observe_app`, root app data `/data/data/<pkg>`, native binaries/hooks).\n");
+            } else {
+                h.append("- `").append(missingTool).append("` is not available. Run `agent_tool_resolve ").append(missingTool)
+                        .append("` first. If missing and needed on-device, install via `agent_tool_pkg_install` (when Termux/pip/npm fits) "
+                                + "or find its official release via `search_reference` + `read_reference` and install persistently into `$TOOLS` via "
+                                + "`agent_tool_setup ").append(missingTool).append(" <version> <abi> <https-url> <sha256|auto> [entry]` "
+                                + "(or `agent_app_resolve`/`agent_app_install` for third-party Android apps); otherwise pivot to standard Android/root tools or `rea_dispatch`.\n");
+            }
         }
         if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
                 || lo.contains("no camera") || lo.contains("hardware not supported") || lo.contains("operation not supported")) {
@@ -9702,6 +9729,7 @@ public class MainActivity extends Activity {
         jumpCount = 0;
         jumpAnnounced = false;
         runCounts.clear();
+        readEvidenceCounts.clear();
         runOutputs.clear();
         guardHits.clear();
         repeatGuardTotal = 0;

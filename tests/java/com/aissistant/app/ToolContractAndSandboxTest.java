@@ -341,8 +341,9 @@ public final class ToolContractAndSandboxTest {
         String ext = ToolWorkspace.lifecycleExtensions();
         check(ext.contains("tool_index_route()") && ext.contains("agent_tool_register_shared()")
                         && ext.contains("agent_tool_trusted_host()") && ext.contains("agent_tool_pkg_install()")
-                        && ext.contains("agent_app_resolve()") && ext.contains("agent_app_install()"),
-                "Lifecycle extensions provide deduplicating registry, package manager, and APK helpers");
+                        && ext.contains("agent_app_resolve()") && ext.contains("agent_app_install()")
+                        && ext.contains("unset -f"),
+                "Lifecycle extensions provide deduplicating registry, package manager, APK helpers, and unset missing wrappers");
 
         // ReferenceReader permits GitHub release API and Maven metadata
         try {

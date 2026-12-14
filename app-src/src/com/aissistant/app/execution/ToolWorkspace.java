@@ -503,8 +503,10 @@ public final class ToolWorkspace {
                 + "    P=$(command -v \"$A\" 2>/dev/null)\n"
                 + "    case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n"
                 + "  done\n"
-                + "  U=$(find \"$TOOLS/shared\" -maxdepth 5 -type f \\( -name \"$N-*.jar\" -o -name \"$N.jar\" -o -name \"${N}_*.jar\" \\) 2>/dev/null | head -1)\n"
-                + "  [ -n \"$U\" ] && [ -f \"$U\" ] && { echo \"unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)\" >&2; printf '%s\\n' \"$U\"; return 0; }\n"
+                + "  if [ -d \"$TOOLS/shared\" ] && [ -n \"$(ls -A \"$TOOLS/shared\" 2>/dev/null)\" ]; then\n"
+                + "    U=$(find \"$TOOLS/shared\" -maxdepth 5 -type f \\( -name \"$N-*.jar\" -o -name \"$N.jar\" -o -name \"${N}_*.jar\" \\) 2>/dev/null | head -1)\n"
+                + "    [ -n \"$U\" ] && [ -f \"$U\" ] && { echo \"unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)\" >&2; printf '%s\\n' \"$U\"; return 0; }\n"
+                + "  fi\n"
                 + "  rt_find \"$N\"\n"
                 + "}\n"
                 + "agent_tool_resolve() {\n"
@@ -595,7 +597,11 @@ public final class ToolWorkspace {
                 + "  echo \"apk_cached=$APK sha256=$ACT status=pending_user_install\"\n"
                 + "  am start -a android.intent.action.VIEW -d \"file://$APK\" -t application/vnd.android.package-archive 2>/dev/null || true\n"
                 + "  return 0\n"
-                + "}\n";
+                + "}\n"
+                + "for _T in java python3 python node jadx apktool smali baksmali apksigner zipalign; do\n"
+                + "  agent_tool_find \"$_T\" >/dev/null 2>&1 || unset -f \"$_T\" 2>/dev/null\n"
+                + "done\n"
+                + "unset _T\n";
     }
 
     private static String shellQuote(String value) {
