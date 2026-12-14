@@ -1,8 +1,10 @@
 package com.aissistant.app.runtime;
 
+import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
+
 /**
- * Tracks one durable run stream. It accepts exactly the next event, identifies safe duplicate
- * replays, and reports a gap instead of silently skipping unseen state.
+ * Thin JNI facade over Rust {@code runtime-orchestrator-rs} stream sequence cursor.
  */
 public final class RunStreamCursor {
     public enum Disposition { ACCEPTED, DUPLICATE, GAP, STALE_EPOCH }
@@ -20,31 +22,28 @@ public final class RunStreamCursor {
     }
 
     public Disposition observe(long incomingEpoch, long incomingSequence) {
-        long safeEpoch = Math.max(0L, incomingEpoch);
-        long safeSequence = Math.max(0L, incomingSequence);
-        if (safeEpoch < epoch) return Disposition.STALE_EPOCH;
-        if (safeEpoch > epoch) {
-            if (safeSequence != 1L) return Disposition.GAP;
-            epoch = safeEpoch;
-            acknowledgedSequence = 1L;
-            return Disposition.ACCEPTED;
+        String raw = AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "cursorObserve",
+                epoch, acknowledgedSequence, incomingEpoch, incomingSequence);
+        try {
+            JSONObject o = new JSONObject(raw);
+            this.epoch = o.optLong("epoch", epoch);
+            this.acknowledgedSequence = o.optLong("acknowledgedSequence", acknowledgedSequence);
+            return Disposition.valueOf(o.optString("disposition", "STALE_EPOCH"));
+        } catch (Throwable ignored) {
+            return Disposition.STALE_EPOCH;
         }
-        if (safeSequence <= acknowledgedSequence) return Disposition.DUPLICATE;
-        if (safeSequence != acknowledgedSequence + 1L) return Disposition.GAP;
-        acknowledgedSequence = safeSequence;
-        return Disposition.ACCEPTED;
     }
 
-    /** Records a locally committed event without treating its generated sequence as a gap. */
     public void commitLocal(long localEpoch, long localSequence) {
-        long safeEpoch = Math.max(0L, localEpoch);
-        long safeSequence = Math.max(0L, localSequence);
-        if (safeEpoch > epoch) {
-            epoch = safeEpoch;
-            acknowledgedSequence = safeSequence;
-        } else if (safeEpoch == epoch) {
-            acknowledgedSequence = Math.max(acknowledgedSequence, safeSequence);
-        }
+        String raw = AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "cursorCommitLocal",
+                epoch, acknowledgedSequence, localEpoch, localSequence);
+        try {
+            JSONObject o = new JSONObject(raw);
+            this.epoch = o.optLong("epoch", epoch);
+            this.acknowledgedSequence = o.optLong("acknowledgedSequence", acknowledgedSequence);
+        } catch (Throwable ignored) { }
     }
 
     public long epoch() { return epoch; }

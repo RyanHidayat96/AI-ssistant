@@ -1,13 +1,10 @@
 package com.aissistant.app.runtime;
 
-import com.aissistant.app.AiClient;
-import com.aissistant.app.RefusalController;
-import com.aissistant.app.ui.render.CollapsibleThinkingView;
+import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 /**
- * Coordinates 60ms-throttled live streaming state (prose + thinking duration)
- * while enforcing {@link RefusalController} suppression before any text paints.
- * Pure Java so desktop host tests can verify every state transition.
+ * Thin JNI handle facade over Rust {@code runtime-orchestrator-rs} throttled stream buffer.
  */
 public final class LiveStreamBuffer {
 
@@ -53,98 +50,54 @@ public final class LiveStreamBuffer {
         }
     }
 
-    private String rawContent = "";
-    private String rawReasoning = "";
-    private boolean refusalSuspected;
-    private long thinkingStartMs;
-    private long thinkingEndMs;
-    private long lastEmitMs;
-    private Status lastStatus = Status.IDLE;
+    private final long nativeHandle = AissistantCoreNative.callLong(
+            "runtime-orchestrator-rs", "streamBufferNew");
 
     public synchronized void beginAttempt(long nowMs) {
-        rawContent = "";
-        rawReasoning = "";
-        refusalSuspected = false;
-        thinkingStartMs = 0L;
-        thinkingEndMs = 0L;
-        lastEmitMs = 0L;
-        lastStatus = Status.IDLE;
+        AissistantCoreNative.invoke(
+                "runtime-orchestrator-rs", "streamBufferBeginAttempt", void.class, nativeHandle, nowMs);
     }
 
     public synchronized Snapshot onDelta(String cumulativeContent, String cumulativeReasoning, long nowMs) {
-        String content = cumulativeContent == null ? "" : cumulativeContent;
-        String reasoning = cumulativeReasoning == null ? "" : cumulativeReasoning;
-        rawContent = content;
-        rawReasoning = reasoning;
-
-        String cleanContent = RefusalController.stripExecutionPrefill(content, AiClient.prefillExecutingText());
-        CollapsibleThinkingView.ThinkingResult parsed =
-                CollapsibleThinkingView.extractThinking(cleanContent, reasoning);
-        String visible = parsed.cleanedVisibleText();
-        String thoughts = parsed.thoughtText();
-
-        boolean newlySuspected = false;
-        if (!refusalSuspected && RefusalController.shouldSuspectStreamRefusal(false, visible)) {
-            refusalSuspected = true;
-            newlySuspected = true;
+        String raw = AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "streamBufferOnDelta",
+                nativeHandle, cumulativeContent, cumulativeReasoning, nowMs);
+        try {
+            JSONObject o = new JSONObject(raw);
+            return new Snapshot(
+                    Status.valueOf(o.optString("status", "IDLE")),
+                    o.optString("displayContent", ""),
+                    o.optString("displayThinking", ""),
+                    o.optLong("thinkingMs", 0L),
+                    o.optBoolean("refusalSuspected", false),
+                    o.optBoolean("shouldPaint", false));
+        } catch (Throwable ignored) {
+            return new Snapshot(Status.IDLE, "", "", 0L, false, false);
         }
-
-        if (refusalSuspected) {
-            lastStatus = Status.REROUTING;
-            lastEmitMs = nowMs;
-            return new Snapshot(Status.REROUTING, "", "", 0L, true, newlySuspected || lastEmitMs == 0L);
-        }
-
-        if (!thoughts.isEmpty() && thinkingStartMs == 0L) {
-            thinkingStartMs = nowMs > 0L ? nowMs : 1L;
-        }
-        if (!visible.isEmpty() && thinkingStartMs > 0L && thinkingEndMs == 0L) {
-            thinkingEndMs = nowMs >= thinkingStartMs ? nowMs : thinkingStartMs;
-        }
-
-        long elapsedThinking = 0L;
-        if (thinkingStartMs > 0L) {
-            long endRef = thinkingEndMs > 0L ? thinkingEndMs : nowMs;
-            elapsedThinking = Math.max(0L, endRef - thinkingStartMs);
-        }
-
-        Status status;
-        if (!visible.isEmpty()) {
-            status = Status.STREAMING;
-        } else if (!thoughts.isEmpty()) {
-            status = Status.THINKING;
-        } else {
-            status = Status.IDLE;
-        }
-
-        boolean phaseChanged = status != lastStatus;
-        boolean elapsedOk = lastEmitMs == 0L || (nowMs - lastEmitMs) >= THROTTLE_MS;
-        boolean shouldPaint = status != Status.IDLE && (phaseChanged || elapsedOk);
-        if (shouldPaint) {
-            lastEmitMs = nowMs;
-        }
-        lastStatus = status;
-
-        return new Snapshot(status, visible, thoughts, elapsedThinking, false, shouldPaint);
     }
 
     public synchronized String rawContent() {
-        return rawContent;
+        return AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "streamBufferRawContent", nativeHandle);
     }
 
     public synchronized boolean isRefusalSuspected() {
-        return refusalSuspected;
+        return AissistantCoreNative.callBoolean(
+                "runtime-orchestrator-rs", "streamBufferIsRefusalSuspected", nativeHandle);
     }
 
     public synchronized Result finish(long nowMs) {
-        String cleanContent = RefusalController.stripExecutionPrefill(rawContent, AiClient.prefillExecutingText());
-        CollapsibleThinkingView.ThinkingResult parsed =
-                CollapsibleThinkingView.extractThinking(cleanContent, rawReasoning);
-        long finalThinkingMs = 0L;
-        if (thinkingStartMs > 0L) {
-            long endRef = thinkingEndMs > 0L ? thinkingEndMs : Math.max(nowMs, thinkingStartMs);
-            finalThinkingMs = Math.max(0L, endRef - thinkingStartMs);
+        String raw = AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "streamBufferFinish", nativeHandle, nowMs);
+        try {
+            JSONObject o = new JSONObject(raw);
+            return new Result(
+                    o.optString("content", ""),
+                    o.optString("reasoning", ""),
+                    o.optLong("thinkingMs", 0L),
+                    o.optBoolean("refusalSuspected", false));
+        } catch (Throwable ignored) {
+            return new Result("", "", 0L, false);
         }
-        return new Result(parsed.cleanedVisibleText(), parsed.thoughtText(), finalThinkingMs, refusalSuspected);
     }
 }

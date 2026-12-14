@@ -2,15 +2,13 @@ package com.aissistant.app.runtime;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 
 /**
- * Counts the transient part of one agent run. The transcript keeps every raw entry; the UI may
- * collapse these entries behind a single task-activity card after the run ends.
+ * Thin JNI facade over Rust {@code runtime-orchestrator-rs} run-activity summarization.
  */
 public final class RunActivitySummary {
 
@@ -24,7 +22,6 @@ public final class RunActivitySummary {
         return ROLE_PROGRESS.equals(role) || ROLE_TOOL.equals(role);
     }
 
-    /** Activity rows stay visible during work; successful terminal cards collapse them on demand. */
     public static boolean isCollapsibleActivityRole(String role) {
         return isActivityRole(role);
     }
@@ -32,102 +29,52 @@ public final class RunActivitySummary {
     public static Counts count(JSONArray bubbles, int fromInclusive, int toExclusive) {
         Counts out = new Counts();
         if (bubbles == null) return out;
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        for (int i = from; i < to; i++) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null) continue;
-            String role = bubble.optString("role", "");
-            if (ROLE_PROGRESS.equals(role)) out.updates++;
-            if (ROLE_TOOL.equals(role)) {
-                out.toolBubbles++;
-                if (bubble.optString("text", "").trim().startsWith("$ ")) out.commands++;
-            }
-        }
+        String raw = AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityCount",
+                bubbles.toString(), fromInclusive, toExclusive);
+        try {
+            JSONObject o = new JSONObject(raw);
+            out.updates = o.optInt("updates", 0);
+            out.commands = o.optInt("commands", 0);
+            out.toolBubbles = o.optInt("toolBubbles", 0);
+        } catch (Throwable ignored) { }
         return out;
     }
 
-    /** Latest user-facing milestone for the collapsed activity card. Raw output stays in the transcript. */
     public static String lastProgressText(JSONArray bubbles, int fromInclusive, int toExclusive) {
         List<String> recent = recentProgressTexts(bubbles, fromInclusive, toExclusive, 1);
         return recent.isEmpty() ? "" : recent.get(recent.size() - 1);
     }
 
-    /** Latest milestones in chronological order for the compact live activity card. */
     public static List<String> recentProgressTexts(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
-        ArrayList<String> recent = new ArrayList<>();
-        if (bubbles == null) return recent;
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        for (int i = to - 1; i >= from; i--) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null || !ROLE_PROGRESS.equals(bubble.optString("role", ""))) continue;
-            String text = bubble.optString("text", "").replaceAll("\\s+", " ").trim();
-            if (text.isEmpty()) continue;
-            recent.add(0, text.length() <= 220 ? text : text.substring(0, 217).trim() + "…");
-            if (recent.size() >= Math.max(1, max)) break;
-        }
-        return recent;
+        if (bubbles == null) return new ArrayList<>();
+        return jsonStringList(AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityRecentProgress",
+                bubbles.toString(), fromInclusive, toExclusive, max));
     }
 
-    /**
-     * Bounded timeline for an activity card. Consecutive repeats are transport noise, not new
-     * user-facing milestones. Keep order so a reader can see what changed most recently.
-     */
     public static List<String> recentDistinctProgressTexts(JSONArray bubbles, int fromInclusive,
                                                             int toExclusive, int max) {
-        ArrayList<String> reverse = new ArrayList<>();
-        if (bubbles == null || max <= 0) return reverse;
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        String previous = "";
-        for (int i = to - 1; i >= from; i--) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null || !ROLE_PROGRESS.equals(bubble.optString("role", ""))) continue;
-            String text = compact(bubble.optString("text", ""), 220);
-            // A model decline is transport noise when runtime redirects it into real work. It
-            // must never become a milestone in the compact terminal card.
-            if (text.isEmpty() || TaskRunPolicy.looksLikeRefusal(text) || text.equals(previous)) continue;
-            reverse.add(text);
-            previous = text;
-            if (reverse.size() >= max) break;
-        }
-        java.util.Collections.reverse(reverse);
-        return reverse;
+        if (bubbles == null || max <= 0) return new ArrayList<>();
+        return jsonStringList(AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityRecentDistinctProgress",
+                bubbles.toString(), fromInclusive, toExclusive, max));
     }
 
-    /** Latest executable command for the compact activity-card preview. */
     public static String lastCommandText(JSONArray bubbles, int fromInclusive, int toExclusive) {
         if (bubbles == null) return "";
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        for (int i = to - 1; i >= from; i--) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
-            String text = bubble.optString("text", "").trim();
-            if (text.startsWith("$ ")) return compact(text, 140);
-        }
-        return "";
+        return AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityLastCommand",
+                bubbles.toString(), fromInclusive, toExclusive);
     }
 
-    /** Finds final assistant response after the last transient record in one completed run. */
     public static int finalResponseIndex(JSONArray bubbles, int fromInclusive, int toExclusive) {
         if (bubbles == null) return -1;
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        int lastActivity = from - 1;
-        for (int i = from; i < to; i++) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble != null && isActivityRole(bubble.optString("role", ""))) lastActivity = i;
-        }
-        for (int i = lastActivity + 1; i < to; i++) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble != null && "assistant".equals(bubble.optString("role", ""))) return i;
-        }
-        return -1;
+        return AissistantCoreNative.callInt(
+                "runtime-orchestrator-rs", "activityFinalResponseIndex",
+                bubbles.toString(), fromInclusive, toExclusive);
     }
 
-    /** Finds final assistant response after the last transient record in one completed run. */
     public static int finalResponseIndex(ArrayList<Object[]> snapshot, int fromInclusive, int toExclusive) {
         if (snapshot == null) return -1;
         int from = Math.max(0, fromInclusive);
@@ -146,128 +93,63 @@ public final class RunActivitySummary {
         return -1;
     }
 
-    /** Returns only paths that a tool result or structured tool metadata explicitly reported as changed. */
     public static List<String> changedFiles(JSONArray bubbles, int fromInclusive, int toExclusive, int max) {
-        LinkedHashSet<String> files = new LinkedHashSet<>();
         if (bubbles == null || max <= 0) return new ArrayList<>();
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        for (int i = from; i < to && files.size() < max; i++) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
-            if ("edit".equals(bubble.optString("tool_kind", ""))) {
-                String targetPath = bubble.optString("tool_target_path", "").trim();
-                if (!targetPath.isEmpty()) {
-                    addNormalizedPath(files, targetPath, max);
-                    if (files.size() >= max) break;
-                }
-            }
-            String output = bubble.optString("text", "");
-            if (output.startsWith("$ ")) continue;
-            String[] lines = output.split("\\r?\\n");
-            for (String line : lines) {
-                addChangedPath(files, line, max);
-                if (files.size() >= max) break;
-            }
-        }
-        return new ArrayList<>(files);
+        return jsonStringList(AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityChangedFiles",
+                bubbles.toString(), fromInclusive, toExclusive, max));
     }
 
-    /** Bounded command-group metadata for a collapsed, expandable activity row. */
     public static ToolGroup toolGroup(JSONArray bubbles, int fromInclusive, int count) {
         ToolGroup group = new ToolGroup();
         if (bubbles == null || count <= 0) return group;
-        int from = Math.max(0, fromInclusive);
-        int to = Math.min(bubbles.length(), from + count);
-        for (int i = from; i < to; i++) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
-            long timestamp = bubble.optLong("t", 0L);
-            if (timestamp > 0L && group.firstAtMs == 0L) group.firstAtMs = timestamp;
-            if (timestamp > 0L) group.lastAtMs = timestamp;
-            String text = bubble.optString("text", "").trim();
-            if (text.startsWith("$ ")) {
-                group.commands++;
-                group.latestCommand = compact(text, 160);
-            } else if (!text.isEmpty()) {
-                group.outputs++;
-                group.latestOutput = compact(text, 220);
-                if (TaskRunPolicy.failed(text)) group.failed = true;
-            }
-        }
+        String raw = AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityToolGroup",
+                bubbles.toString(), fromInclusive, count);
+        try {
+            JSONObject o = new JSONObject(raw);
+            group.commands = o.optInt("commands", 0);
+            group.outputs = o.optInt("outputs", 0);
+            group.latestCommand = o.optString("latestCommand", "");
+            group.latestOutput = o.optString("latestOutput", "");
+            group.failed = o.optBoolean("failed", false);
+            group.firstAtMs = o.optLong("firstAtMs", 0L);
+            group.lastAtMs = o.optLong("lastAtMs", 0L);
+        } catch (Throwable ignored) { }
         return group;
     }
 
-    /** Warnings remain visible in a terminal/live card even when raw tool rows are collapsed. */
     public static int warningCount(JSONArray bubbles, int fromInclusive, int toExclusive) {
         if (bubbles == null) return 0;
-        int warnings = 0;
-        int from = Math.max(0, fromInclusive);
-        int to = Math.max(from, Math.min(toExclusive, bubbles.length()));
-        for (int i = from; i < to; i++) {
-            JSONObject bubble = bubbles.optJSONObject(i);
-            if (bubble == null || !ROLE_TOOL.equals(bubble.optString("role", ""))) continue;
-            String text = bubble.optString("text", "");
-            if (TaskRunPolicy.failed(text) || text.toLowerCase(java.util.Locale.US).contains("warning")) warnings++;
-        }
-        return warnings;
+        return AissistantCoreNative.callInt(
+                "runtime-orchestrator-rs", "activityWarningCount",
+                bubbles.toString(), fromInclusive, toExclusive);
     }
 
     public static String elapsedLabel(long startedAtMs, long endedAtMs, long nowMs) {
-        long end = endedAtMs > 0L ? endedAtMs : nowMs;
-        long seconds = Math.max(0L, end - Math.max(0L, startedAtMs)) / 1000L;
-        long minutes = seconds / 60L;
-        return minutes > 0L ? minutes + "m " + (seconds % 60L) + "s" : seconds + "s";
+        return AissistantCoreNative.callString(
+                "runtime-orchestrator-rs", "activityElapsedLabel",
+                startedAtMs, endedAtMs, nowMs);
     }
 
-    private static String compact(String raw, int max) {
-        String oneLine = raw == null ? "" : raw.replaceAll("\\s+", " ").trim();
-        return oneLine.length() <= max ? oneLine : oneLine.substring(0, Math.max(1, max - 1)).trim() + "…";
-    }
-
-    private static void addChangedPath(LinkedHashSet<String> files, String raw, int max) {
-        if (raw == null || files.size() >= max) return;
-        String line = raw.trim();
-        String path = "";
-        if (line.startsWith("--- a/") || line.startsWith("+++ b/")) path = line.substring(6).trim();
-        else if (line.startsWith("Edited ")) path = extractFileToolsPath(line.substring(7), " [");
-        else if (line.startsWith("Created ")) path = extractFileToolsPath(line.substring(8), " (");
-        else if (line.startsWith("Overwrote ")) path = extractFileToolsPath(line.substring(10), " (");
-        else if (line.startsWith("Reverted creation (deleted ")) {
-            String rest = line.substring(27);
-            int rp = rest.indexOf(')');
-            path = rp > 0 ? rest.substring(0, rp).trim() : rest.trim();
-        } else if (line.startsWith("Reverted ")) path = extractFileToolsPath(line.substring(9), " (");
-        else if (line.matches("^[MADRCTU?!]{1,2}\\s+.+$")) path = line.replaceFirst("^[MADRCTU?!]{1,2}\\s+", "");
-        else if (line.matches("^.+?\\s+\\|\\s+\\d+.*$")) path = line.replaceFirst("^(.+?)\\s+\\|\\s+\\d+.*$", "$1").trim();
-        addNormalizedPath(files, path, max);
-    }
-
-    private static String extractFileToolsPath(String rest, String delimiter) {
-        if (rest == null) return "";
-        int idx = rest.indexOf(delimiter);
-        return (idx > 0 ? rest.substring(0, idx) : rest).trim();
-    }
-
-    private static void addNormalizedPath(LinkedHashSet<String> files, String rawPath, int max) {
-        if (rawPath == null || files.size() >= max) return;
-        String path = rawPath.replace('\\', '/').trim();
-        if (path.startsWith("/dev/null") || path.startsWith("-") || path.length() > 240) return;
-        if (!(path.contains("/") || path.contains("."))) return;
-        if (path.matches(".*[\\[\\]{}<>|].*")) return;
-        files.add(path);
-    }
-
-    /** A terminal card records every nonempty run; completed runs hide raw activity behind it. */
     public static boolean shouldCollapse(Counts counts) {
         return counts != null && counts.activityBubbles() > 0;
     }
 
-    /** Terminal runs (completed, stopped, paused) collapse raw activity into their structured card. */
     public static boolean isCollapsedActivityRole(String role, String outcome) {
-        String normalized = outcome == null ? "" : outcome.trim().toLowerCase(Locale.US);
-        return ("completed".equals(normalized) || "stopped".equals(normalized) || "paused".equals(normalized))
-                && isActivityRole(role);
+        return AissistantCoreNative.callBoolean(
+                "runtime-orchestrator-rs", "activityIsCollapsedRole", role, outcome);
+    }
+
+    private static List<String> jsonStringList(String rawJson) {
+        ArrayList<String> out = new ArrayList<>();
+        try {
+            JSONArray arr = new JSONArray(rawJson);
+            for (int i = 0; i < arr.length(); i++) {
+                out.add(arr.optString(i, ""));
+            }
+        } catch (Throwable ignored) { }
+        return out;
     }
 
     public static final class Counts {

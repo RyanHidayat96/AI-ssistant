@@ -36,6 +36,7 @@ dependencies = [
  "rea-adapter-rs",
  "rea-dex-rs",
  "rea-engine-rs",
+ "rea-extra-engines-rs",
  "rea-model-rs",
  "rea-rs",
  "refusal-controller-rs",
@@ -44,6 +45,7 @@ dependencies = [
  "runtime-command-rs",
  "runtime-fenced-parser-rs",
  "runtime-investigation-rs",
+ "runtime-orchestrator-rs",
  "runtime-plancard-rs",
  "runtime-policy-rs",
  "runtime-router-rs",
@@ -569,6 +571,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "rea-extra-engines-rs"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "sha2",
+ "zip",
+]
+
+[[package]]
 name = "rea-model-rs"
 version = "0.1.0"
 dependencies = [
@@ -671,6 +683,19 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "runtime-orchestrator-rs"
+version = "0.1.0"
+dependencies = [
+ "app-aiclient-rs",
+ "refusal-controller-rs",
+ "regex",
+ "runtime-policy-rs",
+ "runtime-step-rs",
  "serde",
  "serde_json",
 ]

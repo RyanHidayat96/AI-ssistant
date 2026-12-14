@@ -116,6 +116,16 @@ fn all_28_crates_dispatch_live() {
             r#"["github.com"]"#,
         ),
         ("runtime-teamwork-rs", "normalizeRole", r#"["researcher"]"#),
+        (
+            "runtime-orchestrator-rs",
+            "activityElapsedLabel",
+            r#"[1000,66000,66000]"#,
+        ),
+        (
+            "rea-extra-engines-rs",
+            "managedInspectEvm",
+            r#"["0x63a9059cbb14"]"#,
+        ),
     ];
     assert_eq!(cases.len(), CRATE_COUNT);
     for (crate_name, fn_name, args_json) in cases {

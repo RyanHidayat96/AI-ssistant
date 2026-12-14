@@ -23,12 +23,18 @@ import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.AgentTeamBoard;
 import com.aissistant.app.runtime.ApkInspector;
 import com.aissistant.app.runtime.CommandText;
+import com.aissistant.app.runtime.ComposerIntent;
+import com.aissistant.app.runtime.ComposerIntentQueue;
 import com.aissistant.app.runtime.ContextCompactor;
 import com.aissistant.app.runtime.DoomLoopDetector;
 import com.aissistant.app.runtime.FencedToolCallParser;
 import com.aissistant.app.runtime.InvestigationLedger;
+import com.aissistant.app.runtime.LiveStreamBuffer;
+import com.aissistant.app.runtime.OutcomeEffectLedger;
 import com.aissistant.app.runtime.PlanCardRenderer;
+import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.RunStreamCursor;
 import com.aissistant.app.runtime.SubagentPrompt;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.TaskStepController;
@@ -38,17 +44,19 @@ import com.aissistant.app.ui.drawer.SessionItem;
 import com.aissistant.app.ui.drawer.SessionTimeGrouper;
 import com.aissistant.app.ui.format.ResponseStyleFormatter;
 import com.aissistant.app.ui.model.ToolPresentation;
+import com.aissistant.app.ui.render.CollapsibleThinkingView;
 import com.aissistant.app.ui.render.InlineMarkdownParser;
 import com.aissistant.app.ui.render.MarkdownBlockParser;
 import com.aissistant.app.ui.theme.AppTheme;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 36 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 37 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -70,8 +78,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 36,
-                "Expected 36 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 37,
+                "Expected 37 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -277,9 +285,41 @@ public final class RustCoreCutoverTest {
             check("explore".equals(AissistantCoreNative.callString("runtime-teamwork-rs", "normalizeRole", "researcher")),
                     "normalizeRole");
         });
+        // 37. runtime-orchestrator-rs
+        verifyUnit("runtime-orchestrator-rs", () -> {
+            try {
+                JSONArray bubbles = new JSONArray().put(new JSONObject()
+                        .put("role", "tool")
+                        .put("tool", "run_shell")
+                        .put("text", "OK"));
+                check(RunActivitySummary.count(bubbles, 0, bubbles.length()).toolBubbles == 1,
+                        "activityCount");
+                check("1s".equals(RunActivitySummary.elapsedLabel(1000L, 2500L, 3000L)),
+                        "activityElapsedLabel");
+                OutcomeEffectLedger ledger = new OutcomeEffectLedger("verify");
+                check(!ledger.record("run_shell", new JSONObject().put("command", "id"), "uid=0(root)\nexit=0").verified()
+                        || ledger.blockDuplicate("run_shell", new JSONObject().put("command", "id")) != null,
+                        "outcomeLedger");
+                CollapsibleThinkingView.ThinkingResult tr = CollapsibleThinkingView.extractThinking(
+                        "<think>plan step</think>Answer", "");
+                check(tr.hasThinking() && "Answer".equals(tr.cleanedVisibleText()), "extractThinking");
+                LiveStreamBuffer lsb = new LiveStreamBuffer();
+                lsb.beginAttempt(1000L);
+                LiveStreamBuffer.Snapshot snap = lsb.onDelta("Hello", "", 1100L);
+                check("Hello".equals(snap.displayContent), "streamBufferOnDelta");
+                RunStreamCursor cursor = new RunStreamCursor();
+                check(cursor.observe(0L, 1L) == RunStreamCursor.Disposition.ACCEPTED, "cursorObserve");
+                JSONObject sess = new JSONObject();
+                ComposerIntent intent = ComposerIntent.create(ComposerIntent.TYPE_SEND, "hi", null);
+                check(ComposerIntentQueue.enqueue(sess, intent) && ComposerIntentQueue.queuedCount(sess) == 1,
+                        "queueEnqueue");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
 
-        check(verifiedUnits == 36, "Expected 36 verified units, got " + verifiedUnits);
-        System.out.println("36/36 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 37, "Expected 37 verified units, got " + verifiedUnits);
+        System.out.println("37/37 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }
