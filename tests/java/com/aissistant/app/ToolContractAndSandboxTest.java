@@ -342,7 +342,9 @@ public final class ToolContractAndSandboxTest {
         check(ext.contains("tool_index_route()") && ext.contains("agent_tool_register_shared()")
                         && ext.contains("agent_tool_trusted_host()") && ext.contains("agent_tool_pkg_install()")
                         && ext.contains("agent_app_resolve()") && ext.contains("agent_app_install()")
-                        && ext.contains("unset -f"),
+                        && ext.contains("unset -f")
+                        && ext.contains("jadx_jar jvm_run rt_java")
+                        && ext.contains("smali_patch_boolean smali_list_methods"),
                 "Lifecycle extensions provide deduplicating registry, package manager, APK helpers, and unset missing wrappers");
 
         // ReferenceReader permits GitHub release API and Maven metadata

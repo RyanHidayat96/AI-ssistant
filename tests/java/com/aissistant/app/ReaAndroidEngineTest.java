@@ -272,6 +272,17 @@ public final class ReaAndroidEngineTest {
             }
 
             ReaAndroidEngine engine = new ReaAndroidEngine();
+            final int[] execCount = new int[]{0};
+            ReaAndroidEngine spyEngine = new ReaAndroidEngine(new ReaAndroidEngine.CommandExecutor() {
+                @Override public String execute(String cmd) {
+                    execCount[0]++;
+                    return "";
+                }
+            });
+            JSONObject missingCls = spyEngine.inspectClass(apkFile, "com.example.DoesNotExist");
+            check(!missingCls.optBoolean("found") && execCount[0] == 0,
+                    "Missing class on valid DEX must not fall back to slow shell dexdump");
+
             JSONObject cls = engine.inspectClass(apkFile, "com.example.Paywall");
             check(cls.optBoolean("found"), "Paywall class must be found");
             check("classes.dex".equals(cls.optString("dex_entry")), "Paywall reports dex_entry classes.dex");

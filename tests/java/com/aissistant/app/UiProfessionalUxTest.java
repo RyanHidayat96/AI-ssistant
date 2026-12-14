@@ -92,6 +92,12 @@ public final class UiProfessionalUxTest {
                 new JSONObject().put("op", "inspect_android_package").put("path", "/tmp/sample.apk"))
                 .equals("Inspecting APK \u00B7 sample.apk"),
                 "inFlightLabel humanizes REA ops cleanly");
+
+        ToolPresentation.Entry chainedCp = ToolPresentation.fromToolCall("run_shell",
+                new JSONObject().put("command", "cp -f $B/base.apk app-base.apk;ls -la"),
+                "OK", 90L);
+        check("Copy".equals(chainedCp.displayVerb()) && "app-base.apk".equals(chainedCp.displayTarget()),
+                "unspaced semicolon splits shell tokens cleanly: " + chainedCp.displayHeadline());
     }
 
     private static void testToolPresentationUiReaAndTeamwork() throws Exception {

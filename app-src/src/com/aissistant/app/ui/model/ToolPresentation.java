@@ -804,15 +804,28 @@ public final class ToolPresentation {
         boolean inSq = false;
         boolean inDq = false;
         boolean esc = false;
-        for (int i = 0; i < cmd.length(); i++) {
+        int n = cmd.length();
+        for (int i = 0; i < n; i++) {
             char ch = cmd.charAt(i);
             if (esc) { cur.append(ch); esc = false; continue; }
             if (ch == '\\' && !inSq) { esc = true; continue; }
             if (ch == '\'' && !inDq) { inSq = !inSq; continue; }
             if (ch == '"' && !inSq) { inDq = !inDq; continue; }
-            if (!inSq && !inDq && Character.isWhitespace(ch)) {
-                if (cur.length() > 0) { out.add(cur.toString()); cur.setLength(0); }
-                continue;
+            if (!inSq && !inDq) {
+                if (Character.isWhitespace(ch)) {
+                    if (cur.length() > 0) { out.add(cur.toString()); cur.setLength(0); }
+                    continue;
+                }
+                if (ch == ';' || ch == '|' || ch == '&') {
+                    if (cur.length() > 0) { out.add(cur.toString()); cur.setLength(0); }
+                    if ((ch == '&' || ch == '|') && i + 1 < n && cmd.charAt(i + 1) == ch) {
+                        out.add(ch == '&' ? "&&" : "||");
+                        i++;
+                    } else {
+                        out.add(String.valueOf(ch));
+                    }
+                    continue;
+                }
             }
             cur.append(ch);
         }

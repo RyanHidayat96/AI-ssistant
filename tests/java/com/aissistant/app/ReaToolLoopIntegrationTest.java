@@ -142,6 +142,15 @@ public final class ReaToolLoopIntegrationTest {
                     && flexOut.contains("usage_hint"),
                     "Flexible adapter preserves class_name and emits usage_hint when APK missing: " + flexOut);
 
+            JSONObject traceClsMethod = new JSONObject()
+                    .put("tool", "trace_android_references")
+                    .put("target", "/tmp/sample.apk")
+                    .put("class", "com.example.Paywall")
+                    .put("method", "checkVip");
+            String traceOut = adapter.execute(traceClsMethod, caps);
+            check(traceOut.contains("\"query\": \"com.example.Paywall.checkVip\""),
+                    "trace_android_references maps class+method to query instead of APK path: " + traceOut);
+
             JSONObject catalogOnlyArgs = new JSONObject();
             catalogOnlyArgs.put("tool", "analyze_web_bundle");
             catalogOnlyArgs.put("target", "/tmp/app.js");

@@ -601,6 +601,8 @@ public final class ToolWorkspace {
                 + "for _T in java python3 python node jadx apktool smali baksmali apksigner zipalign; do\n"
                 + "  agent_tool_find \"$_T\" >/dev/null 2>&1 || unset -f \"$_T\" 2>/dev/null\n"
                 + "done\n"
+                + "agent_tool_find java >/dev/null 2>&1 || unset -f jadx_jar jvm_run rt_java 2>/dev/null\n"
+                + "{ agent_tool_find smali >/dev/null 2>&1 || agent_tool_find baksmali >/dev/null 2>&1; } || unset -f smali_patch_boolean smali_list_methods 2>/dev/null\n"
                 + "unset _T\n";
     }
 

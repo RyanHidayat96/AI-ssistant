@@ -258,8 +258,8 @@ public final class ReaAndroidEngine {
                     if (f != null) fields = f;
                 }
 
-                // Fallback path: only when the bytecode parser found nothing, ask dexdump.
-                if (methods.length() == 0 && fields.length() == 0) {
+                // Fallback path: only when in-process DEX inspection could not read classes at all.
+                if (members == null && classes.isEmpty() && methods.length() == 0 && fields.length() == 0) {
                     // dexdump cannot read a ZIP/APK directly, so materialize the DEX entries first.
                     File dexDir = new File(apkOrDexFile.getAbsoluteFile().getParentFile(),
                             ".dexdump_" + Math.abs(apkOrDexFile.getName().hashCode()));

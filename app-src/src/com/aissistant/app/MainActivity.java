@@ -10476,7 +10476,11 @@ public class MainActivity extends Activity {
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.WEB_ONLY
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
-                userPrefs.append("[AGENT TEAMWORK ENABLED: Coordinate complex multi-part tasks using team_task_create, spawn_teammate (explore/worker/verifier), team_wait, team_board_read, team_task_update, and team_message before synthesizing final answer.]");
+                userPrefs.append("[AGENT TEAMWORK ENABLED: For multi-part investigation, coding, or reverse-engineering tasks, "
+                        + "proactively split independent workstreams into 2-3 tasks with team_task_create, launch parallel specialists "
+                        + "with spawn_teammate (explore for read-only codebase/DEX/APK mapping, worker for builds/patches/environment setup, "
+                        + "verifier for independent checks) giving each a self-contained brief, wait for reports with team_wait, and synthesize "
+                        + "the final solution. Skip teamwork only for trivial single-step lookups.]");
             }
         }
         String userPrefsStr = userPrefs.toString();

@@ -324,8 +324,24 @@ public final class ReaToolAdapter implements ToolAdapter {
             }
             if ("trace_android_references".equals(tool)) {
                 String q = options.optString("query",
-                        options.optString("symbol", options.optString("keyword", target)));
-                return androidEngine.traceReferences(targetFile, q);
+                        options.optString("symbol",
+                                options.optString("keyword", options.optString("q", "")))).trim();
+                if (q.isEmpty()) {
+                    String cls = optClassName(options, "");
+                    String method = optMethodName(options);
+                    if (!cls.isEmpty() && !method.isEmpty()) q = cls + "." + method;
+                    else if (!cls.isEmpty()) q = cls;
+                    else if (!method.isEmpty()) q = method;
+                    else if (!looksLikeFileOrPackageTarget(target)) q = target;
+                }
+                JSONObject out = androidEngine.traceReferences(targetFile, q);
+                if (q.isEmpty()) {
+                    try {
+                        out.put("usage_hint",
+                                "Pass target=\"/path/to/base.apk\" and options={\"query\":\"pkg.ClassName.method\"} or options={\"class\":\"pkg.ClassName\",\"method\":\"methodName\"}");
+                    } catch (JSONException ignored) { }
+                }
+                return out;
             }
             if ("project_android_application_graph".equals(tool)) {
                 return androidEngine.projectApplicationGraph(target, targetFile);
