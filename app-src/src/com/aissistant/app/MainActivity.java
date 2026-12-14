@@ -206,6 +206,7 @@ public class MainActivity extends Activity {
     private TextView barTitle, subtitle;
     private TextView composerModelChip;
     private View topBarDivider;
+    private AmbientActivityBar chatActivityBar;
     private ImageButton tempToggleChip;
     private TextView tempBanner;
     private int regeneratingBubbleIndex = -1;
@@ -686,6 +687,7 @@ public class MainActivity extends Activity {
         // operation border communicate progress without covering the app the user opened.
         try {
             android.util.Log.i("AIssistant", "onPause: busy=" + busy);
+            if (chatActivityBar != null) chatActivityBar.setPaused(true);
             if (busy) OverlayView.hide();
             if (busy) AgentBorder.showForBackgroundOperation(this);
         } catch (Throwable ignored) { }
@@ -696,6 +698,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         cancelFingerprintPrompt();
         stopVoiceInput(false);
+        if (chatActivityBar != null) chatActivityBar.setActive(false, false);
         if (isFinishing()) {
             try { LocalLlmManager.get().unload(); } catch (Throwable ignored) { }
         }
@@ -762,6 +765,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        if (chatActivityBar != null) chatActivityBar.setPaused(false);
         // A fast Home/app-switch resumes the existing activity without a new onStart.
         if (lockOnForeground && !busy && store != null && store.appLockEnabled()) {
             ui.post(new Runnable() {
@@ -2556,6 +2560,10 @@ public class MainActivity extends Activity {
         topBarDivider.setBackgroundColor(themePalette.divider);
         topBarDivider.setVisibility(View.GONE);
         chatScreen.addView(topBarDivider, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
+
+        chatActivityBar = new AmbientActivityBar(this);
+        chatActivityBar.setVisibility(View.GONE);
+        chatScreen.addView(chatActivityBar, new LinearLayout.LayoutParams(-1, Math.max(2, dp(3))));
 
         tempBanner = tv(12, themePalette.accent, Typeface.BOLD);
         tempBanner.setText(uiText(R.string.temp_chat_banner));
@@ -6522,6 +6530,7 @@ public class MainActivity extends Activity {
         }
         ui.post(new Runnable() {
             @Override public void run() {
+                if (chatActivityBar != null) chatActivityBar.setActive(b, true);
                 refreshSendBtn();
                 refreshAutoApprovalVisibility();
             }
@@ -7363,6 +7372,9 @@ public class MainActivity extends Activity {
             }
         }
         updateToolProgress(name, args);
+        ui.post(new Runnable() {
+            @Override public void run() { if (chatActivityBar != null) chatActivityBar.setThinking(false); }
+        });
         if ("run_shell".equals(name)) return runCommand(args.getString("command").trim());
         if ("read_file".equals(name)) {
             return com.aissistant.app.execution.LocalFileTools.readFile(
@@ -7682,6 +7694,10 @@ public class MainActivity extends Activity {
                 }
                 AgentBorder.setLocalThinkWindow(execProfile.usesBoundedLocalBudget());
                 AgentBorder.handoffToSessionIfLongThinking();
+                AgentBorder.markThinking("Thinking\u2026");
+                ui.post(new Runnable() {
+                    @Override public void run() { if (chatActivityBar != null) chatActivityBar.setThinking(true); }
+                });
                 android.util.Log.i("AIssistant", "req step=" + stepNow + " msgs=" + msgs.length()
                         + " payloadChars=" + msgs.toString().length());
                 final boolean fallbackModels = store.modelFallbackEnabled();
@@ -12164,5 +12180,100 @@ public class MainActivity extends Activity {
         g.setShape(GradientDrawable.OVAL);
         g.setColor(fill);
         return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null);
+    }
+
+    /** Thin ambient top-bar shimmer signaling in-app model thinking (indigo/violet) vs tool execution (cyan/blue/mint). */
+    private static final class AmbientActivityBar extends View implements android.view.Choreographer.FrameCallback {
+        private final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Matrix shift = new android.graphics.Matrix();
+        private android.graphics.LinearGradient gradient;
+        private boolean active;
+        private boolean thinking = true;
+        private boolean paused;
+        private boolean scheduled;
+        private int lastWidth;
+        private boolean lastGradThinking = true;
+        private long startMs = System.currentTimeMillis();
+
+        AmbientActivityBar(Context c) {
+            super(c);
+        }
+
+        void setActive(boolean on, boolean isThinking) {
+            if (on && !this.active) startMs = System.currentTimeMillis();
+            this.active = on;
+            this.thinking = isThinking;
+            setVisibility(on ? View.VISIBLE : View.GONE);
+            updateTicker();
+            invalidate();
+        }
+
+        void setThinking(boolean isThinking) {
+            if (this.thinking == isThinking) return;
+            this.thinking = isThinking;
+            gradient = null;
+            invalidate();
+        }
+
+        void setPaused(boolean paused) {
+            this.paused = paused;
+            updateTicker();
+        }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            updateTicker();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            stopTicker();
+        }
+
+        private void updateTicker() {
+            if (active && !paused && getVisibility() == View.VISIBLE && isAttachedToWindow()) {
+                if (!scheduled) {
+                    scheduled = true;
+                    android.view.Choreographer.getInstance().postFrameCallback(this);
+                }
+            } else {
+                stopTicker();
+            }
+        }
+
+        private void stopTicker() {
+            if (scheduled) {
+                scheduled = false;
+                android.view.Choreographer.getInstance().removeFrameCallback(this);
+            }
+        }
+
+        @Override public void doFrame(long frameTimeNanos) {
+            if (!scheduled) return;
+            invalidate();
+            android.view.Choreographer.getInstance().postFrameCallback(this);
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            if (!active) return;
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            if (gradient == null || lastWidth != w || lastGradThinking != thinking) {
+                lastWidth = w;
+                lastGradThinking = thinking;
+                int[] colors = thinking
+                        ? new int[] { 0x336366F1, 0xFF6366F1, 0xFFA855F7, 0xFF38BDF8, 0xFF6366F1, 0x336366F1 }
+                        : new int[] { 0x3322D3EE, 0xFF22D3EE, 0xFF3B82F6, 0xFF10B981, 0xFF22D3EE, 0x3322D3EE };
+                gradient = new android.graphics.LinearGradient(
+                        0, 0, w * 2f, 0, colors, null, android.graphics.Shader.TileMode.REPEAT);
+                paint.setShader(gradient);
+            }
+            float period = thinking ? 1800f : 1150f;
+            float phase = ((System.currentTimeMillis() - startMs) % (long) period) / period;
+            shift.setTranslate(-phase * w * 2f, 0);
+            gradient.setLocalMatrix(shift);
+            canvas.drawRect(0, 0, w, h, paint);
+        }
     }
 }

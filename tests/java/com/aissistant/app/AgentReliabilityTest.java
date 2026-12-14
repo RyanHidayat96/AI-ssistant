@@ -715,6 +715,11 @@ public final class AgentReliabilityTest {
         check(border.contains("MODE_HOLD") && border.contains("setHold(true)") && border.contains("u_hold")
                         && border.contains("showReserved"),
                 "short thinking keeps a dim reserved border instead of dropping target ownership");
+        check(border.contains("u_observe") && border.contains("u_fade")
+                        && border.contains("SweepGradient") && !border.contains("drawWaveStrips")
+                        && border.contains("setStatusLabel") && border.contains("markThinking")
+                        && border.contains("beginObservingOperation"),
+                "border uses orbital aurora shader, seamless SweepGradient fallback, and live status pill");
         check(border.contains("drop();\r\n        MainActivity host = MainActivity.instance")
                         || border.contains("drop();\n        MainActivity host = MainActivity.instance"),
                 "long-thinking return drops border before restoring session page");

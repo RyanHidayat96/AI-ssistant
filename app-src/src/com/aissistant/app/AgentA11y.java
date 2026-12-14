@@ -108,7 +108,7 @@ public class AgentA11y extends AccessibilityService {
         if (s == null) return unavailable();
         boolean borderActive = false;
         try {
-            if (!empty(packageName)) borderActive = AgentBorder.beginAccessibilityOperation(s);
+            if (!empty(packageName)) borderActive = AgentBorder.beginObservingOperation(s, "Observing screen");
             Target target = waitForTarget(s, packageName, empty(packageName) ? 800L : 1200L);
             if (target == null) {
                 if (!empty(packageName)) {
@@ -244,13 +244,13 @@ public class AgentA11y extends AccessibilityService {
                             + "or if this custom UI lacks Accessibility click semantics, use root shell `input tap "
                             + cx + " " + cy + "`.]";
                 }
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Clicking\u2026");
                 ok = c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
             } else if ("long_click".equals(act)) {
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Long pressing\u2026");
                 ok = node.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK);
             } else if ("focus".equals(act)) {
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Focusing\u2026");
                 ok = node.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
             } else if ("set_text".equals(act)) {
                 AccessibilityNodeInfo edit = editable(node);
@@ -264,13 +264,13 @@ public class AgentA11y extends AccessibilityService {
                 Bundle b = new Bundle();
                 b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text == null ? "" : text);
                 edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Typing\u2026");
                 ok = edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
             } else if ("submit".equals(act)) {
                 AccessibilityNodeInfo targetNode = editable(node);
                 if (targetNode == null) targetNode = firstEditableDescendant(node, 3);
                 if (targetNode == null) targetNode = node;
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Submitting\u2026");
                 targetNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
                 ok = false;
                 if (android.os.Build.VERSION.SDK_INT >= 30) {
@@ -290,7 +290,7 @@ public class AgentA11y extends AccessibilityService {
                     return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
                             + " action=" + act + " ok=false\n[act_app refused: node is not scrollable]";
                 }
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Scrolling\u2026");
                 ok = scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD);
             } else if ("scroll_backward".equals(act)) {
                 AccessibilityNodeInfo scroll = scrollable(node);
@@ -298,7 +298,7 @@ public class AgentA11y extends AccessibilityService {
                     return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
                             + " action=" + act + " ok=false\n[act_app refused: node is not scrollable]";
                 }
-                AgentBorder.pulseAccessibilityOperation(s);
+                AgentBorder.pulseAccessibilityOperation(s, "Scrolling\u2026");
                 ok = scroll.performAction(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD);
             } else {
                 return "[act_app error: unsupported action " + act
@@ -396,6 +396,7 @@ public class AgentA11y extends AccessibilityService {
                 return "[scroll_app refused: node belongs to AI-ssistant overlay]";
             if (scrollable(initialNode) == null) return "[scroll_app refused: node is not scrollable]";
             borderActive = AgentBorder.beginAccessibilityOperation(s);
+            if (borderActive) AgentBorder.setStatusLabel("Scrolling\u2026");
 
             long started = android.os.SystemClock.elapsedRealtime();
             long deadline = started + durationMs;

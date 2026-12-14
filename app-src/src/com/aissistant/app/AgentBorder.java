@@ -3,16 +3,19 @@ package com.aissistant.app;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.RuntimeShader;
 import android.graphics.Shader;
+import android.graphics.SweepGradient;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.Choreographer;
 import android.view.RoundedCorner;
@@ -53,8 +56,10 @@ public final class AgentBorder {
     private static boolean targetOperationCompleted;
     private static final int MODE_ACTIVE = 1;
     private static final int MODE_HOLD = 2;
-    /** Active = bright control, hold = dim reserved target while model plans next UI step. */
+    private static final int MODE_OBSERVING = 3;
+    /** Active = orbital aurora control, observing = reading screen, hold = calm thinking violet/indigo. */
     private static int visualMode;
+    private static String statusLabel = "Working\u2026";
     /** Local on-device models use a wider thinking window before leaving target app. */
     private static volatile boolean preferLocalThinkWindow;
 
@@ -65,13 +70,32 @@ public final class AgentBorder {
         preferLocalThinkWindow = localModel;
     }
 
+    /** Updates the live micro pill label on the overlay edge without changing visual mode. */
+    public static void setStatusLabel(final String label) {
+        if (label == null || label.trim().isEmpty()) return;
+        H.post(new Runnable() { @Override public void run() {
+            statusLabel = label.trim();
+            if (view instanceof Edge) ((Edge) view).setLabel(statusLabel);
+        } });
+    }
+
+    private static String labelForCommand(String cmd) {
+        if (cmd == null) return "Operating\u2026";
+        if (cmd.matches("(?s).*\\b(am\\s+start|monkey|cmd\\s+activity)\\b.*")) return "Opening app\u2026";
+        if (cmd.matches("(?s).*\\bswipe\\b.*")) return "Scrolling\u2026";
+        if (cmd.matches("(?s).*\\binput\\s+text\\b.*")) return "Typing\u2026";
+        if (cmd.matches("(?s).*\\binput\\s+(tap|keyevent|press|roll)\\b.*")) return "Tapping\u2026";
+        return "Operating\u2026";
+    }
+
     /** Start one command that controls or observes another app. Always pair with {@link #endOperation()}. */
     public static boolean beginOperation(Context ctx, String cmd) {
         try {
-            String c = cmd == null ? "" : cmd.toLowerCase(java.util.Locale.ENGLISH);
+            final String c = cmd == null ? "" : cmd.toLowerCase(java.util.Locale.ENGLISH);
             if (!controlsTargetApp(c)) return false;
             android.util.Log.i("AIssistant", "border operation start: "
                     + c.substring(0, Math.min(60, c.length())));
+            final String cmdLabel = labelForCommand(c);
             final Context ac = ctx.getApplicationContext();
             lastContext = ac;
             H.post(new Runnable() { @Override public void run() {
@@ -80,6 +104,7 @@ public final class AgentBorder {
                 targetOperationCompleted = true;
                 activeOperations++;
                 visualMode = MODE_ACTIVE;
+                statusLabel = cmdLabel;
                 show(ac);
             } });
             return true;
@@ -132,6 +157,16 @@ public final class AgentBorder {
 
     /** Begin a target-window Accessibility action. This path never performs raw screen input. */
     public static boolean beginAccessibilityOperation(Context ctx) {
+        return beginAccessibilityWithMode(ctx, MODE_ACTIVE, "Acting\u2026");
+    }
+
+    /** Begin an Accessibility screen-reading phase with the calm observing palette. */
+    public static boolean beginObservingOperation(Context ctx, final String label) {
+        String clean = (label == null || label.trim().isEmpty()) ? "Observing screen" : label.trim();
+        return beginAccessibilityWithMode(ctx, MODE_OBSERVING, clean);
+    }
+
+    private static boolean beginAccessibilityWithMode(Context ctx, final int mode, final String label) {
         try {
             if (ctx == null || OverlayHub.agentIsolation()) return false;
             final Context ac = ctx.getApplicationContext();
@@ -143,7 +178,8 @@ public final class AgentBorder {
                 targetAppSession = true;
                 targetOperationCompleted = true;
                 activeOperations++;
-                visualMode = MODE_ACTIVE;
+                visualMode = mode;
+                if (label != null && !label.isEmpty()) statusLabel = label;
                 show(ac);
                 done.set(true);
             } }, 700L);
@@ -154,9 +190,24 @@ public final class AgentBorder {
 
     /** Short visual hold for one-click Accessibility actions; repeated calls merge into one pulse. */
     public static boolean pulseAccessibilityOperation(Context ctx) {
-        if (!beginAccessibilityOperation(ctx)) return false;
+        return pulseAccessibilityOperation(ctx, "Acting\u2026");
+    }
+
+    /** Short visual hold with an action-specific micro status pill label. */
+    public static boolean pulseAccessibilityOperation(Context ctx, final String label) {
+        String clean = (label == null || label.trim().isEmpty()) ? "Acting\u2026" : label.trim();
+        if (!beginAccessibilityWithMode(ctx, MODE_ACTIVE, clean)) return false;
         H.postDelayed(new Runnable() { @Override public void run() { endOperation(); } }, 800L);
         return true;
+    }
+
+    /** Morph the held target border into the calm Thinking state while the model plans the next step. */
+    public static void markThinking(final String label) {
+        H.post(new Runnable() { @Override public void run() {
+            if (!targetAppSession || activeOperations != 0 || MainActivity.appVisible) return;
+            statusLabel = (label == null || label.trim().isEmpty()) ? "Thinking\u2026" : label.trim();
+            hold();
+        } });
     }
 
     /** End one target-app action and remove only its visual indicator. */
@@ -335,6 +386,8 @@ public final class AgentBorder {
                 targetOperationCompleted = false;
                 return;
             }
+            statusLabel = "Thinking\u2026";
+            hold();
             pendingReturnToMain = new Runnable() {
                 @Override public void run() {
                     pendingReturnToMain = null;
@@ -392,7 +445,8 @@ public final class AgentBorder {
             if (!(view instanceof Edge) && lastContext != null && !MainActivity.appVisible) showReserved(lastContext);
             if (view instanceof Edge) {
                 Edge edge = (Edge) view;
-                edge.setHold(true);
+                edge.setMode(MODE_HOLD);
+                edge.setLabel(statusLabel);
                 if (pulse == null) { pulse = new Pulse(edge); pulse.start(); }
                 else pulse.bump();
             }
@@ -464,8 +518,10 @@ public final class AgentBorder {
         try {
             if (ctx == null || MainActivity.appVisible || view != null) return;
             lastContext = ctx;
+            if (statusLabel == null || statusLabel.isEmpty()) statusLabel = "Thinking\u2026";
             Edge e = new Edge(ctx);
             e.setHold(true);
+            e.setLabel(statusLabel);
             e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             if (!addBorderWindow(ctx, e, "border hold window added")) return;
             view = e;
@@ -489,12 +545,21 @@ public final class AgentBorder {
     private static void show(Context ctx, boolean duringBackgroundTransition) {
         try {
             // Non-touchable and hidden from Accessibility. Active mode means touch/scroll/input;
-            // hold mode means the target app is still reserved while the model plans the next UI action.
+            // observing mode means reading screen; hold mode means thinking/planning next step.
             if (activeOperations <= 0 || (MainActivity.appVisible && !duringBackgroundTransition)) return;
-            visualMode = MODE_ACTIVE;
-            if (view instanceof Edge) { ((Edge) view).setHold(false); if (pulse != null) pulse.bump(); return; }
+            int targetMode = visualMode == MODE_OBSERVING ? MODE_OBSERVING : MODE_ACTIVE;
+            visualMode = targetMode;
+            if (view instanceof Edge) {
+                Edge edge = (Edge) view;
+                edge.setMode(targetMode);
+                edge.setLabel(statusLabel);
+                if (pulse != null) pulse.bump();
+                return;
+            }
             lastContext = ctx;
             Edge e = new Edge(ctx);
+            e.setMode(targetMode);
+            e.setLabel(statusLabel);
             e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             if (!addBorderWindow(ctx, e, "border window added")) return;
             view = e;
@@ -504,19 +569,31 @@ public final class AgentBorder {
     }
 
     /**
-     * One continuous ambient edge.  Android 13+ draws it with one GPU distance-field shader;
-     * older devices get a calm static gradient fallback.  Keeping this as one surface means the
-     * moving inner tide keeps its phase through every corner instead of looking like four strips.
+     * One continuous ambient orbital aurora edge + non-touchable floating micro status pill.
+     * Android 13+ draws the perimeter with one AGSL RuntimeShader; API 26-32 uses a seamless
+     * rotating SweepGradient rounded-rect renderer with zero corner-overlap artifacts.
      */
     private static final class Edge extends View {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pillBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pillBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint pillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF pillRect = new RectF();
         private final long t0 = System.currentTimeMillis();
+        private long lastAnimMs = t0;
         private final float density;
         private final RectF displayBounds = new RectF();
         private Path physicalScreen;
         private RuntimeShader runtime;
-        private Fallback fallback;
+        private AuroraFallback fallback;
+        private int mode = MODE_ACTIVE;
+        private String label = "Working\u2026";
         private boolean hold;
+        private float holdBlend;
+        private float observeBlend;
+        private float fadeAlpha;
+        private float topInsetPx;
         private float innerCutoutInset;
         private float tlX, tlY, tlR;
         private float trX, trY, trR;
@@ -524,14 +601,17 @@ public final class AgentBorder {
         private float blX, blY, blR;
 
         /*
-         * Distance field measured inward from nearest display edge. One radial pulse changes the
-         * fade depth across every edge together: it travels into the screen, then back out.
+         * Orbital aurora light field measured around the perimeter with physical rounded corners.
+         * Smoothly morphs between Active (Cyan -> Blue -> Mint), Observing (Sky -> Cyan), and
+         * Thinking (Indigo -> Violet -> Sky) states.
          */
         private static final String AMBIENT_EDGE_SHADER =
                 "uniform float2 u_resolution;\n"
                         + "uniform float u_density;\n"
                         + "uniform float u_time;\n"
                         + "uniform float u_hold;\n"
+                        + "uniform float u_observe;\n"
+                        + "uniform float u_fade;\n"
                         + "uniform float3 u_tl;\n"
                         + "uniform float3 u_tr;\n"
                         + "uniform float3 u_br;\n"
@@ -554,47 +634,80 @@ public final class AgentBorder {
                         + "  float roundBL = mix(1000000.0, u_bl.z - length(fragCoord - u_bl.xy), activeBL);\n"
                         + "  edge = min(edge, min(min(roundTL, roundTR), min(roundBR, roundBL)));\n"
                         + "  float hold = clamp(u_hold, 0.0, 1.0);\n"
-                        + "  float pulse = 0.5 + 0.5 * sin(u_time * mix(0.52, 0.95, 1.0 - hold));\n"
-                        + "  float solid = 1.25 * u_density;\n"
-                        + "  float fadeEnd = (30.0 + 6.0 * pulse) * u_density;\n"
-                        + "  float fade = 1.0 - smoothstep(solid, fadeEnd, edge);\n"
-                        + "  fade = pow(clamp(fade, 0.0, 1.0), 1.55);\n"
-                        + "  float innerGate = 1.0 - smoothstep(fadeEnd * 0.68, fadeEnd, edge);\n"
-                        + "  float outerGlow = 1.0 - smoothstep(0.0, 7.0 * u_density, edge);\n"
-                        + "  float wavePhase = edge / max(u_density, 0.001) * 0.92 - u_time * mix(1.25, 5.25, 1.0 - hold);\n"
-                        + "  float wave = 0.5 + 0.5 * sin(wavePhase);\n"
-                        + "  float crest = smoothstep(0.62, 1.0, wave) * innerGate * fade * mix(0.18, 1.0, 1.0 - hold);\n"
-                        + "  float alphaF = (outerGlow * 0.66 + fade * 0.52 + crest * 0.34) * mix(0.34, 1.0, 1.0 - hold);\n"
-                        + "  half3 blue = half3(0.020, 0.455, 1.00);\n"
-                        + "  half alpha = half(clamp(alphaF, 0.0, 0.94));\n"
-                        + "  return half4(blue * alpha, alpha);\n"
+                        + "  float obs = clamp(u_observe, 0.0, 1.0) * (1.0 - hold);\n"
+                        + "  float fadeIn = clamp(u_fade, 0.0, 1.0);\n"
+                        + "  float speed = mix(mix(2.6, 1.5, obs), 0.75, hold);\n"
+                        + "  float theta = atan(fragCoord.y - h * 0.5, fragCoord.x - w * 0.5);\n"
+                        + "  float orb = 0.5 + 0.5 * sin(theta * 2.0 - u_time * speed);\n"
+                        + "  float orb2 = 0.5 + 0.5 * cos(theta * 3.0 + u_time * speed * 0.65);\n"
+                        + "  float dPx = max(edge, 0.0) / max(u_density, 0.001);\n"
+                        + "  float rim = 1.0 - smoothstep(0.0, 2.2, dPx);\n"
+                        + "  float bloom = exp(-dPx / mix(5.8, 4.4, hold)) * (1.0 - smoothstep(14.0, 18.0, dPx));\n"
+                        + "  float beamWeight = mix(0.68, 1.18, orb * 0.68 + orb2 * 0.32);\n"
+                        + "  float intensity = mix(mix(1.0, 0.80, obs), 0.58, hold);\n"
+                        + "  float alphaF = (rim * 0.88 + bloom * 0.48) * beamWeight * intensity * fadeIn;\n"
+                        + "  half3 actA = half3(0.133, 0.827, 0.933);\n"
+                        + "  half3 actB = half3(0.231, 0.510, 0.965);\n"
+                        + "  half3 actC = half3(0.063, 0.725, 0.506);\n"
+                        + "  half3 obsA = half3(0.220, 0.741, 0.973);\n"
+                        + "  half3 obsB = half3(0.231, 0.510, 0.965);\n"
+                        + "  half3 obsC = half3(0.024, 0.714, 0.831);\n"
+                        + "  half3 thkA = half3(0.388, 0.400, 0.945);\n"
+                        + "  half3 thkB = half3(0.659, 0.333, 0.969);\n"
+                        + "  half3 thkC = half3(0.220, 0.741, 0.973);\n"
+                        + "  half3 actCol = mix(mix(actA, actB, orb), actC, orb2 * 0.45);\n"
+                        + "  half3 obsCol = mix(mix(obsA, obsB, orb), obsC, orb2 * 0.35);\n"
+                        + "  half3 thkCol = mix(mix(thkA, thkB, orb), thkC, orb2 * 0.35);\n"
+                        + "  half3 col = mix(mix(actCol, obsCol, obs), thkCol, hold);\n"
+                        + "  half alpha = half(clamp(alphaF, 0.0, 0.95));\n"
+                        + "  return half4(col * alpha, alpha);\n"
                         + "}\n";
 
         Edge(Context c) {
             super(c);
             density = c.getResources().getDisplayMetrics().density;
+            float scaledDensity = c.getResources().getDisplayMetrics().scaledDensity;
+            topInsetPx = 28f * density;
             p.setStyle(Paint.Style.FILL);
             p.setDither(true);
+            pillBgPaint.setStyle(Paint.Style.FILL);
+            pillBorderPaint.setStyle(Paint.Style.STROKE);
+            pillBorderPaint.setStrokeWidth(1.2f * density);
+            pillTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            pillTextPaint.setTextSize(11.5f * scaledDensity);
+            dotPaint.setStyle(Paint.Style.FILL);
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
             if (Build.VERSION.SDK_INT >= 33) initRuntimeShader();
         }
 
         boolean isHold() { return hold; }
+        int getMode() { return mode; }
+
+        void setMode(int newMode) {
+            this.mode = newMode;
+            this.hold = (newMode == MODE_HOLD);
+            invalidate();
+        }
 
         void setHold(boolean hold) {
-            if (this.hold == hold) return;
-            this.hold = hold;
-            if (runtime != null && Build.VERSION.SDK_INT >= 33) {
-                runtime.setFloatUniform("u_hold", hold ? 1f : 0f);
+            setMode(hold ? MODE_HOLD : MODE_ACTIVE);
+        }
+
+        void setLabel(String label) {
+            String next = (label == null || label.trim().isEmpty()) ? "Working\u2026" : label.trim();
+            if (!next.equals(this.label)) {
+                this.label = next;
+                invalidate();
             }
-            invalidate();
         }
 
         @SuppressWarnings("NewApi")
         private void initRuntimeShader() {
             try {
                 runtime = new RuntimeShader(AMBIENT_EDGE_SHADER);
-                runtime.setFloatUniform("u_hold", hold ? 1f : 0f);
+                runtime.setFloatUniform("u_hold", holdBlend);
+                runtime.setFloatUniform("u_observe", observeBlend);
+                runtime.setFloatUniform("u_fade", fadeAlpha);
                 p.setShader(runtime);
             } catch (Throwable ignored) {
                 runtime = null;
@@ -629,6 +742,7 @@ public final class AgentBorder {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
+            readTopInset(insets);
             readRoundedCorners(insets, w, h);
             displayBounds.set(0, 0, w, h);
             Path shape = new Path();
@@ -640,14 +754,34 @@ public final class AgentBorder {
             // where a device has no usable panel.
             physicalScreen = shape;
             float maxR = Math.max(Math.max(tlR, trR), Math.max(brR, blR));
-            innerCutoutInset = Math.max(40f * density, maxR * 0.35f + 36f * density);
+            innerCutoutInset = Math.max(24f * density, maxR * 0.35f + 22f * density);
             if (runtime != null) {
                 setRuntimeSize(w, h);
                 setRuntimeCorners();
             } else {
-                fallback = new Fallback(density, w, h);
+                fallback = new AuroraFallback(density, w, h, tlR, trR, brR, blR);
             }
             invalidate();
+        }
+
+        private void readTopInset(WindowInsets insets) {
+            int top = 0;
+            if (insets != null) {
+                if (Build.VERSION.SDK_INT >= 30) {
+                    try {
+                        top = Math.max(top, insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars()).top);
+                    } catch (Throwable ignored) { }
+                } else {
+                    try { top = Math.max(top, insets.getSystemWindowInsetTop()); } catch (Throwable ignored) { }
+                }
+                if (Build.VERSION.SDK_INT >= 28) {
+                    try {
+                        DisplayCutout cutout = insets.getDisplayCutout();
+                        if (cutout != null) top = Math.max(top, cutout.getSafeInsetTop());
+                    } catch (Throwable ignored) { }
+                }
+            }
+            topInsetPx = top > 0 ? top : (28f * density);
         }
 
         /** API 31 returns each physical corner radius and its true center for this window. */
@@ -679,7 +813,9 @@ public final class AgentBorder {
         private void setRuntimeSize(int w, int h) {
             runtime.setFloatUniform("u_resolution", (float) w, (float) h);
             runtime.setFloatUniform("u_density", density);
-            runtime.setFloatUniform("u_hold", hold ? 1f : 0f);
+            runtime.setFloatUniform("u_hold", holdBlend);
+            runtime.setFloatUniform("u_observe", observeBlend);
+            runtime.setFloatUniform("u_fade", fadeAlpha);
         }
 
         @SuppressWarnings("NewApi")
@@ -691,6 +827,17 @@ public final class AgentBorder {
         }
 
         @Override protected void onDraw(Canvas c) {
+            long now = System.currentTimeMillis();
+            float dt = Math.min(0.10f, Math.max(0.004f, (now - lastAnimMs) / 1000f));
+            lastAnimMs = now;
+            float seconds = (now - t0) / 1000f;
+            float targetHold = mode == MODE_HOLD ? 1f : 0f;
+            float targetObs = mode == MODE_OBSERVING ? 1f : 0f;
+            float blendStep = Math.min(1f, dt / 0.32f);
+            holdBlend += (targetHold - holdBlend) * blendStep;
+            observeBlend += (targetObs - observeBlend) * blendStep;
+            fadeAlpha = Math.min(1f, Math.max(0.05f, seconds / 0.22f));
+
             int clipped = -1;
             if (physicalScreen != null) {
                 clipped = c.save();
@@ -700,75 +847,163 @@ public final class AgentBorder {
                             getWidth() - innerCutoutInset, getHeight() - innerCutoutInset);
                 }
             }
-            if (runtime != null) drawRuntime(c);
-            else if (fallback != null) fallback.draw(c, p, (System.currentTimeMillis() - t0) / 1000f, hold);
+            if (runtime != null) drawRuntime(c, seconds);
+            else if (fallback != null) fallback.draw(c, p, seconds, holdBlend, observeBlend, fadeAlpha);
             if (clipped >= 0) c.restoreToCount(clipped);
+
+            drawStatusPill(c, seconds);
         }
 
         @SuppressWarnings("NewApi")
-        private void drawRuntime(Canvas c) {
-            runtime.setFloatUniform("u_time", (System.currentTimeMillis() - t0) / 1000f);
+        private void drawRuntime(Canvas c, float seconds) {
+            runtime.setFloatUniform("u_time", seconds);
+            runtime.setFloatUniform("u_hold", holdBlend);
+            runtime.setFloatUniform("u_observe", observeBlend);
+            runtime.setFloatUniform("u_fade", fadeAlpha);
             c.drawPaint(p);
         }
 
-        /** Static smooth fallback for API 26-32; keeps same safe, non-interactive overlay. */
-        private static final class Fallback {
-            private final Shader top, right, bottom, left;
+        private void drawStatusPill(Canvas c, float seconds) {
+            int w = getWidth();
+            if (w <= 0) return;
+            String text = "AI \u00b7 " + label;
+            float textW = pillTextPaint.measureText(text);
+            float hPad = 12f * density;
+            float dotSpace = 14f * density;
+            float maxPillW = Math.max(80f * density, w - 32f * density);
+            float pillW = Math.min(maxPillW, hPad * 2f + dotSpace + textW);
+            float pillH = 28f * density;
+            float left = (w - pillW) * 0.5f;
+            float top = topInsetPx + 8f * density;
+            pillRect.set(left, top, left + pillW, top + pillH);
+
+            float obs = observeBlend * (1f - holdBlend);
+            int actAccent = Color.rgb(34, 211, 238);
+            int obsAccent = Color.rgb(56, 189, 248);
+            int thkAccent = Color.rgb(168, 85, 247);
+            int accentColor = lerpColor(lerpColor(actAccent, obsAccent, obs), thkAccent, holdBlend);
+
+            float radius = pillH * 0.5f;
+            pillBgPaint.setColor(Color.argb((int) (214f * fadeAlpha), 11, 16, 27));
+            c.drawRoundRect(pillRect, radius, radius, pillBgPaint);
+
+            pillBorderPaint.setColor(withAlpha(accentColor, (int) (178f * fadeAlpha)));
+            c.drawRoundRect(pillRect, radius, radius, pillBorderPaint);
+
+            float dotCx = left + hPad + 3.5f * density;
+            float dotCy = top + pillH * 0.5f;
+            float pulseWave = 0.5f + 0.5f * (float) Math.sin(seconds * 4.5f);
+            dotPaint.setColor(withAlpha(accentColor, (int) ((55f + 60f * pulseWave) * fadeAlpha)));
+            c.drawCircle(dotCx, dotCy, 6.5f * density, dotPaint);
+            dotPaint.setColor(withAlpha(accentColor, (int) (240f * fadeAlpha)));
+            c.drawCircle(dotCx, dotCy, 3.4f * density, dotPaint);
+
+            Paint.FontMetrics fm = pillTextPaint.getFontMetrics();
+            float baseline = dotCy - (fm.ascent + fm.descent) * 0.5f;
+            pillTextPaint.setColor(Color.argb((int) (242f * fadeAlpha), 243, 244, 246));
+            c.drawText(text, left + hPad + dotSpace, baseline, pillTextPaint);
+        }
+
+        private static int withAlpha(int color, int alpha) {
+            int clamped = Math.max(0, Math.min(255, alpha));
+            return (clamped << 24) | (color & 0x00FFFFFF);
+        }
+
+        private static int lerpColor(int a, int b, float t) {
+            float k = Math.max(0f, Math.min(1f, t));
+            int r = (int) (Color.red(a) + (Color.red(b) - Color.red(a)) * k);
+            int g = (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * k);
+            int bl = (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * k);
+            return Color.rgb(r, g, bl);
+        }
+
+        /** Seamless SweepGradient rounded-rect renderer for API 26-32 with zero corner artifacts. */
+        private static final class AuroraFallback {
+            private static final int[] ACTIVE_COLORS = {
+                    0xFF22D3EE, 0xFF3B82F6, 0xFF10B981, 0xFF38BDF8, 0xFF22D3EE
+            };
+            private static final int[] OBSERVE_COLORS = {
+                    0xFF38BDF8, 0xFF3B82F6, 0xFF06B6D4, 0xFF60A5FA, 0xFF38BDF8
+            };
+            private static final int[] THINK_COLORS = {
+                    0xFF6366F1, 0xFFA855F7, 0xFF38BDF8, 0xFF818CF8, 0xFF6366F1
+            };
+            private static final float[] STOPS = { 0f, 0.25f, 0.5f, 0.75f, 1f };
+
             private final float density;
-            private final float inset;
+            private final int width, height;
+            private final Path contourPath = new Path();
+            private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Matrix rotMatrix = new Matrix();
+            private final int[] mixedColors = new int[5];
+            private SweepGradient sweep;
+            private int lastHoldQuant = -1;
+            private int lastObsQuant = -1;
 
-            Fallback(float density, int w, int h) {
+            AuroraFallback(float density, int w, int h, float tlR, float trR, float brR, float blR) {
                 this.density = density;
-                inset = 36f * density;
-                int outer = Color.argb(240, 5, 116, 255);
-                int middle = Color.argb(72, 5, 116, 255);
-                int clear = Color.argb(0, 5, 116, 255);
-                top = new LinearGradient(0, 0, 0, inset,
-                        new int[] { outer, middle, clear }, new float[] { 0f, .42f, 1f }, Shader.TileMode.CLAMP);
-                right = new LinearGradient(w, 0, w - inset, 0,
-                        new int[] { outer, middle, clear }, new float[] { 0f, .42f, 1f }, Shader.TileMode.CLAMP);
-                bottom = new LinearGradient(0, h, 0, h - inset,
-                        new int[] { outer, middle, clear }, new float[] { 0f, .42f, 1f }, Shader.TileMode.CLAMP);
-                left = new LinearGradient(0, 0, inset, 0,
-                        new int[] { outer, middle, clear }, new float[] { 0f, .42f, 1f }, Shader.TileMode.CLAMP);
+                this.width = w;
+                this.height = h;
+                strokePaint.setStyle(Paint.Style.STROKE);
+                strokePaint.setStrokeCap(Paint.Cap.ROUND);
+                strokePaint.setStrokeJoin(Paint.Join.ROUND);
+                strokePaint.setDither(true);
+
+                float pad = 1.1f * density;
+                float defR = (tlR <= 0f && trR <= 0f && brR <= 0f && blR <= 0f) ? 10f * density : 0f;
+                float rTL = tlR > 0f ? tlR : defR;
+                float rTR = trR > 0f ? trR : defR;
+                float rBR = brR > 0f ? brR : defR;
+                float rBL = blR > 0f ? blR : defR;
+                RectF r = new RectF(pad, pad, w - pad, h - pad);
+                contourPath.addRoundRect(r, new float[] {
+                        rTL, rTL, rTR, rTR, rBR, rBR, rBL, rBL
+                }, Path.Direction.CW);
             }
 
-            void draw(Canvas c, Paint p, float seconds, boolean hold) {
-                float breath = .92f + .08f * (float) Math.sin(seconds * (hold ? .38f : .72f));
-                float modeAlpha = hold ? .34f : 1f;
-                p.setAlpha((int) (255f * breath * modeAlpha));
-                p.setShader(top); c.drawRect(0, 0, c.getWidth(), inset, p);
-                p.setShader(right); c.drawRect(c.getWidth() - inset, 0, c.getWidth(), c.getHeight(), p);
-                p.setShader(bottom); c.drawRect(0, c.getHeight() - inset, c.getWidth(), c.getHeight(), p);
-                p.setShader(left); c.drawRect(0, 0, inset, c.getHeight(), p);
-                p.setShader(null);
-                drawWaveStrips(c, p, seconds, hold);
-                p.setAlpha(255);
-            }
-
-            private void drawWaveStrips(Canvas c, Paint p, float seconds, boolean hold) {
-                int w = c.getWidth();
-                int h = c.getHeight();
-                float step = 7.5f * density;
-                float strip = Math.max(1.0f, 1.35f * density);
-                int blue = Color.rgb(5, 116, 255);
-                p.setStyle(Paint.Style.FILL);
-                for (float d = 5f * density; d < inset * .72f; d += step) {
-                    float normalized = 1f - (d / inset);
-                    float wave = .5f + .5f * (float) Math.sin((d / density) * .95f - seconds * (hold ? 1.3f : 5.4f));
-                    int alpha = (int) ((hold ? 18f : 72f) * normalized * normalized * wave);
-                    if (alpha < 8) continue;
-                    p.setColor(Color.argb(alpha, Color.red(blue), Color.green(blue), Color.blue(blue)));
-                    c.drawRect(0, d, w, d + strip, p);
-                    c.drawRect(0, h - d - strip, w, h - d, p);
-                    c.drawRect(d, 0, d + strip, h, p);
-                    c.drawRect(w - d - strip, 0, w - d, h, p);
+            void draw(Canvas c, Paint unused, float seconds, float holdBlend, float observeBlend, float fadeAlpha) {
+                float obs = observeBlend * (1f - holdBlend);
+                int qHold = Math.round(holdBlend * 32f);
+                int qObs = Math.round(obs * 32f);
+                if (sweep == null || qHold != lastHoldQuant || qObs != lastObsQuant) {
+                    lastHoldQuant = qHold;
+                    lastObsQuant = qObs;
+                    for (int i = 0; i < 5; i++) {
+                        int base = Edge.lerpColor(ACTIVE_COLORS[i], OBSERVE_COLORS[i], obs);
+                        mixedColors[i] = Edge.lerpColor(base, THINK_COLORS[i], holdBlend);
+                    }
+                    sweep = new SweepGradient(width * 0.5f, height * 0.5f, mixedColors, STOPS);
+                    strokePaint.setShader(sweep);
                 }
+
+                float speedDegPerSec = 52f * (1f - 0.35f * obs) * (1f - 0.58f * holdBlend) + 18f * holdBlend;
+                rotMatrix.setRotate((seconds * speedDegPerSec) % 360f, width * 0.5f, height * 0.5f);
+                sweep.setLocalMatrix(rotMatrix);
+
+                float breath = 0.88f + 0.12f * (float) Math.sin(seconds * (1.25f + 1.15f * (1f - holdBlend)));
+                float modeIntensity = (1f - 0.18f * obs) * (1f - 0.38f * holdBlend);
+                float k = breath * modeIntensity * fadeAlpha;
+
+                strokePaint.setStrokeWidth(16f * density);
+                strokePaint.setAlpha(clampAlpha(58f * k));
+                c.drawPath(contourPath, strokePaint);
+
+                strokePaint.setStrokeWidth(7f * density);
+                strokePaint.setAlpha(clampAlpha(115f * k));
+                c.drawPath(contourPath, strokePaint);
+
+                strokePaint.setStrokeWidth(2.6f * density);
+                strokePaint.setAlpha(clampAlpha(238f * k));
+                c.drawPath(contourPath, strokePaint);
+            }
+
+            private static int clampAlpha(float v) {
+                return Math.max(0, Math.min(255, Math.round(v)));
             }
         }
     }
 
-    /** Vsync pacing keeps the perimeter shader smooth while capping redraws (~30 FPS active, ~15 FPS hold). */
+    /** Vsync pacing keeps the orbital edge smooth while capping redraws (~40 FPS active, ~30 FPS observing, ~24 FPS thinking). */
     private static final class Pulse implements Choreographer.FrameCallback {
         private final Edge edge;
         private boolean on;
@@ -796,7 +1031,9 @@ public final class AgentBorder {
 
         @Override public void doFrame(long frameTimeNanos) {
             if (!on) return;
-            long minIntervalNs = edge.isHold() ? 66_000_000L : 33_000_000L;
+            int m = edge.getMode();
+            long minIntervalNs = m == MODE_HOLD ? 42_000_000L
+                    : (m == MODE_OBSERVING ? 33_000_000L : 25_000_000L);
             if (lastDrawNs == 0L || (frameTimeNanos - lastDrawNs) >= minIntervalNs) {
                 lastDrawNs = frameTimeNanos;
                 try { edge.invalidate(); } catch (Throwable ignored) { }
