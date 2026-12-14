@@ -3,6 +3,18 @@
 version = 4
 
 [[package]]
+name = "agent-domain-rs"
+version = "0.1.0"
+dependencies = [
+ "rea-rs",
+ "regex",
+ "runtime-boundary-rs",
+ "runtime-step-rs",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "aho-corasick"
 version = "1.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15,6 +27,7 @@ dependencies = [
 name = "aissistant-core"
 version = "0.1.0"
 dependencies = [
+ "agent-domain-rs",
  "app-aiclient-rs",
  "app-hygiene-rs",
  "app-provider-retry-rs",

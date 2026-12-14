@@ -1,0 +1,536 @@
+//! Unified dispatcher entry for `agent-domain-rs`.
+
+use serde_json::{Value, json};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub mod branch;
+pub mod memory;
+pub mod prompt;
+pub mod skills;
+pub mod tool_memory;
+pub mod tools;
+
+fn arg<T: serde::de::DeserializeOwned>(args: &[Value], i: usize) -> Result<T, String> {
+    serde_json::from_value(args.get(i).cloned().unwrap_or(Value::Null))
+        .map_err(|e| format!("argument {i}: {e}"))
+}
+
+fn now_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
+}
+
+fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
+    match name {
+        // --- tools.rs ---
+        "toolsDefinitions" => {
+            let hosts: String = arg(args, 0)?;
+            Ok(Value::String(tools::tools_definitions(&hosts).to_string()))
+        }
+        "toolsDefinitionsFor" => {
+            let hosts: String = arg(args, 0)?;
+            let subset: Option<String> = arg(args, 1)?;
+            let ui: bool = arg(args, 2)?;
+            let rea: bool = arg(args, 3)?;
+            let mode: Option<String> = arg(args, 4)?;
+            let subagent: bool = arg(args, 5)?;
+            let teamwork: bool = arg(args, 6)?;
+            Ok(Value::String(
+                tools::tools_definitions_for(
+                    &hosts,
+                    subset.as_deref().unwrap_or(""),
+                    ui,
+                    rea,
+                    mode.as_deref().unwrap_or("BUILD"),
+                    subagent,
+                    teamwork,
+                )
+                .to_string(),
+            ))
+        }
+        "toolsDefinitionsForTeammate" => {
+            let hosts: String = arg(args, 0)?;
+            let role: Option<String> = arg(args, 1)?;
+            let mode: Option<String> = arg(args, 2)?;
+            let rea: bool = arg(args, 3)?;
+            Ok(Value::String(
+                tools::tools_definitions_for_teammate(
+                    &hosts,
+                    role.as_deref().unwrap_or("worker"),
+                    mode.as_deref().unwrap_or("BUILD"),
+                    rea,
+                )
+                .to_string(),
+            ))
+        }
+        "toolsValidateArguments" => {
+            let hosts: String = arg(args, 0)?;
+            let call: String = arg(args, 1)?;
+            Ok(Value::String(
+                tools::tools_validate_arguments(&hosts, &call).to_string(),
+            ))
+        }
+        "toolsEffectClass" => {
+            let tool: Option<String> = arg(args, 0)?;
+            let action: Option<String> = arg(args, 1)?;
+            Ok(Value::String(tools::tools_effect_class(
+                tool.as_deref(),
+                action.as_deref(),
+            )))
+        }
+        "toolsContractFor" => {
+            let tool: Option<String> = arg(args, 0)?;
+            let action: Option<String> = arg(args, 1)?;
+            Ok(Value::String(
+                tools::tools_contract_for(tool.as_deref(), action.as_deref()).to_string(),
+            ))
+        }
+        "toolsIdempotencyKey" => {
+            let tool: Option<String> = arg(args, 0)?;
+            let action: Option<String> = arg(args, 1)?;
+            Ok(Value::String(tools::tools_idempotency_key(
+                tool.as_deref(),
+                action.as_deref(),
+            )))
+        }
+
+        // --- memory.rs ---
+        "memorySessionDir" => {
+            let files_dir: String = arg(args, 0)?;
+            let session: Option<String> = arg(args, 1)?;
+            Ok(Value::String(memory::memory_session_dir(
+                &files_dir,
+                session.as_deref(),
+            )))
+        }
+        "memoryCheckpointRead" => {
+            let dir: String = arg(args, 0)?;
+            Ok(Value::String(memory::memory_checkpoint_read(&dir)))
+        }
+        "memoryCheckpointSave" => {
+            let dir: String = arg(args, 0)?;
+            let summary: Option<String> = arg(args, 1)?;
+            Ok(Value::String(
+                memory::memory_checkpoint_save(&dir, summary.as_deref()).to_string(),
+            ))
+        }
+        "memoryRuntimeStateSave" => {
+            let dir: String = arg(args, 0)?;
+            let state: Option<String> = arg(args, 1)?;
+            Ok(Value::String(
+                memory::memory_runtime_state_save(&dir, state.as_deref()).to_string(),
+            ))
+        }
+        "memoryRuntimeStateRead" => {
+            let dir: String = arg(args, 0)?;
+            Ok(Value::String(memory::memory_runtime_state_read(&dir)))
+        }
+        "memoryRuntimeStateClear" => {
+            let dir: String = arg(args, 0)?;
+            memory::memory_runtime_state_clear(&dir);
+            Ok(Value::Null)
+        }
+        "memoryValidateLearning" => {
+            let text: Option<String> = arg(args, 0)?;
+            Ok(Value::String(
+                memory::memory_validate_learning(text.as_deref()).to_string(),
+            ))
+        }
+        "memorySaveLearning" => {
+            let dir: String = arg(args, 0)?;
+            let summary: Option<String> = arg(args, 1)?;
+            let record_json: String = arg(args, 2)?;
+            Ok(Value::String(
+                memory::memory_save_learning(&dir, summary.as_deref(), &record_json).to_string(),
+            ))
+        }
+        "memorySaveDeviceFact" => {
+            let dir: String = arg(args, 0)?;
+            let summary: Option<String> = arg(args, 1)?;
+            let record_json: String = arg(args, 2)?;
+            Ok(Value::String(
+                memory::memory_save_device_fact(&dir, summary.as_deref(), &record_json).to_string(),
+            ))
+        }
+        "memoryInvalidateReusable" => {
+            let dir: String = arg(args, 0)?;
+            let id: Option<String> = arg(args, 1)?;
+            Ok(Value::Bool(memory::memory_invalidate_reusable(
+                &dir,
+                id.as_deref(),
+                now_millis(),
+            )))
+        }
+        "memoryReadLearnings" => {
+            let dir: String = arg(args, 0)?;
+            Ok(Value::String(memory::memory_read_learnings(
+                &dir,
+                now_millis(),
+            )))
+        }
+        "memoryReadDeviceFacts" => {
+            let dir: String = arg(args, 0)?;
+            Ok(Value::String(memory::memory_read_device_facts(
+                &dir,
+                now_millis(),
+            )))
+        }
+        "memorySaveEvidence" => {
+            let dir: String = arg(args, 0)?;
+            let seq: i32 = arg(args, 1)?;
+            let action: Option<String> = arg(args, 2)?;
+            let output: Option<String> = arg(args, 3)?;
+            Ok(Value::String(
+                memory::memory_save_evidence(
+                    &dir,
+                    seq,
+                    action.as_deref(),
+                    output.as_deref(),
+                    now_millis(),
+                )
+                .to_string(),
+            ))
+        }
+        "memoryListEvidence" => {
+            let dir: String = arg(args, 0)?;
+            let page: i32 = arg(args, 1)?;
+            Ok(Value::String(
+                memory::memory_list_evidence(&dir, page).to_string(),
+            ))
+        }
+        "memoryReadEvidence" => {
+            let dir: String = arg(args, 0)?;
+            let id: Option<String> = arg(args, 1)?;
+            let offset: i32 = arg(args, 2)?;
+            Ok(Value::String(
+                memory::memory_read_evidence(&dir, id.as_deref(), offset).to_string(),
+            ))
+        }
+        "memoryClear" => {
+            let dir: String = arg(args, 0)?;
+            memory::memory_clear(&dir);
+            Ok(Value::Null)
+        }
+        "memoryExcerpt" => {
+            let text: Option<String> = arg(args, 0)?;
+            let cap: i32 = arg(args, 1)?;
+            Ok(Value::String(memory::memory_excerpt(text.as_deref(), cap)))
+        }
+        "memoryRestore" => {
+            let bubbles: String = arg(args, 0)?;
+            Ok(Value::String(memory::memory_restore(&bubbles).to_string()))
+        }
+
+        // --- tool_memory.rs ---
+        "toolMemoryRecordProbe" => {
+            let files_dir: String = arg(args, 0)?;
+            let probe: Option<String> = arg(args, 1)?;
+            tool_memory::tool_memory_record_probe(&files_dir, probe.as_deref(), now_millis());
+            Ok(Value::Null)
+        }
+        "toolMemorySummary" => {
+            let files_dir: String = arg(args, 0)?;
+            let max_routes: i32 = arg(args, 1)?;
+            let max_chars: i32 = arg(args, 2)?;
+            let header: String = arg(args, 3)?;
+            Ok(Value::String(tool_memory::tool_memory_summary(
+                &files_dir, max_routes, max_chars, &header,
+            )))
+        }
+        "toolMemoryList" => {
+            let files_dir: String = arg(args, 0)?;
+            let page: i32 = arg(args, 1)?;
+            Ok(Value::String(tool_memory::tool_memory_list(
+                &files_dir, page,
+            )))
+        }
+        "toolMemoryCount" => {
+            let files_dir: String = arg(args, 0)?;
+            Ok(Value::from(tool_memory::tool_memory_count(&files_dir)))
+        }
+        "toolMemoryClear" => {
+            let files_dir: String = arg(args, 0)?;
+            tool_memory::tool_memory_clear(&files_dir);
+            Ok(Value::Null)
+        }
+
+        // --- skills.rs ---
+        "skillsParseCatalog" => {
+            let tsv: String = arg(args, 0)?;
+            Ok(Value::String(
+                skills::skills_parse_catalog(&tsv).to_string(),
+            ))
+        }
+        "skillsListPage" => {
+            let s: String = arg(args, 0)?;
+            let page: i32 = arg(args, 1)?;
+            Ok(Value::String(
+                skills::skills_list_page(&s, page).to_string(),
+            ))
+        }
+        "skillsRankForTask" => {
+            let s: String = arg(args, 0)?;
+            let task: Option<String> = arg(args, 1)?;
+            let boosts: bool = arg(args, 2)?;
+            Ok(Value::String(
+                skills::skills_rank_for_task(&s, task.as_deref(), boosts).to_string(),
+            ))
+        }
+        "skillsSelectedIds" => {
+            let s: String = arg(args, 0)?;
+            let task: Option<String> = arg(args, 1)?;
+            Ok(Value::String(
+                skills::skills_selected_ids(&s, task.as_deref()).to_string(),
+            ))
+        }
+        "skillsFormatContext" => {
+            let ranked: String = arg(args, 0)?;
+            let guides: String = arg(args, 1)?;
+            let fallback: Option<String> = arg(args, 2)?;
+            Ok(Value::String(skills::skills_format_context(
+                &ranked,
+                &guides,
+                fallback.as_deref().unwrap_or(""),
+            )))
+        }
+
+        // --- prompt.rs ---
+        "promptBuildWithCaps" => {
+            let base: String = arg(args, 0)?;
+            let wd: Option<String> = arg(args, 1)?;
+            let probe: Option<String> = arg(args, 2)?;
+            let facts: Option<String> = arg(args, 3)?;
+            let policy: Option<String> = arg(args, 4)?;
+            let learnings: Option<String> = arg(args, 5)?;
+            let skills_txt: Option<String> = arg(args, 6)?;
+            let known: Option<String> = arg(args, 7)?;
+            let user_pref: Option<String> = arg(args, 8)?;
+            let compact: bool = arg(args, 9)?;
+            Ok(Value::String(prompt::prompt_build_with_caps(
+                &base,
+                wd.as_deref(),
+                probe.as_deref(),
+                facts.as_deref(),
+                policy.as_deref(),
+                learnings.as_deref(),
+                skills_txt.as_deref(),
+                known.as_deref(),
+                user_pref.as_deref(),
+                compact,
+            )))
+        }
+        "promptBuildLocalChat" => {
+            let user_pref: Option<String> = arg(args, 0)?;
+            Ok(Value::String(prompt::prompt_build_local_chat(
+                user_pref.as_deref(),
+            )))
+        }
+        "promptBuildKnowledgeQa" => {
+            let user_pref: Option<String> = arg(args, 0)?;
+            let compact: bool = arg(args, 1)?;
+            Ok(Value::String(prompt::prompt_build_knowledge_qa(
+                user_pref.as_deref(),
+                compact,
+            )))
+        }
+        "promptBuildLocalCoding" => {
+            let user_pref: Option<String> = arg(args, 0)?;
+            Ok(Value::String(prompt::prompt_build_local_coding(
+                user_pref.as_deref(),
+            )))
+        }
+        "promptBuildLocalFencedAgent" => {
+            let wd: Option<String> = arg(args, 0)?;
+            let root: bool = arg(args, 1)?;
+            let a11y: bool = arg(args, 2)?;
+            let ui: bool = arg(args, 3)?;
+            let rea: bool = arg(args, 4)?;
+            let policy: Option<String> = arg(args, 5)?;
+            let facts: Option<String> = arg(args, 6)?;
+            let known: Option<String> = arg(args, 7)?;
+            let user_pref: Option<String> = arg(args, 8)?;
+            Ok(Value::String(prompt::prompt_build_local_fenced_agent(
+                wd.as_deref(),
+                root,
+                a11y,
+                ui,
+                rea,
+                policy.as_deref(),
+                facts.as_deref(),
+                known.as_deref(),
+                user_pref.as_deref(),
+            )))
+        }
+        "promptBuildCrossSessionRecall" => {
+            let sessions: String = arg(args, 0)?;
+            let exclude: Option<String> = arg(args, 1)?;
+            let query: Option<String> = arg(args, 2)?;
+            let max_chars: i32 = arg(args, 3)?;
+            Ok(Value::String(prompt::prompt_build_cross_session_recall(
+                &sessions,
+                exclude.as_deref(),
+                query.as_deref(),
+                max_chars,
+            )))
+        }
+
+        // --- branch.rs ---
+        "branchBeforeEditedUser" => {
+            let bubbles: String = arg(args, 0)?;
+            let idx: i32 = arg(args, 1)?;
+            let expected: Option<String> = arg(args, 2)?;
+            Ok(Value::String(
+                branch::branch_before_edited_user(&bubbles, idx, expected.as_deref()).to_string(),
+            ))
+        }
+        "branchRecordVariant" => {
+            let bubble: String = arg(args, 0)?;
+            let new_text: Option<String> = arg(args, 1)?;
+            let new_reasoning: Option<String> = arg(args, 2)?;
+            let thinking_ms: i64 = arg(args, 3)?;
+            let model: Option<String> = arg(args, 4)?;
+            Ok(Value::String(
+                branch::branch_record_variant(
+                    &bubble,
+                    new_text.as_deref(),
+                    new_reasoning.as_deref(),
+                    thinking_ms,
+                    model.as_deref(),
+                    now_millis(),
+                )
+                .to_string(),
+            ))
+        }
+        "branchSelectVariant" => {
+            let bubble: String = arg(args, 0)?;
+            let idx: i32 = arg(args, 1)?;
+            Ok(Value::String(
+                branch::branch_select_variant(&bubble, idx).to_string(),
+            ))
+        }
+        "branchVariantCount" => {
+            let bubble: String = arg(args, 0)?;
+            Ok(Value::from(branch::branch_variant_count(&bubble)))
+        }
+        "branchActiveVariantIndex" => {
+            let bubble: String = arg(args, 0)?;
+            Ok(Value::from(branch::branch_active_variant_index(&bubble)))
+        }
+        "branchForkPrefix" => {
+            let bubbles: String = arg(args, 0)?;
+            let end_idx: i32 = arg(args, 1)?;
+            Ok(Value::String(
+                branch::branch_fork_prefix(&bubbles, end_idx).to_string(),
+            ))
+        }
+
+        _ => Err(format!("no function `{name}`")),
+    }
+}
+
+/// Runs `name` on the JSON array `args`; never unwinds into the caller.
+pub fn call_json(name: &str, args: &str) -> String {
+    let result = std::panic::catch_unwind(|| {
+        let args: Vec<Value> = serde_json::from_str(args).map_err(|e| e.to_string())?;
+        dispatch(name, &args)
+    });
+    match result {
+        Ok(Ok(value)) => json!({"ok": value}),
+        Ok(Err(message)) => json!({"error": message}),
+        Err(panic) => {
+            let message = panic
+                .downcast_ref::<&str>()
+                .map(ToString::to_string)
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "panic".into());
+            json!({"panic": message})
+        }
+    }
+    .to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let d = std::env::temp_dir().join(format!("agent_domain_{tag}_{nanos}"));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn tools_validation_and_contract() {
+        let defs = tools::tools_definitions("github.com");
+        assert!(defs.as_array().unwrap().len() >= 25);
+
+        let invalid = tools::tools_validate_arguments(
+            "github.com",
+            r#"{"type":"function","function":{"name":"update_plan","arguments":"{\"steps\":\"bad\"}"}}"#,
+        );
+        assert_eq!(invalid["ok"], false);
+        assert!(
+            invalid["error"]
+                .as_str()
+                .unwrap()
+                .contains("Invalid array argument")
+        );
+
+        let key = tools::tools_idempotency_key(Some("run_shell"), Some("id"));
+        assert!(key.starts_with("idemp_run_shell_"));
+        assert_eq!(
+            tools::tools_idempotency_key(Some("observe_app"), Some("pkg")),
+            ""
+        );
+    }
+
+    #[test]
+    fn memory_tool_memory_skills_prompt_and_branch() {
+        let dir = temp_dir("all");
+        let sess_dir = memory::memory_session_dir(dir.to_str().unwrap(), Some("s1"));
+        let cp = memory::memory_checkpoint_save(&sess_dir, Some("verified checkpoint"));
+        assert_eq!(cp["ok"], true);
+        assert_eq!(
+            memory::memory_checkpoint_read(&sess_dir),
+            "verified checkpoint"
+        );
+
+        let bad_learn = memory::memory_validate_learning(Some("maybe this works"));
+        assert_eq!(bad_learn["ok"], false);
+
+        tool_memory::tool_memory_record_probe(
+            dir.to_str().unwrap(),
+            Some("frida=/data/local/tmp/frida-inject"),
+            1000,
+        );
+        assert_eq!(tool_memory::tool_memory_count(dir.to_str().unwrap()), 1);
+
+        let cat = skills::skills_parse_catalog(
+            "android-ops\tInspect Android apps\tandroid|apk\ntask-triage\tTriage\ttriage\n",
+        );
+        assert_eq!(cat["ok"], true);
+        let sel = skills::skills_selected_ids(&cat["skills"].to_string(), Some("inspect apk"));
+        assert_eq!(sel[0], "android-ops");
+
+        let local_chat = prompt::prompt_build_local_chat(None);
+        assert!(local_chat.contains("uncensored"));
+
+        let b = json!({"role":"assistant","text":"v1"});
+        let rec = branch::branch_record_variant(&b.to_string(), Some("v2"), None, 0, None, 2000);
+        assert_eq!(rec["ok"], true);
+        assert_eq!(branch::branch_variant_count(&rec["bubble"].to_string()), 2);
+        assert_eq!(
+            branch::branch_active_variant_index(&rec["bubble"].to_string()),
+            1
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

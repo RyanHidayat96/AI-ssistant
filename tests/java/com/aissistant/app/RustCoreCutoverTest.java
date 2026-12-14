@@ -60,7 +60,7 @@ import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 38 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 39 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -82,8 +82,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 38,
-                "Expected 38 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 39,
+                "Expected 39 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -339,9 +339,24 @@ public final class RustCoreCutoverTest {
             ReaNetworkEngine ne = new ReaNetworkEngine();
             check(ne.inspectPcapCapture(null).length() == 0, "network null safe");
         });
+        // 39. agent-domain-rs
+        verifyUnit("agent-domain-rs", () -> {
+            try {
+                check(AgentTools.definitions().length() >= 25, "tools definitions");
+                check(AgentTools.contractFor("run_shell", "id").evidenceRequired(), "contractFor");
+                check(AgentTools.idempotencyKey("run_shell", "id").startsWith("idemp_run_shell_"), "idempotencyKey");
+                check("abcd".equals(AgentMemory.excerpt("abcd", 10)), "excerpt");
+                check(ToolMemory.count(null) == 0, "toolMemory null count");
+                JSONObject bubble = new JSONObject().put("role", "assistant").put("text", "hi");
+                check(ChatBranch.recordVariant(bubble, "hello", null, 0L, null)
+                        && ChatBranch.variantCount(bubble) == 2, "chatBranch recordVariant");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
 
-        check(verifiedUnits == 38, "Expected 38 verified units, got " + verifiedUnits);
-        System.out.println("38/38 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 39, "Expected 39 verified units, got " + verifiedUnits);
+        System.out.println("39/39 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

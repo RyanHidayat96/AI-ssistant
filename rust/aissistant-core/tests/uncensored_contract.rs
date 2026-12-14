@@ -126,6 +126,11 @@ fn all_28_crates_dispatch_live() {
             "managedInspectEvm",
             r#"["0x63a9059cbb14"]"#,
         ),
+        (
+            "agent-domain-rs",
+            "toolsIdempotencyKey",
+            r#"["run_shell","id"]"#,
+        ),
     ];
     assert_eq!(cases.len(), CRATE_COUNT);
     for (crate_name, fn_name, args_json) in cases {
