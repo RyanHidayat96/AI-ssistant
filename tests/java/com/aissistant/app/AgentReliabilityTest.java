@@ -112,6 +112,7 @@ public final class AgentReliabilityTest {
         AgentExecutionRouterTest.run();
         FencedToolCallParserTest.run();
         OpenCodeIntelligenceTest.run();
+        QuickAgentEvalTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -233,6 +234,12 @@ public final class AgentReliabilityTest {
         unavailableRepo.saveProviders(new JSONArray().put(provider));
         check(!unavailable.providers.contains("key-a") && !unavailable.providers.contains("apiKeyRef"),
                 "new credential never falls back to plaintext when secure storage is unavailable");
+
+        String ksSource = Files.readString(Path.of("app-src/src/com/aissistant/app/data/AndroidKeystoreProviderSecretStore.java"));
+        check(ksSource.contains("cipher.init(Cipher.ENCRYPT_MODE, key(")
+                        && ksSource.contains("cipher.getIV()")
+                        && !ksSource.contains("IV_BYTES"),
+                "AndroidKeystoreProviderSecretStore uses Keystore-generated GCM IV instead of caller IV");
     }
 
     private static void testSessionRepository() throws Exception {

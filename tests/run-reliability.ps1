@@ -99,6 +99,7 @@ $sources = @(
   (Join-Path $Root "tests\java\com\aissistant\app\AgentExecutionRouterTest.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\FencedToolCallParserTest.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\OpenCodeIntelligenceTest.java"),
+  (Join-Path $Root "tests\java\com\aissistant\app\QuickAgentEvalTest.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\ProviderRecoveryTest.java"),
   (Join-Path $Root "tests/java/com/aissistant/app/DeterministicModelLoopTest.java"),
   (Join-Path $Root "tests/java/com/aissistant/app/ToolContractAndSandboxTest.java"),

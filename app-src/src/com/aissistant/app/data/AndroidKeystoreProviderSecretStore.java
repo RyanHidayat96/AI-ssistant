@@ -6,11 +6,13 @@ import android.os.Build;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import java.nio.charset.StandardCharsets;
+import java.security.InvalidKeyException;
 import java.security.KeyStore;
 import java.security.MessageDigest;
-import java.security.SecureRandom;
+import java.security.UnrecoverableKeyException;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -23,7 +25,6 @@ final class AndroidKeystoreProviderSecretStore implements ProviderSecretStore {
     private static final String KEY_ALIAS = "com.aissistant.provider-secrets.v1";
     private static final String PREF = "aissistant.provider-secrets.v1";
     private static final String PREFIX = "keystore:v1:";
-    private static final int IV_BYTES = 12;
     private static final int TAG_BITS = 128;
 
     private final SharedPreferences encryptedRows;
@@ -37,18 +38,34 @@ final class AndroidKeystoreProviderSecretStore implements ProviderSecretStore {
         if (value.isEmpty()) return "";
         try {
             String reference = PREFIX + stableId(providerId);
-            byte[] iv = new byte[IV_BYTES];
-            new SecureRandom().nextBytes(iv);
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, key(), new GCMParameterSpec(TAG_BITS, iv));
-            byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
-            String row = Base64.encodeToString(iv, Base64.NO_WRAP) + "."
-                    + Base64.encodeToString(encrypted, Base64.NO_WRAP);
-            if (!encryptedRows.edit().putString(reference, row).commit()) return "";
+            String row;
+            try {
+                row = encryptRow(value, false);
+            } catch (UnrecoverableKeyException | InvalidKeyException keyErr) {
+                Log.w("AIssistant", "Keystore key invalid; recreating alias: " + keyErr.getClass().getSimpleName());
+                row = encryptRow(value, true);
+            }
+            if (!encryptedRows.edit().putString(reference, row).commit()) {
+                Log.e("AIssistant", "Failed to commit encrypted provider secret row");
+                return "";
+            }
             return reference;
-        } catch (Throwable ignored) {
+        } catch (Throwable err) {
+            Log.e("AIssistant", "Keystore write failed: " + err.getClass().getSimpleName() + ": " + err.getMessage());
             return "";
         }
+    }
+
+    private static String encryptRow(String value, boolean recreateKey) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, key(recreateKey));
+        byte[] iv = cipher.getIV();
+        if (iv == null || iv.length == 0) {
+            throw new IllegalStateException("AndroidKeyStore returned empty GCM IV");
+        }
+        byte[] encrypted = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+        return Base64.encodeToString(iv, Base64.NO_WRAP) + "."
+                + Base64.encodeToString(encrypted, Base64.NO_WRAP);
     }
 
     @Override public synchronized String readProviderSecret(String reference) {
@@ -60,9 +77,10 @@ final class AndroidKeystoreProviderSecretStore implements ProviderSecretStore {
             byte[] iv = Base64.decode(row.substring(0, dot), Base64.NO_WRAP);
             byte[] encrypted = Base64.decode(row.substring(dot + 1), Base64.NO_WRAP);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, key(), new GCMParameterSpec(TAG_BITS, iv));
+            cipher.init(Cipher.DECRYPT_MODE, key(false), new GCMParameterSpec(TAG_BITS, iv));
             return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
-        } catch (Throwable ignored) {
+        } catch (Throwable err) {
+            Log.e("AIssistant", "Keystore read failed: " + err.getClass().getSimpleName() + ": " + err.getMessage());
             return "";
         }
     }
@@ -84,9 +102,12 @@ final class AndroidKeystoreProviderSecretStore implements ProviderSecretStore {
         return out.toString();
     }
 
-    private static SecretKey key() throws Exception {
+    private static SecretKey key(boolean recreate) throws Exception {
         KeyStore store = KeyStore.getInstance(KEYSTORE);
         store.load(null);
+        if (recreate && store.containsAlias(KEY_ALIAS)) {
+            store.deleteEntry(KEY_ALIAS);
+        }
         SecretKey current = (SecretKey) store.getKey(KEY_ALIAS, null);
         if (current != null) return current;
         if (Build.VERSION.SDK_INT < 23) throw new IllegalStateException("Android Keystore requires API 23");

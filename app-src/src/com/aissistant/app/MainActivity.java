@@ -10046,10 +10046,19 @@ public class MainActivity extends Activity {
                                 p.put("id", "p" + System.currentTimeMillis());
                                 ps.put(p);
                             }
+                            String enteredKey = key.getText().toString().trim();
+                            String savedId = p.optString("id", "");
                             p.put("name", nm.isEmpty() ? uiText(R.string.models_default_provider) : nm);
                             p.put("baseUrl", u);
-                            p.put("apiKey", key.getText().toString().trim());
+                            p.put("apiKey", enteredKey);
                             saveProviders(ps);
+                            if (!enteredKey.isEmpty()) {
+                                JSONObject verifyP = findById(providers(), savedId);
+                                if (verifyP == null || verifyP.optString("apiKey", "").trim().isEmpty()) {
+                                    toast(uiText(R.string.models_save_failed, "Keystore failed to persist API key"));
+                                    return;
+                                }
+                            }
                             toast(uiText(R.string.models_provider_saved));
                         } catch (Throwable t) {
                             toast(uiText(R.string.models_save_failed, t));
