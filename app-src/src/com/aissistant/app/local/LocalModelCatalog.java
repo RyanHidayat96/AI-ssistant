@@ -99,6 +99,12 @@ public final class LocalModelCatalog {
         return Math.max(2, Math.min(6, cpus / 2));
     }
 
+    /** Uses more cores for parallel prompt prefill while leaving headroom for Android UI. */
+    public static int recommendedBatchThreads(int availableProcessors) {
+        int cpus = Math.max(1, availableProcessors);
+        return Math.min(8, Math.max(recommendedThreads(cpus), cpus - 2));
+    }
+
     /** Scales default context window to available device RAM to avoid KV-cache OOM. */
     public static int recommendedCtxSize(long totalRamBytes) {
         if (totalRamBytes <= 0L) return 4096;

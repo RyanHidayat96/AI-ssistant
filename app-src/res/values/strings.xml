@@ -545,4 +545,5 @@
     <string name="local_delete_with_file">Delete file too</string>
     <string name="local_catalog_meta">%1$s \u00b7 Min %2$d GB RAM \u00b7 %3$s</string>
     <string name="local_tps_suffix">%1$s \u00b7 %2$.1f tok/s</string>
+    <string name="local_small_no_tools_note">Local model is in fast chat-only mode (tools off). Enable Agent Tools in model settings or switch to a 4B+/Cloud model for automatic device execution.</string>
 </resources>

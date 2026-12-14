@@ -109,6 +109,7 @@ public final class AgentReliabilityTest {
         ComposerIntentQueueTest.run();
         WritingStyleAndFormattingTest.run();
         LocalModelTest.run();
+        AgentExecutionRouterTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }

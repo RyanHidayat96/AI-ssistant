@@ -36,12 +36,20 @@ public final class LocalLlmManager {
         public final String modelPath;
         public final int ctxSize;
         public final int threads;
+        public final int batchThreads;
         public final boolean exposeExternalApi;
 
         public Config(String modelPath, int ctxSize, int threads, boolean exposeExternalApi) {
+            this(modelPath, ctxSize, threads,
+                    Math.max(threads, LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors())),
+                    exposeExternalApi);
+        }
+
+        public Config(String modelPath, int ctxSize, int threads, int batchThreads, boolean exposeExternalApi) {
             this.modelPath = modelPath == null ? "" : modelPath.trim();
             this.ctxSize = Math.max(1024, ctxSize);
             this.threads = Math.max(1, threads);
+            this.batchThreads = Math.max(this.threads, batchThreads);
             this.exposeExternalApi = exposeExternalApi;
         }
 
@@ -50,6 +58,7 @@ public final class LocalLlmManager {
                     && modelPath.equals(other.modelPath)
                     && ctxSize == other.ctxSize
                     && threads == other.threads
+                    && batchThreads == other.batchThreads
                     && exposeExternalApi == other.exposeExternalApi;
         }
     }
@@ -194,7 +203,15 @@ public final class LocalLlmManager {
                 cmd.add("--threads");
                 cmd.add(String.valueOf(cfg.threads));
                 cmd.add("--threads-batch");
-                cmd.add(String.valueOf(cfg.threads));
+                cmd.add(String.valueOf(cfg.batchThreads));
+                cmd.add("--parallel");
+                cmd.add("1");
+                cmd.add("--batch-size");
+                cmd.add("512");
+                cmd.add("--ubatch-size");
+                cmd.add("512");
+                cmd.add("--flash-attn");
+                cmd.add("auto");
                 cmd.add("--jinja");
                 cmd.add("--reasoning-format");
                 cmd.add("auto");

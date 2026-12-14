@@ -1,8 +1,13 @@
 package com.aissistant.app;
 
 import com.aissistant.app.data.run.ToolContract;
+import com.aissistant.app.runtime.AgentExecutionRouter;
 import org.json.JSONArray;
 import org.json.JSONObject;
+
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 
 /** Owns tool schemas and rejects malformed calls before any executor sees them. */
 final class AgentTools {
@@ -50,6 +55,63 @@ final class AgentTools {
         addListEvidence(result);
         addReaDispatch(result);
         return result;
+    }
+
+    /**
+     * Progressive tool subsetting: exposes only tools relevant to the classified turn intent
+     * and model tier, preserving exact schemas from {@link #definitions()}.
+     */
+    static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+                                    boolean includeUi, boolean includeRea) throws Exception {
+        if (subset == null || subset == AgentExecutionRouter.ToolSubset.NONE) {
+            return new JSONArray();
+        }
+        Set<String> allow = new HashSet<>();
+        switch (subset) {
+            case WEB_ONLY:
+                allow.addAll(Arrays.asList("search_reference", "read_reference", "list_capabilities"));
+                break;
+            case CODING:
+                allow.addAll(Arrays.asList("run_shell", "read_reference", "search_reference", "read_skill"));
+                break;
+            case LOCAL_MINIMAL:
+                allow.addAll(Arrays.asList("run_shell", "read_skill", "list_evidence"));
+                break;
+            case DEBUG:
+                allow.addAll(Arrays.asList("run_shell", "read_skill", "list_evidence",
+                        "read_evidence", "save_checkpoint"));
+                if (includeUi) allow.add("observe_app");
+                if (includeRea) allow.add("rea_dispatch");
+                break;
+            case OPS:
+                allow.addAll(Arrays.asList("run_shell", "update_plan", "save_checkpoint",
+                        "save_learning", "read_learnings", "read_skill",
+                        "list_evidence", "read_evidence", "search_reference", "read_reference"));
+                if (includeUi) {
+                    allow.add("observe_app");
+                    allow.add("act_app");
+                    allow.add("scroll_app");
+                }
+                if (includeRea) allow.add("rea_dispatch");
+                break;
+            case REA:
+                allow.addAll(Arrays.asList("run_shell", "rea_dispatch", "read_skill",
+                        "update_plan", "save_checkpoint", "save_learning",
+                        "list_evidence", "read_evidence", "search_reference", "read_reference"));
+                break;
+            default:
+                return definitions();
+        }
+        JSONArray all = definitions();
+        JSONArray filtered = new JSONArray();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject item = all.optJSONObject(i);
+            if (item == null) continue;
+            JSONObject fn = item.optJSONObject("function");
+            String name = fn == null ? "" : fn.optString("name", "");
+            if (allow.contains(name)) filtered.put(item);
+        }
+        return filtered;
     }
 
     private static void addReaDispatch(JSONArray tools) throws Exception {

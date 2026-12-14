@@ -73,6 +73,7 @@ import com.aissistant.app.runtime.AgentRunCoordinator;
 import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.TaskStepController;
+import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
 import com.aissistant.app.runtime.OutcomeEffectLedger;
@@ -418,6 +419,7 @@ public class MainActivity extends Activity {
     private volatile boolean connectionTestRunning;
     /** true once an injected mid-run message already got its one automatic continuation */
     private boolean midRunRestartUsed = false;
+    private volatile boolean cloudAgentPromptWarm = false;
     /** Root message of active run; terminal state completes this durable composer intent. */
     private String activeRootIntentId = "";
     private volatile boolean stop;
@@ -4753,6 +4755,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         persist();
         temporaryChat = false;
+        cloudAgentPromptWarm = false;
         synchronized (lock) {
             cur = newSessionObj();
             sessions.put(cur);
@@ -4775,6 +4778,7 @@ public class MainActivity extends Activity {
         regeneratingBubbleIndex = -1;
         persist();
         temporaryChat = false;
+        cloudAgentPromptWarm = false;
         for (int i = 0; i < sessions.length(); i++) {
             JSONObject o = sessions.optJSONObject(i);
             if (o != null && id.equals(o.optString("id"))) {
@@ -6591,14 +6595,25 @@ public class MainActivity extends Activity {
         boolean runErrored = false;
         try {
             taskMemory = new AgentMemory(getFilesDir(), cur == null ? "default" : cur.optString("id", "default"));
+            JSONObject activeRunModel = activeModelObj();
+            boolean hasAttach = pendingPath != null && !pendingPath.isEmpty();
+            AgentExecutionRouter.ExecutionProfile execProfile = AgentExecutionRouter.resolve(
+                    activeRunModel, providerOf(activeRunModel), runTaskText, taskPolicy.mode(),
+                    hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
             // from the old/default location. This runs on the worker, never the UI thread.
-            // INFORMATION prompts should answer directly; probing the device/toolchain here made
-            // simple questions look like heavy tasks and consumed a needless runtime turn.
-            if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) refreshToolProbeNow();
+            // INFORMATION / CASUAL_CHAT / QA prompts skip redundant hardware probes.
+            if (execProfile.needsDeviceProbe && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) {
+                refreshToolProbeNow();
+            }
+            if (execProfile.warnSmallLocalNoTools) {
+                addBubble("note", uiText(R.string.local_small_no_tools_note));
+            }
             JSONObject sys = new JSONObject();
             sys.put("role", "system");
-            sys.put("content", systemPrompt());
+            sys.put("content", systemPrompt(execProfile));
+            AgentExecutionRouter.PromptProfile activePromptProfile = execProfile.promptProfile;
+            String lastRoutedModelId = activeRunModel == null ? "" : activeRunModel.optString("id", "");
             boolean brokeEarly = false;
             final int thinkBase = store.thinking();
             boolean escalate = false;
@@ -6612,7 +6627,6 @@ public class MainActivity extends Activity {
             boolean outcomeVerified = false;
             String outcomeSummary = "";
             final String recoveredRuntimeState = taskMemory.runtimeState();
-            JSONObject activeRunModel = activeModelObj();
             // The full raw output is archived. Every new observation is executed fresh.
             for (int step = Math.max(1, taskSteps.modelTurn() + 1); !stop; step++) {
                 if (step > maxAgentTurns) {
@@ -6671,9 +6685,26 @@ public class MainActivity extends Activity {
                         sessionRepository.save(sessions);
                     }
                 }
+                // Re-evaluate intent if steering updated runTaskText, so casual sessions can escalate seamlessly.
+                JSONObject steerModel = activeRunModel != null ? activeRunModel : activeModelObj();
+                execProfile = AgentExecutionRouter.resolve(
+                        steerModel, providerOf(steerModel), runTaskText, taskPolicy.mode(),
+                        hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+                if (execProfile.promptProfile != activePromptProfile) {
+                    if (execProfile.needsDeviceProbe && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) {
+                        refreshToolProbeNow();
+                    }
+                    sys.put("content", systemPrompt(execProfile));
+                    activePromptProfile = execProfile.promptProfile;
+                }
                 // Keep a stable system prefix cacheable, but compact volatile history before it
                 // dominates every provider request. Raw records remain in journal/evidence storage.
-                compactMessages(Math.max(8_000, 24_000 - sys.optString("content", "").length()));
+                int sysLen = sys.optString("content", "").length();
+                if (execProfile.usesBoundedLocalBudget()) {
+                    compactMessages(execProfile.historyCharBudget(sysLen));
+                } else {
+                    compactMessages(Math.max(8_000, 24_000 - sysLen));
+                }
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
                 if (step == 1 && recoveredRuntimeState != null && !recoveredRuntimeState.isEmpty()) {
@@ -6762,22 +6793,35 @@ public class MainActivity extends Activity {
                     String reqBaseUrl = provider.optString("baseUrl", "");
                     String reqApiKey = provider.optString("apiKey", "");
                     String reqModelName = requestModel.optString("name", "");
-                    JSONArray reqTools = finalTurn ? null : tools();
+                    if (!modelId.equals(lastRoutedModelId)) {
+                        AgentExecutionRouter.ExecutionProfile candProfile = AgentExecutionRouter.resolve(
+                                requestModel, provider, runTaskText, taskPolicy.mode(),
+                                hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+                        if (candProfile.promptProfile != activePromptProfile) {
+                            sys.put("content", systemPrompt(candProfile));
+                            msgs.put(0, sys);
+                            activePromptProfile = candProfile.promptProfile;
+                        }
+                        execProfile = candProfile;
+                        lastRoutedModelId = modelId;
+                    }
+                    JSONArray reqTools = finalTurn ? null : toolsForProfile(execProfile);
                     final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
                     if (isLocal) {
                         if (!requestModel.optBoolean("toolsEnabled", false)) reqTools = null;
                         setRunStatus(uiText(R.string.local_loading_model, modelLabel));
-                        long ramBytes = LocalModelStore.deviceTotalRamBytes(MainActivity.this);
                         int cfgCtx = requestModel.optInt("ctxSize", 0);
-                        if (cfgCtx <= 0) cfgCtx = store.localDefaultCtxSize() > 0
-                                ? store.localDefaultCtxSize() : LocalModelCatalog.recommendedCtxSize(ramBytes);
+                        if (cfgCtx <= 0) cfgCtx = defaultLocalCtxTokens();
                         int cfgThreads = requestModel.optInt("threads", 0);
                         if (cfgThreads <= 0) cfgThreads = store.localThreads() > 0
                                 ? store.localThreads() : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                        int cfgBatchThreads = Math.max(cfgThreads,
+                                LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
                         LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
                                 requestModel.optString("localPath", ""),
                                 cfgCtx,
                                 cfgThreads,
+                                cfgBatchThreads,
                                 store.localApiServerExposed()
                         );
                         try {
@@ -6808,12 +6852,20 @@ public class MainActivity extends Activity {
                         }
                         if (stop) break;
                     }
+                    int baseMaxOut = modelOutputBudget(finalTurn, thinkNow);
+                    int effectiveThink = execProfile.effectiveThinking(thinkNow);
+                    double effectiveTemp = execProfile.effectiveTemperature(store.temperature() / 100.0);
+                    int effectiveMaxOut = finalTurn
+                            ? baseMaxOut
+                            : (execProfile.intent == AgentExecutionRouter.TurnIntent.CASUAL_CHAT
+                            ? execProfile.maxOutputTokens
+                            : Math.min(baseMaxOut, execProfile.maxOutputTokens));
                     AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
                     beginStreamAttempt();
                     reply = AiClient.complete(reqBaseUrl, reqApiKey,
                             reqModelName, msgs, reqTools,
-                            store.temperature() / 100.0, thinkNow, isLocal ? 180 : (fallbackModels ? 30 : 60),
-                            modelOutputBudget(finalTurn, thinkNow), streamCb, false, statusCb, usePrefill);
+                            effectiveTemp, effectiveThink, isLocal ? 180 : (fallbackModels ? 30 : 60),
+                            effectiveMaxOut, streamCb, false, statusCb, usePrefill);
                     if (isLocal) {
                         LocalLlmManager.get().touchActivity(store.localIdleUnloadMinutes() * 60_000L);
                     }
@@ -8429,9 +8481,23 @@ public class MainActivity extends Activity {
 
     // ==================== parsing / prompt ====================
 
+    private int defaultLocalCtxTokens() {
+        if (store != null && store.localDefaultCtxSize() > 0) return store.localDefaultCtxSize();
+        return LocalModelCatalog.recommendedCtxSize(LocalModelStore.deviceTotalRamBytes(this));
+    }
+
     private static JSONArray tools() {
         try { return AgentTools.definitions(); }
         catch (Exception error) { throw new IllegalStateException("Tool registry invalid", error); }
+    }
+
+    private static JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
+        if (profile == null) return tools();
+        try {
+            return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools, profile.includeReaTools);
+        } catch (Exception error) {
+            throw new IllegalStateException("Tool registry invalid", error);
+        }
     }
 
     /** one-time inventory of the tools this phone actually has - injected into the prompt so the model stops guessing */
@@ -8478,35 +8544,14 @@ public class MainActivity extends Activity {
     }
 
     private String systemPrompt() {
-        String facts = "";
-        boolean liveFacts = needsLiveDeviceFacts();
-        if (liveFacts) {
-            try {
-                facts = RootShell.run("getprop ro.product.model; getprop ro.build.version.release; "
-                        + "getprop ro.build.version.sdk; id; uname -r; getenforce; "
-                        + "command -v su >/dev/null 2>&1 && echo 'su: present'; "
-                        + "test -d /data/adb/ksu && echo 'root manager: KernelSU'; "
-                        + "test -d /data/adb/magisk && echo 'root manager: Magisk'; "
-                        + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
-            } catch (Throwable ignored) { }
-            String mode = Boolean.TRUE.equals(RootShell.state())
-                    ? "root-shell: granted; protected device operations available"
-                    : Boolean.FALSE.equals(RootShell.state())
-                    ? "sandbox-shell: root unavailable; use app-private files, intents, Accessibility, and PackageInstaller"
-                    : "execution mode: unknown; verify root capability before selecting a protected route";
-            facts = (facts == null ? "" : facts) + "\n" + mode
-                    + "\nworkspace=" + workDir() + "\ntool-cache=" + toolsDir()
-                    + "\n" + AgentA11y.statusLine();
-        } else {
-            facts = "Live device probes deferred: this is an information request, not a device-operation task.";
-        }
-        String learnings = taskMemory == null ? "" : taskMemory.readLearnings();
-        String rememberedDeviceFacts = taskMemory == null ? "" : taskMemory.readDeviceFacts();
-        if (liveFacts && rememberedDeviceFacts != null && !rememberedDeviceFacts.isEmpty()) {
-            facts += "\n" + rememberedDeviceFacts;
-        }
-        String selectedSkills = AgentSkills.contextForTask(runTaskText);
-        String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
+        JSONObject active = activeModelObj();
+        AgentExecutionRouter.ExecutionProfile profile = AgentExecutionRouter.resolve(
+                active, providerOf(active), runTaskText, taskPolicy.mode(),
+                pendingPath != null && !pendingPath.isEmpty(), cloudAgentPromptWarm, defaultLocalCtxTokens());
+        return systemPrompt(profile);
+    }
+
+    private String systemPrompt(AgentExecutionRouter.ExecutionProfile profile) {
         StringBuilder userPrefs = new StringBuilder();
         String customInst = store == null ? "" : store.customInstructions();
         if (customInst != null && !customInst.trim().isEmpty()) {
@@ -8514,21 +8559,69 @@ public class MainActivity extends Activity {
         }
         if (store != null && store.referenceChatHistory() && !temporaryChat) {
             String curId = cur == null ? "" : cur.optString("id", "");
-            String recall = AgentPrompt.buildCrossSessionRecall(sessions, curId, runTaskText, 800);
+            String recall = AgentPrompt.buildCrossSessionRecall(sessions, curId, runTaskText,
+                    profile.usesBoundedLocalBudget() ? 400 : 800);
             if (!recall.isEmpty()) {
                 if (userPrefs.length() > 0) userPrefs.append("\n\n");
                 userPrefs.append("Relevant saved chats:\n").append(recall);
             }
         }
-        JSONObject activeForPrompt = activeModelObj();
-        boolean isLocalPrompt = com.aissistant.app.data.ModelRepository.isLocalModel(activeForPrompt);
-        String prompt = isLocalPrompt
-                ? AgentPrompt.buildLocal(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
-                        learnings, selectedSkills, knownTools, userPrefs.toString())
-                : AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts, taskPolicy.systemInstruction(),
-                        learnings, selectedSkills, knownTools, userPrefs.toString());
+        String userPrefsStr = userPrefs.toString();
+
+        String prompt;
+        if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_CHAT
+                || profile.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_CHAT) {
+            prompt = AgentPrompt.buildLocalChat(userPrefsStr);
+        } else if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_QA
+                || profile.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_QA) {
+            prompt = AgentPrompt.buildKnowledgeQa(userPrefsStr,
+                    profile.tier == AgentExecutionRouter.ModelTier.LOCAL_SMALL);
+        } else if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_CODING) {
+            prompt = AgentPrompt.buildLocalCoding(userPrefsStr);
+        } else {
+            String facts = "";
+            boolean liveFacts = profile.needsDeviceProbe && needsLiveDeviceFacts();
+            if (liveFacts) {
+                try {
+                    facts = RootShell.run("getprop ro.product.model; getprop ro.build.version.release; "
+                            + "getprop ro.build.version.sdk; id; uname -r; getenforce; "
+                            + "command -v su >/dev/null 2>&1 && echo 'su: present'; "
+                            + "test -d /data/adb/ksu && echo 'root manager: KernelSU'; "
+                            + "test -d /data/adb/magisk && echo 'root manager: Magisk'; "
+                            + "{ test -d /data/adb/ap || test -d /data/adb/apatch; } && echo 'root manager: APatch'", 30);
+                } catch (Throwable ignored) { }
+                String mode = Boolean.TRUE.equals(RootShell.state())
+                        ? "root-shell: granted; protected device operations available"
+                        : Boolean.FALSE.equals(RootShell.state())
+                        ? "sandbox-shell: root unavailable; use app-private files, intents, Accessibility, and PackageInstaller"
+                        : "execution mode: unknown; verify root capability before selecting a protected route";
+                facts = (facts == null ? "" : facts) + "\n" + mode
+                        + "\nworkspace=" + workDir() + "\ntool-cache=" + toolsDir()
+                        + "\n" + AgentA11y.statusLine();
+            } else {
+                facts = "Live device probes deferred: not needed for this request.";
+            }
+            String learnings = taskMemory == null ? "" : taskMemory.readLearnings();
+            String rememberedDeviceFacts = taskMemory == null ? "" : taskMemory.readDeviceFacts();
+            if (liveFacts && rememberedDeviceFacts != null && !rememberedDeviceFacts.isEmpty()) {
+                facts += "\n" + rememberedDeviceFacts;
+            }
+            String selectedSkills = profile.needsSkills ? AgentSkills.contextForTask(runTaskText) : "";
+            String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
+            if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_AGENT) {
+                prompt = AgentPrompt.buildLocal(workDir(), liveFacts ? store.toolProbe() : "", facts,
+                        taskPolicy.systemInstruction(), learnings, selectedSkills, knownTools, userPrefsStr);
+            } else {
+                if (profile.tier == AgentExecutionRouter.ModelTier.CLOUD_FULL) {
+                    cloudAgentPromptWarm = true;
+                }
+                prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts,
+                        taskPolicy.systemInstruction(), learnings, selectedSkills, knownTools, userPrefsStr);
+            }
+        }
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
-        android.util.Log.i("AIssistant", "system prompt chars=" + prompt.length()
+        android.util.Log.i("AIssistant", "system prompt tier=" + profile.tier + " intent=" + profile.intent
+                + " profile=" + profile.promptProfile + " chars=" + prompt.length()
                 + " stableHeadEnd=" + prompt.lastIndexOf("COMPLETION STATUS")
                 + " dynamicAt=" + prompt.lastIndexOf("TOOL INVENTORY SNAPSHOT")
                 + "/" + prompt.lastIndexOf("DEVICE FACTS")

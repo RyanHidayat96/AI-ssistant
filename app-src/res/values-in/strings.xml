@@ -545,4 +545,5 @@
     <string name="local_delete_with_file">Hapus beserta file</string>
     <string name="local_catalog_meta">%1$s \u00b7 Min %2$d GB RAM \u00b7 %3$s</string>
     <string name="local_tps_suffix">%1$s \u00b7 %2$.1f tok/s</string>
+    <string name="local_small_no_tools_note">Model lokal sedang dalam mode chat cepat (tool mati). Aktifkan Tool Agent di pengaturan model atau ganti ke model 4B+/Cloud untuk eksekusi perangkat otomatis.</string>
 </resources>
