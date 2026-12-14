@@ -217,11 +217,9 @@ public final class DurableRunRepository {
     }
 
     public static boolean validRunId(String runId) {
-        if (rustanything.AissistantCoreNative.canUseNative(runId)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "data-run-repo-rs", "validRunId", runId);
-        }
-        return runId != null && runId.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,127}");
+        if (runId == null || runId.isEmpty()) return false;
+        return rustanything.AissistantCoreNative.callBoolean(
+                "data-run-repo-rs", "validRunId", runId);
     }
 
     private static File fileFor(File parent, String runId, String suffix) {

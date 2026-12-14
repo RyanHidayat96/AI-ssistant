@@ -1070,16 +1070,22 @@ public final class AgentReliabilityTest {
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");
-        String commandText = Files.readString(Path.of("app-src/src/com/aissistant/app/runtime/CommandText.java")).replace("\r\n", "\n");
-        check(main.contains("CommandText.display(cmd)") && commandText.contains("unset LD_PRELOAD")
-                        && main.contains("addToolCommandBubble(cmd)"),
+        String previewPrefix = CommandText.display("unset LD_PRELOAD; export PATH=/bin; WD=/tmp\nls -la /data");
+        check(main.contains("CommandText.display(cmd)") && main.contains("addToolCommandBubble(cmd)")
+                        && !previewPrefix.contains("unset LD_PRELOAD")
+                        && !previewPrefix.contains("PATH=/bin")
+                        && previewPrefix.contains("ls -la /data"),
                 "runtime prefix is hidden from command bubbles");
-        check(commandText.contains("Newlines are shell separators")
-                        && Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ToolWorkspace.java")).contains("resolverOverrides()")
+        String overrides = ToolWorkspace.resolverOverrides();
+        String multiLinePreview = CommandText.display("echo one\necho two");
+        check(multiLinePreview.contains("echo one") && multiLinePreview.contains("echo two")
+                        && !overrides.isEmpty()
+                        && overrides.contains("tool_index_route")
+                        && overrides.contains("[ -x ")
                         && Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ToolWorkspace.java")).contains("shell functions too; accepting that result made wrappers resolve to themselves"),
                 "command previews preserve boundaries and tool resolvers reject self-referential shell functions");
-        check(commandText.contains("(?:PATH|LD_LIBRARY_PATH|TMPDIR|JAVA_HOME|ANDROID_HOME|ANDROID_SDK_ROOT|TERMUX|PREFIX|WD|P|RT|TOOLS)")
-                        && commandText.contains("Runtime/bootstrap") && commandText.contains("shown.length() > 280"),
+        String cappedPreview = CommandText.display("WD=/tmp\n" + "a".repeat(400));
+        check(!cappedPreview.contains("WD=/tmp") && cappedPreview.length() <= 285,
                 "runtime assignment prelude is hidden while command action remains visible");
         check(main.contains("TARGET_UI_BASELINE_REQUIRED") && main.contains("EVIDENCE_TO_ACTION_REQUIRED")
                         && main.contains("isPreBaselineRuntimeDetour")
@@ -1328,8 +1334,8 @@ public final class AgentReliabilityTest {
         check(main2.contains("refusalPushes") && main2.contains("looksLikeRefusal(visible)")
                         && main2.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
                 "refusal push is refusal-only and mode-aware");
-        String workspaceSource = Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ToolWorkspace.java"));
-        check(workspaceSource.contains("$BASE_PATH\\\"\\n[ -d \\\"$TERMUX_BIN"),
+        String workspaceScript = ToolWorkspace.bootstrap("/tmp/wd", "/tmp/tools").replace("\r\n", "\n");
+        check(workspaceScript.contains("$BASE_PATH\"\n[ -d \"$TERMUX_BIN"),
                 "system PATH is restored ahead of the user-space prefix");
         String client = Files.readString(Path.of("app-src/src/com/aissistant/app/AiClient.java"));
         check(client.contains("PREFILL_EXECUTING")
@@ -1539,14 +1545,16 @@ public final class AgentReliabilityTest {
                 "resource parity: missing in values-in=" + onlyBase + " without a base string=" + onlyTranslated);
 
         // 3. shell scripts stay locale-neutral: state changes are markers, prose lives in resources
-        check(hygiene.contains("AISS-SELINUX-RESTORED") && hygiene.contains("AISS-STATE-CLEAN")
-                        && hygiene.contains("AISS-KILLED-PID") && hygiene.contains("##FRIDA")
+        String hygieneScripts = rustanything.AissistantCoreNative.callString("app-hygiene-rs", "cleanCmd")
+                + "\n" + rustanything.AissistantCoreNative.callString("app-hygiene-rs", "scanCmd");
+        check(hygieneScripts.contains("AISS-SELINUX-RESTORED") && hygieneScripts.contains("AISS-STATE-CLEAN")
+                        && hygieneScripts.contains("AISS-KILLED-PID") && hygieneScripts.contains("##FRIDA")
                         && hygiene.contains("describeClean(Context ctx") && hygiene.contains("renderScan(Context ctx")
                         && hygiene.contains("verdict(Context ctx"),
                 "hygiene reports facts as markers and resolves every sentence through resources");
         for (String literal : new String[]{"dipulihkan", "MASIH ADA SISA", "tidak ada", "lewati pid",
                 "tidak bisa memeriksa"}) {
-            check(!hygiene.contains(literal),
+            check(!hygiene.contains(literal) && !hygieneScripts.contains(literal),
                     "hygiene script/output still carries hardcoded user text: " + literal);
         }
 
@@ -1573,7 +1581,7 @@ public final class AgentReliabilityTest {
     }
 
     private static void testResearchAndSetupPath() throws Exception {
-        String workspace = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "execution", "ToolWorkspace.java"));
+        String workspace = ToolWorkspace.bootstrap("/tmp/wd", "/tmp/tools") + "\n" + ToolWorkspace.resolverOverrides();
         String reader = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "ReferenceReader.java"));
         String tools = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "AgentTools.java"));
         String main = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "MainActivity.java"));

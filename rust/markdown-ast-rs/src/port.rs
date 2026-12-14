@@ -312,6 +312,12 @@ enum LangKind {
     Json,
     XmlSmali,
     CCpp,
+    Diff,
+    Log,
+    Asm,
+    Yaml,
+    Sql,
+    Go,
     Plain,
 }
 
@@ -325,6 +331,12 @@ fn classify_lang(lang: Option<&str>) -> LangKind {
         "json" | "jsonc" => LangKind::Json,
         "xml" | "html" | "smali" => LangKind::XmlSmali,
         "c" | "h" | "cpp" | "cc" | "cxx" | "hpp" => LangKind::CCpp,
+        "diff" | "patch" => LangKind::Diff,
+        "log" | "logcat" | "stacktrace" => LangKind::Log,
+        "asm" | "arm64" | "aarch64" | "s" | "hex" => LangKind::Asm,
+        "yaml" | "yml" => LangKind::Yaml,
+        "sql" => LangKind::Sql,
+        "go" | "golang" => LangKind::Go,
         _ => LangKind::Plain,
     }
 }
@@ -583,12 +595,101 @@ fn is_keyword(lang: LangKind, word: &str) -> bool {
                 | "namespace"
                 | "using"
         ),
+        LangKind::Diff | LangKind::Log => false,
+        LangKind::Asm | LangKind::Yaml => matches!(
+            word,
+            "if" | "else"
+                | "for"
+                | "while"
+                | "return"
+                | "fn"
+                | "let"
+                | "const"
+                | "def"
+                | "class"
+                | "public"
+                | "private"
+                | "true"
+                | "false"
+                | "null"
+                | "echo"
+                | "adb"
+                | "pm"
+                | "am"
+                | "su"
+        ),
+        LangKind::Sql => matches!(
+            word.to_ascii_uppercase().as_str(),
+            "SELECT"
+                | "FROM"
+                | "WHERE"
+                | "INSERT"
+                | "INTO"
+                | "UPDATE"
+                | "SET"
+                | "DELETE"
+                | "CREATE"
+                | "TABLE"
+                | "JOIN"
+                | "ON"
+                | "GROUP"
+                | "ORDER"
+                | "BY"
+                | "LIMIT"
+                | "AND"
+                | "OR"
+                | "NOT"
+                | "NULL"
+                | "TRUE"
+                | "FALSE"
+        ),
+        LangKind::Go => matches!(
+            word,
+            "func"
+                | "package"
+                | "import"
+                | "var"
+                | "type"
+                | "struct"
+                | "interface"
+                | "defer"
+                | "go"
+                | "chan"
+                | "range"
+                | "err"
+                | "nil"
+                | "if"
+                | "else"
+                | "for"
+                | "return"
+                | "const"
+                | "true"
+                | "false"
+                | "switch"
+                | "case"
+                | "default"
+                | "break"
+                | "continue"
+                | "select"
+                | "map"
+                | "make"
+        ),
         LangKind::Plain => false,
     }
 }
 
 fn is_type_name(lang: LangKind, word: &str) -> bool {
-    if lang == LangKind::Shell || lang == LangKind::Json || lang == LangKind::Plain {
+    if matches!(
+        lang,
+        LangKind::Shell
+            | LangKind::Json
+            | LangKind::Plain
+            | LangKind::Diff
+            | LangKind::Log
+            | LangKind::Yaml
+            | LangKind::Asm
+            | LangKind::Sql
+    ) {
         return false;
     }
     let first = word.chars().next().unwrap_or('a');
@@ -644,19 +745,36 @@ pub fn highlight_code_spans(
     }
     utf16_map[len] = u16_pos;
 
+    if lk == LangKind::Diff {
+        return Ok(highlight_diff(&text, &utf16_map));
+    }
+    if lk == LangKind::Log {
+        return Ok(highlight_log(&text, &utf16_map));
+    }
+
     let mut spans: Vec<(usize, usize, &'static str)> = Vec::new();
     let mut i = 0usize;
-    let hash_comments = matches!(lk, LangKind::Shell | LangKind::Python | LangKind::XmlSmali);
+    let hash_comments = matches!(
+        lk,
+        LangKind::Shell | LangKind::Python | LangKind::XmlSmali | LangKind::Yaml | LangKind::Asm
+    );
     let slash_comments = matches!(
         lk,
-        LangKind::JavaKt | LangKind::Rust | LangKind::JsTs | LangKind::CCpp
+        LangKind::JavaKt
+            | LangKind::Rust
+            | LangKind::JsTs
+            | LangKind::CCpp
+            | LangKind::Go
+            | LangKind::Json
     );
 
     while i < len {
         let b = bytes[i];
 
-        // 1. Line comments (# or //)
+        // 1. Line comments (#, ;, --, or //)
         if (hash_comments && b == b'#')
+            || (lk == LangKind::Asm && b == b';')
+            || (lk == LangKind::Sql && b == b'-' && i + 1 < len && bytes[i + 1] == b'-')
             || (slash_comments && b == b'/' && i + 1 < len && bytes[i + 1] == b'/')
         {
             let start = i;
@@ -668,7 +786,11 @@ pub fn highlight_code_spans(
         }
 
         // 2. Block comments (/* ... */ or <!-- ... -->)
-        if slash_comments && b == b'/' && i + 1 < len && bytes[i + 1] == b'*' {
+        if (slash_comments || lk == LangKind::Sql)
+            && b == b'/'
+            && i + 1 < len
+            && bytes[i + 1] == b'*'
+        {
             let start = i;
             i += 2;
             while i + 1 < len && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
@@ -688,6 +810,23 @@ pub fn highlight_code_spans(
             }
             spans.push((utf16_map[start], utf16_map[i], "cmt"));
             continue;
+        }
+
+        // 2b. YAML mapping key at line start
+        if lk == LangKind::Yaml && (i == 0 || bytes[i - 1] == b'\n') {
+            let mut k = i;
+            while k < len && (bytes[k] == b' ' || bytes[k] == b'-') {
+                k += 1;
+            }
+            let key_start = k;
+            while k < len && bytes[k] != b':' && bytes[k] != b'\n' && bytes[k] != b'#' {
+                k += 1;
+            }
+            if k > key_start && k < len && bytes[k] == b':' {
+                spans.push((utf16_map[key_start], utf16_map[k], "kw"));
+                i = k + 1;
+                continue;
+            }
         }
 
         // 3. Strings ("..." / '...')
@@ -713,8 +852,8 @@ pub fn highlight_code_spans(
             continue;
         }
 
-        // 4. Shell / Smali variables ($VAR, ${VAR}, p0, v1)
-        if lk == LangKind::Shell && b == b'$' && i + 1 < len {
+        // 4. Shell / Asm variables ($VAR, ${VAR})
+        if matches!(lk, LangKind::Shell | LangKind::Asm) && b == b'$' && i + 1 < len {
             let next = bytes[i + 1];
             if next == b'{' || next.is_ascii_alphanumeric() || next == b'_' {
                 let start = i;
@@ -783,6 +922,66 @@ pub fn highlight_code_spans(
     }
 
     Ok(spans)
+}
+
+fn highlight_diff(code: &str, utf16_map: &[usize]) -> Vec<(usize, usize, &'static str)> {
+    let mut spans = Vec::new();
+    let bytes = code.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        let line_start = i;
+        while i < len && bytes[i] != b'\n' {
+            i += 1;
+        }
+        let line_end = i;
+        if line_end > line_start {
+            let line = &code[line_start..line_end];
+            if line.starts_with("@@") || line.starts_with("diff ") || line.starts_with("index ") {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "hunk"));
+            } else if line.starts_with("+++") || line.starts_with("---") {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "cmt"));
+            } else if line.starts_with('+') {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "add"));
+            } else if line.starts_with('-') {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "del"));
+            }
+        }
+        i = line_end + 1;
+    }
+    spans
+}
+
+fn highlight_log(code: &str, utf16_map: &[usize]) -> Vec<(usize, usize, &'static str)> {
+    let mut spans = Vec::new();
+    let bytes = code.as_bytes();
+    let len = bytes.len();
+    let mut i = 0usize;
+    while i < len {
+        let line_start = i;
+        while i < len && bytes[i] != b'\n' {
+            i += 1;
+        }
+        let line_end = i;
+        if line_end > line_start {
+            let low = code[line_start..line_end].to_ascii_lowercase();
+            if low.contains("fatal")
+                || low.contains("exception")
+                || low.contains("error")
+                || low.contains("caused by:")
+                || low.contains("failed")
+                || low.starts_with("e ")
+            {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "del"));
+            } else if low.contains("warn") || low.starts_with("w ") {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "num"));
+            } else if low.contains("pass") || low.contains("ok ") {
+                spans.push((utf16_map[line_start], utf16_map[line_end], "add"));
+            }
+        }
+        i = line_end + 1;
+    }
+    spans
 }
 
 pub fn highlight_code_json(lang: Option<String>, code: Option<String>) -> Result<String, String> {
@@ -891,5 +1090,61 @@ mod tests {
             format_thinking_duration(75_000, false).unwrap(),
             "Thought for 1m 15s"
         );
+    }
+
+    #[test]
+    fn highlights_extended_languages() {
+        let diff_spans = highlight_code_spans(
+            Some("diff".to_string()),
+            Some("--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new".to_string()),
+        )
+        .unwrap();
+        assert!(diff_spans.iter().any(|&(_, _, k)| k == "cmt"));
+        assert!(diff_spans.iter().any(|&(_, _, k)| k == "hunk"));
+        assert!(diff_spans.iter().any(|&(_, _, k)| k == "del"));
+        assert!(diff_spans.iter().any(|&(_, _, k)| k == "add"));
+
+        let log_spans = highlight_code_spans(
+            Some("logcat".to_string()),
+            Some("E crash exception\nW warn\nPASS ok ".to_string()),
+        )
+        .unwrap();
+        assert!(log_spans.iter().any(|&(_, _, k)| k == "del"));
+        assert!(log_spans.iter().any(|&(_, _, k)| k == "num"));
+        assert!(log_spans.iter().any(|&(_, _, k)| k == "add"));
+
+        let sql_spans = highlight_code_spans(
+            Some("sql".to_string()),
+            Some("-- q\nSELECT id FROM users WHERE id = 1".to_string()),
+        )
+        .unwrap();
+        assert!(sql_spans.iter().any(|&(_, _, k)| k == "cmt"));
+        assert!(sql_spans.iter().any(|&(_, _, k)| k == "kw"));
+        assert!(sql_spans.iter().any(|&(_, _, k)| k == "num"));
+
+        let go_spans = highlight_code_spans(
+            Some("go".to_string()),
+            Some("func main() { var err error = nil }".to_string()),
+        )
+        .unwrap();
+        assert!(go_spans.iter().any(|&(_, _, k)| k == "kw"));
+        assert!(go_spans.iter().any(|&(_, _, k)| k == "fn"));
+
+        let yaml_spans = highlight_code_spans(
+            Some("yaml".to_string()),
+            Some("# cfg\nname: \"app\"".to_string()),
+        )
+        .unwrap();
+        assert!(yaml_spans.iter().any(|&(_, _, k)| k == "cmt"));
+        assert!(yaml_spans.iter().any(|&(_, _, k)| k == "kw"));
+        assert!(yaml_spans.iter().any(|&(_, _, k)| k == "str"));
+
+        let asm_spans = highlight_code_spans(
+            Some("arm64".to_string()),
+            Some("; reg\nmov x0, 0x1".to_string()),
+        )
+        .unwrap();
+        assert!(asm_spans.iter().any(|&(_, _, k)| k == "cmt"));
+        assert!(asm_spans.iter().any(|&(_, _, k)| k == "num"));
     }
 }

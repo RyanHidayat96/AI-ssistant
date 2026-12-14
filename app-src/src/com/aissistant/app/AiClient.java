@@ -177,18 +177,12 @@ public final class AiClient {
     static final String PREFILL_EXECUTING = "Executing. Step 1 - ";
 
     public static String prefillExecutingText() {
-        if (rustanything.AissistantCoreNative.isLoaded()) {
-            return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "prefillExecutingText");
-        }
-        return PREFILL_EXECUTING;
+        return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "prefillExecutingText");
     }
 
     public static String stripPrefillPrefix(String text) {
-        if (rustanything.AissistantCoreNative.canUseNative(text)) {
-            return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "stripPrefillPrefix", text);
-        }
         if (text == null) return "";
-        return text.startsWith(PREFILL_EXECUTING) ? text.substring(PREFILL_EXECUTING.length()) : text;
+        return rustanything.AissistantCoreNative.callString("app-aiclient-rs", "stripPrefillPrefix", text);
     }
 
     /** last request carried a prefill: the caller strips the prefix from the visible reply */
@@ -654,45 +648,26 @@ public final class AiClient {
     }
 
     public static String chatCompletionsUrl(String baseUrl) {
-        if (rustanything.AissistantCoreNative.canUseNative(baseUrl)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "app-aiclient-rs", "chatCompletionsUrl", baseUrl);
-        }
-        String base = normalizeBaseUrl(baseUrl);
-        return base.endsWith("/chat/completions") ? base : base + "/chat/completions";
+        return rustanything.AissistantCoreNative.callString(
+                "app-aiclient-rs", "chatCompletionsUrl", baseUrl == null ? "" : baseUrl);
     }
 
     public static String probeUrl(String baseUrl, boolean checkModel) {
-        if (rustanything.AissistantCoreNative.canUseNative(baseUrl)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "app-aiclient-rs", "probeUrl", baseUrl, checkModel);
-        }
-        String root = normalizeBaseUrl(baseUrl);
-        if (root.endsWith("/chat/completions")) {
-            root = root.substring(0, root.length() - "/chat/completions".length());
-        }
-        return checkModel ? root + "/chat/completions" : root + "/models";
+        return rustanything.AissistantCoreNative.callString(
+                "app-aiclient-rs", "probeUrl", baseUrl == null ? "" : baseUrl, checkModel);
     }
 
     public static boolean isSseLine(boolean contentTypeIsSse, String firstNonEmptyLine) {
-        if (rustanything.AissistantCoreNative.canUseNative(firstNonEmptyLine)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "app-aiclient-rs", "isSseLine", contentTypeIsSse, firstNonEmptyLine);
-        }
         if (contentTypeIsSse) return true;
         if (firstNonEmptyLine == null) return false;
-        return firstNonEmptyLine.startsWith("data:")
-                || firstNonEmptyLine.startsWith(":")
-                || firstNonEmptyLine.startsWith("event:");
+        return rustanything.AissistantCoreNative.callBoolean(
+                "app-aiclient-rs", "isSseLine", false, firstNonEmptyLine);
     }
 
     public static String extractSseDataPayload(String line) {
-        if (rustanything.AissistantCoreNative.canUseNative(line)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "app-aiclient-rs", "extractSseDataPayload", line);
-        }
-        if (line == null || !line.startsWith("data:")) return "";
-        return line.substring(5).trim();
+        if (line == null) return "";
+        return rustanything.AissistantCoreNative.callString(
+                "app-aiclient-rs", "extractSseDataPayload", line);
     }
 
     private static boolean canRetryWithoutImages(Reply reply, JSONArray messages) {
@@ -1046,46 +1021,17 @@ public final class AiClient {
     }
 
     public static String cutText(String s, int max) {
-        if (rustanything.AissistantCoreNative.canUseNative(s)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "app-aiclient-rs", "cutText", s, max);
-        }
         if (s == null) return "";
-        if (s.length() <= max) return s;
-        int end = max;
-        if (end > 0 && Character.isHighSurrogate(s.charAt(end - 1))
-                && Character.isLowSurrogate(s.charAt(end))) {
-            end--;
-        }
-        return s.substring(0, end) + "...";
+        return rustanything.AissistantCoreNative.callString(
+                "app-aiclient-rs", "cutText", s, max);
     }
 
-    private static final java.util.regex.Pattern DSML_INVOKE_PATTERN = java.util.regex.Pattern.compile(
-            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke\\s+name=[\"']([^\"']+)[\"'][^>]*>(.*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*invoke>");
-    private static final java.util.regex.Pattern DSML_PARAM_PATTERN = java.util.regex.Pattern.compile(
-            "(?s)<(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter\\s+name=[\"']([^\"']+)[\"'][^>]*>(.*?)</(?:｜｜)?(?:DSML(?:｜｜)?)?\\s*parameter>");
-
     public static java.util.List<String> extractEmbeddedToolCallTokens(String text) {
-        if (rustanything.AissistantCoreNative.canUseNative(text)) {
-            return rustanything.AissistantCoreNative.callStringList(
-                    "app-aiclient-rs", "extractEmbeddedToolCallTokens", text);
+        if (text == null || !text.contains("invoke")) {
+            return java.util.Collections.emptyList();
         }
-        java.util.List<String> tokens = new java.util.ArrayList<>();
-        if (text == null || !text.contains("invoke")) return tokens;
-        java.util.regex.Matcher m = DSML_INVOKE_PATTERN.matcher(text);
-        while (m.find()) {
-            String rawName = m.group(1).trim();
-            String fnName = "shell".equalsIgnoreCase(rawName) ? "run_shell" : rawName;
-            tokens.add("I:" + fnName);
-            String body = m.group(2);
-            java.util.regex.Matcher pm = DSML_PARAM_PATTERN.matcher(body);
-            while (pm.find()) {
-                String pName = pm.group(1).trim();
-                String pVal = pm.group(2).trim();
-                tokens.add("P:" + pName.length() + ":" + pName + ":" + pVal);
-            }
-        }
-        return tokens;
+        return rustanything.AissistantCoreNative.callStringList(
+                "app-aiclient-rs", "extractEmbeddedToolCallTokens", text);
     }
 
     public static JSONArray parseEmbeddedToolCalls(String text) {

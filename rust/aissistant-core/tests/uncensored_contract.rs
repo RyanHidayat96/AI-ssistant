@@ -136,6 +136,12 @@ fn all_28_crates_dispatch_live() {
             "modelIsLocalProvider",
             r#"["{\"type\":\"local_gguf\"}"]"#,
         ),
+        ("pure-domain-rs", "assessRam", r#"[8589934592,4]"#),
+        (
+            "pure-domain-rs",
+            "assessRam",
+            r#"[8589934592,4]"#,
+        ),
     ];
     assert_eq!(cases.len(), CRATE_COUNT);
     for (crate_name, fn_name, args_json) in cases {

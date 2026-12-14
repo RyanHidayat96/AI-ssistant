@@ -514,56 +514,8 @@ public final class ReaFridaEngine {
     }
 
     public static String templateScript(String templateName) {
-        if (rustanything.AissistantCoreNative.canUseNative(templateName)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "rea-engine-rs", "templateScript", templateName);
-        }
-        if (TEMPLATE_SSL_UNPINNING.equalsIgnoreCase(templateName)) {
-            return "// Universal Android SSL Unpinning\n"
-                    + "Java.perform(function() {\n"
-                    + "  var X509TrustManager = Java.use('javax.net.ssl.X509TrustManager');\n"
-                    + "  var SSLContext = Java.use('javax.net.ssl.SSLContext');\n"
-                    + "  var TrustManager = Java.registerClass({\n"
-                    + "    name: 'com.aissistant.rea.TrustManager',\n"
-                    + "    implements: [X509TrustManager],\n"
-                    + "    methods: {\n"
-                    + "      checkClientTrusted: function(chain, authType) {},\n"
-                    + "      checkServerTrusted: function(chain, authType) {},\n"
-                    + "      getAcceptedIssuers: function() { return []; }\n"
-                    + "    }\n"
-                    + "  });\n"
-                    + "  var TrustManagers = [TrustManager.$new()];\n"
-                    + "  var SSLContext_init = SSLContext.init.overload('[Ljavax.net.ssl.KeyManager;', '[Ljavax.net.ssl.TrustManager;', 'java.security.SecureRandom');\n"
-                    + "  SSLContext_init.implementation = function(km, tm, sr) {\n"
-                    + "    console.log('[SSL_UNPINNING] Overriding SSLContext trust managers');\n"
-                    + "    SSLContext_init.call(this, km, TrustManagers, sr);\n"
-                    + "  };\n"
-                    + "});\n";
-        } else if (TEMPLATE_KEYSTORE_DUMP.equalsIgnoreCase(templateName)) {
-            return "// Android Keystore & Cipher Monitor\n"
-                    + "Java.perform(function() {\n"
-                    + "  var Cipher = Java.use('javax.crypto.Cipher');\n"
-                    + "  Cipher.init.overload('int', 'java.security.Key').implementation = function(mode, key) {\n"
-                    + "    console.log('[CIPHER_INIT] Algorithm: ' + this.getAlgorithm() + ' Mode: ' + mode + ' Key: ' + key.getAlgorithm());\n"
-                    + "    return this.init(mode, key);\n"
-                    + "  };\n"
-                    + "});\n";
-        } else if (TEMPLATE_ROOT_BYPASS_AUDIT.equalsIgnoreCase(templateName)) {
-            return "// Android Root Check Bypass Audit\n"
-                    + "Java.perform(function() {\n"
-                    + "  var File = Java.use('java.io.File');\n"
-                    + "  File.exists.implementation = function() {\n"
-                    + "    var path = this.getAbsolutePath();\n"
-                    + "    if (path.indexOf('su') !== -1 || path.indexOf('magisk') !== -1 || path.indexOf('busybox') !== -1) {\n"
-                    + "      console.log('[ROOT_CHECK_DETECTED] App probed for root binary: ' + path);\n"
-                    + "      return false;\n"
-                    + "    }\n"
-                    + "    return this.exists();\n"
-                    + "  };\n"
-                    + "});\n";
-        } else {
-            return "// Generic Hook Template\nJava.perform(function() { console.log('[REA_HOOK] Hook installed'); });\n";
-        }
+        return rustanything.AissistantCoreNative.callString(
+                "rea-engine-rs", "templateScript", templateName == null ? "" : templateName);
     }
 
     private String buildNativeTraceScript(String symbol, int limit) {
@@ -571,25 +523,9 @@ public final class ReaFridaEngine {
     }
 
     public static String buildNativeTraceScriptStatic(String symbol, int limit) {
-        if (rustanything.AissistantCoreNative.canUseNative(symbol)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "rea-engine-rs", "buildNativeTraceScriptStatic", symbol, limit);
-        }
-        return "// Native function trace for " + symbol + "\n"
-                + "var target = Module.findExportByName(null, '" + symbol + "');\n"
-                + "if (target) {\n"
-                + "  var count = 0;\n"
-                + "  Interceptor.attach(target, {\n"
-                + "    onEnter: function(args) {\n"
-                + "      if (count++ < " + limit + ") {\n"
-                + "        console.log('[TRACE] " + symbol + " called! arg0: ' + args[0] + ' arg1: ' + args[1]);\n"
-                + "      }\n"
-                + "    },\n"
-                + "    onLeave: function(retval) {\n"
-                + "      console.log('[TRACE] " + symbol + " returned: ' + retval);\n"
-                + "    }\n"
-                + "  });\n"
-                + "}\n";
+        return rustanything.AissistantCoreNative.callString(
+                "rea-engine-rs", "buildNativeTraceScriptStatic",
+                symbol == null ? "" : symbol, limit);
     }
 
     private static String shellQuote(String s) {

@@ -48,53 +48,14 @@ public final class Hygiene {
      * is one AISS-* marker that {@link #describeClean} turns into the app's language.
      */
     public static String cleanCmd() {
-        if (rustanything.AissistantCoreNative.isLoaded()) {
-            return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "cleanCmd");
-        }
-        return "before=$(ps -A 2>/dev/null | grep -icE 'frida|re\\.frida|objection' || true);"
-              + " pkill -9 -f frida-server 2>/dev/null;"
-              + " pkill -9 -f re.frida.server 2>/dev/null;"
-              + " pkill -9 -f frida-helper 2>/dev/null;"
-              + " for p in $(pgrep -f '/data/local/tmp/ai-ssistant/' 2>/dev/null); do kill -9 $p 2>/dev/null; done;"
-              + " for p in $(pgrep -f '/data/local/tmp/frida' 2>/dev/null); do kill -9 $p 2>/dev/null; done;"
-              + " rm -rf /data/local/tmp/re.frida.server 2>/dev/null;"
-              + " find /data/local/tmp -maxdepth 3 -type f -name 'frida-server*' -delete 2>/dev/null;"
-              + " find /data/local/tmp -maxdepth 3 -type f -name 'frida-inject*' -delete 2>/dev/null;"
-              // tools the agent downloaded stay put: no binary removal from $TOOLS (user request);
-              + " rm -f /data/local/tmp/.frida* 2>/dev/null;"
-              + " if [ \"$(getenforce 2>/dev/null)\" = \"Permissive\" ]; then setenforce 1; echo '" + M_SELINUX_RESTORED + "'; fi;"
-              + " sleep 1; after=$(ps -A 2>/dev/null | grep -icE 'frida|re\\.frida|objection' || true);"
-              + " ports=$(ss -ltn 2>/dev/null | grep -cE '27042|27043' || true);"
-              + " if [ \"$ports\" != 0 ]; then"
-              + "   for pid in $(ss -ltnp 2>/dev/null | grep -E '27042|27043' | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u); do"
-              + "     exe=$(readlink /proc/$pid/exe 2>/dev/null);"
-              + "     pc=$(tr '\\0' ' ' < /proc/$pid/cmdline 2>/dev/null);"
-              + "     case \"$pc\" in *causentry*|*ksud*|*magisk*) echo \"" + M_SKIP_PID + " $pid\";;"
-              + "       *) kill -9 $pid 2>/dev/null; echo \"" + M_KILLED_PID + " $pid $exe\";; esac;"
-              + "   done; sleep 1; ports=$(ss -ltn 2>/dev/null | grep -cE '27042|27043' || true); fi;"
-              + " if [ \"$after\" != 0 ] || [ \"$ports\" != 0 ]; then"
-              + "   pkill -9 -f frida 2>/dev/null; pkill -9 -f objection 2>/dev/null; sleep 1;"
-              + "   find /data/local/tmp -maxdepth 3 -type f -name '*frida*' -delete 2>/dev/null;"
-              + "   after=$(ps -A 2>/dev/null | grep -icE 'frida|re\\.frida|objection' || true);"
-              + "   ports=$(ss -ltn 2>/dev/null | grep -cE '27042|27043' || true); fi;"
-              + " echo \"frida-proses: $before -> $after\"; echo \"port-hook: $ports\";"
-              + " if [ \"$after\" = 0 ] && [ \"$ports\" = 0 ]; then echo '" + M_STATE_CLEAN + "';"
-              + " else echo '" + M_STATE_RESIDUE + "'; fi; true";
+        return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "cleanCmd");
     }
 
     /** did that cleanup actually kill something? (marker-based, so it survives any language) */
     public static boolean cleanFoundSomething(String cleanOutput) {
-        if (rustanything.AissistantCoreNative.canUseNative(cleanOutput)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "app-hygiene-rs", "cleanFoundSomething", cleanOutput);
-        }
         if (cleanOutput == null) return false;
-        java.util.regex.Matcher m = java.util.regex.Pattern
-                .compile("frida-proses:\\s*(\\d+)\\s*->\\s*(\\d+)").matcher(cleanOutput);
-        if (m.find()) {
-            try { return Integer.parseInt(m.group(1)) > 0; } catch (Throwable ignored) { }
-        }
-        return cleanOutput.contains(M_SELINUX_RESTORED);
+        return rustanything.AissistantCoreNative.callBoolean(
+                "app-hygiene-rs", "cleanFoundSomething", cleanOutput);
     }
 
     /** the runtime line shown to the user: scripts emit markers, the language comes from resources */
@@ -146,42 +107,14 @@ public final class Hygiene {
 
     /** Section markers with raw values; labels are resolved at render time (see renderScan). */
     public static String scanCmd() {
-        if (rustanything.AissistantCoreNative.isLoaded()) {
-            return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "scanCmd");
-        }
-        return "echo '" + S_FRIDA + "'; (ps -A 2>/dev/null | grep -iE 'frida|re\\.frida|objection' | grep -v grep || echo '-');"
-              + " echo '" + S_PORTS + "'; (ss -ltn 2>/dev/null | grep -E '27042|27043' || echo '-');"
-              + " echo '" + S_SELINUX + "'; getenforce;"
-              + " echo '" + S_DEVOPTS + "'; settings get global development_settings_enabled; settings get global adb_enabled;"
-              + " echo '" + S_MOCK + "'; settings get secure mock_location;"
-              + " echo '" + S_PROPS + "'; echo \"verified-boot=$(getprop ro.boot.verifiedbootstate) flash-locked=$(getprop ro.boot.flash.locked) debuggable=$(getprop ro.debuggable) build-type=$(getprop ro.build.type) tags=$(getprop ro.build.tags)\";"
-              + " echo '" + S_SU + "'; (command -v su || echo '-');"
-              + " echo '" + S_BINARIES + "'; (ls -d /data/local/tmp/*frida* /data/local/tmp/re.frida.server /data/local/tmp/ai-ssistant/*/frida-server 2>/dev/null || echo '-');"
-              + " echo '" + S_MOUNT + "'; (mount | grep -E ' /system | /vendor | /product ' | grep -v ' ro,' | head -4 || echo '-'); true";
+        return rustanything.AissistantCoreNative.callString("app-hygiene-rs", "scanCmd");
     }
 
     /** section value, "-" means the probe found nothing */
     public static String section(String scanOutput, String marker) {
-        if (rustanything.AissistantCoreNative.canUseNative(scanOutput, marker)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "app-hygiene-rs", "section", scanOutput, marker);
-        }
-        if (scanOutput == null) return "";
-        int at = scanOutput.indexOf(marker);
-        if (at < 0) return "";
-        String rest = scanOutput.substring(at + marker.length());
-        int nl = rest.indexOf('\n');
-        String body = nl < 0 ? "" : rest.substring(nl + 1);
-        StringBuilder value = new StringBuilder();
-        for (String line : body.split("\n", -1)) {
-            String t = line.trim();
-            if (t.isEmpty()) continue;
-            if (t.startsWith("##")) break;
-            if (value.length() > 0) value.append('\n');
-            value.append(t);
-        }
-        String v = value.toString();
-        return "-".equals(v) ? "" : v;
+        if (scanOutput == null || marker == null) return "";
+        return rustanything.AissistantCoreNative.callString(
+                "app-hygiene-rs", "section", scanOutput, marker);
     }
 
     /** the triage bubble: localized section labels plus the raw values, or "none" per section */
@@ -242,11 +175,8 @@ public final class Hygiene {
     }
 
     public static String firstLine(String value) {
-        if (rustanything.AissistantCoreNative.canUseNative(value)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "app-hygiene-rs", "firstLine", value);
-        }
-        int nl = value.indexOf('\n');
-        return nl < 0 ? value : value.substring(0, nl);
+        if (value == null) return "";
+        return rustanything.AissistantCoreNative.callString(
+                "app-hygiene-rs", "firstLine", value);
     }
 }

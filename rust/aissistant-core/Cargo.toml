@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 publish = false
-description = "Unified native Rust core for AI-ssistant combining all 40 gated units behind one JNI library"
+description = "Unified native Rust core for AI-ssistant combining all 41 gated units behind one JNI library"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -52,6 +52,7 @@ runtime-orchestrator-rs = { path = "../runtime-orchestrator-rs" }
 rea-extra-engines-rs = { path = "../rea-extra-engines-rs" }
 agent-domain-rs = { path = "../agent-domain-rs" }
 data-domain-rs = { path = "../data-domain-rs" }
+pure-domain-rs = { path = "../pure-domain-rs" }
 
 [profile.release]
 lto = true

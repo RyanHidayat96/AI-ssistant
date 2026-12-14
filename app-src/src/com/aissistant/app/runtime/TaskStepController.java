@@ -1,8 +1,6 @@
 package com.aissistant.app.runtime;
 
-import com.aissistant.app.data.run.ToolInvocation;
 import rustanything.AissistantCoreNative;
-import com.aissistant.app.rea.ReaToolRegistry;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -356,29 +354,10 @@ public final class TaskStepController {
                 || "team_board_read".equals(earlyName) || "team_wait".equals(earlyName)) {
             return false;
         }
-        if (AissistantCoreNative.canUseNative(toolName, action)) {
-            return AissistantCoreNative.callBoolean(
-                    "runtime-step-rs", "mayHaveSideEffect", toolName, action);
-        }
-        String name = safeToolName(toolName);
-        if ("rea_dispatch".equals(name)) {
-            return ToolInvocation.EFFECT_SYSTEM_MUTATION.equals(
-                    ReaToolRegistry.effectClassFor(action));
-        }
-        if ("run_shell".equals(name)) {
-            String phase = TaskRunPolicy.shellPhase(action);
-            return !("observe".equals(phase) || "inspect".equals(phase)
-                    || "verify".equals(phase) || "toolchain".equals(phase));
-        }
-        return !("observe_app".equals(name) || "list_skills".equals(name)
-                || "list_capabilities".equals(name)
-                || "read_skill".equals(name) || "read_reference".equals(name)
-                || "search_reference".equals(name) || "read_evidence".equals(name)
-                || "list_evidence".equals(name) || "read_learnings".equals(name)
-                || "save_checkpoint".equals(name) || "save_learning".equals(name)
-                || "read_file".equals(name) || "glob_files".equals(name)
-                || "grep_files".equals(name) || "delegate_explore".equals(name)
-                || "team_board_read".equals(name) || "team_wait".equals(name));
+        return AissistantCoreNative.callBoolean(
+                "runtime-step-rs", "mayHaveSideEffect",
+                toolName == null ? "" : toolName,
+                action == null ? "" : action);
     }
 
     private String noteFor(Phase next, Phase detected, boolean ran, boolean failed, boolean effectful, boolean changed) {

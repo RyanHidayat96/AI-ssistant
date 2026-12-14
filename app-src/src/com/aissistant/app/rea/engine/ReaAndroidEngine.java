@@ -31,10 +31,6 @@ import java.util.zip.ZipFile;
  */
 public final class ReaAndroidEngine {
 
-    private static final Pattern PACKAGE_NAME = Pattern.compile(
-            "[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+");
-    private static final Pattern CLASS_NAME = Pattern.compile(
-            "\\.?[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)*");
     private static final Pattern SETTING_NAMESPACE = Pattern.compile("(?:system|secure|global)");
     private static final Pattern SETTING_KEY = Pattern.compile("[A-Za-z0-9_.-]+");
 
@@ -72,46 +68,28 @@ public final class ReaAndroidEngine {
     }
 
     public static boolean isValidPackageName(String value) {
-        if (rustanything.AissistantCoreNative.canUseNative(value)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "rea-engine-rs", "isValidPackageName", value);
-        }
-        return value != null && PACKAGE_NAME.matcher(value.trim()).matches();
+        if (value == null) return false;
+        return rustanything.AissistantCoreNative.callBoolean(
+                "rea-engine-rs", "isValidPackageName", value);
     }
 
     public static boolean isValidProcessTarget(String value) {
-        if (rustanything.AissistantCoreNative.canUseNative(value)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "rea-engine-rs", "isValidProcessTarget", value);
-        }
         if (value == null) return false;
-        String target = value.trim();
-        return target.matches("[0-9]+") || isValidPackageName(target);
+        return rustanything.AissistantCoreNative.callBoolean(
+                "rea-engine-rs", "isValidProcessTarget", value);
     }
 
     public static boolean isValidActivityComponent(String value) {
-        if (rustanything.AissistantCoreNative.canUseNative(value)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "rea-engine-rs", "isValidActivityComponent", value);
-        }
         if (value == null) return false;
-        String component = value.trim();
-        int slash = component.indexOf('/');
-        if (slash <= 0 || slash != component.lastIndexOf('/') || slash >= component.length() - 1) return false;
-        return isValidPackageName(component.substring(0, slash))
-                && CLASS_NAME.matcher(component.substring(slash + 1)).matches();
+        return rustanything.AissistantCoreNative.callBoolean(
+                "rea-engine-rs", "isValidActivityComponent", value);
     }
 
     /** RootShell appends these markers when command delivery or execution fails. */
     public static boolean commandFailed(String output) {
-        if (rustanything.AissistantCoreNative.canUseNative(output)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "rea-engine-rs", "commandFailed", output);
-        }
-        String value = output == null ? "" : output.toLowerCase(Locale.US);
-        return value.contains("[exit ") || value.contains("[timeout") || value.contains("[stopped")
-                || value.contains("[uncertain delivery") || value.contains("root not granted")
-                || value.contains("permission denied");
+        if (output == null || output.isEmpty()) return false;
+        return rustanything.AissistantCoreNative.callBoolean(
+                "rea-engine-rs", "commandFailed", output);
     }
 
     private static void invalid(JSONObject out, String field) {

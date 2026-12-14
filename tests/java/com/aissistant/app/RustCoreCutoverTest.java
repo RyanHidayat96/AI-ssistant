@@ -14,6 +14,8 @@ import com.aissistant.app.execution.LocalFileTools;
 import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.execution.ToolSourceRegistry;
 import com.aissistant.app.execution.ToolWorkspace;
+import com.aissistant.app.local.LocalModelCatalog;
+import com.aissistant.app.local.LocalModelFiles;
 import com.aissistant.app.rea.ReaToolRegistry;
 import com.aissistant.app.rea.adapter.ReaToolAdapter;
 import com.aissistant.app.rea.engine.ReaAndroidEngine;
@@ -41,6 +43,7 @@ import com.aissistant.app.runtime.PlanCardRenderer;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunGuard;
 import com.aissistant.app.runtime.RunStreamCursor;
+import com.aissistant.app.runtime.RuntimeDiagnostics;
 import com.aissistant.app.runtime.SubagentPrompt;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.TaskStepController;
@@ -50,9 +53,11 @@ import com.aissistant.app.ui.drawer.SessionItem;
 import com.aissistant.app.ui.drawer.SessionTimeGrouper;
 import com.aissistant.app.ui.format.ResponseStyleFormatter;
 import com.aissistant.app.ui.model.ToolPresentation;
+import com.aissistant.app.ui.render.CodeBlockCardView;
 import com.aissistant.app.ui.render.CollapsibleThinkingView;
 import com.aissistant.app.ui.render.InlineMarkdownParser;
 import com.aissistant.app.ui.render.MarkdownBlockParser;
+import com.aissistant.app.ui.render.TableScrollRenderer;
 import com.aissistant.app.ui.theme.AppTheme;
 import java.time.ZoneOffset;
 import java.util.Arrays;
@@ -84,8 +89,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 40,
-                "Expected 40 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 41,
+                "Expected 41 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -229,6 +234,9 @@ public final class RustCoreCutoverTest {
             List<MarkdownBlockParser.Block> blocks = MarkdownBlockParser.parseBlocks("# H1\n```sh\necho hi\n```");
             check(blocks.size() == 2 && blocks.get(1).shell, "markdown-ast-rs parseBlocks");
             check(!MarkdownBlockParser.highlightCode("sh", "echo \"$HOME\"").isEmpty(), "highlightCode");
+            check(!MarkdownBlockParser.highlightCode("diff", "-old\n+new").isEmpty(), "highlightDiff");
+            check(!MarkdownBlockParser.highlightCode("sql", "SELECT id FROM users").isEmpty(), "highlightSql");
+            check(!MarkdownBlockParser.highlightCode("go", "func main() {}").isEmpty(), "highlightGo");
             check("Thought for 5s".equals(MarkdownBlockParser.formatThinkingDuration(5000L, false)),
                     "formatThinkingDuration");
         });
@@ -374,8 +382,28 @@ public final class RustCoreCutoverTest {
             }
         });
 
-        check(verifiedUnits == 40, "Expected 40 verified units, got " + verifiedUnits);
-        System.out.println("40/40 crates verified live via JNI (total native calls="
+        // 41. pure-domain-rs
+        verifyUnit("pure-domain-rs", () -> {
+            try {
+                TableScrollRenderer.TableModel table = TableScrollRenderer.parseTable("| A | B |\n| --- | --- |\n| 1 | 2 |");
+                check(table.columnCount() == 2 && table.formatAligned().contains("| 1"), "table render");
+                check(CodeBlockCardView.extractCodeBlocks("```sh\necho 1\n```").size() == 1, "codeBlockCard");
+                check(LocalModelCatalog.assessRam(8L * 1024 * 1024 * 1024, 4) == LocalModelCatalog.RamVerdict.OK,
+                        "localModel ram");
+                check("demo.gguf".equals(LocalModelFiles.sanitizeFilename("/tmp/demo")), "localModel sanitize");
+                check("2 KB".equals(StorageMaintenance.human(2048L)), "storage human");
+                RuntimeDiagnostics.resetForTests();
+                RuntimeDiagnostics.count("cutover.tick");
+                check(RuntimeDiagnostics.snapshot().metric("cutover.tick").count == 1L, "diagnostics");
+                check(CapabilityCatalog.list("device", 1, true, false, null).contains("root_shell: available"),
+                        "capability device");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
+
+        check(verifiedUnits == 41, "Expected 41 verified units, got " + verifiedUnits);
+        System.out.println("41/41 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

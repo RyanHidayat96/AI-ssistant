@@ -47,11 +47,8 @@ public final class SessionLog {
     }
 
     public static String safe(String id) {
-        if (rustanything.AissistantCoreNative.canUseNative(id)) {
-            return rustanything.AissistantCoreNative.callString("data-session-log-rs", "safe", id);
-        }
         if (id == null || id.isEmpty()) return "default";
-        return id.replaceAll("[^A-Za-z0-9_.-]", "_");
+        return rustanything.AissistantCoreNative.callString("data-session-log-rs", "safe", id);
     }
 
     private File fileOf(String id) { return new File(dir, safe(id) + ".jsonl"); }

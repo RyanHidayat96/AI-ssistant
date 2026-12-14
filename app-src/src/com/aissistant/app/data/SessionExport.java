@@ -4,8 +4,6 @@ import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -79,14 +77,8 @@ public final class SessionExport {
     }
 
     public static String sanitizeFileNameTitle(String title) {
-        if (rustanything.AissistantCoreNative.canUseNative(title)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "data-session-export-rs", "sanitizeFileNameTitle", title);
-        }
-        String clean = safe(title).replaceAll("[^A-Za-z0-9._-]+", "_").replaceAll("_+", "_");
-        if (clean.isEmpty()) clean = "session";
-        if (clean.length() > 48) clean = clean.substring(0, 48);
-        return clean;
+        return rustanything.AissistantCoreNative.callString(
+                "data-session-export-rs", "sanitizeFileNameTitle", title == null ? "" : title);
     }
 
     /** Parses a portable bundle and validates v2 immutable payload hashes. */
@@ -296,11 +288,9 @@ public final class SessionExport {
     }
 
     public static boolean isSensitiveExportKey(String key) {
-        if (rustanything.AissistantCoreNative.canUseNative(key)) {
-            return rustanything.AissistantCoreNative.callBoolean(
-                    "data-session-export-rs", "isSensitiveExportKey", key);
-        }
-        return key != null && key.toLowerCase(Locale.US).matches(".*(?:api.?key|password|secret|token|credential|draft).*");
+        if (key == null) return false;
+        return rustanything.AissistantCoreNative.callBoolean(
+                "data-session-export-rs", "isSensitiveExportKey", key);
     }
 
     private static JSONArray redactArray(JSONArray input) {
@@ -320,16 +310,8 @@ public final class SessionExport {
     }
 
     public static String sha256Hex(String value) {
-        if (rustanything.AissistantCoreNative.canUseNative(value)) {
-            return rustanything.AissistantCoreNative.callString(
-                    "data-session-export-rs", "sha256Hex", value);
-        }
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest((value == null ? "" : value).getBytes(StandardCharsets.UTF_8));
-            StringBuilder out = new StringBuilder();
-            for (byte b : digest) out.append(String.format(Locale.ROOT, "%02x", b & 0xff));
-            return out.toString();
-        } catch (Throwable ignored) { return ""; }
+        return rustanything.AissistantCoreNative.callString(
+                "data-session-export-rs", "sha256Hex", value == null ? "" : value);
     }
 
     private static JSONObject copyObject(JSONObject value) {

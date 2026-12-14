@@ -98,10 +98,8 @@ public final class ReaToolAdapter implements ToolAdapter {
      * handled by the host; keeping this classification here lets headless callers share it.
      */
     public static boolean launchesTargetApp(String rawTool) {
-        if (AissistantCoreNative.canUseNative(rawTool)) {
-            return AissistantCoreNative.callBoolean("rea-adapter-rs", "launchesTargetApp", rawTool);
-        }
-        return "start_adb_activity".equals(ReaToolRegistry.normalizeToolName(rawTool));
+        if (rawTool == null) return false;
+        return AissistantCoreNative.callBoolean("rea-adapter-rs", "launchesTargetApp", rawTool);
     }
 
     @Override
