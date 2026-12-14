@@ -420,6 +420,8 @@ public class MainActivity extends Activity {
     /** true once an injected mid-run message already got its one automatic continuation */
     private boolean midRunRestartUsed = false;
     private volatile boolean cloudAgentPromptWarm = false;
+    private volatile boolean activeFencedTextMode = false;
+    private long lastAutoRootProbeMs = 0L;
     /** Root message of active run; terminal state completes this durable composer intent. */
     private String activeRootIntentId = "";
     private volatile boolean stop;
@@ -704,6 +706,13 @@ public class MainActivity extends Activity {
             });
         }
         scheduleStartupPermissionCheck();
+        if (!busy && !Boolean.TRUE.equals(RootShell.state())) {
+            long now = System.currentTimeMillis();
+            if (now - lastAutoRootProbeMs >= 5000L) {
+                lastAutoRootProbeMs = now;
+                refreshStatus();
+            }
+        }
     }
 
     @Override
@@ -6602,13 +6611,8 @@ public class MainActivity extends Activity {
                     hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
             // from the old/default location. This runs on the worker, never the UI thread.
-            // INFORMATION / CASUAL_CHAT / QA prompts skip redundant hardware probes.
-            if (execProfile.needsDeviceProbe && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) {
-                refreshToolProbeNow();
-            }
-            if (execProfile.warnSmallLocalNoTools) {
-                addBubble("note", uiText(R.string.local_small_no_tools_note));
-            }
+            // Casual chat / local QA skip redundant hardware probes.
+            syncDeviceCapabilitiesForProfile(execProfile);
             JSONObject sys = new JSONObject();
             sys.put("role", "system");
             sys.put("content", systemPrompt(execProfile));
@@ -6691,9 +6695,7 @@ public class MainActivity extends Activity {
                         steerModel, providerOf(steerModel), runTaskText, taskPolicy.mode(),
                         hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
                 if (execProfile.promptProfile != activePromptProfile) {
-                    if (execProfile.needsDeviceProbe && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) {
-                        refreshToolProbeNow();
-                    }
+                    syncDeviceCapabilitiesForProfile(execProfile);
                     sys.put("content", systemPrompt(execProfile));
                     activePromptProfile = execProfile.promptProfile;
                 }
@@ -6805,10 +6807,11 @@ public class MainActivity extends Activity {
                         execProfile = candProfile;
                         lastRoutedModelId = modelId;
                     }
-                    JSONArray reqTools = finalTurn ? null : toolsForProfile(execProfile);
+                    JSONArray reqTools = (!finalTurn
+                            && execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NATIVE_JSON)
+                            ? toolsForProfile(execProfile) : null;
                     final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
                     if (isLocal) {
-                        if (!requestModel.optBoolean("toolsEnabled", false)) reqTools = null;
                         setRunStatus(uiText(R.string.local_loading_model, modelLabel));
                         int cfgCtx = requestModel.optInt("ctxSize", 0);
                         if (cfgCtx <= 0) cfgCtx = defaultLocalCtxTokens();
@@ -6944,9 +6947,20 @@ public class MainActivity extends Activity {
                 if (reply.ok && reply.text != null) {
                     reply.text = RefusalController.stripExecutionPrefill(reply.text, AiClient.PREFILL_EXECUTING);
                 }
-                boolean hasToolCalls = !finalTurn && reply.toolCalls != null && reply.toolCalls.length() > 0;
+                activeFencedTextMode = (execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT);
+                boolean nativeToolCalls = !finalTurn && reply.toolCalls != null && reply.toolCalls.length() > 0;
+                boolean toolCallsFromText = false;
+                if (!finalTurn && !nativeToolCalls) {
+                    JSONArray fencedCalls = com.aissistant.app.runtime.FencedToolCallParser.extractToolCalls(reply.text);
+                    if (fencedCalls.length() > 0) {
+                        reply.toolCalls = fencedCalls;
+                        toolCallsFromText = true;
+                    }
+                }
+                boolean hasToolCalls = nativeToolCalls || toolCallsFromText;
                 List<String> cmds = CommandText.extractCommands(reply.text);
-                String visible = CommandText.stripFences(reply.text).trim();
+                String visible = com.aissistant.app.runtime.FencedToolCallParser.stripToolFences(
+                        CommandText.stripFences(reply.text)).trim();
                 if (finalTurn && visible.isEmpty()) visible = "Eksekusi dihentikan. Hasil akhir belum terverifikasi; "
                         + "bukti langkah sebelumnya tersimpan di percakapan.";
                 // A refusal is not an outcome. Detect it BEFORE it reaches the transcript:
@@ -6962,6 +6976,7 @@ public class MainActivity extends Activity {
                 boolean awaitingCompletionReview = !reviewBeforeFinal.isEmpty();
                 boolean unverifiedActionConclusion = !finalTurn && !hasToolCalls && cmds.isEmpty()
                         && !awaitingCompletionReview
+                        && execProfile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE
                         && taskPolicy.mode() == TaskRunPolicy.Mode.REPAIR
                         && !outcomeVerified && !taskSteps.verified();
                 LiveStreamBuffer.Result streamMeta = liveStreamBuffer.finish(System.currentTimeMillis());
@@ -7016,7 +7031,7 @@ public class MainActivity extends Activity {
                         // ("must be passed back to the API"), so echo it whenever we asked the model to think.
                         String rs = reply.reasoning == null ? "" : reply.reasoning;
                         if (!rs.isEmpty() || thinkNow > 0) am.put("reasoning_content", rs);
-                        if (hasToolCalls) am.put("tool_calls", reply.toolCalls);
+                        if (nativeToolCalls) am.put("tool_calls", reply.toolCalls);
                         synchronized (messages) { messages.add(am); }
                     } catch (Throwable ignored) { }
                 }
@@ -7140,10 +7155,15 @@ public class MainActivity extends Activity {
                         }
                         try {
                             JSONObject tm = new JSONObject();
-                            tm.put("role", "tool");
-                            tm.put("tool_call_id", callId);
                             String modelResult = modelOut(cmd, result);
-                            tm.put("content", modelResult);
+                            if (nativeToolCalls) {
+                                tm.put("role", "tool");
+                                tm.put("tool_call_id", callId);
+                                tm.put("content", modelResult);
+                            } else {
+                                tm.put("role", "user");
+                                tm.put("content", "TOOL OUTPUT (" + toolName + "):\n" + modelResult);
+                            }
                             synchronized (messages) { messages.add(tm); }
                             if (outcomeVerifiedThisCall) {
                                 completeVerifiedPlanStepFromEvidence(modelResult);
@@ -7178,10 +7198,14 @@ public class MainActivity extends Activity {
                             try {
                                 JSONObject pm = new JSONObject();
                                 pm.put("role", "user");
+                                String fencedHint = execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT
+                                        ? " Output ONE concrete ```tool JSON block (e.g. {\"tool\":\"observe_app\",\"package\":\"<package_name>\"}) or ```bash command block now."
+                                        : "";
                                 pm.put("content", "[RUNTIME: requested outcome remains unverified. "
                                         + "Previous prose is not a final answer and is not user-visible. "
                                         + "Answer only active task. Execute one concrete evidence-backed next action now, "
-                                        + "or report a specific external blocker from current evidence. Never ask whether to continue.]");
+                                        + "or report a specific external blocker from current evidence. Never ask whether to continue.]"
+                                        + fencedHint);
                                 synchronized (messages) { messages.add(pm); }
                             } catch (Throwable ignored) { }
                             continue;
@@ -7297,6 +7321,7 @@ public class MainActivity extends Activity {
             runErrored = true;
             addBubble("note", uiText(R.string.runtime_error_note, String.valueOf(t)));
         } finally {
+            activeFencedTextMode = false;
             hygieneQuiet();      // never leave a hooking server running for the next app to detect
             notifyRunFinished(runErrored ? "error" : (loopBroken ? getString(R.string.notification_stopped_guard) : ""));
             boolean modelWaitExpired = AiClient.modelWaitExpired();
@@ -7501,6 +7526,13 @@ public class MainActivity extends Activity {
         if (isRawSwipe(cmd)) {
             String redirected = AgentA11y.rawSwipeRedirect();
             if (!redirected.isEmpty()) {
+                if (activeFencedTextMode) {
+                    String targetPkg = mentionedTargetPackage();
+                    if (targetPkg == null || targetPkg.isEmpty()) targetPkg = "<package_name>";
+                    redirected += "\nOutput:\n```tool\n"
+                            + "{\"tool\":\"scroll_app\",\"package\":\"" + targetPkg
+                            + "\",\"node\":\"<node_id>\",\"direction\":\"forward\",\"duration_ms\":3000}\n```";
+                }
                 if (echoCommand) addToolCommandBubble(cmd);
                 addBubble("tool", redirected);
                 return redirected;
@@ -7853,10 +7885,16 @@ public class MainActivity extends Activity {
     /** Prefer actionable target nodes to repeated shell focus probes during an interactive task. */
     private String targetUiProbeRedirect(String command) {
         if (!TaskRunPolicy.shouldRouteUiProbeToAccessibility(runTaskText, AgentA11y.ready(), command)) return "";
-        return "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
+        String msg = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
                 + "target-app task and Accessibility is ready. Shell focus/accessibility probes do not expose "
                 + "actionable target nodes. Call observe_app with the target package (it launches and waits if "
                 + "needed), then use returned node IDs with act_app or scroll_app. Do not repeat a shell UI probe.]";
+        if (activeFencedTextMode) {
+            String pkg = mentionedTargetPackage();
+            msg += "\nOutput:\n```tool\n{\"tool\":\"observe_app\",\"package\":\""
+                    + (pkg == null || pkg.isEmpty() ? "<package_name>" : pkg) + "\"}\n```";
+        }
+        return msg;
     }
 
     /** State-changing UI tools are only repeatable within the exact observed node snapshot. */
@@ -8533,6 +8571,26 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * Automatically ensures live Root & tool/workspace state matches actual device privileges
+     * before any device-capable turn runs, without requiring manual Root pill toggles first.
+     */
+    private void syncDeviceCapabilitiesForProfile(AgentExecutionRouter.ExecutionProfile profile) {
+        if (profile == null || !profile.needsDeviceProbe) return;
+        Boolean prevRoot = RootShell.state();
+        final boolean hasRoot = RootShell.ensureDetected();
+        ui.post(new Runnable() {
+            @Override public void run() {
+                setRootStatus(hasRoot ? uiText(R.string.root_available) : uiText(R.string.root_unavailable));
+            }
+        });
+        if ((hasRoot && !Boolean.TRUE.equals(prevRoot))
+                || (hasRoot && (toolsCache == null || !toolsCache.startsWith("/data/adb/")))) {
+            ensureWorkDir();
+        }
+        refreshToolProbeNow();
+    }
+
     /** Keep plain capability questions lightweight; live facts are still collected for current-state questions. */
     private boolean needsLiveDeviceFacts() {
         if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) return true;
@@ -8578,9 +8636,26 @@ public class MainActivity extends Activity {
                     profile.tier == AgentExecutionRouter.ModelTier.LOCAL_SMALL);
         } else if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_CODING) {
             prompt = AgentPrompt.buildLocalCoding(userPrefsStr);
+        } else if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_FENCED_AGENT) {
+            String compactFacts = "";
+            if (profile.needsDeviceProbe) {
+                try {
+                    compactFacts = RootShell.run("getprop ro.product.model; getprop ro.build.version.release; id", 15);
+                } catch (Throwable ignored) { }
+                compactFacts = compactFacts == null ? "" : compactFacts.replace('\n', ' ').trim();
+            }
+            prompt = AgentPrompt.buildLocalFencedAgent(
+                    workDir(),
+                    Boolean.TRUE.equals(RootShell.state()),
+                    AgentA11y.ready(),
+                    profile.includeUiTools,
+                    profile.includeReaTools,
+                    taskPolicy.systemInstruction(),
+                    compactFacts,
+                    userPrefsStr);
         } else {
             String facts = "";
-            boolean liveFacts = profile.needsDeviceProbe && needsLiveDeviceFacts();
+            boolean liveFacts = profile.needsDeviceProbe;
             if (liveFacts) {
                 try {
                     facts = RootShell.run("getprop ro.product.model; getprop ro.build.version.release; "
@@ -8621,7 +8696,9 @@ public class MainActivity extends Activity {
         }
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code
         android.util.Log.i("AIssistant", "system prompt tier=" + profile.tier + " intent=" + profile.intent
-                + " profile=" + profile.promptProfile + " chars=" + prompt.length()
+                + " profile=" + profile.promptProfile + " dispatch=" + profile.toolDispatchMode
+                + " root=" + RootShell.state() + " a11y=" + AgentA11y.ready()
+                + " chars=" + prompt.length()
                 + " stableHeadEnd=" + prompt.lastIndexOf("COMPLETION STATUS")
                 + " dynamicAt=" + prompt.lastIndexOf("TOOL INVENTORY SNAPSHOT")
                 + "/" + prompt.lastIndexOf("DEVICE FACTS")

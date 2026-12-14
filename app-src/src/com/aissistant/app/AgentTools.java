@@ -76,6 +76,12 @@ final class AgentTools {
                 break;
             case LOCAL_MINIMAL:
                 allow.addAll(Arrays.asList("run_shell", "read_skill", "list_evidence"));
+                if (includeUi) {
+                    allow.add("observe_app");
+                    allow.add("act_app");
+                    allow.add("scroll_app");
+                }
+                if (includeRea) allow.add("rea_dispatch");
                 break;
             case DEBUG:
                 allow.addAll(Arrays.asList("run_shell", "read_skill", "list_evidence",

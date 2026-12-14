@@ -533,8 +533,8 @@
     <string name="local_config_title">Atur Model Lokal</string>
     <string name="local_config_ctx">Jendela konteks (token)</string>
     <string name="local_config_threads">Thread CPU (0 = otomatis)</string>
-    <string name="local_config_tools">Izinkan tool agent (Root / A11y)</string>
-    <string name="local_config_tools_help">Aktifkan untuk model 4B+ yang mendukung tool call JSON. Biarkan mati di model 2B agar chat cepat.</string>
+    <string name="local_config_tools">Tool calling JSON native (lanjutan)</string>
+    <string name="local_config_tools_help">Tool agent, root, dan Aksesibilitas aktif otomatis sesuai chat. Aktifkan untuk model 3B\u20138B+; matikan untuk memakai blok tool/shell ringkas (terbaik untuk model 2B).</string>
     <string name="local_loading_model">Memuat model lokal %1$s\u2026</string>
     <string name="local_provider_managed">Dikelola otomatis oleh Runtime GGUF Perangkat</string>
     <string name="local_test_ok">GGUF siap</string>

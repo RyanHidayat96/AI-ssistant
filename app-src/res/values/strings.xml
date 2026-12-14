@@ -533,8 +533,8 @@
     <string name="local_config_title">Configure Local Model</string>
     <string name="local_config_ctx">Context window (tokens)</string>
     <string name="local_config_threads">CPU threads (0 = auto)</string>
-    <string name="local_config_tools">Allow agent tools (Root / A11y)</string>
-    <string name="local_config_tools_help">Enable for 4B+ models that support JSON tool calling. Keep OFF on 2B models for fast pure chat.</string>
+    <string name="local_config_tools">Native JSON tool calling (advanced)</string>
+    <string name="local_config_tools_help">Agent tools, root, and Accessibility work automatically by chat. Keep ON for 3B\u20138B+ tool models; OFF uses compact fenced tool/shell blocks (best for 2B models).</string>
     <string name="local_loading_model">Loading local model %1$s\u2026</string>
     <string name="local_provider_managed">Managed automatically by On-Device GGUF Runtime</string>
     <string name="local_test_ok">GGUF ready</string>

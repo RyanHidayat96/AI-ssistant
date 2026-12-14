@@ -104,14 +104,24 @@ public final class RootShell {
         String out = run("id -u", 10, true);
         boolean ok = out != null && out.trim().startsWith("0");
         granted = ok ? Boolean.TRUE : Boolean.FALSE;
+        if (ok) shellBroken = false;
         return ok;
+    }
+
+    /** Ensure root capability is detected at least once before a device-capable turn. */
+    static boolean ensureDetected() {
+        Boolean cur = granted;
+        if (cur != null) return cur.booleanValue();
+        return available();
     }
 
     /** explicitly ask the root manager again after a cached denial */
     static String requestRoot(int timeoutSec) {
         resetCancel();
         String out = run("id", timeoutSec, true);
-        granted = out != null && out.trim().startsWith("uid=0") ? Boolean.TRUE : Boolean.FALSE;
+        boolean ok = out != null && out.trim().startsWith("uid=0");
+        granted = ok ? Boolean.TRUE : Boolean.FALSE;
+        if (ok) shellBroken = false;
         return out;
     }
 
@@ -129,7 +139,7 @@ public final class RootShell {
     private static java.io.BufferedReader shellOut;
     private static final Object shellLock = new Object();
     private static final String MARK = "__AISS_RC_";
-    private static boolean shellBroken = false;
+    private static volatile boolean shellBroken = false;
 
     static void closeShell() {
         synchronized (shellLock) {
@@ -183,6 +193,7 @@ public final class RootShell {
                 shell = p;
                 shellIn = w;
                 shellOut = r;
+                granted = Boolean.TRUE;
                 android.util.Log.i("AIssistant", "root shell: persistent session up");
                 return true;
             }

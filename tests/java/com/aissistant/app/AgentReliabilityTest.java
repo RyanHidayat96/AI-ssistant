@@ -110,6 +110,7 @@ public final class AgentReliabilityTest {
         WritingStyleAndFormattingTest.run();
         LocalModelTest.run();
         AgentExecutionRouterTest.run();
+        FencedToolCallParserTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }

@@ -46,8 +46,8 @@ public final class AgentExecutionRouterTest {
 
         check(AgentExecutionRouter.classifyTier(smallLocal, null) == AgentExecutionRouter.ModelTier.LOCAL_SMALL,
                 "2B 1.7GB classified as LOCAL_SMALL");
-        check(AgentExecutionRouter.classifyTier(medLocal, null) == AgentExecutionRouter.ModelTier.LOCAL_SMALL,
-                "2.5GB classified as LOCAL_SMALL by size threshold");
+        check(AgentExecutionRouter.classifyTier(medLocal, null) == AgentExecutionRouter.ModelTier.LOCAL_MEDIUM,
+                "4B 2.5GB classified as LOCAL_MEDIUM");
         check(AgentExecutionRouter.classifyTier(medLarge, null) == AgentExecutionRouter.ModelTier.LOCAL_MEDIUM,
                 "4.9GB 8B classified as LOCAL_MEDIUM");
         check(AgentExecutionRouter.classifyTier(apiModel, lanProvider) == AgentExecutionRouter.ModelTier.LOCAL_SERVER,
@@ -90,10 +90,31 @@ public final class AgentExecutionRouterTest {
         check(reaTools.length() == 10 && names(reaTools).contains("rea_dispatch"),
                 "REA exposes rea_dispatch");
 
+        JSONArray minimalWithUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL, true, false);
+        check(names(minimalWithUi).contains("observe_app") && names(minimalWithUi).contains("scroll_app")
+                        && names(minimalWithUi).contains("act_app") && names(minimalWithUi).contains("run_shell"),
+                "LOCAL_MINIMAL with UI exposes observe_app/act_app/scroll_app/run_shell");
+
         String chatPrompt = AgentPrompt.buildLocalChat("");
         check(chatPrompt.length() < 400 && chatPrompt.toLowerCase().contains("uncensored")
                 && !chatPrompt.contains("SESSION WORKSPACE"),
                 "local chat prompt stays lean (<400 chars), uncensored, without workspace bloat");
+
+        String fencedRootPrompt = AgentPrompt.buildLocalFencedAgent("/data/local/tmp/ai-ssistant/test",
+                true, true, true, false, "", "", "");
+        String lowRootPrompt = fencedRootPrompt.toLowerCase(java.util.Locale.US);
+        check(fencedRootPrompt.contains("ROOT: GRANTED") && fencedRootPrompt.contains("observe_app")
+                        && fencedRootPrompt.contains("scroll_app") && fencedRootPrompt.contains("<package_name>")
+                        && !lowRootPrompt.contains("whatsapp") && !lowRootPrompt.contains("telegram")
+                        && !lowRootPrompt.contains("youtube") && !lowRootPrompt.contains("instagram")
+                        && !lowRootPrompt.contains("tiktok") && !lowRootPrompt.contains("chrome")
+                        && fencedRootPrompt.length() < 1300,
+                "fenced agent prompt injects ROOT: GRANTED, generic <package_name> UI examples, no hardcoded apps, and stays compact");
+
+        String fencedSandboxPrompt = AgentPrompt.buildLocalFencedAgent("/data/data/com.aissistant.app/files/agent-work/test",
+                false, true, true, false, "", "", "");
+        check(fencedSandboxPrompt.contains("ROOT: UNAVAILABLE"),
+                "fenced agent prompt reflects non-root sandbox state automatically");
     }
 
     private static void testCloudCacheLockAndLocalSampling() {
@@ -108,22 +129,51 @@ public final class AgentExecutionRouterTest {
         AgentExecutionRouter.ExecutionProfile localHello = AgentExecutionRouter.resolve(
                 smallLocal, null, "helo", TaskRunPolicy.Mode.INFORMATION, false, false, 4096);
         check(localHello.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_CHAT, "local hello uses LOCAL_CHAT");
-        check(localHello.toolSubset == AgentExecutionRouter.ToolSubset.NONE, "local hello uses 0 tools");
+        check(localHello.toolSubset == AgentExecutionRouter.ToolSubset.NONE
+                        && localHello.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NONE,
+                "local hello uses 0 tools");
         check(Math.abs(localHello.effectiveTemperature(0.30) - 0.65) < 0.001, "local chat raises 0.30 temp to 0.65");
         check(localHello.effectiveThinking(3) == 0, "local chat disables slow thinking");
         check(localHello.historyCharBudget(250) < 12_500, "local 4k ctx bounds history budget");
 
-        // 2. Local 2B no-tools asked for device ops: falls back safely with warning flag
-        AgentExecutionRouter.ExecutionProfile localWarn = AgentExecutionRouter.resolve(
-                smallLocal, null, "install apk X di hp", TaskRunPolicy.Mode.REPAIR, false, false, 4096);
-        check(localWarn.warnSmallLocalNoTools && localWarn.toolSubset == AgentExecutionRouter.ToolSubset.NONE,
-                "small local without tools sets warning flag");
+        // 2. Local 2B no-native-tools asked for UI/device ops: auto FENCED_TEXT mode + UI + device probe
+        AgentExecutionRouter.ExecutionProfile localGenericUiTask = AgentExecutionRouter.resolve(
+                smallLocal, null, "coba buka aplikasi catatan lalu skrol selama 5 detik",
+                TaskRunPolicy.Mode.REPAIR, false, false, 4096);
+        check(!localGenericUiTask.warnSmallLocalNoTools
+                        && localGenericUiTask.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT
+                        && localGenericUiTask.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_FENCED_AGENT
+                        && localGenericUiTask.includeUiTools
+                        && localGenericUiTask.needsDeviceProbe,
+                "2B local generic app UI task auto-routes to LOCAL_FENCED_AGENT + FENCED_TEXT with UI & probe");
+
+        AgentExecutionRouter.ExecutionProfile localPkgTask = AgentExecutionRouter.resolve(
+                smallLocal, null, "buka com.example.shop lalu klik tombol beli",
+                TaskRunPolicy.Mode.REPAIR, false, false, 4096);
+        check(localPkgTask.intent == AgentExecutionRouter.TurnIntent.DEVICE_OPS
+                        && localPkgTask.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT
+                        && localPkgTask.includeUiTools,
+                "arbitrary package UI task routes to DEVICE_OPS + FENCED_TEXT");
+
+        // 2b. Local 3B with native tools asked for UI ops: NATIVE_JSON + LOCAL_MINIMAL + UI
+        JSONObject dolphin3b = new JSONObject()
+                .put("id", "local-dolphin3b").put("providerId", ModelRepository.LOCAL_PROVIDER_ID)
+                .put("name", "Dolphin3.0-Llama3.2-3B-Q4_K_M.gguf").put("localPath", "/models/dolphin3b.gguf")
+                .put("sizeBytes", 2_019_344_000L).put("ctxSize", 4096).put("toolsEnabled", true);
+        AgentExecutionRouter.ExecutionProfile local3bUi = AgentExecutionRouter.resolve(
+                dolphin3b, null, "buka com.example.shop lalu skrol 5 detik",
+                TaskRunPolicy.Mode.REPAIR, false, false, 4096);
+        check(local3bUi.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NATIVE_JSON
+                        && local3bUi.toolSubset == AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL
+                        && local3bUi.includeUiTools,
+                "3B native-tool model keeps NATIVE_JSON + UI tools");
 
         // 3. Cloud cold Turn-1 greeting uses CLOUD_CHAT, warm cloud keeps CLOUD_AGENT prefix
         AgentExecutionRouter.ExecutionProfile cloudCold = AgentExecutionRouter.resolve(
                 cloudModel, cloudProvider, "helo", TaskRunPolicy.Mode.INFORMATION, false, false, 4096);
         check(cloudCold.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_CHAT
-                && cloudCold.toolSubset == AgentExecutionRouter.ToolSubset.NONE,
+                        && cloudCold.toolSubset == AgentExecutionRouter.ToolSubset.NONE
+                        && cloudCold.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NONE,
                 "cold cloud greeting uses lightweight CLOUD_CHAT");
 
         AgentExecutionRouter.ExecutionProfile cloudWarm = AgentExecutionRouter.resolve(

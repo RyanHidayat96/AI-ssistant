@@ -33,10 +33,17 @@ public final class AgentExecutionRouter {
         LOCAL_CHAT,
         LOCAL_QA,
         LOCAL_CODING,
+        LOCAL_FENCED_AGENT,
         LOCAL_AGENT,
         CLOUD_CHAT,
         CLOUD_QA,
         CLOUD_AGENT
+    }
+
+    public enum ToolDispatchMode {
+        NONE,
+        NATIVE_JSON,
+        FENCED_TEXT
     }
 
     public enum ToolSubset {
@@ -54,6 +61,7 @@ public final class AgentExecutionRouter {
         public final TurnIntent intent;
         public final PromptProfile promptProfile;
         public final ToolSubset toolSubset;
+        public final ToolDispatchMode toolDispatchMode;
         public final boolean includeUiTools;
         public final boolean includeReaTools;
         public final boolean needsDeviceProbe;
@@ -71,10 +79,25 @@ public final class AgentExecutionRouter {
                                 boolean warnSmallLocalNoTools, int effectiveCtxTokens,
                                 int maxOutputTokens, int thinkingOverride,
                                 double temperatureFloor, double temperatureCap) {
+            this(tier, intent, promptProfile, toolSubset,
+                    toolSubset == ToolSubset.NONE ? ToolDispatchMode.NONE : ToolDispatchMode.NATIVE_JSON,
+                    includeUiTools, includeReaTools, needsDeviceProbe, needsSkills,
+                    warnSmallLocalNoTools, effectiveCtxTokens, maxOutputTokens,
+                    thinkingOverride, temperatureFloor, temperatureCap);
+        }
+
+        public ExecutionProfile(ModelTier tier, TurnIntent intent, PromptProfile promptProfile,
+                                ToolSubset toolSubset, ToolDispatchMode toolDispatchMode,
+                                boolean includeUiTools, boolean includeReaTools,
+                                boolean needsDeviceProbe, boolean needsSkills,
+                                boolean warnSmallLocalNoTools, int effectiveCtxTokens,
+                                int maxOutputTokens, int thinkingOverride,
+                                double temperatureFloor, double temperatureCap) {
             this.tier = tier;
             this.intent = intent;
             this.promptProfile = promptProfile;
             this.toolSubset = toolSubset;
+            this.toolDispatchMode = toolDispatchMode == null ? ToolDispatchMode.NONE : toolDispatchMode;
             this.includeUiTools = includeUiTools;
             this.includeReaTools = includeReaTools;
             this.needsDeviceProbe = needsDeviceProbe;
@@ -128,12 +151,16 @@ public final class AgentExecutionRouter {
 
     private static final Pattern DEVICE_CUE_PATTERN = Pattern.compile(
             "(?s).*\\b(?:apk|adb|root|su|shell|logcat|dumpsys|package|pkg|hp|device|android|"
+                    + "perangkat|ponsel|smartphone|emulator|terhubung|"
                     + "install|pasang|uninstall|app|aplikasi|service|port|pid|proses|process|"
                     + "selinux|magisk|kernelsu|ksu|apatch|termux|layar|screen|klik|click|tap|"
-                    + "scroll|skrol|swipe|buka|open|whatsapp|telegram|chrome|setting|pengaturan|"
-                    + "wifi|data|file|folder|sdcard|patch|mod|build|rebuild|compile|deploy|"
-                    + "permission|izin|battery|baterai|ram|storage|cpu|gpu|network|jaringan|"
-                    + "status|crash|force\\s+close|a11y|accessibility)\\b.*");
+                    + "scroll|skrol|swipe|buka|open|"
+                    + "setting|pengaturan|wifi|data|file|folder|sdcard|patch|mod|build|rebuild|compile|deploy|"
+                    + "permission|izin|battery|baterai|ram|storage|memori|suhu|cpu|gpu|network|jaringan|"
+                    + "volume|bluetooth|hotspot|notifikasi|kamera|lokasi|gps|matikan|nyalakan|"
+                    + "bersihkan|cache|download|unduhan|reboot|restart|"
+                    + "screenshot|tangkapan\\s+layar|"
+                    + "status|crash|force\\s+close|a11y|accessibility|aksesibilitas)\\b.*");
 
     private static final Pattern CODE_CUE_PATTERN = Pattern.compile(
             "(?s).*\\b(?:kode|code|script|skrip|python|java|rust|javascript|typescript|kotlin|"
@@ -152,7 +179,7 @@ public final class AgentExecutionRouter {
         if (ModelRepository.isLocalModel(model)) {
             long sizeBytes = model.optLong("sizeBytes", 0L);
             if (sizeBytes > 0L) {
-                return sizeBytes > 3_000_000_000L ? ModelTier.LOCAL_MEDIUM : ModelTier.LOCAL_SMALL;
+                return sizeBytes >= 2_300_000_000L ? ModelTier.LOCAL_MEDIUM : ModelTier.LOCAL_SMALL;
             }
             String name = model.optString("name", "").toLowerCase(Locale.US);
             if (name.contains("4b") || name.contains("e4b") || name.contains("7b")
@@ -242,7 +269,7 @@ public final class AgentExecutionRouter {
                         tier, intent,
                         lockCloudPrefix ? PromptProfile.CLOUD_AGENT
                                 : (isSmallOrMediumLocal ? PromptProfile.LOCAL_CHAT : PromptProfile.CLOUD_CHAT),
-                        ToolSubset.NONE,
+                        ToolSubset.NONE, ToolDispatchMode.NONE,
                         false, false, false, false, false,
                         ctxTokens, 512, 0,
                         isSmallOrMediumLocal ? 0.65 : 0.0, 1.0);
@@ -253,6 +280,7 @@ public final class AgentExecutionRouter {
                         lockCloudPrefix ? PromptProfile.CLOUD_AGENT
                                 : (isSmallOrMediumLocal ? PromptProfile.LOCAL_QA : PromptProfile.CLOUD_QA),
                         (isSmallOrMediumLocal ? ToolSubset.NONE : ToolSubset.WEB_ONLY),
+                        (isSmallOrMediumLocal ? ToolDispatchMode.NONE : ToolDispatchMode.NATIVE_JSON),
                         false, false, false, false, false,
                         ctxTokens,
                         tier == ModelTier.LOCAL_SMALL ? 1024 : (tier == ModelTier.LOCAL_MEDIUM ? 1536 : 2048),
@@ -264,7 +292,7 @@ public final class AgentExecutionRouter {
                 if (tier == ModelTier.LOCAL_SMALL) {
                     return new ExecutionProfile(
                             tier, intent, PromptProfile.LOCAL_CODING,
-                            localToolsEnabled ? ToolSubset.LOCAL_MINIMAL : ToolSubset.NONE,
+                            ToolSubset.NONE, ToolDispatchMode.NONE,
                             false, false, false, false, false,
                             ctxTokens, 1536, 0, 0.0, 0.30);
                 }
@@ -272,12 +300,13 @@ public final class AgentExecutionRouter {
                     return new ExecutionProfile(
                             tier, intent, PromptProfile.LOCAL_CODING,
                             localToolsEnabled ? ToolSubset.CODING : ToolSubset.NONE,
+                            localToolsEnabled ? ToolDispatchMode.NATIVE_JSON : ToolDispatchMode.NONE,
                             false, false, false, true, false,
                             ctxTokens, 2048, -1, 0.0, 0.30);
                 }
                 return new ExecutionProfile(
                         tier, intent, PromptProfile.CLOUD_AGENT,
-                        ToolSubset.CODING,
+                        ToolSubset.CODING, ToolDispatchMode.NATIVE_JSON,
                         false, false, false, true, false,
                         ctxTokens, 4096, -1, 0.0, 0.30);
 
@@ -292,33 +321,33 @@ public final class AgentExecutionRouter {
                     if (localToolsEnabled) {
                         return new ExecutionProfile(
                                 tier, intent, PromptProfile.LOCAL_AGENT,
-                                ToolSubset.LOCAL_MINIMAL,
-                                false, false, true, false, false,
+                                ToolSubset.LOCAL_MINIMAL, ToolDispatchMode.NATIVE_JSON,
+                                includeUi, includeRea, true, false, false,
                                 ctxTokens, 1536, 0, 0.0, 0.30);
                     }
                     return new ExecutionProfile(
-                            tier, intent, PromptProfile.LOCAL_CODING,
-                            ToolSubset.NONE,
-                            false, false, false, false, true,
+                            tier, intent, PromptProfile.LOCAL_FENCED_AGENT,
+                            ToolSubset.LOCAL_MINIMAL, ToolDispatchMode.FENCED_TEXT,
+                            includeUi, includeRea, true, false, false,
                             ctxTokens, 1536, 0, 0.0, 0.30);
                 }
                 if (tier == ModelTier.LOCAL_MEDIUM) {
                     if (localToolsEnabled) {
                         return new ExecutionProfile(
                                 tier, intent, PromptProfile.LOCAL_AGENT,
-                                baseSubset,
+                                baseSubset, ToolDispatchMode.NATIVE_JSON,
                                 includeUi, includeRea, true, true, false,
                                 ctxTokens, 2048, -1, 0.0, 0.30);
                     }
                     return new ExecutionProfile(
-                            tier, intent, PromptProfile.LOCAL_CODING,
-                            ToolSubset.NONE,
-                            false, false, false, false, true,
+                            tier, intent, PromptProfile.LOCAL_FENCED_AGENT,
+                            baseSubset, ToolDispatchMode.FENCED_TEXT,
+                            includeUi, includeRea, true, false, false,
                             ctxTokens, 2048, -1, 0.0, 0.30);
                 }
                 return new ExecutionProfile(
                         tier, intent, PromptProfile.CLOUD_AGENT,
-                        baseSubset,
+                        baseSubset, ToolDispatchMode.NATIVE_JSON,
                         includeUi, includeRea, true, true, false,
                         ctxTokens, intent == TurnIntent.REVERSE_ENG ? 4096 : 2048,
                         thinkOverride, 0.0, 0.30);
