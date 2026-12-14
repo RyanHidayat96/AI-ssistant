@@ -15,9 +15,13 @@ import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.rea.ReaToolRegistry;
 import com.aissistant.app.rea.adapter.ReaToolAdapter;
 import com.aissistant.app.rea.engine.ReaAndroidEngine;
+import com.aissistant.app.rea.engine.ReaArtifactEngine;
 import com.aissistant.app.rea.engine.ReaBinaryEngine;
 import com.aissistant.app.rea.engine.ReaFridaEngine;
+import com.aissistant.app.rea.engine.ReaLedgerEngine;
 import com.aissistant.app.rea.engine.ReaManagedEngine;
+import com.aissistant.app.rea.engine.ReaNetworkEngine;
+import com.aissistant.app.rea.model.EvidenceBundle;
 import com.aissistant.app.rea.model.ReconstructionLedger;
 import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.AgentTeamBoard;
@@ -56,7 +60,7 @@ import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 37 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 38 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -78,8 +82,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 37,
-                "Expected 37 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 38,
+                "Expected 38 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -317,9 +321,27 @@ public final class RustCoreCutoverTest {
                 throw new AssertionError(e);
             }
         });
+        // 38. rea-extra-engines-rs
+        verifyUnit("rea-extra-engines-rs", () -> {
+            ReaLedgerEngine le = new ReaLedgerEngine();
+            JSONObject built = le.buildReconstructionObligationLedger("com.cutover.rea", null);
+            check("com.cutover.rea".equals(built.optString("target")), "ledger build target");
+            check(!le.evaluateReconstructionCoverage("com.cutover.rea").optBoolean("is_complete"), "ledger coverage");
+            le.buildCallPath("com.cutover.rea", "entry", "terminal", null);
+            check(le.getCallGraph("com.cutover.rea").optInt("total_edges") == 1, "call graph edges");
+            EvidenceBundle eb = new EvidenceBundle("b_cutover", "com.cutover.rea", 1000L, "test");
+            eb.addObservation("cmd", "obs", "");
+            check(eb.observations().size() == 1, "bundle observation");
+            ReaManagedEngine me = new ReaManagedEngine();
+            check(me.inspectEvmInterface("0x63a9059cbb1461003b").optInt("selectors_count") == 1, "managedInspectEvm");
+            ReaArtifactEngine ae = new ReaArtifactEngine();
+            check(ae.inspectArtifact(null).length() == 0, "artifact null safe");
+            ReaNetworkEngine ne = new ReaNetworkEngine();
+            check(ne.inspectPcapCapture(null).length() == 0, "network null safe");
+        });
 
-        check(verifiedUnits == 37, "Expected 37 verified units, got " + verifiedUnits);
-        System.out.println("37/37 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 38, "Expected 38 verified units, got " + verifiedUnits);
+        System.out.println("38/38 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }
