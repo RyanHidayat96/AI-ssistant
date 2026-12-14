@@ -53,6 +53,8 @@ public final class UiProfessionalUxTest {
         check("Read MainActivity.java".equals(readEntry.headline()), "read headline: " + readEntry.headline());
         check("L10-59".equals(readEntry.detail), "read detail: " + readEntry.detail);
         check(readEntry.ok && ToolPresentation.KIND_FILE.equals(readEntry.kind), "read kind ok");
+        check(readEntry.rawCommand.contains("MainActivity.java") && readEntry.inlineOutputSnippet(2, 200).contains("10: foo"),
+                "read_file preserves inspectable path and inline snippet");
 
         JSONObject editArgs = new JSONObject().put("path", "src/Foo.java");
         String diffOut = "Edited /data/local/tmp/src/Foo.java [strategy=exact, line=4, snapshot=s1]\n"

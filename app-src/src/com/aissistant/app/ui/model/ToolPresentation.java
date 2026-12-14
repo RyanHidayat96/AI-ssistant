@@ -117,6 +117,33 @@ public final class ToolPresentation {
             return md.toString();
         }
 
+        public String inlineOutputSnippet(int maxLines, int maxChars) {
+            String src = rawOutputPreview.trim();
+            if (src.isEmpty()) return "";
+            String[] lines = src.split("\\r?\\n");
+            StringBuilder sb = new StringBuilder();
+            int limitLines = Math.max(1, maxLines);
+            int limitChars = Math.max(40, maxChars);
+            int shown = 0;
+            for (int i = 0; i < lines.length && shown < limitLines; i++) {
+                String line = lines[i];
+                if (sb.length() > 0) sb.append('\n');
+                int remain = limitChars - sb.length();
+                if (remain <= 0) break;
+                if (line.length() > remain) {
+                    sb.append(line, 0, remain).append("\u2026");
+                    shown++;
+                    break;
+                }
+                sb.append(line);
+                shown++;
+            }
+            if (lines.length > shown && sb.length() + 4 < limitChars && !sb.toString().endsWith("\u2026")) {
+                sb.append("\n\u2026 (+").append(lines.length - shown).append(" lines)");
+            }
+            return sb.toString();
+        }
+
         public String headline() {
             if (target.isEmpty()) return verb;
             if (verb.isEmpty()) return target;
@@ -204,8 +231,9 @@ public final class ToolPresentation {
         if ("read_file".equals(name)) {
             String path = args != null ? args.optString("path", "") : "";
             String range = parseLineRangeDetail(result, args);
+            String cmdStr = path.isEmpty() ? "" : (range.isEmpty() ? path : path + " (" + range + ")");
             return new Entry(name, "Read", basenameOf(path), path, range, KIND_FILE, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, "Read", basenameOf(path), cmdStr, capPreview(result, 4000));
         }
 
         if ("edit_file".equals(name)) {
@@ -214,7 +242,8 @@ public final class ToolPresentation {
             boolean hasDiff = looksLikeUnifiedDiff(result) || counts[0] > 0 || counts[1] > 0;
             String det = hasDiff ? ("+" + counts[0] + " -" + counts[1]) : "";
             return new Entry(name, "Edited", basenameOf(path), path, det, KIND_EDIT, ok, exitCode, durationMs,
-                    counts[0], counts[1], hasDiff, internalOnly);
+                    counts[0], counts[1], hasDiff, internalOnly,
+                    "Edited", basenameOf(path), path, capPreview(result, 4000));
         }
 
         if ("write_file".equals(name)) {
@@ -225,27 +254,29 @@ public final class ToolPresentation {
             int close = result.indexOf(')', paren + 1);
             if (paren >= 0 && close > paren) det = result.substring(paren + 1, close);
             return new Entry(name, verb, basenameOf(path), path, det, KIND_EDIT, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, verb, basenameOf(path), path, capPreview(result, 4000));
         }
 
         if ("revert_file".equals(name)) {
             String path = args != null ? args.optString("path", "") : "";
             if (path.isEmpty()) path = extractEditedPathFromResult(result);
             return new Entry(name, "Reverted", basenameOf(path), path, "", KIND_EDIT, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, "Reverted", basenameOf(path), path, capPreview(result, 4000));
         }
 
         if ("grep_files".equals(name)) {
             String pat = args != null ? args.optString("pattern", "") : "";
             String target = pat.isEmpty() ? "" : ("\"" + compact(pat, 36) + "\"");
             return new Entry(name, "Search", target, "", extractCountDetail(result), KIND_SEARCH, ok, exitCode,
-                    durationMs, 0, 0, false, internalOnly);
+                    durationMs, 0, 0, false, internalOnly,
+                    "Search", target, pat, capPreview(result, 4000));
         }
 
         if ("glob_files".equals(name)) {
             String pat = args != null ? args.optString("pattern", "") : "";
             return new Entry(name, "Find", compact(pat, 44), "", extractCountDetail(result), KIND_SEARCH, ok, exitCode,
-                    durationMs, 0, 0, false, internalOnly);
+                    durationMs, 0, 0, false, internalOnly,
+                    "Find", compact(pat, 44), pat, capPreview(result, 4000));
         }
 
         if ("run_shell".equals(name)) {
@@ -300,15 +331,16 @@ public final class ToolPresentation {
         if ("delegate_explore".equals(name)) {
             String focus = args != null ? args.optString("focus", args.optString("prompt", "")) : "";
             return new Entry(name, "Explore", compact(focus, 48), "", "", KIND_SUBAGENT, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, "Explore", compact(focus, 44), focus, capPreview(result, 4000));
         }
 
         if ("spawn_teammate".equals(name)) {
             String tmName = args != null ? args.optString("name", "") : "";
             String role = args != null ? args.optString("role", "") : "";
             String target = role.isEmpty() ? tmName : (tmName + " (" + role + ")");
+            String brief = args != null ? args.optString("brief", "") : "";
             return new Entry(name, "Teammate", compact(target, 48), "", "", KIND_TEAM, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, "Teammate", compact(target, 44), brief, capPreview(result, 4000));
         }
 
         if (name.startsWith("team_")) {
@@ -320,25 +352,26 @@ public final class ToolPresentation {
                     ? args.optString("title", args.optString("task_id", args.optString("to", "")))
                     : "";
             return new Entry(name, verb, compact(target, 44), "", "", KIND_TEAM, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, verb, compact(target, 44), target, capPreview(result, 4000));
         }
 
         if ("update_plan".equals(name)) {
             return new Entry(name, "Plan", "updated steps", "", "", KIND_OTHER, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, "Plan", "updated steps", "", capPreview(result, 2000));
         }
 
         if ("save_checkpoint".equals(name) || "save_learning".equals(name)) {
             String sum = args != null ? args.optString("summary", "") : "";
             return new Entry(name, "Checkpoint", compact(sum, 44), "", "", KIND_OTHER, ok, exitCode, durationMs,
-                    0, 0, false, internalOnly);
+                    0, 0, false, internalOnly, "Checkpoint", compact(sum, 44), sum, capPreview(result, 2000));
         }
 
         int[] diffCounts = looksLikeUnifiedDiff(result) ? countDiffLines(result) : new int[] {0, 0};
         boolean hasDiff = diffCounts[0] > 0 || diffCounts[1] > 0;
         String verb = name.isEmpty() ? "Tool" : name;
         return new Entry(name, verb, "", "", "", KIND_OTHER, ok, exitCode, durationMs,
-                diffCounts[0], diffCounts[1], hasDiff, internalOnly);
+                diffCounts[0], diffCounts[1], hasDiff, internalOnly,
+                humanizeSnakeCase(verb, false), "", args == null ? "" : args.toString(), capPreview(result, 4000));
     }
 
     /** Reconstructs an Entry from either stored metadata or raw historical bubble text. */

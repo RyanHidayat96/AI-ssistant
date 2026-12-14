@@ -274,6 +274,7 @@ public class MainActivity extends Activity {
     private volatile String liveThoughtPreview = "";
     private final java.util.List<ToolPresentation.Entry> liveRecentTools =
             java.util.Collections.synchronizedList(new java.util.ArrayList<ToolPresentation.Entry>());
+    private final java.util.Set<String> expandedActionRows = new java.util.HashSet<>();
     private String pendingPath = null;
     private String pendingName = null;
     private boolean pickerOpen = false;
@@ -1890,16 +1891,9 @@ public class MainActivity extends Activity {
         screen = 2;
         LinearLayout v = shell();
 
-        TextView topSaveBtn = tv(13, ON_ACCENT, Typeface.NORMAL);
-        topSaveBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        topSaveBtn.setText(uiText(R.string.common_save));
-        topSaveBtn.setGravity(Gravity.CENTER);
-        topSaveBtn.setPadding(dp(14), dp(6), dp(14), dp(6));
-        topSaveBtn.setMinimumHeight(dp(34));
-        topSaveBtn.setBackground(ripple(ACCENT, ACCENT, 17));
         v.addView(subScreenTopBar(uiText(R.string.common_settings), new View.OnClickListener() {
-            @Override public void onClick(View x) { showChat(); }
-        }, topSaveBtn));
+            @Override public void onClick(View x) { refreshStatus(); showChat(); }
+        }, null));
 
         ScrollView sc = new ScrollView(this);
         keepScrollActionsAboveSystemBars(sc);
@@ -2146,6 +2140,18 @@ public class MainActivity extends Activity {
         temp.setInputType(InputType.TYPE_CLASS_NUMBER);
         numRefs[1] = temp;
 
+        android.text.TextWatcher numAutoSave = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                int tOut = parseSafeInt(timeout, 20, 1800, store.timeoutSec());
+                int tmp = parseSafeInt(temp, 0, 100, store.temperature());
+                store.save(tmp, tOut, switchRefs[0].isChecked(), thinking[0], switchRefs[1].isChecked());
+            }
+        };
+        timeout.addTextChangedListener(numAutoSave);
+        temp.addTextChangedListener(numAutoSave);
+
         LinearLayout.LayoutParams c1Lp = new LinearLayout.LayoutParams(0, -2, 1f);
         c1Lp.setMargins(0, 0, dp(10), 0);
         numRow.addView(col1, c1Lp);
@@ -2200,6 +2206,13 @@ public class MainActivity extends Activity {
         customInstr.setMinLines(2);
         customInstr.setMaxLines(5);
         customInstr.setGravity(Gravity.TOP | Gravity.START);
+        customInstr.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                store.setCustomInstructions(s == null ? "" : s.toString());
+            }
+        });
         persCard.addView(persInner);
         persCard.addView(cardDivider());
         final Switch recallSwitch = new Switch(this);
@@ -2302,21 +2315,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams secCardLp = new LinearLayout.LayoutParams(-1, -2);
         secCardLp.setMargins(0, 0, 0, dp(16));
         panel.addView(secCard, secCardLp);
-
-        topSaveBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                Integer tempValue = wholeNumber(temp, 0, 100, "Temperature");
-                Integer timeoutValue = wholeNumber(timeout, 20, 1800, "Timeout");
-                if (tempValue == null || timeoutValue == null) return;
-                store.save(tempValue, timeoutValue,
-                        switchRefs[0].isChecked(), thinking[0], switchRefs[1].isChecked());
-                store.setCustomInstructions(customInstr.getText().toString());
-                store.setReferenceChatHistory(recallSwitch.isChecked());
-                store.setHapticsEnabled(hapticsSwitch.isChecked());
-                refreshStatus();
-                toast(uiText(R.string.settings_saved));
-            }
-        });
 
         root.removeAllViews();
         root.addView(v, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -3057,13 +3055,11 @@ public class MainActivity extends Activity {
                         || !isConciseActivityNarration((String) m[1]))) continue;
                 if (ROLE_RUN_ACTIVITY.equals(role)) {
                     JSONObject activity = (JSONObject) m[4];
-                    // During a run the narrative bubbles and compact command groups are the live
-                    // activity UI. This durable row becomes its collapsible summary only at end.
+                    // During a run the live card is the active UI. Once a run reaches any terminal
+                    // outcome (completed, stopped, paused), render its compact collapsible card.
                     if (activity.optBoolean("live", false)
                             && "running".equals(activity.optString("outcome", ""))) continue;
-                    // Stopped and paused work keeps its actual progress timeline visible. Only
-                    // successfully completed work receives a compact, expandable terminal card.
-                    if (!isCompletedActivity(activity)) continue;
+                    if (!isTerminalActivity(activity)) continue;
                     if (movedCompletionCards.contains(Integer.valueOf(bubbleIndex))) continue;
                     int cardIndex = addRunActivityCard(activity, bubbleIndex);
                     tagTranscriptRow(cardIndex, bubbleIndex);
@@ -3343,9 +3339,7 @@ public class MainActivity extends Activity {
             int index = ((Integer) item[3]).intValue();
             if (index >= renderStart) continue;
             JSONObject summary = (JSONObject) item[4];
-            // Active, stopped, and paused work renders its durable timeline. A card is reserved
-            // for a truly completed result, so a manual stop cannot look like success.
-            if (!isCompletedActivity(summary)) continue;
+            if (!isTerminalActivity(summary)) continue;
             boolean newerUser = false;
             for (int later = index + 1; later < snap.size(); later++) {
                 if ("user".equals((String) snap.get(later)[0])) { newerUser = true; break; }
@@ -3368,24 +3362,21 @@ public class MainActivity extends Activity {
                 if ("user".equals((String) snap.get(later)[0])) return -1;
             }
             JSONObject summary = (JSONObject) item[4];
-            // A completed run intentionally yields to its final response and expandable card.
-            if (isCompletedActivity(summary)) return -1;
+            // A terminal run yields cleanly to its final collapsible card.
+            if (isTerminalActivity(summary)) return -1;
             int start = summary.optInt("from", -1);
             return start >= 0 && start <= i ? start : -1;
         }
         return -1;
     }
 
-    /** Hide raw progress and commands behind their durable activity card. */
+    /** Hide raw progress and commands behind their durable terminal card. */
     private java.util.Set<Integer> collapsedActivityIndexes(ArrayList<Object[]> snap, int from, int to) {
         java.util.Set<Integer> hidden = new java.util.HashSet<>();
         for (Object[] item : snap) {
             if (!ROLE_RUN_ACTIVITY.equals((String) item[0])) continue;
             JSONObject summary = (JSONObject) item[4];
-            // Raw progress is the live/interruptible activity view. Hide it only after a
-            // successful completion card replaces it; otherwise a paused or stopped run
-            // would lose both its timeline and its tools because no terminal card is shown.
-            if (!isCompletedActivity(summary)) continue;
+            if (!isTerminalActivity(summary)) continue;
             int start = Math.max(0, summary.optInt("from", -1));
             int end = Math.max(start, summary.optInt("to", start));
             String outcome = normalizedActivityOutcome(summary.optString("outcome", "completed"));
@@ -3436,7 +3427,13 @@ public class MainActivity extends Activity {
                 normalizedActivityOutcome(summary.optString("outcome", "completed")));
     }
 
-    /** Completion card summarizes work; final response renders immediately below it. */
+    private static boolean isTerminalActivity(JSONObject summary) {
+        if (summary == null) return false;
+        String normalized = normalizedActivityOutcome(summary.optString("outcome", "completed"));
+        return "completed".equals(normalized) || "stopped".equals(normalized) || "paused".equals(normalized);
+    }
+
+    /** Terminal card summarizes work; completed runs also anchor directly above the final response. */
     private int addRunActivityCard(final JSONObject summary, final int bubbleIndex) {
         final String key = activitySummaryKey(bubbleIndex);
         final boolean open = expandedRunActivity.contains(key);
@@ -3472,9 +3469,9 @@ public class MainActivity extends Activity {
         String headerLead = "completed".equals(outcome)
                 ? uiText(R.string.chat_task_activity_worked, elapsed)
                 : "stopped".equals(outcome)
-                ? uiText(R.string.chat_task_activity_stopped) + " \u00B7 " + elapsed
+                ? uiText(R.string.chat_task_activity_stopped_for, elapsed)
                 : "paused".equals(outcome)
-                ? uiText(R.string.chat_task_activity_paused) + " \u00B7 " + elapsed
+                ? uiText(R.string.chat_task_activity_paused_for, elapsed)
                 : uiText(R.string.chat_task_activity_working);
         TextView title = tv(12, FG, Typeface.BOLD);
         StringBuilder compactSummary = new StringBuilder(headerLead);
@@ -3530,7 +3527,7 @@ public class MainActivity extends Activity {
                             rt.optString("raw_command", ""),
                             rt.optString("preview", "")
                     );
-                    card.addView(buildActionTimelineRow(rowEntry, rt.optInt("repeat", 1)));
+                    card.addView(buildActionTimelineRow(rowEntry, rt.optInt("repeat", 1), key + ":row:" + i));
                 }
             }
 
@@ -4926,12 +4923,18 @@ public class MainActivity extends Activity {
         return card;
     }
 
-    private LinearLayout buildActionTimelineRow(final ToolPresentation.Entry e, int repeatCount) {
+    private LinearLayout buildActionTimelineRow(final ToolPresentation.Entry e, int repeatCount, final String rowKey) {
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+
+        final boolean hasDetail = !e.rawCommand.isEmpty() || !e.rawOutputPreview.isEmpty();
+        final boolean expanded = hasDetail && rowKey != null && expandedActionRows.contains(rowKey);
+
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setBackground(ripple(Color.TRANSPARENT, 0, 8));
-        row.setPadding(dp(4), dp(4), dp(4), dp(4));
+        row.setPadding(dp(4), dp(5), dp(4), dp(5));
 
         TextView icon = tv(11, e.ok ? OK : DANGER, Typeface.BOLD);
         icon.setText(e.ok ? "\u2713 " : "\u2715 ");
@@ -4964,18 +4967,84 @@ public class MainActivity extends Activity {
             TextView metaTv = tv(10, metaColor, Typeface.NORMAL);
             metaTv.setTypeface(Typeface.MONOSPACE);
             metaTv.setText(rightMeta);
-            metaTv.setPadding(dp(8), 0, 0, 0);
+            metaTv.setPadding(dp(6), 0, 0, 0);
             row.addView(metaTv);
         }
 
-        if (!e.rawCommand.isEmpty() || !e.rawOutputPreview.isEmpty()) {
+        final TextView chevTv = hasDetail ? tv(10, expanded ? ACCENT : MUTED, Typeface.BOLD) : null;
+        if (chevTv != null) {
+            chevTv.setText(expanded ? "\u25BE" : "\u25B8");
+            chevTv.setPadding(dp(6), 0, 0, 0);
+            row.addView(chevTv);
+        }
+        container.addView(row, new LinearLayout.LayoutParams(-1, -2));
+
+        if (hasDetail) {
+            final LinearLayout detailBox = new LinearLayout(this);
+            detailBox.setOrientation(LinearLayout.VERTICAL);
+            detailBox.setBackground(round(CODE_BG, LINE, 10));
+            detailBox.setPadding(dp(10), dp(7), dp(10), dp(7));
+            detailBox.setVisibility(expanded ? View.VISIBLE : View.GONE);
+            LinearLayout.LayoutParams dblp = new LinearLayout.LayoutParams(-1, -2);
+            dblp.setMargins(dp(16), dp(2), dp(2), dp(6));
+
+            if (!e.rawCommand.isEmpty()) {
+                TextView cmdTv = tv(11, COMMAND, Typeface.NORMAL);
+                cmdTv.setTypeface(Typeface.MONOSPACE);
+                cmdTv.setText("$ " + e.rawCommand.trim());
+                cmdTv.setMaxLines(6);
+                cmdTv.setEllipsize(TextUtils.TruncateAt.END);
+                cmdTv.setTextIsSelectable(true);
+                detailBox.addView(cmdTv);
+            }
+
+            String snippet = e.inlineOutputSnippet(8, 600);
+            if (!snippet.isEmpty()) {
+                if (!e.rawCommand.isEmpty()) {
+                    View d = new View(this);
+                    d.setBackgroundColor(LINE);
+                    LinearLayout.LayoutParams dlp2 = new LinearLayout.LayoutParams(-1, 1);
+                    dlp2.setMargins(0, dp(5), 0, dp(5));
+                    detailBox.addView(d, dlp2);
+                }
+                TextView outTv = tv(11, e.ok ? OUTPUT : DANGER, Typeface.NORMAL);
+                outTv.setTypeface(Typeface.MONOSPACE);
+                outTv.setText(snippet);
+                outTv.setMaxLines(8);
+                outTv.setEllipsize(TextUtils.TruncateAt.END);
+                outTv.setTextIsSelectable(true);
+                detailBox.addView(outTv);
+            }
+
+            if (e.rawOutputPreview.length() > 360 || e.rawOutputPreview.split("\\r?\\n").length > 8) {
+                TextView fullBtn = tv(11, ACCENT, Typeface.BOLD);
+                fullBtn.setText(uiText(R.string.tool_open_full_output));
+                fullBtn.setPadding(0, dp(6), 0, 0);
+                fullBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        openCanvasViewer(e.displayHeadline(), e.inspectBody(), "markdown", false);
+                    }
+                });
+                detailBox.addView(fullBtn);
+            }
+
+            container.addView(detailBox, dblp);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    openCanvasViewer(e.displayHeadline(), e.inspectBody(), "markdown", false);
+                    boolean nowOpen = rowKey != null && !expandedActionRows.contains(rowKey);
+                    if (rowKey != null) {
+                        if (nowOpen) expandedActionRows.add(rowKey);
+                        else expandedActionRows.remove(rowKey);
+                    }
+                    detailBox.setVisibility(nowOpen ? View.VISIBLE : View.GONE);
+                    if (chevTv != null) {
+                        chevTv.setText(nowOpen ? "\u25BE" : "\u25B8");
+                        chevTv.setTextColor(nowOpen ? ACCENT : MUTED);
+                    }
                 }
             });
         }
-        return row;
+        return container;
     }
 
     private void recordLiveRecentTool(ToolPresentation.Entry entry) {
@@ -5189,7 +5258,9 @@ public class MainActivity extends Activity {
                 int showFrom = liveExecToolsExpanded ? 0 : Math.max(0, compactEntries.size() - 4);
                 liveExecToolList.removeAllViews();
                 for (int idx = showFrom; idx < compactEntries.size(); idx++) {
-                    liveExecToolList.addView(buildActionTimelineRow(compactEntries.get(idx), compactCounts.get(idx)));
+                    ToolPresentation.Entry entry = compactEntries.get(idx);
+                    liveExecToolList.addView(buildActionTimelineRow(entry, compactCounts.get(idx),
+                            "live:" + System.identityHashCode(entry)));
                 }
                 liveExecToolList.setVisibility(View.VISIBLE);
             } else {
@@ -6316,6 +6387,7 @@ public class MainActivity extends Activity {
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         expandedGroups.clear();
         expandedRunActivity.clear();
+        expandedActionRows.clear();
         runCoordinator.reset();
         renderFrom = Integer.MAX_VALUE;
         renderTo = Integer.MAX_VALUE;
@@ -6414,6 +6486,7 @@ public class MainActivity extends Activity {
         refusalBlockedModels.clear();
         evidenceLoopStops = 0;
         liveRecentTools.clear();
+        expandedActionRows.clear();
         liveToolTotalCount = 0;
         liveActiveToolLabel = "";
         liveThoughtPreview = "";
@@ -6883,7 +6956,8 @@ public class MainActivity extends Activity {
             if (r != null) r.set(PERM_DENY);
             l.countDown();
         }
-        addBubble("note", uiText(R.string.chat_stopping));
+        setRunStatus(uiText(R.string.busy_stopping));
+        if (!activityUiEnabled()) addBubble("note", uiText(R.string.chat_stopping));
         ui.post(new Runnable() {
             @Override public void run() {
                 updateLiveExecutionCardInPlace();
@@ -8606,7 +8680,9 @@ public class MainActivity extends Activity {
                                 ToolPresentation.Entry uiEntry = ToolPresentation.fromToolCall(
                                         toolName, toolArgs, result,
                                         Math.max(0L, System.currentTimeMillis() - toolStartedAtMs));
-                                recordLiveRecentTool(uiEntry);
+                                if (!"run_shell".equals(toolName) || result.startsWith("[TOOL ERROR:")) {
+                                    recordLiveRecentTool(uiEntry);
+                                }
                                 if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION
                                         && !"run_shell".equals(toolName)
                                         && !uiEntry.internalOnly) {
@@ -8835,7 +8911,7 @@ public class MainActivity extends Activity {
             if (modelWaitExpired) {
                 addBubble("note", uiText(R.string.runtime_model_wait_down, AiClient.currentWaitSeconds()));
                 AiClient.resetCancel();
-            } else if (stop) addBubble("note", uiText(R.string.chat_stopped));
+            } else if (stop && !activityUiEnabled()) addBubble("note", uiText(R.string.chat_stopped));
             updateSubtitle();   // the model line comes back; no wait label survives a run
             boolean trailing = false;
             synchronized (messages) {

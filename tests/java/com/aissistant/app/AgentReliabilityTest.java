@@ -884,8 +884,9 @@ public final class AgentReliabilityTest {
                 "activity card owns both command and milestone detail");
         check(RunActivitySummary.isCollapsedActivityRole("agent_progress", "completed")
                         && RunActivitySummary.isCollapsedActivityRole("agent_progress", "COMPLETED")
-                        && !RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped"),
-                "completed work collapses activity regardless of stored case while stopped work remains readable");
+                        && RunActivitySummary.isCollapsedActivityRole("agent_progress", "stopped")
+                        && RunActivitySummary.isCollapsedActivityRole("agent_progress", "paused"),
+                "terminal runs (completed, stopped, paused) collapse raw activity into their structured card");
         check(!RunActivitySummary.isCollapsedActivityRole("agent_progress", "running"),
                 "live progress bubbles remain visible while raw history stays durable");
         check("Checking target state.".equals(RunActivitySummary.lastProgressText(bubbles, 1, bubbles.length())),
@@ -1150,12 +1151,13 @@ public final class AgentReliabilityTest {
                         && main.contains("pinnedProgressRows(snap, renderFrom)")
                         && main.contains("completionCardsBeforeFinal(snap, renderFrom, renderTo)")
                         && main.contains("requestTranscriptRefresh")
-                        && main.contains("if (!isCompletedActivity(activity)) continue;")
+                        && main.contains("if (!isTerminalActivity(activity)) continue;")
                         && main.contains("RunActivitySummary.changedFiles(b, start, start + count, 6)"),
-                "live progress remains readable while commands group and only completed work gets a terminal card");
-        check(main.contains("if (!isCompletedActivity(summary)) continue;\n            int start")
-                        && main.contains("successful completion card replaces it"),
-                "running, paused, and stopped activity retains raw milestones and tool groups instead of hiding without a card");
+                "live progress stays readable during runs and terminal outcomes collapse into structured cards");
+        check(main.contains("if (!isTerminalActivity(summary)) continue;\n            int start")
+                        && main.contains("expandedActionRows")
+                        && main.contains("inlineOutputSnippet"),
+                "stopped, paused, and completed runs render a structured card with inline expandable action rows");
         check(main.contains("chat_task_activity_command_one")
                         && main.contains("chat_task_activity_evidence_one")
                         && main.contains("chat_task_activity_warning_one"),

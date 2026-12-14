@@ -263,10 +263,11 @@ public final class RunActivitySummary {
         return counts != null && counts.activityBubbles() > 0;
     }
 
-    /** Live work is readable as it happens; only a successful terminal result collapses it. */
+    /** Terminal runs (completed, stopped, paused) collapse raw activity into their structured card. */
     public static boolean isCollapsedActivityRole(String role, String outcome) {
         String normalized = outcome == null ? "" : outcome.trim().toLowerCase(Locale.US);
-        return "completed".equals(normalized) && isActivityRole(role);
+        return ("completed".equals(normalized) || "stopped".equals(normalized) || "paused".equals(normalized))
+                && isActivityRole(role);
     }
 
     public static final class Counts {
