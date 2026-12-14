@@ -40,6 +40,10 @@ public class AgentA11y extends AccessibilityService {
 
     static volatile AgentA11y live;
     private static volatile boolean connectedOnce;
+    private static volatile boolean cancelled;
+
+    static void cancel() { cancelled = true; }
+    static void resetCancel() { cancelled = false; }
 
     @Override public void onServiceConnected() {
         synchronized (LOCK) {
@@ -91,12 +95,12 @@ public class AgentA11y extends AccessibilityService {
     }
 
     private static Target waitForTarget(AgentA11y s, String packageName, long timeoutMs) {
-        if (s == null) return null;
+        if (s == null || cancelled) return null;
         Target target = s.target(packageName);
         if (target != null || timeoutMs <= 0L) return target;
         long deadline = android.os.SystemClock.elapsedRealtime() + timeoutMs;
-        while (android.os.SystemClock.elapsedRealtime() < deadline) {
-            sleepQuiet(180L);
+        while (!cancelled && android.os.SystemClock.elapsedRealtime() < deadline) {
+            if (!pause(180L) || cancelled) return null;
             target = s.target(packageName);
             if (target != null) return target;
         }
@@ -104,8 +108,10 @@ public class AgentA11y extends AccessibilityService {
     }
 
     static String observe(String packageName) {
+        if (cancelled) return "[observe_app stopped: cancelled]";
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
         if (s == null) return unavailable();
+        if (cancelled) return "[observe_app stopped: cancelled]";
         boolean borderActive = false;
         try {
             if (!empty(packageName)) borderActive = AgentBorder.beginObservingOperation(s, "Observing screen");
@@ -198,8 +204,10 @@ public class AgentA11y extends AccessibilityService {
     }
 
     static String act(String packageName, String nodeId, String action, String text) {
+        if (cancelled) return "[act_app stopped: cancelled]";
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
         if (s == null) return unavailable();
+        if (cancelled) return "[act_app stopped: cancelled]";
         try {
             if (empty(nodeId)) return "[act_app error: missing node id. Run observe_app first.]";
             if (empty(action)) return "[act_app error: missing action.]";
@@ -403,10 +411,11 @@ public class AgentA11y extends AccessibilityService {
             int steps = 0;
             String stopped = "duration reached";
             long reconnectSince = -1L;
-            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            while (!cancelled && android.os.SystemClock.elapsedRealtime() < deadline) {
                 long now = android.os.SystemClock.elapsedRealtime();
                 long remain = deadline - now;
                 AgentA11y current = awaitLive(Math.min(RECOVERY_PAUSE_MS, Math.max(0L, remain)));
+                if (cancelled) { stopped = "cancelled"; break; }
                 if (current == null) {
                     if (reconnectSince < 0L) reconnectSince = now;
                     if (now - reconnectSince >= RECOVERY_WAIT_MS) {
@@ -433,8 +442,12 @@ public class AgentA11y extends AccessibilityService {
                 steps++;
                 long afterActionRemaining = deadline - android.os.SystemClock.elapsedRealtime();
                 if (afterActionRemaining <= 0) break;
-                if (!pause(Math.min((long) interval, afterActionRemaining))) { stopped = "interrupted"; break; }
+                if (!pause(Math.min((long) interval, afterActionRemaining))) {
+                    stopped = cancelled ? "cancelled" : "interrupted";
+                    break;
+                }
             }
+            if (cancelled) stopped = "cancelled";
             long elapsed = android.os.SystemClock.elapsedRealtime() - started;
             if (steps > 0) clearSnapshot(ref.packageName);
             String doneNote = (steps > 0 && "duration reached".equals(stopped))
@@ -544,14 +557,20 @@ public class AgentA11y extends AccessibilityService {
     }
 
     private static boolean pause(long delayMs) {
+        if (cancelled) return false;
         if (delayMs <= 0L) return true;
-        try {
-            Thread.sleep(delayMs);
-            return true;
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            return false;
+        long deadline = android.os.SystemClock.elapsedRealtime() + delayMs;
+        while (!cancelled) {
+            long remain = deadline - android.os.SystemClock.elapsedRealtime();
+            if (remain <= 0L) return !cancelled;
+            try {
+                Thread.sleep(Math.min(100L, remain));
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
         }
+        return false;
     }
 
     /** Resolve a scrolling container again after list rows or window hierarchy change. */
@@ -679,9 +698,10 @@ public class AgentA11y extends AccessibilityService {
             long started = android.os.SystemClock.elapsedRealtime();
             long deadline = started + durationMs;
             int steps = 0;
-            while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            while (!cancelled && android.os.SystemClock.elapsedRealtime() < deadline) {
                 long stepStart = android.os.SystemClock.elapsedRealtime();
                 RootShell.run(swipeCmd, 8);
+                if (cancelled) break;
                 steps++;
                 long elapsedStep = android.os.SystemClock.elapsedRealtime() - stepStart;
                 long remain = deadline - android.os.SystemClock.elapsedRealtime();

@@ -71,6 +71,10 @@ public final class AgentExecutionRouterTest {
                 == AgentExecutionRouter.TurnIntent.DEVICE_OPS, "UI action -> DEVICE_OPS");
         check(AgentExecutionRouter.classifyIntent("decompile apk target dan pasang hook frida", TaskRunPolicy.Mode.REPAIR, false)
                 == AgentExecutionRouter.TurnIntent.REVERSE_ENG, "decompile + frida -> REVERSE_ENG");
+        check(AgentExecutionRouter.classifyIntent("pada app ini @com.example.demo coba buka fitur vip tanpa berlangganan", TaskRunPolicy.Mode.REPAIR, false)
+                == AgentExecutionRouter.TurnIntent.REVERSE_ENG, "pkg entitlement modification -> REVERSE_ENG");
+        check(AgentExecutionRouter.classifyIntent("jelaskan model bisnis subscription", TaskRunPolicy.Mode.INFORMATION, false)
+                == AgentExecutionRouter.TurnIntent.KNOWLEDGE_QA, "subscription knowledge question stays KNOWLEDGE_QA");
     }
 
     private static void testToolSubsetsAndPromptSizes() throws Exception {

@@ -596,4 +596,5 @@
     <string name="models_action_test">Test connection</string>
     <string name="settings_saved_inline">Saved</string>
     <string name="local_badge_open_api">OpenAI API</string>
+    <string name="common_stop">Stop</string>
 </resources>

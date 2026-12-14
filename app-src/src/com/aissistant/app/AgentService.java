@@ -17,11 +17,18 @@ import android.os.IBinder;
 public class AgentService extends Service {
 
     private static final String CHANNEL = "agent";
+    public static final String ACTION_STOP_AGENT = "com.aissistant.app.ACTION_STOP_AGENT";
     static final int ID = 1;
 
     @Override public IBinder onBind(Intent intent) { return null; }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP_AGENT.equals(intent.getAction())) {
+            try { MainActivity.requestGlobalStop(); } catch (Throwable ignored) { }
+            try { stopForeground(true); } catch (Throwable ignored) { }
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         try {
             if (Build.VERSION.SDK_INT >= 26) {
                 NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
@@ -59,9 +66,18 @@ public class AgentService extends Service {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(ctx, CHANNEL)
                 : new Notification.Builder(ctx);
+        Intent open = new Intent(ctx, MainActivity.class);
+        open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        android.app.PendingIntent openPi = android.app.PendingIntent.getActivity(ctx, ID, open,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
+        Intent stop = new Intent(ctx, AgentService.class).setAction(ACTION_STOP_AGENT);
+        android.app.PendingIntent stopPi = android.app.PendingIntent.getService(ctx, 101, stop,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT | android.app.PendingIntent.FLAG_IMMUTABLE);
         return b.setContentTitle(ctx.getString(R.string.app_name))
                 .setContentText(text)
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setContentIntent(openPi)
+                .addAction(android.R.drawable.ic_media_pause, ctx.getString(R.string.common_stop), stopPi)
                 .setOngoing(true)
                 .build();
     }

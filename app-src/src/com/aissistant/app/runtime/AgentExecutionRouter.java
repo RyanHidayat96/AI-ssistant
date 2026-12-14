@@ -177,11 +177,14 @@ public final class AgentExecutionRouter {
                     + "[!?.,\\s]*$");
 
     private static final Pattern RE_PATTERN = Pattern.compile(
-            "(?s).*\\b(?:decompile|apktool|jadx|smali|il2cpp|frida|pcap|wireshark|"
+            "(?s).*\\b(?:decompile|apktool|jadx|baksmali|smali|il2cpp|libil2cpp|frida|pcap|wireshark|"
                     + "ghidra|radare2?|objdump|readelf|dexdump|disassembl\\w*|reverse\\s+engineer\\w*|"
                     + "reversing|repack|resign|crack\\w*|bypass\\w*|hook\\w*|inject\\w*|spoof\\w*|tamper\\w*|"
                     + "unpin\\w*|ssl\\s+pin\\w*|entitlement|licence\\s+bypass|license\\s+bypass|"
-                    + "rea_dispatch|xposed|lsposed|zygisk)\\b.*");
+                    + "rea_dispatch|xposed|lsposed|zygisk|mod\\s+apk|patch\\s+apk|audit\\s+apk)\\b.*");
+
+    private static final Pattern ENTITLEMENT_MOD_CUE = Pattern.compile(
+            "(?s).*\\b(?:vip|pro|premium|berlangganan|subscription|iap|in-?app\\s+purchase|unlock\\w*|paid\\s+feature\\w*)\\b.*");
 
     private static final Pattern DEVICE_CUE_PATTERN = Pattern.compile(
             "(?s).*\\b(?:apk|adb|root|su|shell|logcat|dumpsys|package|pkg|hp|device|android|"
@@ -235,7 +238,12 @@ public final class AgentExecutionRouter {
         String low = raw.toLowerCase(Locale.US);
         TaskRunPolicy.Mode mode = policyMode == null ? TaskRunPolicy.Mode.INFORMATION : policyMode;
 
-        boolean hasRe = RE_PATTERN.matcher(low).matches();
+        boolean hasPkgMention = raw.contains("@")
+                && raw.matches("(?s).*@[A-Za-z][A-Za-z0-9_]*\\.[A-Za-z0-9_.]+.*");
+        boolean hasBinaryOrPkgTarget = hasPkgMention || low.contains("apk") || low.contains(".dex") || low.contains(".so");
+        boolean hasRe = RE_PATTERN.matcher(low).matches()
+                || (hasBinaryOrPkgTarget && ENTITLEMENT_MOD_CUE.matcher(low).matches())
+                || (low.contains(".so") && mode != TaskRunPolicy.Mode.INFORMATION);
         if (hasRe) return TurnIntent.REVERSE_ENG;
 
         boolean hasDevice = DEVICE_CUE_PATTERN.matcher(low).matches()

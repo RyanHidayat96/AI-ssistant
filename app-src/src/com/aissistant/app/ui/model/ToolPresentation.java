@@ -405,9 +405,72 @@ public final class ToolPresentation {
         return "";
     }
 
+    private static final Pattern BOILERPLATE_ASSIGN = Pattern.compile(
+            "^[A-Za-z_][A-Za-z0-9_]*=(?:\"[^\"]*\"|'[^']*'|[^\\s]+)$");
+
+    private static String stripShellBoilerplate(String cmd) {
+        if (cmd == null) return "";
+        String normalized = cmd.replace('\r', '\n').trim();
+        if (normalized.isEmpty()) return "";
+        int len = normalized.length();
+        boolean inSq = false;
+        boolean inDq = false;
+        boolean esc = false;
+        int segStart = 0;
+        int i = 0;
+        while (i <= len) {
+            boolean atEnd = i == len;
+            char ch = atEnd ? '\0' : normalized.charAt(i);
+            if (!atEnd && esc) {
+                esc = false;
+                i++;
+                continue;
+            }
+            if (!atEnd && ch == '\\' && !inSq) {
+                esc = true;
+                i++;
+                continue;
+            }
+            if (!atEnd && ch == '\'' && !inDq) {
+                inSq = !inSq;
+                i++;
+                continue;
+            }
+            if (!atEnd && ch == '"' && !inSq) {
+                inDq = !inDq;
+                i++;
+                continue;
+            }
+            boolean isAmp = !atEnd && !inSq && !inDq && ch == '&' && i + 1 < len && normalized.charAt(i + 1) == '&';
+            boolean isSep = atEnd || (!inSq && !inDq && (ch == ';' || ch == '\n' || isAmp));
+            if (isSep) {
+                String seg = normalized.substring(segStart, i).trim();
+                int nextStart = atEnd ? len : (isAmp ? i + 2 : i + 1);
+                if (seg.isEmpty() || isBoilerplateSegment(seg)) {
+                    segStart = nextStart;
+                    if (isAmp) i += 2; else i++;
+                    continue;
+                }
+                return normalized.substring(segStart).trim();
+            }
+            i++;
+        }
+        return normalized;
+    }
+
+    private static boolean isBoilerplateSegment(String seg) {
+        String low = seg.toLowerCase(Locale.US);
+        if (low.startsWith("export ") || low.startsWith("unset ") || low.startsWith("set -")) return true;
+        if (low.startsWith("mkdir -p ") || "cd".equals(low) || low.startsWith("cd ")) return true;
+        if (low.matches("^echo\\s+[\"']?[-=]{2,}.*")) return true;
+        return BOILERPLATE_ASSIGN.matcher(seg).matches();
+    }
+
     private static String compactCommand(String cmd, int max) {
         if (cmd == null) return "";
-        String one = cmd.replace('\r', ' ').replace('\n', ' ').replaceAll("\\s+", " ").trim();
+        String stripped = stripShellBoilerplate(cmd);
+        String source = stripped.isEmpty() ? cmd : stripped;
+        String one = source.replace('\r', ' ').replace('\n', ' ').replaceAll("\\s+", " ").trim();
         return one.length() <= max ? one : one.substring(0, Math.max(1, max - 1)).trim() + "\u2026";
     }
 

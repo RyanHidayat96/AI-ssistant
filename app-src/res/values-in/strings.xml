@@ -596,4 +596,5 @@
     <string name="models_action_test">Uji koneksi</string>
     <string name="settings_saved_inline">Tersimpan</string>
     <string name="local_badge_open_api">OpenAI API</string>
+    <string name="common_stop">Hentikan</string>
 </resources>

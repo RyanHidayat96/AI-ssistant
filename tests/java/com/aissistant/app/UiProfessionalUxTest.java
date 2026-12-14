@@ -63,12 +63,18 @@ public final class UiProfessionalUxTest {
                 "diff counts +2/-1 got +" + editEntry.diffAdd + "/-" + editEntry.diffDel);
         check(editEntry.compactRowLabel().contains("+2 -1"), "compact row shows diff badge");
 
-        JSONObject shellArgs = new JSONObject().put("command", "pytest tests/");
+        JSONObject failShellArgs = new JSONObject().put("command", "pytest tests/");
         ToolPresentation.Entry failShell = ToolPresentation.fromToolCall(
-                "run_shell", shellArgs, "AssertionError: boom\n[exit 2]", 1350L);
+                "run_shell", failShellArgs, "AssertionError: boom\n[exit 2]", 1350L);
         check(!failShell.ok && failShell.exitCode == 2, "failed shell exitCode=2");
         check("1.4s".equals(failShell.durationLabel()), "duration 1.4s got " + failShell.durationLabel());
         check(failShell.compactRowLabel().contains("\u2715 Run pytest tests/"), "failed shell compact row");
+
+        JSONObject boilerplateArgs = new JSONObject().put("command",
+                "export PATH=/system/bin:/system/xbin; unset LD_LIBRARY_PATH; WD=/data/local/tmp/w; mkdir -p $WD; cd $WD; unzip -o -q base.apk 'classes*.dex'");
+        ToolPresentation.Entry cleanShell = ToolPresentation.fromToolCall("run_shell", boilerplateArgs, "OK", 120L);
+        check("Run unzip -o -q base.apk 'classes*.dex'".equals(cleanShell.headline()),
+                "shell boilerplate stripped, got: " + cleanShell.headline());
     }
 
     private static void testToolPresentationUiReaAndTeamwork() throws Exception {

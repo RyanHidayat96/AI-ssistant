@@ -216,7 +216,7 @@ public class MainActivity extends Activity {
     /** Current root state appears inside the overflow menu, keeping chat header compact. */
     private String rootStatus = "";
     private EditText input;
-    private ImageButton sendBtn;
+    private ImageButton sendBtn, stopBtn;
     private ImageButton micBtn;
     private android.speech.SpeechRecognizer speech;
     private static final long VOICE_FINAL_TIMEOUT_MS = 3500L;
@@ -2860,6 +2860,16 @@ public class MainActivity extends Activity {
         vlp.setMargins(0, 0, dp(2), 0);
         field.addView(micBtn, vlp);
 
+        stopBtn = composerIcon(R.drawable.ic_stop_20, ON_ACCENT, uiText(R.string.a11y_stop_run), new View.OnClickListener() {
+            @Override public void onClick(View x) { doStop(); }
+        });
+        stopBtn.setBackground(circle(DANGER));
+        stopBtn.setVisibility(View.GONE);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        slp.gravity = Gravity.CENTER_VERTICAL;
+        slp.setMargins(dp(2), 0, dp(4), 0);
+        field.addView(stopBtn, slp);
+
         sendBtn = composerIcon(R.drawable.ic_arrow_upward_24, MUTED, uiText(R.string.a11y_send_message), new View.OnClickListener() {
             @Override public void onClick(View x) {
                 if (busy) {
@@ -3992,6 +4002,7 @@ public class MainActivity extends Activity {
         fastPathText = userPrompt;
         AiClient.resetCancel();
         RootShell.resetCancel();
+        AgentA11y.resetCancel();
         busy = true;
         stop = false;
         chatAtBottom = true;
@@ -4932,22 +4943,23 @@ public class MainActivity extends Activity {
         // 4. Recent tool calls (up to 3 newest)
         if (liveExecToolsHeader != null && liveExecToolList != null) {
             java.util.List<ToolPresentation.Entry> snapshot;
+            int total;
             synchronized (liveRecentTools) {
-                int total = liveRecentTools.size();
+                total = liveRecentTools.size();
                 int from = Math.max(0, total - 3);
                 snapshot = new java.util.ArrayList<>(liveRecentTools.subList(from, total));
             }
             if (!snapshot.isEmpty()) {
+                liveExecToolsHeader.setText(uiText(R.string.chat_task_activity_recent_steps) + " \u00b7 " + total);
                 liveExecToolsHeader.setVisibility(View.VISIBLE);
                 liveExecToolList.removeAllViews();
                 for (ToolPresentation.Entry e : snapshot) {
                     TextView rowTv = tv(12, e.ok ? OUTPUT : DANGER, Typeface.NORMAL);
-                    rowTv.setTypeface(Typeface.MONOSPACE);
                     rowTv.setText(e.compactRowLabel());
                     rowTv.setSingleLine(true);
                     rowTv.setEllipsize(TextUtils.TruncateAt.END);
                     LinearLayout.LayoutParams rlp2 = new LinearLayout.LayoutParams(-1, -2);
-                    rlp2.setMargins(dp(4), dp(2), 0, 0);
+                    rlp2.setMargins(dp(4), dp(3), 0, 0);
                     liveExecToolList.addView(rowTv, rlp2);
                 }
                 liveExecToolList.setVisibility(View.VISIBLE);
@@ -6552,6 +6564,22 @@ public class MainActivity extends Activity {
         return end > at + 1 ? text.substring(at, end) : "";
     }
 
+    public static void requestGlobalStop() {
+        try { AiClient.cancel(); } catch (Throwable ignored) { }
+        try { RootShell.cancel(); } catch (Throwable ignored) { }
+        try { AgentA11y.cancel(); } catch (Throwable ignored) { }
+        try { LocalLlmManager.get().cancelLoad(); } catch (Throwable ignored) { }
+        try { ReferenceReader.cancel(); } catch (Throwable ignored) { }
+        try { OverlayHub.requestStop(); } catch (Throwable ignored) { }
+        try { AgentBorder.hide(); } catch (Throwable ignored) { }
+        final MainActivity host = instance;
+        if (host != null) {
+            host.ui.post(new Runnable() {
+                @Override public void run() { host.doStop(); }
+            });
+        }
+    }
+
     private void doStop() {
         if (stop) return;
         ComposerIntent control = enqueueComposerIntent(ComposerIntent.TYPE_STOP, "");
@@ -6567,6 +6595,13 @@ public class MainActivity extends Activity {
         LocalLlmManager.get().cancelLoad();
         ReferenceReader.cancel();
         RootShell.cancel();
+        AgentA11y.cancel();
+        try { OverlayHub.requestStop(); } catch (Throwable ignored) { }
+        try { AgentBorder.hide(); } catch (Throwable ignored) { }
+        Thread w = worker;
+        if (w != null) {
+            try { w.interrupt(); } catch (Throwable ignored) { }
+        }
         try { AgentService.clearPermissionRequired(this); } catch (Throwable ignored) { }
         java.util.concurrent.CountDownLatch l = permLatch;
         if (l != null) {
@@ -6576,7 +6611,11 @@ public class MainActivity extends Activity {
         }
         addBubble("note", uiText(R.string.chat_stopping));
         ui.post(new Runnable() {
-            @Override public void run() { renderTranscript(); }
+            @Override public void run() {
+                updateLiveExecutionCardInPlace();
+                refreshSendBtn();
+                renderTranscript();
+            }
         });
     }
 
@@ -6692,6 +6731,9 @@ public class MainActivity extends Activity {
             sendBtn.setImageResource(R.drawable.ic_arrow_upward_24);
             sendBtn.setImageTintList(ColorStateList.valueOf(hasText ? FG : MUTED));
             sendBtn.setBackground(circle(hasText ? ACCENT_BG : LINE));
+        }
+        if (stopBtn != null) {
+            stopBtn.setVisibility(busy && (hasText || showResume) ? View.VISIBLE : View.GONE);
         }
         sendBtn.setAlpha(showResume || showStop || hasText ? 1f : 0.78f);
         setButtonA11y(sendBtn, showResume ? uiText(R.string.a11y_resume_rate_limited_run)
@@ -6937,6 +6979,7 @@ public class MainActivity extends Activity {
         jumpAnnounced = false;
         AiClient.resetCancel();
         RootShell.resetCancel();
+        AgentA11y.resetCancel();
         if (text.startsWith("$")) {
             final String cmd = text.substring(1).trim();
             if (cmd.isEmpty()) { toast(uiText(R.string.toast_command_after_dollar)); return; }
@@ -9621,6 +9664,7 @@ public class MainActivity extends Activity {
         clearRuntimeStateForNewTask();
         AiClient.resetCancel();
         RootShell.resetCancel();
+        AgentA11y.resetCancel();
         busy = true;
         stop = false;
         chatAtBottom = true;

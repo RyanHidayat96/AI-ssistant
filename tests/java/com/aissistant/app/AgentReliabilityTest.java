@@ -742,6 +742,11 @@ public final class AgentReliabilityTest {
                 "an Accessibility action rejected by its target is not verified or cached");
         check(TaskRunPolicy.failed("act_app token=1 package=com.example.target node=n51 action=click ok=false\n[act_app refused: node is not clickable]"),
                 "refused act_app with ok=false is classified as failure");
+        check(main.contains("doStop()") && main.contains("AgentA11y.cancel()") && main.contains("requestGlobalStop()"),
+                "stop cancels accessibility loops and exposes global stop");
+        String svc = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentService.java"));
+        check(svc.contains("ACTION_STOP_AGENT") && svc.contains("common_stop"),
+                "foreground agent notification exposes immediate stop action");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();
