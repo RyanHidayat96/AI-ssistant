@@ -8028,11 +8028,13 @@ public class MainActivity extends Activity {
                     int baseMaxOut = modelOutputBudget(finalTurn, thinkNow);
                     int effectiveThink = execProfile.effectiveThinking(thinkNow);
                     double effectiveTemp = execProfile.effectiveTemperature(store.temperature() / 100.0);
-                    int effectiveMaxOut = finalTurn
+                    int effectiveMaxOut = isLocal
+                            ? (finalTurn
                             ? baseMaxOut
                             : (execProfile.intent == AgentExecutionRouter.TurnIntent.CASUAL_CHAT
                             ? execProfile.maxOutputTokens
-                            : Math.min(baseMaxOut, execProfile.maxOutputTokens));
+                            : Math.min(baseMaxOut, execProfile.maxOutputTokens)))
+                            : 0;
                     AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
                     beginStreamAttempt();
                     reply = AiClient.complete(reqBaseUrl, reqApiKey,
@@ -9870,7 +9872,7 @@ public class MainActivity extends Activity {
                                 provider.optString("apiKey", ""),
                                 model.optString("name", ""),
                                 subMsgs, fenced ? null : subTools,
-                                0.0, local ? 0 : -1, local ? 120 : 45, 1536,
+                                0.0, local ? 0 : -1, local ? 120 : 45, local ? 1536 : 0,
                                 null, false, null, false);
                         return new com.aissistant.app.runtime.AgentTeamCoordinator.ModelTurn(
                                 r.ok, r.text, r.toolCalls, r.error);
@@ -10006,7 +10008,7 @@ public class MainActivity extends Activity {
         String modelName = model.optString("name", "");
         for (int turn = 0; turn < 5 && !stop; turn++) {
             AiClient.Reply subReply = AiClient.complete(baseUrl, apiKey, modelName,
-                    subMsgs, subTools, 0.0, 0, isLocal ? 90 : 30, 1024,
+                    subMsgs, subTools, 0.0, 0, isLocal ? 90 : 30, isLocal ? 1024 : 0,
                     null, false, null, false);
             if (!subReply.ok) {
                 return "[EXPLORE_SUBAGENT ERROR: " + subReply.error + "]";

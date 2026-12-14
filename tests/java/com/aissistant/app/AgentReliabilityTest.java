@@ -1120,6 +1120,14 @@ public final class AgentReliabilityTest {
                         && main.contains("dropOldLegacyToolOutput()")
                         && main.contains("messagePayloadChars()"),
                 "long runs bound serialized context while retaining durable raw evidence");
+        String aiClient = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "AiClient.java"))
+                .replace("\r\n", "\n");
+        check(aiClient.contains("if (maxTokens > 0) body.put(\"max_tokens\", maxTokens);")
+                        && !aiClient.contains("maxTokens > 0 ? maxTokens : 8192")
+                        && main.contains("int effectiveMaxOut = isLocal")
+                        && main.contains("local ? 1536 : 0")
+                        && main.contains("isLocal ? 1024 : 0"),
+                "cloud turns omit max_tokens while keeping bounded output for local models");
         check(main.contains("reviewBeforeFinal()"),
                 "action tasks receive one evidence review before final response");
         check(main.contains("finishTaskActivity(String outcome)") && main.contains("collapsedActivityIndexes")

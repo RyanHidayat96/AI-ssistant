@@ -760,7 +760,7 @@ public final class AiClient {
             }
             body.put("messages", coalesceConsecutiveUserMessages(minimal ? plainMessages(outbound) : outbound));
             body.put("temperature", temperature);
-            body.put("max_tokens", maxTokens > 0 ? maxTokens : 8192);
+            if (maxTokens > 0) body.put("max_tokens", maxTokens);
             body.put("stream", true);
             // ask for the usage block even in streaming mode - it carries the cache-hit numbers
             if (!minimal) {
