@@ -184,11 +184,15 @@ pub fn binary_parse_readelf_symbols(output: &str) -> Value {
         }
         let parts: Vec<&str> = line.split_whitespace().collect();
         if parts.len() >= 8 {
+            let name = parts[7];
+            let demangled =
+                crate::engine::demangle_symbol(Some(name.to_string())).unwrap_or_default();
             out.push(json!({
-                "name": parts[7],
+                "name": name,
                 "value": parts[1],
                 "size": parts[2],
                 "type": parts[3],
+                "demangled": demangled,
             }));
         }
     }
@@ -434,4 +438,142 @@ fn read_section_bytes(path: &Path, offset: u64, length: usize) -> Vec<u8> {
     };
     buf.truncate(r);
     buf
+}
+
+#[derive(Clone, Default)]
+struct BinaryState {
+    comments: std::collections::BTreeMap<i64, String>,
+    bookmarks: std::collections::BTreeMap<i64, String>,
+}
+
+static NEXT_BINARY_HANDLE: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+static BINARY_STATES: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<i64, BinaryState>>,
+> = std::sync::OnceLock::new();
+
+fn binary_map() -> &'static std::sync::Mutex<std::collections::HashMap<i64, BinaryState>> {
+    BINARY_STATES.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+pub fn binary_state_new() -> i64 {
+    let h = NEXT_BINARY_HANDLE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut g) = binary_map().lock() {
+        g.insert(h, BinaryState::default());
+    }
+    h
+}
+
+pub fn binary_set_comment(handle: i64, address: i64, comment: &str) {
+    if let Ok(mut g) = binary_map().lock() {
+        let st = g.entry(handle).or_default();
+        st.comments.insert(address, comment.to_string());
+    }
+}
+
+pub fn binary_get_comment(handle: i64, address: i64) -> Option<String> {
+    binary_map().lock().ok().and_then(|g| {
+        g.get(&handle)
+            .and_then(|st| st.comments.get(&address).cloned())
+    })
+}
+
+pub fn binary_set_bookmark(handle: i64, address: i64, label: &str) {
+    if let Ok(mut g) = binary_map().lock() {
+        let st = g.entry(handle).or_default();
+        st.bookmarks.insert(address, label.to_string());
+    }
+}
+
+pub fn binary_unset_bookmark(handle: i64, address: i64) {
+    if let Ok(mut g) = binary_map().lock()
+        && let Some(st) = g.get_mut(&handle)
+    {
+        st.bookmarks.remove(&address);
+    }
+}
+
+pub fn binary_list_bookmarks(handle: i64) -> Value {
+    let mut map = serde_json::Map::new();
+    if let Ok(g) = binary_map().lock()
+        && let Some(st) = g.get(&handle)
+    {
+        for (&addr, label) in &st.bookmarks {
+            map.insert(addr.to_string(), Value::String(label.clone()));
+        }
+    }
+    Value::Object(map)
+}
+
+pub fn binary_parse_elf_needed(readelf_output: &str) -> Vec<String> {
+    let mut libs = Vec::new();
+    for line in readelf_output.lines() {
+        if let Some(start) = line.find('[') {
+            let rest = &line[start + 1..];
+            if let Some(rel_end) = rest.find(']') {
+                let lib = rest[..rel_end]
+                    .trim_matches(|c: char| c <= '\u{0020}')
+                    .to_string();
+                if !lib.is_empty() && !libs.contains(&lib) {
+                    libs.push(lib);
+                }
+            }
+        }
+    }
+    libs
+}
+
+pub fn binary_filter_procedures(syms: &[Value]) -> Value {
+    let mut out = Vec::new();
+    for s in syms {
+        let typ = s.get("type").and_then(Value::as_str).unwrap_or("");
+        let name = s.get("name").and_then(Value::as_str).unwrap_or("");
+        if typ.eq_ignore_ascii_case("FUNC") || name.starts_with("Java_") || name.starts_with("_Z") {
+            let v = s.get("value").and_then(Value::as_str).unwrap_or("0");
+            let addr = if let Some(hex) = v.strip_prefix("0x") {
+                i64::from_str_radix(hex, 16).unwrap_or(0)
+            } else {
+                v.parse::<i64>().unwrap_or(0)
+            };
+            let size = s
+                .get("size")
+                .and_then(|x| {
+                    x.as_i64()
+                        .or_else(|| x.as_str().and_then(|s| s.parse().ok()))
+                })
+                .unwrap_or(0);
+            let demangled =
+                crate::engine::demangle_symbol(Some(name.to_string())).unwrap_or_default();
+            out.push(json!({
+                "name": name,
+                "demangled": demangled,
+                "address": addr,
+                "size": size,
+                "section": ".text"
+            }));
+        }
+    }
+    Value::Array(out)
+}
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+pub fn binary_procedure_assembly_cmd(path: &str, proc_name: Option<&str>) -> String {
+    let mut cmd = format!("objdump -d --no-show-raw-insn {}", shell_quote(path));
+    if let Some(p) = proc_name
+        && !p.is_empty()
+    {
+        cmd.push_str(" | grep -A 25 -E ");
+        cmd.push_str(&shell_quote(&format!("<{p}>:")));
+    }
+    cmd
+}
+
+pub fn binary_parse_procedure_assembly(objdump_output: &str, proc_name: &str) -> Value {
+    let trimmed = objdump_output.trim();
+    json!({
+        "target": proc_name,
+        "assembly": if trimmed.is_empty() { "No disassembly returned" } else { trimmed }
+    })
 }

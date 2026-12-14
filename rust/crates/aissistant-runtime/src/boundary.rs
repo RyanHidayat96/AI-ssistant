@@ -1,8 +1,7 @@
 //! Untrusted data boundary tagging and secret redaction.
 
-use serde_json::Value;
-
 use regex::Regex;
+use serde_json::Value;
 use std::sync::OnceLock;
 
 fn java_trim(s: &str) -> &str {
@@ -31,48 +30,12 @@ fn injection_patterns() -> &'static [Regex; 7] {
     })
 }
 
-fn secret_kv_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"((?i-u:\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|token|password|passwd|secret|client[_-]?secret)\s*[:=]\s*))([^ \t\n\x0B\f\r,;&]+)").unwrap())
-}
-fn secret_query_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"([?&](?i-u:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|secret)=)([^&# \t\n\x0B\f\r]+)").unwrap())
-}
-fn secret_bearer_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?i-u)(\bbearer\s+)([A-Za-z0-9._~+/-]{8,})").unwrap())
-}
-fn secret_auth_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"((?i-u:\bauthorization\s*:\s*(?:bearer|basic)\s+))([^\r\n]+)").unwrap()
-    })
-}
-fn secret_cookie_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"((?i-u:\b(?:set-cookie|cookie)\s*:\s*))([^\r\n]+)").unwrap())
-}
-fn secret_openai_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?-u)\bsk-[A-Za-z0-9_-]{8,}\b").unwrap())
-}
-fn secret_stripe_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?-u)\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{8,}\b").unwrap())
-}
-fn secret_jwt_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?-u)\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b").unwrap()
-    })
-}
 fn src_sanitize_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"[\r\n\]]+").unwrap())
 }
 
-/// Port of `containsPromptInjection` (`app-src/src/com/aissistant/app/runtime/UntrustedDataBoundary.java:45`).
+/// Port of `containsPromptInjection` (`UntrustedDataBoundary.java`).
 pub fn contains_prompt_injection(content: Option<String>) -> Result<bool, String> {
     let Some(text) = content else {
         return Ok(false);
@@ -83,7 +46,7 @@ pub fn contains_prompt_injection(content: Option<String>) -> Result<bool, String
     Ok(injection_patterns().iter().any(|p| p.is_match(&text)))
 }
 
-/// Port of `sanitizePromptInjection` (`app-src/src/com/aissistant/app/runtime/UntrustedDataBoundary.java:56`).
+/// Port of `sanitizePromptInjection` (`UntrustedDataBoundary.java`).
 pub fn sanitize_prompt_injection(content: Option<String>) -> Result<String, String> {
     let Some(text) = content else {
         return Ok(String::new());
@@ -105,49 +68,19 @@ pub fn sanitize_prompt_injection(content: Option<String>) -> Result<String, Stri
     Ok(sanitized)
 }
 
-/// Port of `redactSensitiveData` (`app-src/src/com/aissistant/app/runtime/UntrustedDataBoundary.java:69`).
+/// Delegates secret redaction to Layer 0 `aissistant-data::session_export` (single implementation).
 pub fn redact_sensitive_data(content: Option<String>) -> Result<String, String> {
-    let Some(text) = content else {
-        return Ok(String::new());
-    };
-    if text.is_empty() {
-        return Ok(String::new());
-    }
-    let mut r = secret_kv_re()
-        .replace_all(&text, "${1}[REDACTED]")
-        .into_owned();
-    r = secret_query_re()
-        .replace_all(&r, "${1}[REDACTED]")
-        .into_owned();
-    r = secret_bearer_re()
-        .replace_all(&r, "${1}[REDACTED]")
-        .into_owned();
-    r = secret_auth_re()
-        .replace_all(&r, "${1}[REDACTED]")
-        .into_owned();
-    r = secret_cookie_re()
-        .replace_all(&r, "${1}[REDACTED]")
-        .into_owned();
-    r = secret_openai_re()
-        .replace_all(&r, regex::NoExpand("[REDACTED]"))
-        .into_owned();
-    r = secret_stripe_re()
-        .replace_all(&r, regex::NoExpand("[REDACTED]"))
-        .into_owned();
-    r = secret_jwt_re()
-        .replace_all(&r, regex::NoExpand("[REDACTED]"))
-        .into_owned();
-    Ok(r)
+    aissistant_data::session_export::redact_sensitive_data(content)
 }
 
-/// Port of `containsSensitiveData` (`app-src/src/com/aissistant/app/runtime/UntrustedDataBoundary.java:82`).
+/// Port of `containsSensitiveData` (`UntrustedDataBoundary.java`).
 pub fn contains_sensitive_data(content: Option<String>) -> Result<bool, String> {
     let original = content.unwrap_or_default();
     let redacted = redact_sensitive_data(Some(original.clone()))?;
     Ok(original != redacted)
 }
 
-/// Port of `wrap` (`app-src/src/com/aissistant/app/runtime/UntrustedDataBoundary.java:90`).
+/// Port of `wrap` (`UntrustedDataBoundary.java`).
 pub fn wrap(
     source: Option<String>,
     raw_content: Option<String>,

@@ -1,158 +1,143 @@
 package com.aissistant.app;
 
-import java.util.ArrayDeque;
+import com.aissistant.core.NativeCore;
+import org.json.JSONArray;
+
 import java.util.ArrayList;
 
 /**
- * The live feed the floating overlay reads: one shared, thread-safe place the activity writes to
- * (status line + transcript lines) while the service paints it over whatever app is in front.
+ * Floating overlay feed and strict isolation flags, backed by Rust {@code platform.overlay_hub}.
  */
 final class OverlayHub {
 
-    private static final int MAX_LINES = 400;
-    private static final ArrayDeque<String> LINES = new ArrayDeque<String>();
-    private static final Object LOCK = new Object();
-
-    private static volatile String status = "";
-    private static volatile boolean stopRequested = false;
-    private static volatile boolean visible = false;
-    private static volatile boolean busy = false;
-    /** Clean capture window: do not recreate the panel until the current screenshot/dump finishes. */
-    private static volatile boolean suppressedForDriving = false;
-    /** True only while a raw coordinate-input command needs the panel to pass touch through. */
-    private static volatile boolean agentPassThrough = false;
-    /**
-     * Strict isolation for an active agent run.  The assistant's own app-owned windows must not
-     * exist while its shell/accessibility tools inspect or drive another app.  This is deliberately
-     * stronger than just removing focus: root-injected input and window diagnostics otherwise still
-     * observe the same overlay.
-     */
-    private static volatile boolean agentIsolation = false;
-    private static volatile int version = 0;
-
     private OverlayHub() { }
 
-    static void setStatus(String s) { status = s == null ? "" : s; }
-    static String status() { return status; }
+    static void setStatus(String s) {
+        NativeCore.callString("platform.overlay_hub", "setStatus", s == null ? "" : s);
+    }
 
-    /** true while the agent is working - the overlay labels its button STOP vs Kirim */
-    static void setBusy(boolean b) { busy = b; }
-    static boolean busy() { return busy; }
+    static String status() {
+        return NativeCore.callString("platform.overlay_hub", "status");
+    }
 
-    /** bumped on every line change, so the overlay repaints only when something moved */
-    static int version() { return version; }
+    static void setBusy(boolean b) {
+        NativeCore.callString("platform.overlay_hub", "setBusy", b);
+    }
 
-    /** the whole mirrored transcript, for scrolling back through the chat in the panel */
+    static boolean busy() {
+        return NativeCore.callBoolean("platform.overlay_hub", "busy");
+    }
+
+    static int version() {
+        return NativeCore.callInt("platform.overlay_hub", "version");
+    }
+
     static ArrayList<String> all() {
-        synchronized (LOCK) { return new ArrayList<String>(LINES); }
+        return parseList(NativeCore.callString("platform.overlay_hub", "all"));
     }
 
     static void line(String s) {
         if (s == null || s.trim().isEmpty()) return;
-        String t = s.trim();
-        String one = t.length() > 600 ? t.substring(0, 600) + "…" : t;
-        synchronized (LOCK) {
-            LINES.addLast(one);
-            while (LINES.size() > MAX_LINES) LINES.removeFirst();
-            version++;
-        }
+        NativeCore.callString("platform.overlay_hub", "line", s);
     }
 
     static ArrayList<String> tail(int n) {
-        synchronized (LOCK) {
-            ArrayList<String> out = new ArrayList<String>();
-            int skip = Math.max(0, LINES.size() - n);
-            int i = 0;
-            for (String s : LINES) {
-                if (i++ >= skip) out.add(s);
-            }
-            return out;
-        }
+        return parseList(NativeCore.callString("platform.overlay_hub", "tail", n));
     }
 
-    /** replace everything - used to seed the panel with the session's real chat history */
     static void setAll(java.util.List<String> lines) {
-        synchronized (LOCK) {
-            LINES.clear();
-            if (lines != null) {
-                for (String s : lines) {
-                    if (s == null || s.trim().isEmpty()) continue;
-                    String one = s.trim();
-                    if (one.length() > 600) one = one.substring(0, 600) + "\u2026";
-                    LINES.addLast(one);
-                    while (LINES.size() > MAX_LINES) LINES.removeFirst();
-                }
+        JSONArray arr = new JSONArray();
+        if (lines != null) {
+            for (String s : lines) {
+                if (s != null) arr.put(s);
             }
-            version++;
         }
+        NativeCore.callString("platform.overlay_hub", "setAll", arr.toString());
     }
 
     static void clear() {
-        synchronized (LOCK) {
-            LINES.clear();
-            version++;
-        }
-        status = "";
-        stopRequested = false;
+        NativeCore.callString("platform.overlay_hub", "clear");
     }
 
-    static boolean stopRequested() { return stopRequested; }
-    static void resetStop() { stopRequested = false; }
+    static boolean stopRequested() {
+        return NativeCore.callBoolean("platform.overlay_hub", "stopRequested");
+    }
+
+    static void resetStop() {
+        NativeCore.callString("platform.overlay_hub", "resetStop");
+    }
 
     /** the overlay's STOP: same effect as the in-app Stop button */
     static void requestStop() {
-        stopRequested = true;
+        NativeCore.callString("platform.overlay_hub", "requestStop");
         try { AiClient.cancel(); } catch (Throwable ignored) { }
         try { RootShell.cancel(); } catch (Throwable ignored) { }
     }
 
-    static void setVisible(boolean v) { visible = v; }
-    static boolean isVisible() { return visible; }
+    static void setVisible(boolean v) {
+        NativeCore.callString("platform.overlay_hub", "setVisible", v);
+    }
 
-    static void suppressForDriving() { suppressedForDriving = true; }
-    static void allowOverlayForRun() { suppressedForDriving = false; }
-    static boolean overlaySuppressedForDriving() { return suppressedForDriving; }
-    static void setAgentPassThrough(boolean v) { agentPassThrough = v; }
-    static boolean agentPassThrough() { return agentPassThrough; }
+    static boolean isVisible() {
+        return NativeCore.callBoolean("platform.overlay_hub", "isVisible");
+    }
 
-    /** Run is active: keep overlay visible and usable for the user. Agent tools filter it out. */
+    static void suppressForDriving() {
+        NativeCore.callString("platform.overlay_hub", "suppressForDriving");
+    }
+
+    static void allowOverlayForRun() {
+        NativeCore.callString("platform.overlay_hub", "allowOverlayForRun");
+    }
+
+    static boolean overlaySuppressedForDriving() {
+        return NativeCore.callBoolean("platform.overlay_hub", "overlaySuppressedForDriving");
+    }
+
+    static void setAgentPassThrough(boolean v) {
+        NativeCore.callString("platform.overlay_hub", "setAgentPassThrough", v);
+    }
+
+    static boolean agentPassThrough() {
+        return NativeCore.callBoolean("platform.overlay_hub", "agentPassThrough");
+    }
+
     static void beginAgentRun() {
-        agentIsolation = false;
-        agentPassThrough = false;
-        suppressedForDriving = false;
+        NativeCore.callString("platform.overlay_hub", "beginAgentRun");
     }
 
-    /** A raw shell/input command is about to inspect or drive the screen: remove self surfaces. */
     static void enterAgentIsolation() {
-        agentIsolation = true;
-        agentPassThrough = true;
-        suppressedForDriving = true;
+        NativeCore.callString("platform.overlay_hub", "enterAgentIsolation");
     }
 
-    /** Raw coordinate input cannot hit a user-touchable overlay. Keep it visible but non-touchable. */
     static void enterRawInputPassThrough() {
-        agentIsolation = false;
-        agentPassThrough = true;
-        suppressedForDriving = false;
+        NativeCore.callString("platform.overlay_hub", "enterRawInputPassThrough");
     }
 
-    /** Raw command completed; target-window tools keep the overlay interactive between commands. */
     static void leaveAgentIsolation() {
-        agentIsolation = false;
-        agentPassThrough = false;
-        suppressedForDriving = false;
+        NativeCore.callString("platform.overlay_hub", "leaveAgentIsolation");
     }
 
     static void leaveRawInputPassThrough() {
-        agentPassThrough = false;
+        NativeCore.callString("platform.overlay_hub", "leaveRawInputPassThrough");
     }
 
-    /** Terminal cleanup: user can use the overlay normally again. */
     static void finishAgentRun() {
-        agentIsolation = false;
-        agentPassThrough = false;
-        suppressedForDriving = false;
+        NativeCore.callString("platform.overlay_hub", "finishAgentRun");
     }
 
-    static boolean agentIsolation() { return agentIsolation; }
+    static boolean agentIsolation() {
+        return NativeCore.callBoolean("platform.overlay_hub", "agentIsolation");
+    }
+
+    private static ArrayList<String> parseList(String raw) {
+        ArrayList<String> out = new ArrayList<String>();
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                out.add(arr.optString(i, ""));
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
 }

@@ -1,5 +1,6 @@
 package com.aissistant.app.rea.engine;
 
+import com.aissistant.core.NativeCore;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -9,17 +10,13 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Engine implementing REA's dynamic instrumentation and Frida runtime integration on Android.
- * Controls frida-server daemon, handles session lifecycles, script injection, native tracing,
- * and provides built-in instrumentation templates.
+ * Thin JNI facade over Rust {@code rea.engine} for Frida server lifecycle,
+ * session management, bounded {@code frida-inject} instrumentation, and trace templates.
  */
 public final class ReaFridaEngine {
 
@@ -65,343 +62,117 @@ public final class ReaFridaEngine {
     }
 
     private final ReaAndroidEngine.CommandExecutor executor;
-    private final Map<String, FridaSession> sessions = new ConcurrentHashMap<>();
-    private int serverPid = 0;
-    private int serverPort = 27042;
-    private String serverPath = "/data/local/tmp/frida-server";
+    private final long handle = NativeCore.callLong("rea.engine", "fridaNew");
 
     public ReaFridaEngine() {
-        this(new ReaAndroidEngine().inspectDevice().optBoolean("is_root") ? null : null);
+        this(null);
     }
 
     public ReaFridaEngine(ReaAndroidEngine.CommandExecutor executor) {
-        this.executor = executor != null ? executor : new ReaAndroidEngine.CommandExecutor() {
-            @Override
-            public String execute(String cmd) {
-                return "";
-            }
-        };
+        this.executor = executor != null ? executor : cmd -> "";
     }
 
-    /**
-     * Starts frida-server daemon in the background via root shell.
-     */
     public JSONObject startServer(String binaryPath, int port) {
-        JSONObject res = new JSONObject();
-        if (binaryPath != null && !binaryPath.trim().isEmpty()) {
-            this.serverPath = binaryPath.trim();
+        String probe = executor.execute("pidof frida-server").trim();
+        JSONObject plan = parseObject(NativeCore.callString(
+                "rea.engine", "fridaServerLaunchPlan", handle, binaryPath, port, probe));
+        if (plan.optBoolean("already_running", false)) {
+            JSONObject res = plan.optJSONObject("result");
+            return res != null ? res : new JSONObject();
         }
-        if (port > 0) {
-            this.serverPort = port;
-        }
-
-        try {
-            // Check if already running
-            String probe = executor.execute("pidof frida-server").trim();
-            if (!probe.isEmpty()) {
-                try {
-                    this.serverPid = Integer.parseInt(probe.split("\\s+")[0]);
-                } catch (NumberFormatException ignored) { }
-                res.put("status", "ALREADY_RUNNING");
-                res.put("pid", serverPid);
-                res.put("port", serverPort);
-                res.put("path", serverPath);
-                return res;
-            }
-
-            // Launch in background
-            String launchCmd = "chmod 755 " + shellQuote(serverPath) + " && "
-                    + shellQuote(serverPath) + " -l 127.0.0.1:" + serverPort + " >/dev/null 2>&1 & echo $!";
-            String pidOut = executor.execute(launchCmd).trim();
-            try {
-                this.serverPid = Integer.parseInt(pidOut.split("\\s+")[0]);
-            } catch (NumberFormatException ignored) {
-                res.put("status", "FAILED");
-                res.put("error", "Frida server did not return a process id");
-                return res;
-            }
-
-            res.put("status", "STARTED");
-            res.put("pid", serverPid);
-            res.put("port", serverPort);
-            res.put("path", serverPath);
-        } catch (JSONException ignored) { }
-        return res;
+        String pidOut = executor.execute(plan.optString("launch_cmd", "")).trim();
+        return parseObject(NativeCore.callString("rea.engine", "fridaServerApplyStart", handle, pidOut));
     }
 
-    /**
-     * Stops frida-server daemon.
-     */
     public JSONObject stopServer() {
-        JSONObject res = new JSONObject();
-        try {
-            executor.execute("killall -9 frida-server");
-            this.serverPid = 0;
-            res.put("status", "STOPPED");
-        } catch (JSONException ignored) { }
-        return res;
+        executor.execute("killall -9 frida-server");
+        return parseObject(NativeCore.callString("rea.engine", "fridaServerStop", handle));
     }
 
-    /**
-     * Returns frida-server runtime status.
-     */
     public JSONObject serverStatus() {
-        JSONObject res = new JSONObject();
-        try {
-            String probe = executor.execute("pidof frida-server").trim();
-            boolean running = !probe.isEmpty() || serverPid > 0;
-            res.put("running", running);
-            res.put("pid", running ? (serverPid > 0 ? serverPid : probe) : 0);
-            res.put("port", serverPort);
-            res.put("binary_path", serverPath);
-        } catch (JSONException ignored) { }
-        return res;
+        String probe = executor.execute("pidof frida-server").trim();
+        return parseObject(NativeCore.callString("rea.engine", "fridaServerStatus", handle, probe));
     }
 
-    /**
-     * Lists active processes that can be attached by Frida.
-     */
     public JSONArray listProcesses(String filter) {
-        JSONArray arr = new JSONArray();
         String out = executor.execute("frida-ps -Uai 2>/dev/null || ps -A");
-        String q = filter == null ? "" : filter.toLowerCase(Locale.ENGLISH);
+        return parseArray(NativeCore.callString("rea.engine", "fridaParseProcesses", out, filter));
+    }
 
-        for (String line : out.split("\\r?\\n")) {
-            String clean = line.trim();
-            if (clean.isEmpty() || clean.startsWith("PID ") || clean.startsWith("USER ")) continue;
-            if (q.isEmpty() || clean.toLowerCase(Locale.ENGLISH).contains(q)) {
-                String[] parts = clean.split("\\s+");
-                if (parts.length >= 2) {
-                    JSONObject proc = new JSONObject();
-                    try {
-                        proc.put("pid", parts[0]);
-                        proc.put("name", parts[parts.length - 1]);
-                        proc.put("raw", clean);
-                        arr.put(proc);
-                    } catch (JSONException ignored) { }
+    public JSONArray listDevices() {
+        return parseArray(NativeCore.callString("rea.engine", "fridaListDevices"));
+    }
+
+    public JSONObject startSession(String targetAppOrPid, JSONObject options) {
+        int resolvedPid = 0;
+        if (targetAppOrPid != null && ReaAndroidEngine.isValidProcessTarget(targetAppOrPid.trim())) {
+            String t = targetAppOrPid.trim();
+            if (!t.matches("[0-9]+")) {
+                String pidStr = NativeCore.callString(
+                        "rea.engine", "fridaParseFirstPid", executor.execute("pidof " + t));
+                if (!pidStr.isEmpty()) {
+                    try { resolvedPid = Integer.parseInt(pidStr); } catch (NumberFormatException ignored) { }
                 }
             }
         }
-        return arr;
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaStartSession", handle, targetAppOrPid, resolvedPid));
     }
 
-    /**
-     * Lists devices recognized by Frida.
-     */
-    public JSONArray listDevices() {
-        JSONArray arr = new JSONArray();
-        JSONObject localDev = new JSONObject();
-        try {
-            localDev.put("id", "local");
-            localDev.put("name", "Local Device (Android Root)");
-            localDev.put("type", "local");
-            arr.put(localDev);
-        } catch (JSONException ignored) { }
-        return arr;
-    }
-
-    /**
-     * Starts or attaches a Frida instrumentation session.
-     */
-    public JSONObject startSession(String targetAppOrPid, JSONObject options) {
-        String target = targetAppOrPid == null ? "unknown" : targetAppOrPid.trim();
-        if (!ReaAndroidEngine.isValidProcessTarget(target)) {
-            JSONObject error = new JSONObject();
-            try {
-                error.put("status", "INVALID_ARGUMENT");
-                error.put("error", "Target must be a package name or numeric process id");
-            } catch (JSONException ignored) { }
-            return error;
-        }
-        int pid = 0;
-        try {
-            pid = Integer.parseInt(target);
-        } catch (NumberFormatException ignored) {
-            String probe = executor.execute("pidof " + target).trim();
-            if (!probe.isEmpty()) {
-                try {
-                    pid = Integer.parseInt(probe.split("\\s+")[0]);
-                } catch (NumberFormatException ignored2) { }
-            }
-        }
-
-        String sid = "frida_sess_" + System.currentTimeMillis();
-        FridaSession session = new FridaSession(sid, target, pid, "ATTACHED");
-        sessions.put(sid, session);
-
-        return session.toJson();
-    }
-
-    /**
-     * Closes an active Frida session.
-     */
     public JSONObject closeSession(String sessionId) {
-        JSONObject res = new JSONObject();
-        try {
-            res.put("session_id", sessionId);
-            if (sessionId != null && sessions.containsKey(sessionId)) {
-                FridaSession s = sessions.get(sessionId);
-                s.status = "CLOSED";
-                res.put("closed", true);
-                res.put("target", s.target);
-            } else {
-                res.put("closed", false);
-                res.put("error", "Session not found");
-            }
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString("rea.engine", "fridaCloseSession", handle, sessionId));
     }
 
-    /**
-     * Resumes a paused/spawned session.
-     */
     public JSONObject resumeSession(String sessionId) {
-        JSONObject res = new JSONObject();
-        try {
-            res.put("session_id", sessionId);
-            if (sessionId != null && sessions.containsKey(sessionId)) {
-                FridaSession s = sessions.get(sessionId);
-                s.status = "RUNNING";
-                res.put("resumed", true);
-            } else {
-                res.put("resumed", false);
-            }
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString("rea.engine", "fridaResumeSession", handle, sessionId));
     }
 
-    /**
-     * Loads and injects a script into an active session.
-     */
     public JSONObject loadScript(String sessionId, String scriptName, String scriptSource) {
-        JSONObject res = new JSONObject();
-        try {
-            res.put("session_id", sessionId);
-            res.put("script_name", scriptName);
-            if (sessionId != null && sessions.containsKey(sessionId)) {
-                FridaSession s = sessions.get(sessionId);
-                String name = (scriptName == null || scriptName.trim().isEmpty()) ? "hook.js" : scriptName.trim();
-                String src = scriptSource == null ? "" : scriptSource;
-                s.scripts.put(name, src);
-                s.logs.add("[LOAD] Script " + name + " loaded (" + src.length() + " chars)");
-                res.put("loaded", true);
-                res.put("script_bytes", src.length());
-            } else {
-                res.put("loaded", false);
-                res.put("error", "Session not found: " + sessionId);
-            }
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaLoadScript", handle, sessionId, scriptName, scriptSource));
     }
 
-    /**
-     * Unloads a script from an active session.
-     */
     public JSONObject unloadScript(String sessionId, String scriptName) {
-        JSONObject res = new JSONObject();
-        try {
-            res.put("session_id", sessionId);
-            res.put("script_name", scriptName);
-            if (sessionId != null && sessions.containsKey(sessionId)) {
-                FridaSession s = sessions.get(sessionId);
-                boolean removed = s.scripts.remove(scriptName) != null;
-                res.put("unloaded", removed);
-            } else {
-                res.put("unloaded", false);
-            }
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaUnloadScript", handle, sessionId, scriptName));
     }
 
-    /**
-     * Returns detailed session status and loaded scripts.
-     */
     public JSONObject sessionStatus(String sessionId) {
-        if (sessionId != null && sessions.containsKey(sessionId)) {
-            return sessions.get(sessionId).toJson();
-        }
-        JSONObject err = new JSONObject();
-        try {
-            err.put("session_id", sessionId);
-            err.put("status", "NOT_FOUND");
-        } catch (JSONException ignored) { }
-        return err;
+        return parseObject(NativeCore.callString("rea.engine", "fridaSessionStatus", handle, sessionId));
     }
 
-    /** Locates an executable {@code frida-inject} native binary without requiring Python. */
     public String findFridaInject() {
-        String cmd = "for B in /data/adb/ai-ssistant/tools/shared/frida-inject/*/*/*/frida-inject "
-                + "/data/adb/ai-ssistant/tools/shared/frida-inject/*/*/frida-inject "
-                + "/data/adb/ai-ssistant/tools/bin/frida-inject "
-                + "/data/local/tmp/frida-inject "
-                + "/data/data/com.termux/files/usr/bin/frida-inject; do "
-                + "[ -x \"$B\" ] && { printf '%s\\n' \"$B\"; exit 0; }; done; "
-                + "command -v frida-inject 2>/dev/null || true";
-        String out = executor.execute(cmd);
-        if (out == null) return "";
-        for (String line : out.split("\\r?\\n")) {
-            String trimmed = line.trim();
-            if (trimmed.startsWith("/")) return trimmed;
-        }
-        return "";
+        String out = executor.execute(NativeCore.callString("rea.engine", "fridaFindInjectCmd"));
+        return NativeCore.callString("rea.engine", "fridaParseFindInjectPath", out);
     }
 
-    /** Runs a bounded headless {@code frida-inject} hook via root shell (no Python client needed). */
     public JSONObject instrumentBounded(String targetAppOrPid, String templateName, String customScript,
                                         int durationSec, boolean spawn) {
-        JSONObject res = new JSONObject();
         String target = targetAppOrPid == null ? "" : targetAppOrPid.trim();
-        if (!ReaAndroidEngine.isValidProcessTarget(target)) {
-            try {
-                res.put("status", "INVALID_ARGUMENT");
-                res.put("error", "Target must be a valid package name or numeric PID");
-            } catch (JSONException ignored) { }
-            return res;
+        String bin = ReaAndroidEngine.isValidProcessTarget(target) ? findFridaInject() : "";
+        String pidOut = (!target.isEmpty() && !bin.isEmpty() && !spawn && !target.matches("[0-9]+"))
+                ? executor.execute("pidof '" + target.replace("'", "'\\''") + "' 2>/dev/null")
+                : "";
+        JSONObject plan = parseObject(NativeCore.callString(
+                "rea.engine", "fridaBuildInstrumentBounded",
+                target, bin, templateName, customScript, durationSec, spawn, pidOut));
+        if (plan.optBoolean("error", false)) {
+            JSONObject errRes = plan.optJSONObject("result");
+            return errRes != null ? errRes : new JSONObject();
         }
-        String bin = findFridaInject();
-        if (bin.isEmpty()) {
-            try {
-                res.put("status", "MISSING_RUNTIME");
-                res.put("error", "frida-inject native binary not found; install via agent_tool_setup frida-inject <ver> <abi> https://github.com/frida/frida/releases/... auto");
-            } catch (JSONException ignored) { }
-            return res;
-        }
-        String script = (customScript != null && !customScript.trim().isEmpty())
-                ? customScript
-                : getTemplate(templateName);
-        int dur = Math.max(2, Math.min(30, durationSec <= 0 ? 8 : durationSec));
-        String modeFlag;
-        if (target.matches("[0-9]+")) {
-            modeFlag = "-p " + target;
-        } else if (spawn) {
-            modeFlag = "-f " + shellQuote(target);
-        } else {
-            String pidOut = executor.execute("pidof " + shellQuote(target) + " 2>/dev/null").trim();
-            String pid = pidOut.isEmpty() ? "" : pidOut.split("\\s+")[0];
-            modeFlag = pid.matches("[0-9]+") ? ("-p " + pid) : ("-f " + shellQuote(target));
-        }
-        String marker = "__AISS_FRIDA_" + System.currentTimeMillis() + "__";
-        String scriptPath = "/data/local/tmp/aiss-frida-" + System.currentTimeMillis() + ".js";
-        String cmd = "cat <<'" + marker + "' > " + shellQuote(scriptPath) + "\n"
-                + script + "\n" + marker + "\n"
-                + "chmod 644 " + shellQuote(scriptPath) + "; "
-                + "timeout " + dur + " " + shellQuote(bin) + " " + modeFlag + " -s " + shellQuote(scriptPath) + " --eternalize=false 2>&1; "
-                + "RC=$?; rm -f " + shellQuote(scriptPath) + "; echo \"exit_code=$RC\"";
-        String out = executor.execute(cmd);
+        String out = executor.execute(plan.optString("cmd", ""));
+        JSONObject res = new JSONObject();
         try {
             res.put("status", "EXECUTED");
-            res.put("binary", bin);
-            res.put("target", target);
-            res.put("mode", modeFlag);
-            res.put("duration_sec", dur);
+            res.put("binary", plan.optString("binary"));
+            res.put("target", plan.optString("target"));
+            res.put("mode", plan.optString("mode"));
+            res.put("duration_sec", plan.optInt("duration_sec"));
             res.put("output", out == null ? "" : out.trim());
         } catch (JSONException ignored) { }
         return res;
     }
 
-    /**
-     * Instruments a target application using a pre-defined template or custom script.
-     */
     public JSONObject instrument(String targetApp, String templateName, String customScript, File workspaceDir) {
         String fridaInject = findFridaInject();
         if (!fridaInject.isEmpty() && ReaAndroidEngine.isValidProcessTarget(targetApp)) {
@@ -434,101 +205,54 @@ public final class ReaFridaEngine {
         return res;
     }
 
-    /**
-     * Traces native calls matching a function symbol.
-     */
     public JSONObject traceNativeCalls(String targetApp, String symbol, int limit) {
-        JSONObject res = new JSONObject();
-        String sym = symbol == null ? "" : symbol.trim();
-        String script = buildNativeTraceScript(sym, limit);
-        try {
-            res.put("target", targetApp);
-            res.put("symbol", sym);
-            res.put("hook_script", script);
-            res.put("cli_command", "frida-trace -U -i " + shellQuote(sym) + " " + shellQuote(targetApp));
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaTraceNativeCalls", targetApp, symbol, limit));
     }
 
-    /**
-     * Traces native values passed to a function.
-     */
     public JSONObject traceNativeValues(String targetApp, String symbol, List<String> argTypes) {
-        JSONObject res = new JSONObject();
-        try {
-            res.put("target", targetApp);
-            res.put("symbol", symbol);
-            JSONArray types = new JSONArray();
-            if (argTypes != null) {
-                for (String t : argTypes) types.put(t);
-            }
-            res.put("arg_types", types);
-            res.put("script", buildNativeTraceScript(symbol, 10));
-        } catch (JSONException ignored) { }
-        return res;
+        String[] types = argTypes == null ? new String[0] : argTypes.toArray(new String[0]);
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaTraceNativeValues", targetApp, symbol, (Object) types));
     }
 
-    /**
-     * Resolves and traces dynamic library loading (dlopen, dlsym).
-     */
     public JSONObject traceDylibResolution(String targetApp) {
-        JSONObject res = new JSONObject();
-        String script = "Interceptor.attach(Module.findExportByName(null, 'dlopen'), {\n"
-                + "  onEnter: function(args) { this.path = Memory.readUtf8String(args[0]); },\n"
-                + "  onLeave: function(retval) { console.log('[DLOPEN] ' + this.path + ' -> ' + retval); }\n"
-                + "});\n"
-                + "Interceptor.attach(Module.findExportByName(null, 'android_dlopen_ext'), {\n"
-                + "  onEnter: function(args) { this.path = Memory.readUtf8String(args[0]); },\n"
-                + "  onLeave: function(retval) { console.log('[ANDROID_DLOPEN_EXT] ' + this.path + ' -> ' + retval); }\n"
-                + "});";
-        try {
-            res.put("target", targetApp);
-            res.put("feature", "dylib_resolution");
-            res.put("script", script);
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaTraceDylibResolution", targetApp));
     }
 
-    /**
-     * Traces a specific high-level feature within the target app.
-     */
     public JSONObject traceApplicationFeature(String targetApp, String featureName) {
-        JSONObject res = new JSONObject();
-        try {
-            res.put("target", targetApp);
-            res.put("feature", featureName);
-            String script = "// High-level feature trace for: " + featureName + "\n"
-                    + "Java.perform(function() {\n"
-                    + "  console.log('[FEATURE_TRACE] Monitoring feature: " + featureName + "');\n"
-                    + "});";
-            res.put("script", script);
-        } catch (JSONException ignored) { }
-        return res;
+        return parseObject(NativeCore.callString(
+                "rea.engine", "fridaTraceApplicationFeature", targetApp, featureName));
     }
 
-    /**
-     * Returns built-in instrumentation script templates.
-     */
     public String getTemplate(String templateName) {
         return templateScript(templateName);
     }
 
     public static String templateScript(String templateName) {
-        return com.aissistant.core.NativeCore.callString(
+        return NativeCore.callString(
                 "rea.engine", "templateScript", templateName == null ? "" : templateName);
     }
 
-    private String buildNativeTraceScript(String symbol, int limit) {
-        return buildNativeTraceScriptStatic(symbol, limit);
-    }
-
     public static String buildNativeTraceScriptStatic(String symbol, int limit) {
-        return com.aissistant.core.NativeCore.callString(
-                "rea.engine", "buildNativeTraceScriptStatic",
-                symbol == null ? "" : symbol, limit);
+        return NativeCore.callString(
+                "rea.engine", "buildNativeTraceScriptStatic", symbol == null ? "" : symbol, limit);
     }
 
-    private static String shellQuote(String s) {
-        return "'" + s.replace("'", "'\\''") + "'";
+    private static JSONObject parseObject(String raw) {
+        try {
+            return raw == null || raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
+    }
+
+    private static JSONArray parseArray(String raw) {
+        try {
+            return raw == null || raw.isEmpty() ? new JSONArray() : new JSONArray(raw);
+        } catch (Throwable ignored) {
+            return new JSONArray();
+        }
     }
 }

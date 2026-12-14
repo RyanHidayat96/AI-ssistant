@@ -338,6 +338,173 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 .to_string(),
             ))
         }
+        "binaryStateNew" => Ok(Value::Number(binary::binary_state_new().into())),
+        "binarySetComment" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            let addr: i64 = crate::codec::arg(args, 1)?;
+            let comment: Option<String> = crate::codec::arg(args, 2)?;
+            binary::binary_set_comment(h, addr, comment.as_deref().unwrap_or(""));
+            Ok(Value::Null)
+        }
+        "binaryGetComment" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            let addr: i64 = crate::codec::arg(args, 1)?;
+            Ok(binary::binary_get_comment(h, addr)
+                .map(Value::String)
+                .unwrap_or(Value::Null))
+        }
+        "binarySetBookmark" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            let addr: i64 = crate::codec::arg(args, 1)?;
+            let label: Option<String> = crate::codec::arg(args, 2)?;
+            binary::binary_set_bookmark(h, addr, label.as_deref().unwrap_or(""));
+            Ok(Value::Null)
+        }
+        "binaryUnsetBookmark" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            let addr: i64 = crate::codec::arg(args, 1)?;
+            binary::binary_unset_bookmark(h, addr);
+            Ok(Value::Null)
+        }
+        "binaryListBookmarks" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            Ok(Value::String(binary::binary_list_bookmarks(h).to_string()))
+        }
+        "binaryParseElfNeeded" => {
+            let out: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(
+                serde_json::to_string(&binary::binary_parse_elf_needed(
+                    out.as_deref().unwrap_or(""),
+                ))
+                .map_err(|e| e.to_string())?,
+            ))
+        }
+        "binaryFilterProcedures" => {
+            let raw_syms: Option<String> = crate::codec::arg(args, 0)?;
+            let syms: Vec<Value> = raw_syms
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+                .unwrap_or_default();
+            Ok(Value::String(
+                binary::binary_filter_procedures(&syms).to_string(),
+            ))
+        }
+        "binaryProcedureAssemblyCmd" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            let name: Option<String> = crate::codec::arg(args, 1)?;
+            Ok(Value::String(binary::binary_procedure_assembly_cmd(
+                p.as_deref().unwrap_or(""),
+                name.as_deref(),
+            )))
+        }
+        "binaryParseProcedureAssembly" => {
+            let out: Option<String> = crate::codec::arg(args, 0)?;
+            let name: Option<String> = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                binary::binary_parse_procedure_assembly(
+                    out.as_deref().unwrap_or(""),
+                    name.as_deref().unwrap_or(""),
+                )
+                .to_string(),
+            ))
+        }
+        "managedDartAotCmd" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(managed::managed_dart_aot_cmd(
+                p.as_deref().unwrap_or(""),
+            )))
+        }
+        "managedParseDartAot" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            let is_elf: bool = crate::codec::arg(args, 1)?;
+            let file_size: i64 = crate::codec::arg(args, 2)?;
+            let out: Option<String> = crate::codec::arg(args, 3)?;
+            Ok(Value::String(
+                managed::managed_parse_dart_aot(
+                    p.as_deref().unwrap_or(""),
+                    is_elf,
+                    file_size,
+                    out.as_deref().unwrap_or(""),
+                )
+                .to_string(),
+            ))
+        }
+        "managedGoVerCmd" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(managed::managed_go_ver_cmd(
+                p.as_deref().unwrap_or(""),
+            )))
+        }
+        "managedGoMainCmd" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(managed::managed_go_main_cmd(
+                p.as_deref().unwrap_or(""),
+            )))
+        }
+        "managedParseGoBinary" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            let ver: Option<String> = crate::codec::arg(args, 1)?;
+            let main_out: Option<String> = crate::codec::arg(args, 2)?;
+            Ok(Value::String(
+                managed::managed_parse_go_binary(
+                    p.as_deref().unwrap_or(""),
+                    ver.as_deref().unwrap_or(""),
+                    main_out.as_deref().unwrap_or(""),
+                )
+                .to_string(),
+            ))
+        }
+        "managedRustCmd" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(managed::managed_rust_cmd(
+                p.as_deref().unwrap_or(""),
+            )))
+        }
+        "managedParseRustBinary" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            let out: Option<String> = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                managed::managed_parse_rust_binary(
+                    p.as_deref().unwrap_or(""),
+                    out.as_deref().unwrap_or(""),
+                )
+                .to_string(),
+            ))
+        }
+        "managedParseSqliteTables" => {
+            let out: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(
+                serde_json::to_string(&managed::managed_parse_sqlite_tables(
+                    out.as_deref().unwrap_or(""),
+                ))
+                .map_err(|e| e.to_string())?,
+            ))
+        }
+        "managedBuildSqliteQueryCmd" => {
+            let p: Option<String> = crate::codec::arg(args, 0)?;
+            let q: Option<String> = crate::codec::arg(args, 1)?;
+            let limit: i64 = crate::codec::arg(args, 2)?;
+            Ok(Value::String(managed::managed_build_sqlite_query_cmd(
+                p.as_deref().unwrap_or(""),
+                q.as_deref().unwrap_or(""),
+                limit,
+            )))
+        }
+        "networkBuildCapturePlan" => {
+            let iface: Option<String> = crate::codec::arg(args, 0)?;
+            let filter: Option<String> = crate::codec::arg(args, 1)?;
+            let max_packets: i64 = crate::codec::arg(args, 2)?;
+            let out_path: Option<String> = crate::codec::arg(args, 3)?;
+            Ok(Value::String(
+                network::network_build_capture_plan(
+                    iface.as_deref(),
+                    filter.as_deref(),
+                    max_packets,
+                    out_path.as_deref(),
+                )
+                .to_string(),
+            ))
+        }
         _ => Err(format!("no function `{name}`")),
     }
 }

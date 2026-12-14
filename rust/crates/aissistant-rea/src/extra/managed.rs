@@ -283,3 +283,125 @@ fn hex_to_bytes(hex: &str) -> Vec<u8> {
     }
     out
 }
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+pub fn managed_dart_aot_cmd(path: &str) -> String {
+    format!(
+        "strings {} | grep -E 'kDartVmSnapshot|snapshot_hash' | head -10",
+        shell_quote(path)
+    )
+}
+
+pub fn managed_parse_dart_aot(
+    path: &str,
+    is_elf: bool,
+    file_size: i64,
+    strings_output: &str,
+) -> Value {
+    let mut syms = Vec::new();
+    for line in strings_output.lines() {
+        let clean = line.trim();
+        if !clean.is_empty() {
+            syms.push(clean.to_string());
+        }
+    }
+    json!({
+        "file_path": path,
+        "is_elf": is_elf,
+        "file_size_bytes": file_size,
+        "has_vm_snapshot_symbols": strings_output.contains("kDartVmSnapshot") || strings_output.contains("Snapshot"),
+        "discovered_snapshot_symbols": syms
+    })
+}
+
+pub fn managed_go_ver_cmd(path: &str) -> String {
+    format!(
+        "strings {} | grep -E '^go[1-9]\\.[0-9]+' | head -5",
+        shell_quote(path)
+    )
+}
+
+pub fn managed_go_main_cmd(path: &str) -> String {
+    format!(
+        "strings {} | grep -E '^main\\.' | head -15",
+        shell_quote(path)
+    )
+}
+
+pub fn managed_parse_go_binary(path: &str, ver_output: &str, main_output: &str) -> Value {
+    let mut ver = String::new();
+    for line in ver_output.lines() {
+        if line.starts_with("go1.") {
+            ver = line.trim().to_string();
+            break;
+        }
+    }
+    let mut funcs = Vec::new();
+    for line in main_output.lines() {
+        let clean = line.trim();
+        if !clean.is_empty()
+            && !funcs
+                .iter()
+                .any(|existing: &String| existing.contains(clean))
+        {
+            funcs.push(clean.to_string());
+        }
+    }
+    json!({
+        "path": path,
+        "is_go_binary": !ver.is_empty() || !funcs.is_empty(),
+        "go_version": if ver.is_empty() { "unknown" } else { &ver },
+        "main_functions": funcs
+    })
+}
+
+pub fn managed_rust_cmd(path: &str) -> String {
+    format!(
+        "strings {} | grep -E 'rustc/|library/core|alloc::|rust_begin_unwind' | head -15",
+        shell_quote(path)
+    )
+}
+
+pub fn managed_parse_rust_binary(path: &str, strings_output: &str) -> Value {
+    let is_rust = strings_output.contains("rust_begin_unwind")
+        || strings_output.contains("library/core")
+        || strings_output.contains("alloc::");
+    let mut indicators = Vec::new();
+    for line in strings_output.lines() {
+        let clean = line.trim();
+        if !clean.is_empty() {
+            indicators.push(clean.to_string());
+        }
+    }
+    json!({
+        "path": path,
+        "is_rust_binary": is_rust,
+        "rust_artifacts": indicators
+    })
+}
+
+pub fn managed_parse_sqlite_tables(tables_output: &str) -> Vec<String> {
+    let mut tables = Vec::new();
+    for tok in tables_output.split([' ', '\t', '\n', '\r', '\x0B', '\x0C']) {
+        if !tok.is_empty() {
+            tables.push(tok.to_string());
+        }
+    }
+    tables
+}
+
+pub fn managed_build_sqlite_query_cmd(db_path: &str, query: &str, limit: i64) -> String {
+    let max = if limit <= 0 { 50 } else { limit.min(200) };
+    let mut safe_query = query.trim().to_string();
+    if !safe_query.to_lowercase().contains("limit") {
+        safe_query.push_str(&format!(" LIMIT {max}"));
+    }
+    format!(
+        "sqlite3 -header -line {} {}",
+        shell_quote(db_path),
+        shell_quote(&safe_query)
+    )
+}

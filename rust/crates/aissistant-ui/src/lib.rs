@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bubble_spec;
 pub mod code_blocks;
 mod codec;
 pub mod format;
@@ -13,6 +14,7 @@ pub mod theme;
 /// Dispatches `(module, fn_name, args_json)` to a UI module.
 pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
     codec::invoke(args_json, |args| match module {
+        "bubble_spec" => bubble_spec::dispatch(fn_name, args),
         "markdown" => markdown::dispatch(fn_name, args),
         "inline_markdown" => inline_markdown::dispatch(fn_name, args),
         "table" => table::dispatch(fn_name, args),

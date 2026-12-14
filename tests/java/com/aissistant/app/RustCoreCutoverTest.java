@@ -14,6 +14,7 @@ import com.aissistant.app.execution.LocalFileTools;
 import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.execution.ToolSourceRegistry;
 import com.aissistant.app.execution.ToolWorkspace;
+import com.aissistant.app.OverlayHub;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
 import com.aissistant.app.rea.ReaToolRegistry;
@@ -28,6 +29,7 @@ import com.aissistant.app.rea.engine.ReaNetworkEngine;
 import com.aissistant.app.rea.model.EvidenceBundle;
 import com.aissistant.app.rea.model.ReconstructionLedger;
 import com.aissistant.app.runtime.AgentExecutionRouter;
+import com.aissistant.app.runtime.AgentRunCoordinator;
 import com.aissistant.app.runtime.AgentTeamBoard;
 import com.aissistant.app.runtime.ApkInspector;
 import com.aissistant.app.runtime.CommandText;
@@ -53,6 +55,8 @@ import com.aissistant.app.ui.drawer.SessionItem;
 import com.aissistant.app.ui.drawer.SessionTimeGrouper;
 import com.aissistant.app.ui.format.ResponseStyleFormatter;
 import com.aissistant.app.ui.model.ToolPresentation;
+import com.aissistant.app.ui.model.UiMessageItem;
+import com.aissistant.app.ui.render.BubbleViewFactory;
 import com.aissistant.app.ui.render.CodeBlockCardView;
 import com.aissistant.app.ui.render.CollapsibleThinkingView;
 import com.aissistant.app.ui.render.InlineMarkdownParser;
@@ -122,6 +126,15 @@ public final class RustCoreCutoverTest {
         // 6. rea-adapter-rs
         verifyUnit("rea.adapter", () -> {
             check(ReaToolAdapter.launchesTargetApp("rea_start_adb_activity"), "launchesTargetApp");
+            try {
+                ReaToolAdapter adp = new ReaToolAdapter();
+                check("rea_dispatch".equals(adp.toolDefinition().getJSONObject("function").optString("name")),
+                        "adapterToolDefinition");
+                check("UNAVAILABLE".equals(adp.executeDirect("start_adb_activity", "com.t/.A", null).optString("status")),
+                        "adapterExecuteDirect");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
         });
         // 7. rea-model-rs
         verifyUnit("rea.model", () -> {
@@ -133,6 +146,10 @@ public final class RustCoreCutoverTest {
             check("aarch64".equals(ReaBinaryEngine.decodeElfMachineName(0xB7)), "elf");
             check(ReaFridaEngine.templateScript("ssl_unpinning").contains("TrustManager"), "frida");
             check("type".equals(ReaManagedEngine.wasmSectionNameById(1)), "wasm");
+            ReaFridaEngine fe = new ReaFridaEngine();
+            check(fe.listDevices().length() >= 1, "fridaListDevices");
+            ReaAndroidEngine ae = new ReaAndroidEngine(cmd -> "settings_ok");
+            check("settings_ok".equals(ae.readSetting("global", "adb_enabled")), "androidBuildSettingCmd");
         });
         // 9. runtime-policy-rs (ADR-002 Layer 2)
         verifyUnit("runtime.policy", () -> {
@@ -182,14 +199,36 @@ public final class RustCoreCutoverTest {
         verifyUnit("data.run_repo", () -> {
             check(DurableRunRepository.validRunId("run_123"), "validRunId");
             check(!DurableRunRepository.validRunId("../bad"), "reject traversal");
+            try {
+                java.nio.file.Path dir = java.nio.file.Files.createTempDirectory("rct-runrepo");
+                DurableRunRepository repo = new DurableRunRepository(dir.toFile(), 3);
+                com.aissistant.app.data.run.RunRecord rec = com.aissistant.app.data.run.RunRecord.createNew(
+                        "run_cutover_1", "sess_c1", "msg", com.aissistant.app.data.run.TaskRun.MODE_INFO);
+                check(repo.save(rec), "repo save");
+                check(repo.load("run_cutover_1") != null, "repo load");
+                repo.pruneOldRuns();
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
         });
         // 18. data-session-log-rs
         verifyUnit("data.session_log", () -> {
             check("sess_1".equals(SessionLog.safe("sess/1")), "SessionLog.safe");
+            String shrunk = NativeCore.callString("data.session_log", "shrink", "{\"role\":\"user\",\"text\":\"ok\"}");
+            check(shrunk.contains("\"text\":\"ok\""), "SessionLog.shrink");
         });
         // 19. data-session-export-rs
         verifyUnit("data.session_export", () -> {
             check("chat_title".equals(SessionExport.sanitizeFileNameTitle("chat/title")), "sanitize");
+            JSONObject bundle = SessionExport.create(
+                    new JSONObject().put("id", "s1").put("title", "T").put("bubbles", new JSONArray()),
+                    new JSONArray(), "pkg", "1.0", 1000L);
+            try {
+                check(SessionExport.read(bundle.toString()).schemaVersion == 2, "export read");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+            check(SessionExport.markdown(bundle).contains("Timeline"), "export markdown");
         });
         // 20. data-session-search-rs
         verifyUnit("data.session_search", () -> {
@@ -337,6 +376,11 @@ public final class RustCoreCutoverTest {
                 ComposerIntent intent = ComposerIntent.create(ComposerIntent.TYPE_SEND, "hi", null);
                 check(ComposerIntentQueue.enqueue(sess, intent) && ComposerIntentQueue.queuedCount(sess) == 1,
                         "queueEnqueue");
+                AgentRunCoordinator coord = new AgentRunCoordinator();
+                coord.begin("run_cutover", "s1", "hello", com.aissistant.app.data.run.TaskRun.MODE_INFO, 0);
+                check(coord.active() && coord.currentRecord() != null, "coord begin");
+                coord.finish(new JSONArray());
+                check(!coord.active(), "coord finish");
             } catch (Exception e) {
                 throw new AssertionError(e);
             }
@@ -352,12 +396,19 @@ public final class RustCoreCutoverTest {
             EvidenceBundle eb = new EvidenceBundle("b_cutover", "com.cutover.rea", 1000L, "test");
             eb.addObservation("cmd", "obs", "");
             check(eb.observations().size() == 1, "bundle observation");
-            ReaManagedEngine me = new ReaManagedEngine();
+            ReaManagedEngine me = new ReaManagedEngine(cmd -> "users sessions\n");
             check(me.inspectEvmInterface("0x63a9059cbb1461003b").optInt("selectors_count") == 1, "managedInspectEvm");
+            check(NativeCore.callString("rea.extra", "managedParseSqliteTables", "users sessions").contains("users"),
+                    "managedParseSqliteTables");
+            ReaBinaryEngine be = new ReaBinaryEngine();
+            be.setBookmark(0x1234L, "WAVE13");
+            check("WAVE13".equals(be.listBookmarks().get(0x1234L)), "binaryBookmark");
             ReaArtifactEngine ae = new ReaArtifactEngine();
             check(ae.inspectArtifact(null).length() == 0, "artifact null safe");
             ReaNetworkEngine ne = new ReaNetworkEngine();
             check(ne.inspectPcapCapture(null).length() == 0, "network null safe");
+            check("STARTED".equals(ne.startLiveCapture("any", "tcp", 5, null).optString("status")),
+                    "networkCapturePlan");
         });
         // 39. agent-domain-rs
         verifyUnit("agent.domain", () -> {
@@ -410,9 +461,22 @@ public final class RustCoreCutoverTest {
                 throw new AssertionError(e);
             }
         });
+        // 42. platform.overlay_hub
+        verifyUnit("platform.overlay_hub", () -> {
+            NativeCore.callString("platform.overlay_hub", "clear");
+            NativeCore.callString("platform.overlay_hub", "line", "wave12 test");
+            check(NativeCore.callInt("platform.overlay_hub", "version") >= 1, "overlay_hub version");
+            NativeCore.callString("platform.overlay_hub", "clear");
+        });
+        // 43. ui.bubble_spec
+        verifyUnit("ui.bubble_spec", () -> {
+            UiMessageItem msg = new UiMessageItem("u1", "user", "hello wave12", 1000L, false, "", "", null);
+            BubbleViewFactory.BubbleSpec spec = BubbleViewFactory.createSpec(msg);
+            check(spec.isRightAligned && "hello wave12".equals(spec.formattedText), "bubble_spec user");
+        });
 
-        check(verifiedUnits == 41, "Expected 41 verified units, got " + verifiedUnits);
-        System.out.println("8/8 workspace crates (41/41 domain units) verified live via JNI (total native calls="
+        check(verifiedUnits == 43, "Expected 43 verified units, got " + verifiedUnits);
+        System.out.println("8/8 workspace crates (43/43 domain units) verified live via JNI (total native calls="
                 + NativeCore.callCount() + ")");
         System.out.println("PASS");
     }

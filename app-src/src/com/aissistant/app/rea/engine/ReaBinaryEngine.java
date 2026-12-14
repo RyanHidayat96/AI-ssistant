@@ -2,10 +2,10 @@ package com.aissistant.app.rea.engine;
 
 import com.aissistant.app.rea.model.BinaryMetadata;
 import com.aissistant.app.rea.model.ProcedureInfo;
+import com.aissistant.core.NativeCore;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import com.aissistant.core.NativeCore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -16,17 +16,15 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Thin JNI facade over Rust {@code rea-extra-engines-rs} (ELF/header/strings/hexdump) and
- * {@code rea-engine-rs} (demangling / ELF machine names), plus CLI readelf/objdump adapters.
+ * Thin JNI facade over Rust {@code rea.extra} and {@code rea.engine},
+ * delegating ELF/string/hexdump/annotation/assembly parsing and CLI builders to Rust.
  */
 public final class ReaBinaryEngine {
 
     private final ReaAndroidEngine.CommandExecutor executor;
-    private final Map<Long, String> comments = new ConcurrentHashMap<>();
-    private final Map<Long, String> bookmarks = new ConcurrentHashMap<>();
+    private final long handle = NativeCore.callLong("rea.extra", "binaryStateNew");
 
     public ReaBinaryEngine() {
         this(command -> {
@@ -54,20 +52,16 @@ public final class ReaBinaryEngine {
         if (file == null || !file.exists()) {
             return new BinaryMetadata("", BinaryMetadata.FORMAT_UNKNOWN, "unknown", 0, false, 0, 0, "", 0, 0, null);
         }
-        String raw = NativeCore.callString(
-                "rea.extra", "binaryInspectHeader", file.getAbsolutePath());
+        String raw = NativeCore.callString("rea.extra", "binaryInspectHeader", file.getAbsolutePath());
         try {
             JSONObject info = new JSONObject(raw);
             if (!info.optBoolean("exists", false)) {
                 return new BinaryMetadata("", BinaryMetadata.FORMAT_UNKNOWN, "unknown", 0, false, 0, 0, "", 0, 0, null);
             }
             String format = info.optString("format", BinaryMetadata.FORMAT_UNKNOWN);
-            List<String> importedLibs = new ArrayList<>();
-            int symbolCount = 0;
-            if (BinaryMetadata.FORMAT_ELF.equals(format)) {
-                importedLibs = extractElfNeededLibraries(file);
-                symbolCount = extractElfSymbols(file).size();
-            }
+            List<String> importedLibs = BinaryMetadata.FORMAT_ELF.equals(format)
+                    ? extractElfNeededLibraries(file)
+                    : new ArrayList<>();
             return new BinaryMetadata(
                     file.getAbsolutePath(),
                     format,
@@ -78,7 +72,7 @@ public final class ReaBinaryEngine {
                     info.optLong("file_size", file.length()),
                     info.optString("sha256", ""),
                     info.optInt("section_count", 0),
-                    symbolCount,
+                    0,
                     importedLibs
             );
         } catch (Throwable ignored) {
@@ -92,88 +86,67 @@ public final class ReaBinaryEngine {
         JSONArray arr = parseArray(NativeCore.callString(
                 "rea.extra", "binaryListElfSections", file.getAbsolutePath()));
         if (arr.length() == 0) {
-            String out = executor.execute("readelf -S " + shellQuote(file.getAbsolutePath()));
-            return parseArray(NativeCore.callString(
-                    "rea.extra", "binaryParseReadelfSections", out));
+            String out = executor.execute("readelf -S '" + file.getAbsolutePath().replace("'", "'\\''") + "'");
+            return parseArray(NativeCore.callString("rea.extra", "binaryParseReadelfSections", out));
         }
         return arr;
     }
 
     public JSONArray listSymbols(File file) {
-        JSONArray arr = new JSONArray();
-        if (file == null || !file.exists()) return arr;
-        for (JSONObject s : extractElfSymbols(file)) arr.put(s);
-        if (arr.length() == 0) {
-            String out = executor.execute("readelf -s --wide " + shellQuote(file.getAbsolutePath()));
-            arr = parseArray(NativeCore.callString(
-                    "rea.extra", "binaryParseReadelfSymbols", out));
-            for (int i = 0; i < arr.length(); i++) {
-                JSONObject s = arr.optJSONObject(i);
-                if (s != null) {
-                    try {
-                        s.put("demangled", demangle(s.optString("name", "")));
-                    } catch (JSONException ignored) { }
-                }
-            }
-        }
-        return arr;
+        if (file == null || !file.exists()) return new JSONArray();
+        String out = executor.execute("readelf -s --wide '" + file.getAbsolutePath().replace("'", "'\\''") + "'");
+        return parseArray(NativeCore.callString("rea.extra", "binaryParseReadelfSymbols", out));
     }
 
     public JSONArray listStrings(File file, int minLength, int limit) {
         if (file == null || !file.exists()) return new JSONArray();
         return parseArray(NativeCore.callString(
-                "rea.extra", "binaryListStrings",
-                file.getAbsolutePath(), minLength, limit));
+                "rea.extra", "binaryListStrings", file.getAbsolutePath(), minLength, limit));
     }
 
     public JSONArray searchStrings(File file, String query, int limit) {
         if (file == null || !file.exists()) return new JSONArray();
         return parseArray(NativeCore.callString(
-                "rea.extra", "binarySearchStrings",
-                file.getAbsolutePath(), query, limit));
+                "rea.extra", "binarySearchStrings", file.getAbsolutePath(), query, limit));
     }
 
     public String readBytes(File file, long offset, int length) {
         if (file == null || !file.exists() || length <= 0) return "";
         return NativeCore.callString(
-                "rea.extra", "binaryReadBytesHexDump",
-                file.getAbsolutePath(), offset, length);
+                "rea.extra", "binaryReadBytesHexDump", file.getAbsolutePath(), offset, length);
     }
 
     public List<ProcedureInfo> listProcedures(File file) {
         List<ProcedureInfo> list = new ArrayList<>();
         JSONArray syms = listSymbols(file);
-        for (int i = 0; i < syms.length(); i++) {
-            JSONObject s = syms.optJSONObject(i);
-            if (s != null) {
-                String type = s.optString("type", "");
-                String name = s.optString("name", "");
-                if ("FUNC".equalsIgnoreCase(type) || name.startsWith("Java_") || name.startsWith("_Z")) {
-                    long addr = 0;
-                    try {
-                        String v = s.optString("value", "0");
-                        addr = v.startsWith("0x") ? Long.parseLong(v.substring(2), 16) : Long.parseLong(v);
-                    } catch (NumberFormatException ignored) { }
-                    long size = s.optLong("size", 0);
-                    list.add(new ProcedureInfo(name, demangle(name), addr, size, ".text", null, "", null, null, null));
-                }
+        JSONArray filtered = parseArray(NativeCore.callString(
+                "rea.extra", "binaryFilterProcedures", syms.toString()));
+        for (int i = 0; i < filtered.length(); i++) {
+            JSONObject p = filtered.optJSONObject(i);
+            if (p != null) {
+                list.add(new ProcedureInfo(
+                        p.optString("name", ""),
+                        p.optString("demangled", ""),
+                        p.optLong("address", 0L),
+                        p.optLong("size", 0L),
+                        p.optString("section", ".text"),
+                        null, "", null, null, null));
             }
         }
         return list;
     }
 
     public JSONObject procedureAssembly(File file, String procedureNameOrAddress) {
-        JSONObject res = new JSONObject();
+        String path = file != null ? file.getAbsolutePath() : "";
+        String cmd = NativeCore.callString(
+                "rea.extra", "binaryProcedureAssemblyCmd", path, procedureNameOrAddress);
+        String disasm = executor.execute(cmd);
         try {
-            res.put("target", procedureNameOrAddress);
-            String cmd = "objdump -d --no-show-raw-insn " + shellQuote(file.getAbsolutePath());
-            if (procedureNameOrAddress != null && !procedureNameOrAddress.isEmpty()) {
-                cmd += " | grep -A 25 -E " + shellQuote("<" + procedureNameOrAddress + ">:");
-            }
-            String disasm = executor.execute(cmd);
-            res.put("assembly", disasm.trim().isEmpty() ? "No disassembly returned" : disasm.trim());
-        } catch (JSONException ignored) { }
-        return res;
+            return new JSONObject(NativeCore.callString(
+                    "rea.extra", "binaryParseProcedureAssembly", disasm, procedureNameOrAddress));
+        } catch (JSONException e) {
+            return new JSONObject();
+        }
     }
 
     public String demangle(String symbol) {
@@ -190,40 +163,46 @@ public final class ReaBinaryEngine {
     }
 
     public void setComment(long address, String comment) {
-        if (comment != null) comments.put(address, comment);
+        if (comment != null) {
+            NativeCore.callString("rea.extra", "binarySetComment", handle, address, comment);
+        }
     }
 
     public String getComment(long address) {
-        return comments.get(address);
+        return NativeCore.callString("rea.extra", "binaryGetComment", handle, address);
     }
 
     public void setBookmark(long address, String label) {
-        if (label != null) bookmarks.put(address, label);
+        if (label != null) {
+            NativeCore.callString("rea.extra", "binarySetBookmark", handle, address, label);
+        }
     }
 
     public void unsetBookmark(long address) {
-        bookmarks.remove(address);
+        NativeCore.callString("rea.extra", "binaryUnsetBookmark", handle, address);
     }
 
     public Map<Long, String> listBookmarks() {
-        return Collections.unmodifiableMap(new HashMap<>(bookmarks));
+        Map<Long, String> out = new HashMap<>();
+        try {
+            JSONObject obj = new JSONObject(NativeCore.callString("rea.extra", "binaryListBookmarks", handle));
+            java.util.Iterator<String> keys = obj.keys();
+            while (keys.hasNext()) {
+                String k = keys.next();
+                out.put(Long.parseLong(k), obj.optString(k, ""));
+            }
+        } catch (Throwable ignored) { }
+        return Collections.unmodifiableMap(out);
     }
 
     private List<String> extractElfNeededLibraries(File f) {
         List<String> libs = new ArrayList<>();
-        String out = executor.execute("readelf -d " + shellQuote(f.getAbsolutePath()) + " | grep NEEDED");
-        for (String line : out.split("\\r?\\n")) {
-            int start = line.indexOf('[');
-            int end = line.indexOf(']', start + 1);
-            if (start != -1 && end != -1) {
-                libs.add(line.substring(start + 1, end).trim());
-            }
+        String out = executor.execute("readelf -d '" + f.getAbsolutePath().replace("'", "'\\''") + "' | grep NEEDED");
+        JSONArray arr = parseArray(NativeCore.callString("rea.extra", "binaryParseElfNeeded", out));
+        for (int i = 0; i < arr.length(); i++) {
+            libs.add(arr.optString(i, ""));
         }
         return libs;
-    }
-
-    private List<JSONObject> extractElfSymbols(File f) {
-        return Collections.emptyList();
     }
 
     private static JSONArray parseArray(String raw) {
@@ -232,9 +211,5 @@ public final class ReaBinaryEngine {
         } catch (Throwable ignored) {
             return new JSONArray();
         }
-    }
-
-    private static String shellQuote(String s) {
-        return "'" + s.replace("'", "'\\''") + "'";
     }
 }

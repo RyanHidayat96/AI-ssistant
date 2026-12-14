@@ -2,17 +2,16 @@ package com.aissistant.app.ui.render;
 
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.theme.AppTheme;
+import com.aissistant.core.NativeCore;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Factory and coordinator for modern asymmetrical mobile chat bubbles:
- * 1. User Bubble: Right-aligned, dark solid surface (#262626), 18dp rounded with 4dp tail notch.
- * 2. Assistant Bubble: Left-aligned, full-bleed document layout, integrating thinking views,
- *    code block cards, and horizontal scrollable table containers.
- * 3. Tool / Progress Bubble: Bordered card container (#1E1E1E) with execution indicators.
+ * Factory for asymmetrical mobile chat bubble specifications, backed by Rust {@code ui.bubble_spec}.
  */
 public final class BubbleViewFactory {
 
@@ -56,152 +55,108 @@ public final class BubbleViewFactory {
 
     private BubbleViewFactory() { }
 
-    /**
-     * Creates a lightweight specification for AndroidBubbleRenderer without double-parsing
-     * code blocks or tables (AndroidBubbleRenderer parses interleaved blocks once via MarkdownBlockParser).
-     */
     public static BubbleSpec createSpecLightweight(UiMessageItem item) {
-        if (item == null) {
-            return new BubbleSpec("note", "", AppTheme.COLOR_SURFACE_CARD, AppTheme.COLOR_TEXT_PRIMARY,
-                    AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP,
-                    false, true, null, null, null);
-        }
-        if (item.isUser()) {
-            return createUserBubbleSpec(item.rawText());
-        } else if (item.isAssistant()) {
-            CollapsibleThinkingView.ThinkingResult thinking =
-                    CollapsibleThinkingView.extractThinking(item.rawText(), item.thinkingContent());
-            return new BubbleSpec(
-                    UiMessageItem.ROLE_ASSISTANT,
-                    thinking.cleanedVisibleText(),
-                    AppTheme.COLOR_SURFACE_ASSISTANT,
-                    AppTheme.COLOR_TEXT_PRIMARY,
-                    AppTheme.RADIUS_BUBBLE_DP,
-                    AppTheme.RADIUS_BUBBLE_DP,
-                    AppTheme.RADIUS_BUBBLE_DP,
-                    AppTheme.RADIUS_BUBBLE_DP,
-                    false,
-                    false,
-                    null,
-                    null,
-                    thinking
-            );
-        } else if (item.isToolOrProgress()) {
-            return createToolBubbleSpec(item.role(), item.rawText());
-        } else {
-            return createNoteBubbleSpec(item.rawText());
-        }
+        return createFromNative(item == null, item == null ? "" : item.role(),
+                item == null ? "" : item.rawText(), item == null ? "" : item.thinkingContent(), true);
     }
 
-    /**
-     * Creates a complete visual specification for rendering a message item.
-     */
     public static BubbleSpec createSpec(UiMessageItem item) {
-        if (item == null) {
-            return new BubbleSpec("note", "", AppTheme.COLOR_SURFACE_CARD, AppTheme.COLOR_TEXT_PRIMARY,
-                    AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP,
-                    false, true, null, null, null);
-        }
-
-        if (item.isUser()) {
-            return createUserBubbleSpec(item.rawText());
-        } else if (item.isAssistant()) {
-            return createAssistantBubbleSpec(item.rawText(), item.thinkingContent());
-        } else if (item.isToolOrProgress()) {
-            return createToolBubbleSpec(item.role(), item.rawText());
-        } else {
-            return createNoteBubbleSpec(item.rawText());
-        }
+        return createFromNative(item == null, item == null ? "" : item.role(),
+                item == null ? "" : item.rawText(), item == null ? "" : item.thinkingContent(), false);
     }
 
-    /**
-     * User Bubble: Right-aligned, dark gray (#262626), 18dp corners with 4dp bottom-right notch.
-     */
     public static BubbleSpec createUserBubbleSpec(String text) {
-        return new BubbleSpec(
-                UiMessageItem.ROLE_USER,
-                text,
-                AppTheme.COLOR_SURFACE_USER,
-                AppTheme.COLOR_TEXT_PRIMARY,
-                AppTheme.RADIUS_BUBBLE_DP,
-                AppTheme.RADIUS_BUBBLE_DP,
-                AppTheme.RADIUS_BUBBLE_DP,
-                AppTheme.RADIUS_BUBBLE_TAIL_DP, // Tail notch on bottom-right
-                true, // Right-aligned
-                false,
-                null,
-                null,
-                null
-        );
+        return createFromNative(false, UiMessageItem.ROLE_USER, text, "", false);
     }
 
-    /**
-     * Assistant Bubble: Left-aligned, transparent/fluid document layout,
-     * integrating thinking blocks, code cards, and tables.
-     */
     public static BubbleSpec createAssistantBubbleSpec(String rawText, String reasoningContent) {
-        CollapsibleThinkingView.ThinkingResult thinking = CollapsibleThinkingView.extractThinking(rawText, reasoningContent);
-        String visibleText = thinking.cleanedVisibleText();
-
-        List<CodeBlockCardView.CodeBlock> codeBlocks = CodeBlockCardView.extractCodeBlocks(visibleText);
-        TableScrollRenderer.TableModel table = TableScrollRenderer.containsTable(visibleText)
-                ? TableScrollRenderer.parseTable(visibleText)
-                : null;
-
-        return new BubbleSpec(
-                UiMessageItem.ROLE_ASSISTANT,
-                visibleText,
-                AppTheme.COLOR_SURFACE_ASSISTANT,
-                AppTheme.COLOR_TEXT_PRIMARY,
-                AppTheme.RADIUS_BUBBLE_DP,
-                AppTheme.RADIUS_BUBBLE_DP,
-                AppTheme.RADIUS_BUBBLE_DP,
-                AppTheme.RADIUS_BUBBLE_DP,
-                false, // Left-aligned
-                false,
-                codeBlocks,
-                table,
-                thinking
-        );
+        return createFromNative(false, UiMessageItem.ROLE_ASSISTANT, rawText, reasoningContent, false);
     }
 
-    /**
-     * Tool/Progress Card: Centered or Left card container (#1E1E1E) with subtle border.
-     */
     public static BubbleSpec createToolBubbleSpec(String role, String text) {
-        return new BubbleSpec(
-                role,
-                text,
-                AppTheme.COLOR_SURFACE_CARD,
-                AppTheme.COLOR_TEXT_PRIMARY,
-                AppTheme.RADIUS_CARD_DP,
-                AppTheme.RADIUS_CARD_DP,
-                AppTheme.RADIUS_CARD_DP,
-                AppTheme.RADIUS_CARD_DP,
-                false,
-                true,
-                null,
-                null,
-                null
-        );
+        String r = (role == null || (!"tool".equalsIgnoreCase(role.trim()) && !"agent_progress".equalsIgnoreCase(role.trim())))
+                ? UiMessageItem.ROLE_TOOL : role;
+        return createFromNative(false, r, text, "", false);
     }
 
     public static BubbleSpec createNoteBubbleSpec(String text) {
-        return new BubbleSpec(
-                UiMessageItem.ROLE_NOTE,
-                text,
-                AppTheme.COLOR_SURFACE_CARD,
-                AppTheme.COLOR_TEXT_MUTED,
-                AppTheme.RADIUS_CARD_DP,
-                AppTheme.RADIUS_CARD_DP,
-                AppTheme.RADIUS_CARD_DP,
-                AppTheme.RADIUS_CARD_DP,
-                false,
-                true,
-                null,
-                null,
-                null
-        );
+        return createFromNative(false, UiMessageItem.ROLE_NOTE, text, "", false);
     }
 
+    private static BubbleSpec createFromNative(boolean isNullItem, String role, String rawText,
+                                             String thinkingContent, boolean lightweight) {
+        String json = NativeCore.callString("ui.bubble_spec", "createSpec",
+                isNullItem, role == null ? "" : role, rawText == null ? "" : rawText,
+                thinkingContent == null ? "" : thinkingContent, lightweight);
+        try {
+            JSONObject o = new JSONObject(json);
+            List<CodeBlockCardView.CodeBlock> blocks = null;
+            JSONArray cbArr = o.optJSONArray("codeBlocks");
+            if (cbArr != null) {
+                blocks = new ArrayList<>(cbArr.length());
+                for (int i = 0; i < cbArr.length(); i++) {
+                    JSONObject b = cbArr.optJSONObject(i);
+                    if (b != null) {
+                        blocks.add(new CodeBlockCardView.CodeBlock(
+                                b.optString("language", "text"), b.optString("code", "")));
+                    }
+                }
+                blocks = Collections.unmodifiableList(blocks);
+            }
+            TableScrollRenderer.TableModel table = parseTableModel(o.optJSONObject("tableModel"));
+            CollapsibleThinkingView.ThinkingResult thinking = null;
+            JSONObject th = o.optJSONObject("thinkingResult");
+            if (th != null) {
+                thinking = new CollapsibleThinkingView.ThinkingResult(
+                        th.optString("thoughtText", ""),
+                        th.optString("cleanedVisibleText", ""),
+                        th.optBoolean("hasThinking", false));
+            }
+            return new BubbleSpec(
+                    o.optString("role", "note"),
+                    o.optString("formattedText", ""),
+                    o.optInt("backgroundColor", AppTheme.COLOR_SURFACE_CARD),
+                    o.optInt("textColor", AppTheme.COLOR_TEXT_PRIMARY),
+                    o.optInt("cornerRadiusTopLeft", AppTheme.RADIUS_CARD_DP),
+                    o.optInt("cornerRadiusTopRight", AppTheme.RADIUS_CARD_DP),
+                    o.optInt("cornerRadiusBottomLeft", AppTheme.RADIUS_CARD_DP),
+                    o.optInt("cornerRadiusBottomRight", AppTheme.RADIUS_CARD_DP),
+                    o.optBoolean("isRightAligned", false),
+                    o.optBoolean("isCardContainer", true),
+                    blocks,
+                    table,
+                    thinking);
+        } catch (Throwable ignored) {
+            return new BubbleSpec("note", "", AppTheme.COLOR_SURFACE_CARD, AppTheme.COLOR_TEXT_PRIMARY,
+                    AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP, AppTheme.RADIUS_CARD_DP,
+                    false, true, null, null, null);
+        }
+    }
+
+    private static TableScrollRenderer.TableModel parseTableModel(JSONObject obj) {
+        if (obj == null) return null;
+        JSONArray hArr = obj.optJSONArray("headers");
+        JSONArray rArr = obj.optJSONArray("rows");
+        JSONArray wArr = obj.optJSONArray("columnWidths");
+        List<String> headers = new ArrayList<>();
+        if (hArr != null) {
+            for (int i = 0; i < hArr.length(); i++) headers.add(hArr.optString(i, ""));
+        }
+        List<List<String>> rows = new ArrayList<>();
+        if (rArr != null) {
+            for (int i = 0; i < rArr.length(); i++) {
+                JSONArray rowArr = rArr.optJSONArray(i);
+                List<String> row = new ArrayList<>();
+                if (rowArr != null) {
+                    for (int j = 0; j < rowArr.length(); j++) row.add(rowArr.optString(j, ""));
+                }
+                rows.add(Collections.unmodifiableList(row));
+            }
+        }
+        List<Integer> widths = new ArrayList<>();
+        if (wArr != null) {
+            for (int i = 0; i < wArr.length(); i++) widths.add(wArr.optInt(i, 3));
+        }
+        return new TableScrollRenderer.TableModel(headers, rows, widths);
+    }
 }

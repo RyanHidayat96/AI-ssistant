@@ -261,3 +261,47 @@ fn read_u16_le(data: &[u8], offset: usize) -> u16 {
     }
     u16::from_le_bytes([data[offset], data[offset + 1]])
 }
+
+fn shell_quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+pub fn network_build_capture_plan(
+    iface: Option<&str>,
+    filter: Option<&str>,
+    max_packets: i64,
+    out_path: Option<&str>,
+) -> Value {
+    let final_iface = match iface {
+        Some(s) if !s.is_empty() => s,
+        _ => "any",
+    };
+    let count = if max_packets <= 0 {
+        100
+    } else {
+        max_packets.min(1000)
+    };
+    let path = match out_path {
+        Some(p) if !p.is_empty() => p,
+        _ => "/data/local/tmp/capture.pcap",
+    };
+    let mut cmd = format!(
+        "tcpdump -i {} -c {} -w {}",
+        shell_quote(final_iface),
+        count,
+        shell_quote(path)
+    );
+    if let Some(f) = filter
+        && !f.trim().is_empty()
+    {
+        cmd.push(' ');
+        cmd.push_str(&shell_quote(f.trim()));
+    }
+    cmd.push_str(" >/dev/null 2>&1 & echo $!");
+    json!({
+        "interface": final_iface,
+        "max_packets": count,
+        "out_file": path,
+        "cmd": cmd
+    })
+}

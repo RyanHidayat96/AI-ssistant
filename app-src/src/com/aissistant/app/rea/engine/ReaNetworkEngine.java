@@ -1,9 +1,9 @@
 package com.aissistant.app.rea.engine;
 
+import com.aissistant.core.NativeCore;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
-import com.aissistant.core.NativeCore;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -11,7 +11,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Thin JNI facade over Rust {@code rea-extra-engines-rs} PCAP inspection and packet dissection,
+ * Thin JNI facade over Rust {@code rea.extra} PCAP inspection and packet dissection,
  * with live tcpdump execution via {@link ReaAndroidEngine.CommandExecutor}.
  */
 public final class ReaNetworkEngine {
@@ -62,23 +62,16 @@ public final class ReaNetworkEngine {
     }
 
     public JSONObject startLiveCapture(String iface, String filter, int maxPackets, File outFile) {
+        JSONObject plan = parseObject(NativeCore.callString(
+                "rea.extra", "networkBuildCapturePlan",
+                iface, filter, maxPackets, outFile != null ? outFile.getAbsolutePath() : null));
+        String pidOut = executor.execute(plan.optString("cmd", "")).trim();
         JSONObject res = new JSONObject();
-        String i = (iface == null || iface.isEmpty()) ? "any" : iface;
-        int count = maxPackets <= 0 ? 100 : Math.min(maxPackets, 1000);
-        String path = outFile != null ? outFile.getAbsolutePath() : "/data/local/tmp/capture.pcap";
-
-        String cmd = "tcpdump -i " + shellQuote(i) + " -c " + count + " -w " + shellQuote(path);
-        if (filter != null && !filter.trim().isEmpty()) {
-            cmd += " " + shellQuote(filter.trim());
-        }
-        cmd += " >/dev/null 2>&1 & echo $!";
-
-        String pidOut = executor.execute(cmd).trim();
         try {
             res.put("status", "STARTED");
-            res.put("interface", i);
-            res.put("max_packets", count);
-            res.put("out_file", path);
+            res.put("interface", plan.optString("interface", "any"));
+            res.put("max_packets", plan.optInt("max_packets", 100));
+            res.put("out_file", plan.optString("out_file", "/data/local/tmp/capture.pcap"));
             res.put("pid", pidOut);
         } catch (JSONException ignored) { }
         return res;
@@ -87,9 +80,7 @@ public final class ReaNetworkEngine {
     public JSONObject stopLiveCapture() {
         JSONObject res = new JSONObject();
         executor.execute("killall -9 tcpdump");
-        try {
-            res.put("status", "STOPPED");
-        } catch (JSONException ignored) { }
+        try { res.put("status", "STOPPED"); } catch (JSONException ignored) { }
         return res;
     }
 
@@ -107,9 +98,5 @@ public final class ReaNetworkEngine {
         } catch (Throwable ignored) {
             return new JSONArray();
         }
-    }
-
-    private static String shellQuote(String s) {
-        return "'" + s.replace("'", "'\\''") + "'";
     }
 }

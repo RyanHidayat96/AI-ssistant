@@ -6,6 +6,7 @@
 pub mod aiclient;
 mod codec;
 pub mod hygiene;
+pub mod overlay_hub;
 pub mod provider_retry;
 pub mod rollout;
 pub mod security;
@@ -16,6 +17,7 @@ pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
     codec::invoke(args_json, |args| match module {
         "aiclient" => aiclient::dispatch(fn_name, args),
         "hygiene" => hygiene::dispatch(fn_name, args),
+        "overlay_hub" => overlay_hub::dispatch(fn_name, args),
         "provider_retry" => provider_retry::dispatch(fn_name, args),
         "rollout" => rollout::dispatch(fn_name, args),
         "window_filter" => window_filter::dispatch(fn_name, args),

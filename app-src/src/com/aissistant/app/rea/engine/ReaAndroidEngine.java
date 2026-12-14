@@ -8,31 +8,17 @@ import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
-import java.util.TreeSet;
-import java.util.regex.Pattern;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipFile;
 
 /**
- * Engine implementing REA's on-device Android & ADB reversing tools.
- * Interfaces directly with the device's package manager, activity manager,
- * DEX bytecode inspection, dumpsys, and root shell environment.
+ * Thin JNI facade over Rust {@code rea.dex} and {@code rea.engine}, keeping only
+ * shell command execution and filesystem access on the JVM side.
  */
 public final class ReaAndroidEngine {
-
-    private static final Pattern SETTING_NAMESPACE = Pattern.compile("(?:system|secure|global)");
-    private static final Pattern SETTING_KEY = Pattern.compile("[A-Za-z0-9_.-]+");
 
     public interface CommandExecutor {
         String execute(String command);
@@ -41,74 +27,52 @@ public final class ReaAndroidEngine {
     private final CommandExecutor executor;
 
     public ReaAndroidEngine() {
-        this(new CommandExecutor() {
-            @Override
-            public String execute(String command) {
-                try {
-                    Process process = Runtime.getRuntime().exec(new String[]{"sh", "-c", command});
-                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                    byte[] buf = new byte[4096];
-                    int r;
-                    try (InputStream is = process.getInputStream()) {
-                        while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
-                    }
-                    process.waitFor();
-                    return bos.toString(StandardCharsets.UTF_8.name());
-                } catch (Throwable t) {
-                    return "";
+        this(command -> {
+            try {
+                Process process = Runtime.getRuntime().exec(new String[]{"sh", "-c", command});
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                byte[] buf = new byte[4096];
+                int r;
+                try (InputStream is = process.getInputStream()) {
+                    while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
                 }
+                process.waitFor();
+                return bos.toString(StandardCharsets.UTF_8.name());
+            } catch (Throwable t) {
+                return "";
             }
         });
     }
 
     public ReaAndroidEngine(CommandExecutor executor) {
-        this.executor = executor == null ? new CommandExecutor() {
-            @Override public String execute(String cmd) { return ""; }
-        } : executor;
+        this.executor = executor == null ? cmd -> "" : executor;
     }
 
     public static boolean isValidPackageName(String value) {
-        if (value == null) return false;
-        return com.aissistant.core.NativeCore.callBoolean(
-                "rea.engine", "isValidPackageName", value);
+        return value != null && NativeCore.callBoolean("rea.engine", "isValidPackageName", value);
     }
 
     public static boolean isValidProcessTarget(String value) {
-        if (value == null) return false;
-        return com.aissistant.core.NativeCore.callBoolean(
-                "rea.engine", "isValidProcessTarget", value);
+        return value != null && NativeCore.callBoolean("rea.engine", "isValidProcessTarget", value);
     }
 
     public static boolean isValidActivityComponent(String value) {
-        if (value == null) return false;
-        return com.aissistant.core.NativeCore.callBoolean(
-                "rea.engine", "isValidActivityComponent", value);
+        return value != null && NativeCore.callBoolean("rea.engine", "isValidActivityComponent", value);
     }
 
-    /** RootShell appends these markers when command delivery or execution fails. */
     public static boolean commandFailed(String output) {
-        if (output == null || output.isEmpty()) return false;
-        return com.aissistant.core.NativeCore.callBoolean(
-                "rea.engine", "commandFailed", output);
+        return output != null && !output.isEmpty()
+                && NativeCore.callBoolean("rea.engine", "commandFailed", output);
     }
 
-    private static void invalid(JSONObject out, String field) {
-        try {
-            out.put("success", false);
-            out.put("error", "INVALID_ARGUMENT: " + field);
-        } catch (JSONException ignored) { }
-    }
-
-    /**
-     * Inspects an Android package on the device or from an APK file.
-     */
     public JSONObject inspectPackage(String packageName, File apkFile) {
         JSONObject res = new JSONObject();
         try {
             res.put("package_name", packageName == null ? "" : packageName);
             if ((apkFile == null || !apkFile.exists()) && packageName != null && !packageName.trim().isEmpty()
                     && !isValidPackageName(packageName)) {
-                invalid(res, "package");
+                res.put("success", false);
+                res.put("error", "INVALID_ARGUMENT: package");
                 return res;
             }
             if (apkFile != null && apkFile.exists()) {
@@ -126,88 +90,42 @@ public final class ReaAndroidEngine {
                 res.put("sha256", report.sha256);
                 res.put("size_bytes", report.fileSizeBytes);
                 res.put("debuggable", report.debuggable);
-
-                JSONArray perms = new JSONArray();
-                for (String p : report.declaredPermissions) perms.put(p);
-                res.put("declared_permissions", perms);
-
-                JSONArray comps = new JSONArray();
-                for (String c : report.exportedComponents) comps.put(c);
-                res.put("exported_components", comps);
-
-                JSONArray abis = new JSONArray();
-                for (String a : report.supportedAbis) abis.put(a);
-                res.put("supported_abis", abis);
+                res.put("declared_permissions", new JSONArray(report.declaredPermissions));
+                res.put("exported_components", new JSONArray(report.exportedComponents));
+                res.put("supported_abis", new JSONArray(report.supportedAbis));
                 res.put("native_libraries", new JSONArray(report.nativeLibraries));
             } else if (packageName != null && !packageName.isEmpty()) {
                 String pathOut = executor.execute("pm path " + packageName).trim();
                 String verOut = executor.execute("dumpsys package " + packageName + " | grep -E 'versionName|versionCode'").trim();
                 res.put("pm_path_output", pathOut);
                 res.put("dumpsys_version", verOut);
-                if (commandFailed(pathOut) || commandFailed(verOut)) {
-                    res.put("success", false);
-                    res.put("error", "PACKAGE_INSPECTION_FAILED");
-                } else {
-                    res.put("success", true);
-                }
+                boolean ok = !commandFailed(pathOut) && !commandFailed(verOut);
+                res.put("success", ok);
+                if (!ok) res.put("error", "PACKAGE_INSPECTION_FAILED");
             }
         } catch (Throwable ignored) { }
         return res;
     }
 
-    /**
-     * Lists packages installed on the device matching optional filter flag (-3, -s, or query).
-     */
     public JSONArray listPackages(String filter) {
-        JSONArray arr = new JSONArray();
-        String cmd = "pm list packages";
-        if (isSupportedPackageFlag(filter)) {
-            cmd += " " + filter;
-        }
+        String cmd = NativeCore.callString("rea.engine", "androidListPackagesCmd", filter);
         String out = executor.execute(cmd);
-        String[] lines = out.split("\\r?\\n");
-        String q = (filter != null && !isSupportedPackageFlag(filter)) ? filter.toLowerCase(Locale.ENGLISH) : "";
-        for (String line : lines) {
-            String clean = line.replace("package:", "").trim();
-            if (clean.isEmpty()) continue;
-            if (q.isEmpty() || clean.toLowerCase(Locale.ENGLISH).contains(q)) {
-                arr.put(clean);
-            }
-        }
-        return arr;
+        boolean isFlag = NativeCore.callBoolean("rea.engine", "androidIsSupportedPackageFlag", filter);
+        return parseArray(NativeCore.callString(
+                "rea.engine", "androidParseLines", out, "package:", "", isFlag ? "" : filter, 0));
     }
 
-    /**
-     * Resolves packages matching an exact or partial name.
-     */
     public JSONArray resolvePackages(String query) {
         return listPackages(query);
     }
 
-    /**
-     * Searches for classes matching a query inside an APK or DEX file.
-     */
     public JSONArray searchClasses(File apkOrDexFile, String query, int limit) {
-        JSONArray arr = new JSONArray();
-        if (apkOrDexFile == null || !apkOrDexFile.exists()) return arr;
-        int max = limit <= 0 ? 50 : Math.min(limit, 200);
-
-        try {
-            Set<String> classNames = extractClassNames(apkOrDexFile);
-            String q = query == null ? "" : query.toLowerCase(Locale.ENGLISH);
-            for (String cn : classNames) {
-                if (q.isEmpty() || cn.toLowerCase(Locale.ENGLISH).contains(q)) {
-                    arr.put(cn);
-                    if (arr.length() >= max) break;
-                }
-            }
-        } catch (Throwable ignored) { }
-        return arr;
+        if (apkOrDexFile == null || !apkOrDexFile.exists()) return new JSONArray();
+        ensureReadable(apkOrDexFile);
+        return parseArray(NativeCore.callString(
+                "rea.dex", "searchClasses", apkOrDexFile.getAbsolutePath(), query, limit));
     }
 
-    /**
-     * Inspects a specific class in an APK or DEX file.
-     */
     public JSONObject inspectClass(File apkOrDexFile, String className) {
         JSONObject res = new JSONObject();
         try {
@@ -218,112 +136,43 @@ public final class ReaAndroidEngine {
             JSONArray fields = new JSONArray();
 
             if (apkOrDexFile != null && apkOrDexFile.exists() && !normClass.isEmpty()) {
-                String desc = normClass.startsWith("L") && normClass.endsWith(";")
-                        ? normClass : "L" + normClass.replace('.', '/') + ";";
+                ensureReadable(apkOrDexFile);
+                JSONObject probe = parseObject(NativeCore.callString(
+                        "rea.dex", "inspectClassWithFallback", apkOrDexFile.getAbsolutePath(), normClass));
+                found = probe.optBoolean("found", false);
+                if (probe.has("dex_entry")) res.put("dex_entry", probe.optString("dex_entry"));
+                if (probe.has("superclass")) res.put("superclass", probe.optString("superclass"));
+                if (probe.has("access_flags")) res.put("access_flags", probe.optString("access_flags"));
+                if (probe.optJSONArray("methods") != null) methods = probe.optJSONArray("methods");
+                if (probe.optJSONArray("fields") != null) fields = probe.optJSONArray("fields");
 
-                Set<String> classes = extractClassNames(apkOrDexFile);
-                found = classes.contains(normClass) || classes.contains(desc);
-
-                // Primary path: parse the DEX class_data table in-process. No external binary,
-                // no decompiler, works for any APK/multidex layout and any class name.
-                JSONObject members = parseClassMembers(apkOrDexFile, desc);
-                if (members != null) {
-                    found = true;
-                    if (members.has("dex_entry")) res.put("dex_entry", members.optString("dex_entry"));
-                    if (members.has("superclass")) res.put("superclass", members.optString("superclass"));
-                    if (members.has("access_flags")) res.put("access_flags", members.optString("access_flags"));
-                    JSONArray m = members.optJSONArray("methods");
-                    JSONArray f = members.optJSONArray("fields");
-                    if (m != null) methods = m;
-                    if (f != null) fields = f;
-                }
-
-                // Fallback path: only when in-process DEX inspection could not read classes at all.
-                if (members == null && classes.isEmpty() && methods.length() == 0 && fields.length() == 0) {
-                    // dexdump cannot read a ZIP/APK directly, so materialize the DEX entries first.
-                    File dexDir = new File(apkOrDexFile.getAbsoluteFile().getParentFile(),
-                            ".dexdump_" + Math.abs(apkOrDexFile.getName().hashCode()));
-                    List<File> dexFiles = materializeDex(apkOrDexFile, dexDir);
-                    String dump = "";
-                    for (File dex : dexFiles) {
+                boolean classesNonEmpty = probe.optBoolean("classes_non_empty", false);
+                if (!found && !classesNonEmpty && methods.length() == 0 && fields.length() == 0) {
+                    String desc = normClass.startsWith("L") && normClass.endsWith(";")
+                            ? normClass : "L" + normClass.replace('.', '/') + ";";
+                    for (File dex : materializeDex(apkOrDexFile)) {
                         String cmd = "D=$(command -v dexdump 2>/dev/null); "
                                 + "[ -n \"$D\" ] || { [ -x /apex/com.android.art/bin/dexdump ] && D=/apex/com.android.art/bin/dexdump; }; "
                                 + "[ -n \"$D\" ] || exit 0; "
                                 + "OUT=$(\"$D\" -f " + shellQuote(dex.getAbsolutePath()) + " 2>/dev/null); "
-                                + "echo \"$OUT\" | grep -q \"Class descriptor  : '\" + desc + \"'\" || exit 0; "
+                                + "echo \"$OUT\" | grep -q \"Class descriptor  : '" + desc + "'\" || exit 0; "
                                 + "echo \"$OUT\" | awk '/Class descriptor  : '" + desc + "'/{p=1;print;next} "
                                 + "/Class descriptor  : /{if(p) exit} p'";
                         String part = executor.execute(cmd);
-                        if (part != null && part.contains("Class descriptor")) { dump = part; break; }
-                    }
-                    if (dump != null && !dump.isEmpty() && dump.contains("Class descriptor")) {
-                    found = true;
-                    boolean inMethods = false;
-                    boolean inFields = false;
-                    String curName = "";
-                    String curType = "";
-                    String curAccess = "";
-
-                    for (String line : dump.split("\\r?\\n")) {
-                        String t = line.trim();
-                        if (t.startsWith("Superclass")) {
-                            res.put("superclass", t.substring(t.indexOf(':') + 1).replace("'", "").trim());
-                        } else if (t.startsWith("Access flags")) {
-                            res.put("access_flags", t.substring(t.indexOf(':') + 1).trim());
-                        } else if (t.startsWith("Direct methods") || t.startsWith("Virtual methods")) {
-                            if (!curName.isEmpty()) {
-                                JSONObject item = new JSONObject();
-                                item.put("name", curName);
-                                item.put("signature", curType);
-                                if (!curAccess.isEmpty()) item.put("access", curAccess);
-                                if (inMethods) methods.put(item);
-                                else if (inFields) fields.put(item);
-                                curName = ""; curType = ""; curAccess = "";
-                            }
-                            inMethods = true;
-                            inFields = false;
-                        } else if (t.startsWith("Static fields") || t.startsWith("Instance fields")) {
-                            if (!curName.isEmpty()) {
-                                JSONObject item = new JSONObject();
-                                item.put("name", curName);
-                                item.put("signature", curType);
-                                if (!curAccess.isEmpty()) item.put("access", curAccess);
-                                if (inMethods) methods.put(item);
-                                else if (inFields) fields.put(item);
-                                curName = ""; curType = ""; curAccess = "";
-                            }
-                            inFields = true;
-                            inMethods = false;
-                        } else if (t.startsWith("#") && (t.contains("(in ") || t.contains("#"))) {
-                            if (!curName.isEmpty()) {
-                                JSONObject item = new JSONObject();
-                                item.put("name", curName);
-                                item.put("signature", curType);
-                                if (!curAccess.isEmpty()) item.put("access", curAccess);
-                                if (inMethods) methods.put(item);
-                                else if (inFields) fields.put(item);
-                                curName = ""; curType = ""; curAccess = "";
-                            }
-                        } else if (t.startsWith("name")) {
-                            curName = t.substring(t.indexOf(':') + 1).replace("'", "").trim();
-                        } else if (t.startsWith("type")) {
-                            curType = t.substring(t.indexOf(':') + 1).replace("'", "").trim();
-                        } else if (t.startsWith("access")) {
-                            curAccess = t.substring(t.indexOf(':') + 1).trim();
+                        JSONObject parsed = parseObject(NativeCore.callString(
+                                "rea.engine", "androidParseDexdumpClass", part));
+                        if (parsed.optBoolean("found", false)) {
+                            found = true;
+                            if (!parsed.optString("superclass").isEmpty()) res.put("superclass", parsed.optString("superclass"));
+                            if (!parsed.optString("access_flags").isEmpty()) res.put("access_flags", parsed.optString("access_flags"));
+                            if (parsed.optJSONArray("methods") != null) methods = parsed.optJSONArray("methods");
+                            if (parsed.optJSONArray("fields") != null) fields = parsed.optJSONArray("fields");
+                            break;
                         }
-                    }
-                    if (!curName.isEmpty()) {
-                        JSONObject item = new JSONObject();
-                        item.put("name", curName);
-                        item.put("signature", curType);
-                        if (!curAccess.isEmpty()) item.put("access", curAccess);
-                        if (inMethods) methods.put(item);
-                        else if (inFields) fields.put(item);
-                    }
                     }
                 }
             }
-            if (found && !res.has("dex_entry")) {
+            if (found && !res.has("dex_entry") && apkOrDexFile != null) {
                 String dexEntry = NativeCore.callString(
                         "rea.dex", "findClassDexEntry", apkOrDexFile.getAbsolutePath(), normClass);
                 if (!dexEntry.isEmpty()) res.put("dex_entry", dexEntry);
@@ -336,26 +185,6 @@ public final class ReaAndroidEngine {
         return res;
     }
 
-    /**
-     * Parses a class's fields and methods directly from the DEX class_data table via Rust {@code rea-dex-rs}.
-     */
-    private JSONObject parseClassMembers(File apkOrDexFile, String desc) {
-        if (apkOrDexFile == null || !apkOrDexFile.exists() || desc == null || desc.isEmpty()) return null;
-        try {
-            String raw = NativeCore.callString(
-                    "rea.dex", "parseClassMembers", apkOrDexFile.getAbsolutePath(), desc);
-            JSONObject obj = new JSONObject(raw);
-            return obj.optBoolean("found", false) ? obj : null;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    /**
-     * Inspects one method body of a class in-process via {@link DexBytecodeReader}, returning
-     * decoded Dalvik instructions, callees, referenced fields, and string literals without
-     * requiring an external JVM/JADX binary (falls back to ART {@code dexdump -d} only if empty).
-     */
     public JSONObject inspectMethod(File apkOrDexFile, String className, String methodName) {
         JSONObject res = new JSONObject();
         try {
@@ -364,21 +193,21 @@ public final class ReaAndroidEngine {
             res.put("class_name", normClass);
             res.put("method_name", normMethod);
 
-            JSONObject inProc = (apkOrDexFile != null && apkOrDexFile.exists() && !normClass.isEmpty() && !normMethod.isEmpty())
-                    ? new JSONObject(NativeCore.callString(
-                            "rea.dex", "disassembleMethod", apkOrDexFile.getAbsolutePath(), normClass, normMethod))
-                    : new JSONObject();
-            if (inProc.optBoolean("found", false)) {
-                res.put("found", true);
-                res.put("dex_entry", inProc.optString("dex_entry", ""));
-                res.put("methods", inProc.optJSONArray("methods"));
-                res.put("registers", inProc.optInt("registers", 0));
-                res.put("is_native", inProc.optBoolean("is_native", false));
-                res.put("bytecode", inProc.optString("bytecode", ""));
-                res.put("callees", inProc.optJSONArray("callees"));
-                res.put("fields_used", inProc.optJSONArray("fields_used"));
-                res.put("strings_used", inProc.optJSONArray("strings_used"));
-                return res;
+            if (apkOrDexFile != null && apkOrDexFile.exists() && !normClass.isEmpty() && !normMethod.isEmpty()) {
+                JSONObject inProc = parseObject(NativeCore.callString(
+                        "rea.dex", "disassembleMethod", apkOrDexFile.getAbsolutePath(), normClass, normMethod));
+                if (inProc.optBoolean("found", false)) {
+                    res.put("found", true);
+                    res.put("dex_entry", inProc.optString("dex_entry", ""));
+                    res.put("methods", inProc.optJSONArray("methods"));
+                    res.put("registers", inProc.optInt("registers", 0));
+                    res.put("is_native", inProc.optBoolean("is_native", false));
+                    res.put("bytecode", inProc.optString("bytecode", ""));
+                    res.put("callees", inProc.optJSONArray("callees"));
+                    res.put("fields_used", inProc.optJSONArray("fields_used"));
+                    res.put("strings_used", inProc.optJSONArray("strings_used"));
+                    return res;
+                }
             }
 
             JSONObject cls = inspectClass(apkOrDexFile, normClass);
@@ -396,10 +225,7 @@ public final class ReaAndroidEngine {
             if (matched.length() > 0 && apkOrDexFile != null && apkOrDexFile.exists()) {
                 String desc = normClass.startsWith("L") && normClass.endsWith(";")
                         ? normClass : "L" + normClass.replace('.', '/') + ";";
-                File dexDir = new File(apkOrDexFile.getAbsoluteFile().getParentFile(),
-                        ".dexdump_" + Math.abs(apkOrDexFile.getName().hashCode()));
-                List<File> dexFiles = materializeDex(apkOrDexFile, dexDir);
-                for (File dex : dexFiles) {
+                for (File dex : materializeDex(apkOrDexFile)) {
                     String cmd = "D=$(command -v dexdump 2>/dev/null); "
                             + "[ -n \"$D\" ] || { [ -x /apex/com.android.art/bin/dexdump ] && D=/apex/com.android.art/bin/dexdump; }; "
                             + "[ -n \"$D\" ] || exit 0; "
@@ -417,9 +243,6 @@ public final class ReaAndroidEngine {
         return res;
     }
 
-    /**
-     * Traces bytecode caller xrefs and string occurrences across the APK/DEX.
-     */
     public JSONObject traceReferences(File apkOrDexFile, String query) {
         JSONObject res = new JSONObject();
         try {
@@ -448,9 +271,6 @@ public final class ReaAndroidEngine {
         return res;
     }
 
-    /**
-     * Extracts classes, high-level component graph, and native JNI bindings from the APK.
-     */
     public JSONObject projectApplicationGraph(String packageName, File apkFile) {
         JSONObject graph = new JSONObject();
         try {
@@ -461,13 +281,8 @@ public final class ReaAndroidEngine {
                 graph.put("version_code", report.versionCode);
                 graph.put("min_sdk", report.minSdk);
                 graph.put("target_sdk", report.targetSdk);
-                JSONArray comps = new JSONArray();
-                for (String c : report.exportedComponents) comps.put(c);
-                graph.put("components", comps);
-
-                JSONArray perms = new JSONArray();
-                for (String p : report.declaredPermissions) perms.put(p);
-                graph.put("permissions", perms);
+                graph.put("components", new JSONArray(report.exportedComponents));
+                graph.put("permissions", new JSONArray(report.declaredPermissions));
                 graph.put("native_libraries", new JSONArray(report.nativeLibraries));
                 graph.put("jni_bindings", new JSONObject(NativeCore.callString(
                         "rea.dex", "discoverJniBindings", apkFile.getAbsolutePath(), 30)));
@@ -476,84 +291,32 @@ public final class ReaAndroidEngine {
         return graph;
     }
 
-    /**
-     * Reads logcat output with optional limit and filter.
-     */
     public JSONArray readLogcat(int lineCount, String filter) {
-        JSONArray arr = new JSONArray();
-        int count = lineCount <= 0 ? 50 : Math.min(lineCount, 500);
-        String cmd = "logcat -d -t " + count;
-        if (filter != null && !filter.isEmpty()) {
-            cmd += " | grep -E " + shellQuote(filter);
-        }
+        String cmd = NativeCore.callString("rea.engine", "androidBuildLogcatCmd", lineCount, filter);
         String out = executor.execute(cmd);
-        for (String line : out.split("\\r?\\n")) {
-            String clean = line.trim();
-            if (!clean.isEmpty()) arr.put(clean);
-        }
-        return arr;
+        return parseArray(NativeCore.callString("rea.engine", "androidParseLines", out, "", "", "", 0));
     }
 
-    /**
-     * Reads a system, global, or secure setting.
-     */
     public String readSetting(String namespace, String key) {
-        String ns = namespace == null || namespace.isEmpty() ? "system" : namespace.trim();
-        if (!SETTING_NAMESPACE.matcher(ns).matches() || key == null || !SETTING_KEY.matcher(key).matches()) return "";
-        return executor.execute("settings get " + ns + " " + key).trim();
+        String cmd = NativeCore.callString("rea.engine", "androidBuildSettingCmd", namespace, key);
+        return cmd.isEmpty() ? "" : executor.execute(cmd).trim();
     }
 
-    /**
-     * Lists active processes matching filter.
-     */
     public JSONArray listProcesses(String filter) {
-        JSONArray arr = new JSONArray();
-        String cmd = "ps -A";
-        String out = executor.execute(cmd);
-        String q = filter == null ? "" : filter.toLowerCase(Locale.ENGLISH);
-        for (String line : out.split("\\r?\\n")) {
-            String clean = line.trim();
-            if (clean.isEmpty()) continue;
-            if (q.isEmpty() || clean.toLowerCase(Locale.ENGLISH).contains(q)) {
-                arr.put(clean);
-            }
-        }
-        return arr;
+        String out = executor.execute("ps -A");
+        return parseArray(NativeCore.callString("rea.engine", "androidParseLines", out, "", "", filter, 0));
     }
 
-    /**
-     * Lists system services registered in ServiceManager.
-     */
     public JSONArray listServices(String filter) {
-        JSONArray arr = new JSONArray();
         String out = executor.execute("service list");
-        String q = filter == null ? "" : filter.toLowerCase(Locale.ENGLISH);
-        for (String line : out.split("\\r?\\n")) {
-            String clean = line.trim();
-            if (clean.isEmpty() || clean.startsWith("Found ")) continue;
-            if (q.isEmpty() || clean.toLowerCase(Locale.ENGLISH).contains(q)) {
-                arr.put(clean);
-            }
-        }
-        return arr;
+        return parseArray(NativeCore.callString("rea.engine", "androidParseLines", out, "", "Found ", filter, 0));
     }
 
-    /**
-     * Lists system features declared on device.
-     */
     public JSONArray listFeatures() {
-        JSONArray arr = new JSONArray();
         String out = executor.execute("pm list features");
-        for (String line : out.split("\\r?\\n")) {
-            String clean = line.replace("feature:", "").trim();
-            if (!clean.isEmpty()) arr.put(clean);
-        }
-        return arr;
+        return parseArray(NativeCore.callString("rea.engine", "androidParseLines", out, "feature:", "", "", 0));
     }
 
-    /**
-     * Inspects device hardware and Android OS metadata.
-     */
     public JSONObject inspectDevice() {
         JSONObject o = new JSONObject();
         try {
@@ -568,9 +331,6 @@ public final class ReaAndroidEngine {
         return o;
     }
 
-    /**
-     * Inspects display dimensions and density.
-     */
     public JSONObject inspectDisplay() {
         JSONObject o = new JSONObject();
         try {
@@ -580,66 +340,43 @@ public final class ReaAndroidEngine {
         return o;
     }
 
-    /**
-     * Inspects currently focused top window and activity.
-     */
     public JSONObject inspectWindow() {
         JSONObject o = new JSONObject();
         try {
-            String top = executor.execute("dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp'").trim();
-            o.put("focused_window", top);
+            o.put("focused_window", executor.execute("dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp'").trim());
         } catch (JSONException ignored) { }
         return o;
     }
 
-    /**
-     * Starts an activity using am start.
-     */
     public JSONObject startActivity(String componentOrIntent) {
-        JSONObject o = new JSONObject();
         try {
-            if (!isValidActivityComponent(componentOrIntent)) {
-                invalid(o, "component");
-                return o;
-            }
-            String out = executor.execute("am start -n " + componentOrIntent);
-            o.put("output", out.trim());
-            o.put("success", !commandFailed(out) && !out.contains("Error") && !out.contains("Exception"));
-        } catch (JSONException ignored) { }
-        return o;
+            String cmd = NativeCore.callString("rea.engine", "androidStartActivityCmd", componentOrIntent);
+            String out = executor.execute(cmd);
+            return parseObject(NativeCore.callString("rea.engine", "androidParseStartActivity", out));
+        } catch (Throwable err) {
+            return invalidResult("component");
+        }
     }
 
-    /**
-     * Stops an application using am force-stop.
-     */
     public JSONObject stopApp(String packageName) {
-        JSONObject o = new JSONObject();
         try {
-            if (!isValidPackageName(packageName)) {
-                invalid(o, "package");
-                return o;
-            }
-            String out = executor.execute("am force-stop " + packageName);
-            o.put("output", out.trim());
-            o.put("package", packageName);
-            o.put("success", !commandFailed(out));
-        } catch (JSONException ignored) { }
-        return o;
+            String cmd = NativeCore.callString("rea.engine", "androidStopAppCmd", packageName);
+            String out = executor.execute(cmd);
+            return parseObject(NativeCore.callString("rea.engine", "androidParseStopApp", packageName, out));
+        } catch (Throwable err) {
+            return invalidResult("package");
+        }
     }
 
-    /**
-     * Pulls the base APK of a package to the workspace destination.
-     */
     public JSONObject pullPackage(String packageName, File destDir) {
         JSONObject o = new JSONObject();
         try {
             if (!isValidPackageName(packageName) || destDir == null) {
-                invalid(o, "package_or_destination");
-                return o;
+                return invalidResult("package_or_destination");
             }
             String pathLine = executor.execute("pm path " + packageName).trim();
-            if (pathLine.startsWith("package:")) {
-                String sourceApk = pathLine.substring(8).trim();
+            String sourceApk = NativeCore.callString("rea.engine", "androidParseResolveApkPath", pathLine);
+            if (!sourceApk.isEmpty()) {
                 File src = new File(sourceApk);
                 File dst = new File(destDir, packageName + ".apk");
                 String copyOut = executor.execute("cp " + shellQuote(src.getAbsolutePath()) + " " + shellQuote(dst.getAbsolutePath()));
@@ -654,88 +391,14 @@ public final class ReaAndroidEngine {
         return o;
     }
 
-    private static String shellQuote(String s) {
-        return "'" + s.replace("'", "'\\''") + "'";
-    }
-
-    private static boolean isSupportedPackageFlag(String filter) {
-        if (filter == null) return false;
-        String value = filter.trim();
-        return "-3".equals(value) || "-s".equals(value) || "-d".equals(value)
-                || "-e".equals(value) || "-f".equals(value) || "-i".equals(value)
-                || "-u".equals(value);
-    }
-
-    /**
-     * Resolves the base APK path on the device for an installed package name.
-     */
     public String resolvePackageApkPath(String packageName) {
         if (packageName == null || packageName.trim().isEmpty()) return "";
         String out = executor.execute("pm path " + packageName.trim());
-        if (out != null) {
-            for (String line : out.split("\\r?\\n")) {
-                line = line.trim();
-                if (line.startsWith("package:")) {
-                    return line.substring("package:".length()).trim();
-                }
-            }
-        }
-        return "";
+        return NativeCore.callString("rea.engine", "androidParseResolveApkPath", out);
     }
 
-    /**
-     * Extracts every {@code classes*.dex} entry from an APK into a cache directory so that
-     * {@code dexdump} (which cannot read a ZIP archive) can inspect them. Generic for any APK
-     * layout: the entry names come from the archive itself, never from a hardcoded list.
-     */
-    private List<File> materializeDex(File apkOrDexFile, File dexDir) {
-        List<File> result = new ArrayList<>();
-        if (apkOrDexFile == null || !apkOrDexFile.exists()) return result;
-        String name = apkOrDexFile.getName().toLowerCase(Locale.ENGLISH);
-        if (name.endsWith(".dex")) { result.add(apkOrDexFile); return result; }
-        if (!name.endsWith(".apk") && !name.endsWith(".zip")) return result;
-
-        // The workspace is often root-owned, so a write there can fail. Try the sibling cache
-        // first, then the process temp dir (always writable by this app).
-        List<File> candidates = new ArrayList<>();
-        candidates.add(dexDir);
-        String tmp = System.getProperty("java.io.tmpdir");
-        if (tmp != null && !tmp.isEmpty()) candidates.add(new File(tmp, dexDir.getName()));
-
-        for (File dir : candidates) {
-            try {
-                if (!dir.exists() && !dir.mkdirs()) continue;
-                if (!dir.canWrite()) continue;
-                List<File> extracted = new ArrayList<>();
-                try (ZipFile zf = new ZipFile(apkOrDexFile)) {
-                    for (ZipEntry ze : Collections.list(zf.entries())) {
-                        String entry = ze.getName();
-                        if (!entry.endsWith(".dex") || entry.contains("/")) continue;
-                        File out = new File(dir, entry);
-                        if (!out.exists() || out.length() != ze.getSize()) {
-                            try (InputStream is = zf.getInputStream(ze);
-                                 FileOutputStream os = new FileOutputStream(out)) {
-                                byte[] buf = new byte[8192];
-                                int r;
-                                while ((r = is.read(buf)) != -1) os.write(buf, 0, r);
-                            }
-                        }
-                        extracted.add(out);
-                    }
-                }
-                if (!extracted.isEmpty()) return extracted;
-            } catch (Throwable ignored) { }
-        }
-        return result;
-    }
-
-    /**
-     * Helper to extract class descriptors from DEX files inside an APK or a raw DEX.
-     */
-    private Set<String> extractClassNames(File file) {
-        Set<String> classes = new TreeSet<>();
-        if (file == null || !file.exists()) return classes;
-        if (!file.canRead()) {
+    private void ensureReadable(File file) {
+        if (file != null && file.exists() && !file.canRead()) {
             try {
                 executor.execute("chmod a+rx " + shellQuote(file.getAbsolutePath()));
                 if (file.getParentFile() != null) {
@@ -743,114 +406,59 @@ public final class ReaAndroidEngine {
                 }
             } catch (Throwable ignored) { }
         }
+    }
 
+    private List<File> materializeDex(File apkOrDexFile) {
+        List<File> result = new ArrayList<>();
+        if (apkOrDexFile == null || !apkOrDexFile.exists()) return result;
+        if (apkOrDexFile.getName().toLowerCase(Locale.ENGLISH).endsWith(".dex")) {
+            result.add(apkOrDexFile);
+            return result;
+        }
+        String suffix = ".dexdump_" + Math.abs(apkOrDexFile.getName().hashCode());
+        File[] dirs = {
+                new File(apkOrDexFile.getAbsoluteFile().getParentFile(), suffix),
+                new File(System.getProperty("java.io.tmpdir", "/data/local/tmp"), suffix)
+        };
+        for (File dir : dirs) {
+            try {
+                JSONArray paths = parseArray(NativeCore.callString(
+                        "rea.dex", "materializeDexEntries", apkOrDexFile.getAbsolutePath(), dir.getAbsolutePath()));
+                for (int i = 0; i < paths.length(); i++) {
+                    result.add(new File(paths.getString(i)));
+                }
+                if (!result.isEmpty()) return result;
+            } catch (Throwable ignored) { }
+        }
+        return result;
+    }
+
+    private static JSONObject invalidResult(String field) {
+        JSONObject out = new JSONObject();
         try {
-            if (file.getName().endsWith(".apk") || file.getName().endsWith(".zip")) {
-                try (ZipFile zf = new ZipFile(file)) {
-                    for (ZipEntry ze : Collections.list(zf.entries())) {
-                        if (ze.getName().endsWith(".dex")) {
-                            try (InputStream is = zf.getInputStream(ze)) {
-                                scanDexClasses(is, classes);
-                            }
-                        }
-                    }
-                }
-            } else if (file.getName().endsWith(".dex")) {
-                try (InputStream is = new FileInputStream(file)) {
-                    scanDexClasses(is, classes);
-                }
-            }
-        } catch (Throwable ignored) { }
-        return classes;
+            out.put("success", false);
+            out.put("error", "INVALID_ARGUMENT: " + field);
+        } catch (JSONException ignored) { }
+        return out;
     }
 
-    private void scanDexClasses(InputStream is, Set<String> outClasses) {
+    private static JSONObject parseObject(String raw) {
         try {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int r;
-            while ((r = is.read(buf)) != -1) bos.write(buf, 0, r);
-            byte[] bytes = bos.toByteArray();
-            if (bytes.length < 112) return;
-
-            // Check dex magic: 'dex\n'
-            if (bytes[0] != 0x64 || bytes[1] != 0x65 || bytes[2] != 0x78 || bytes[3] != 0x0a) return;
-
-            // ---- 1. Every type descriptor in the type table (covers all classes, nested or not) ----
-            int typeIdsSize = readInt(bytes, 64);      // type_ids_size
-            int typeIdsOff = readInt(bytes, 68);       // type_ids_off
-            for (int i = 0; i < typeIdsSize; i++) {
-                int idPos = typeIdsOff + (i * 4);
-                if (idPos + 4 > bytes.length) break;
-                int strIdx = readInt(bytes, idPos);
-                String s = readStringById(bytes, strIdx);
-                if (s.startsWith("L") && s.endsWith(";") && s.contains("/")) {
-                    outClasses.add(s.substring(1, s.length() - 1).replace('/', '.'));
-                }
-            }
-
-            // ---- 2. Class definition table (also yields descriptors not referenced as types) ----
-            int classDefsSize = readInt(bytes, 96);    // class_defs_size
-            int classDefsOff = readInt(bytes, 100);    // class_defs_off
-            for (int i = 0; i < classDefsSize; i++) {
-                int defPos = classDefsOff + (i * 32);
-                if (defPos + 4 > bytes.length) break;
-                int classIdx = readInt(bytes, defPos);
-                int idPos = typeIdsOff + (classIdx * 4);
-                if (idPos + 4 > bytes.length) continue;
-                int strIdx = readInt(bytes, idPos);
-                String s = readStringById(bytes, strIdx);
-                if (s.startsWith("L") && s.endsWith(";")) {
-                    outClasses.add(s.substring(1, s.length() - 1).replace('/', '.'));
-                }
-            }
-
-            // ---- 3. Fallback for malformed/short tables: literal descriptors in the string pool ----
-            if (outClasses.isEmpty()) {
-                int stringIdsSize = readInt(bytes, 56);
-                int stringIdsOff = readInt(bytes, 60);
-                for (int i = 0; i < stringIdsSize; i++) {
-                    int offPos = stringIdsOff + (i * 4);
-                    if (offPos + 4 > bytes.length) break;
-                    int strDataOff = readInt(bytes, offPos);
-                    String s = readMutf8(bytes, strDataOff);
-                    if (s.startsWith("L") && s.endsWith(";") && s.contains("/")) {
-                        outClasses.add(s.substring(1, s.length() - 1).replace('/', '.'));
-                    }
-                }
-            }
-        } catch (Throwable ignored) { }
+            return raw == null || raw.isEmpty() ? new JSONObject() : new JSONObject(raw);
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
     }
 
-    /** Resolves a string_data_item index through string_ids without scanning the whole pool. */
-    private String readStringById(byte[] data, int stringIdx) {
-        return readStringById(data, stringIdx, readInt(data, 60), readInt(data, 56));
+    private static JSONArray parseArray(String raw) {
+        try {
+            return raw == null || raw.isEmpty() ? new JSONArray() : new JSONArray(raw);
+        } catch (Throwable ignored) {
+            return new JSONArray();
+        }
     }
 
-    private String readStringById(byte[] data, int stringIdx, int stringIdsOff, int stringIdsSize) {
-        if (stringIdx < 0 || stringIdx >= stringIdsSize) return "";
-        int offPos = stringIdsOff + (stringIdx * 4);
-        if (offPos + 4 > data.length) return "";
-        return readMutf8(data, readInt(data, offPos));
-    }
-
-    private int readInt(byte[] data, int offset) {
-        if (offset + 4 > data.length) return 0;
-        return (data[offset] & 0xFF)
-                | ((data[offset + 1] & 0xFF) << 8)
-                | ((data[offset + 2] & 0xFF) << 16)
-                | ((data[offset + 3] & 0xFF) << 24);
-    }
-
-    private String readMutf8(byte[] data, int offset) {
-        if (offset >= data.length) return "";
-        int pos = offset;
-        // Skip ULEB128 utf16_size
-        while (pos < data.length && (data[pos] & 0x80) != 0) pos++;
-        pos++;
-        int start = pos;
-        while (pos < data.length && data[pos] != 0) pos++;
-        if (pos <= start) return "";
-        return new String(data, start, pos - start, StandardCharsets.UTF_8);
+    private static String shellQuote(String s) {
+        return "'" + s.replace("'", "'\\''") + "'";
     }
 }

@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 pub mod activity;
+pub mod coordinator;
 pub mod cursor;
 pub mod intent_queue;
 pub mod outcome;
@@ -185,6 +186,202 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let ent: Option<String> = crate::codec::arg(args, 0)?;
             Ok(Value::String(intent_queue::cancel_pending(ent)))
         }
+        "coordNew" => Ok(Value::from(coordinator::coord_new())),
+        "coordAttachRepo" => {
+            coordinator::coord_attach_repo(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordSetLedgerEnabled" => {
+            coordinator::coord_set_ledger_enabled(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordSetQueueEnabled" => {
+            coordinator::coord_set_queue_enabled(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordQueueEnabled" => Ok(Value::Bool(coordinator::coord_queue_enabled(
+            crate::codec::arg(args, 0)?,
+        ))),
+        "coordCurrentRecord" => Ok(Value::String(coordinator::coord_current_record(
+            crate::codec::arg(args, 0)?,
+        ))),
+        "coordBegin" => Ok(Value::Bool(coordinator::coord_begin(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+            crate::codec::arg(args, 3)?,
+            crate::codec::arg(args, 4)?,
+            crate::codec::arg(args, 5)?,
+            crate::codec::arg(args, 6)?,
+        ))),
+        "coordRestore" => Ok(Value::String(coordinator::coord_restore(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        ))),
+        "coordBeginTurn" => {
+            coordinator::coord_begin_turn(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordPersistStepState" => {
+            coordinator::coord_persist_step_state(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordMarkEffectPending" => {
+            coordinator::coord_mark_effect_pending(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordCompleteEffectAttempt" => {
+            coordinator::coord_complete_effect_attempt(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordUpdatePlan" => {
+            coordinator::coord_update_plan(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordCompleteActivePlanStepFromEvidence" => Ok(Value::Bool(
+            coordinator::coord_complete_active_plan_step_from_evidence(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            ),
+        )),
+        "coordRecordEvent" => {
+            coordinator::coord_record_event(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+                crate::codec::arg(args, 4)?,
+                crate::codec::arg(args, 5)?,
+                crate::codec::arg(args, 6)?,
+                crate::codec::arg(args, 7)?,
+                crate::codec::arg(args, 8)?,
+                crate::codec::arg(args, 9)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordRecordToolInvocation" => {
+            coordinator::coord_record_tool_invocation(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+                crate::codec::arg(args, 4)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordHasExecutedIdempotentTool" => Ok(Value::Bool(
+            coordinator::coord_has_executed_idempotent_tool(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+            ),
+        )),
+        "coordRecordEvidence" => {
+            coordinator::coord_record_evidence(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordUpdateRecovery" => {
+            coordinator::coord_update_recovery(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordUpdateTargetLease" => {
+            coordinator::coord_update_target_lease(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordIngestStreamEvent" => Ok(Value::String(coordinator::coord_ingest_stream_event(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+        ))),
+        "coordFinish" => {
+            coordinator::coord_finish(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+                crate::codec::arg(args, 3)?,
+            );
+            Ok(Value::Null)
+        }
+        "coordReset" => {
+            coordinator::coord_reset(crate::codec::arg(args, 0)?);
+            Ok(Value::Null)
+        }
+        "coordActive" => Ok(Value::Bool(coordinator::coord_active(crate::codec::arg(
+            args, 0,
+        )?))),
+        "coordLifecycleState" => Ok(Value::String(coordinator::coord_lifecycle_state(
+            crate::codec::arg(args, 0)?,
+        ))),
+        "coordExpectedStreamSequence" => Ok(Value::from(
+            coordinator::coord_expected_stream_sequence(crate::codec::arg(args, 0)?),
+        )),
+        "coordDirectEnqueue" => Ok(Value::Bool(coordinator::coord_direct_enqueue(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+        ))),
+        "coordDirectGet" => Ok(Value::String(coordinator::coord_direct_get(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        ))),
+        "coordDirectFirst" => Ok(Value::String(coordinator::coord_direct_first(
+            crate::codec::arg(args, 0)?,
+        ))),
+        "coordDirectContains" => Ok(Value::Bool(coordinator::coord_direct_contains(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        ))),
+        "coordDirectRemove" => Ok(Value::Bool(coordinator::coord_direct_remove(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        ))),
+        "coordDirectClear" => Ok(Value::from(coordinator::coord_direct_clear(
+            crate::codec::arg(args, 0)?,
+        ))),
         _ => Err(format!("no function `{name}`")),
     }
 }

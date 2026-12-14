@@ -1340,6 +1340,121 @@ fn push_unique(vec: &mut Vec<String>, item: String) {
     }
 }
 
+pub fn extract_class_names(path_str: &str) -> Result<Vec<String>, String> {
+    let mut classes = Vec::new();
+    for_each_dex(path_str, |_, dex| {
+        if !is_valid_dex(dex) {
+            return true;
+        }
+        let h = DexHeader::parse(dex);
+        for i in 0..h.string_ids_size {
+            let s = read_string_by_id(dex, i, h.string_ids_off, h.string_ids_size);
+            if s.starts_with('L') && s.ends_with(';') && s.len() > 2 {
+                push_unique(&mut classes, descriptor_to_dot(&s));
+            }
+        }
+        true
+    });
+    Ok(classes)
+}
+
+pub fn search_classes(path_str: &str, query: &str, limit: i64) -> Result<Vec<String>, String> {
+    let cap = if limit <= 0 {
+        50
+    } else {
+        limit.min(500) as usize
+    };
+    let needle = query.trim().to_lowercase();
+    let all = extract_class_names(path_str)?;
+    let mut matched = Vec::new();
+    for cls in all {
+        if needle.is_empty() || cls.to_lowercase().contains(&needle) {
+            matched.push(cls);
+            if matched.len() >= cap {
+                break;
+            }
+        }
+    }
+    Ok(matched)
+}
+
+pub fn materialize_dex_entries(path_str: &str, out_dir: &str) -> Result<Vec<String>, String> {
+    let base = std::path::Path::new(out_dir.trim());
+    if base.as_os_str().is_empty() {
+        return Err("Empty output directory".to_string());
+    }
+    let _ = std::fs::create_dir_all(base);
+    let mut out_paths = Vec::new();
+    for_each_dex(path_str, |entry, dex| {
+        let file_name = std::path::Path::new(entry)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("classes.dex");
+        if file_name.contains("..") {
+            return true;
+        }
+        let dst = base.join(file_name);
+        if std::fs::write(&dst, dex).is_ok() {
+            out_paths.push(dst.to_string_lossy().into_owned());
+        }
+        true
+    });
+    Ok(out_paths)
+}
+
+pub fn inspect_class_with_dex_fallback(path_str: &str, class_name: &str) -> Result<Value, String> {
+    let mut parsed = parse_class_members(path_str, class_name)?;
+    if parsed
+        .get("found")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        if let Some(obj) = parsed.as_object_mut() {
+            obj.insert("classes_non_empty".to_string(), Value::Bool(true));
+        }
+        return Ok(parsed);
+    }
+
+    let norm_desc = normalize_descriptor(class_name);
+    let norm_dot = descriptor_to_dot(&norm_desc);
+    let mut classes_non_empty = false;
+    let mut matched_entry = String::new();
+
+    for_each_dex(path_str, |entry, dex| {
+        if !is_valid_dex(dex) {
+            return true;
+        }
+        let h = DexHeader::parse(dex);
+        for i in 0..h.string_ids_size {
+            let s = read_string_by_id(dex, i, h.string_ids_off, h.string_ids_size);
+            if s.starts_with('L') && s.ends_with(';') && s.len() > 2 {
+                classes_non_empty = true;
+                if !norm_desc.is_empty() && (s == norm_desc || descriptor_to_dot(&s) == norm_dot) {
+                    matched_entry = entry.to_string();
+                    return false;
+                }
+            }
+        }
+        true
+    });
+
+    if !matched_entry.is_empty() {
+        return Ok(json!({
+            "found": true,
+            "dex_entry": matched_entry,
+            "class_name": norm_dot,
+            "source": "dex_string_pool",
+            "classes_non_empty": true
+        }));
+    }
+
+    Ok(json!({
+        "found": false,
+        "class_name": norm_dot,
+        "classes_non_empty": classes_non_empty
+    }))
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "countDexEntries" => {
@@ -1356,6 +1471,40 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let desc: String = crate::codec::arg(args, 1)?;
             Ok(Value::String(
                 parse_class_members(&path, &desc)?.to_string(),
+            ))
+        }
+        "extractClassNames" => {
+            let path: String = crate::codec::arg(args, 0)?;
+            Ok(Value::String(
+                serde_json::to_string(&extract_class_names(&path)?).map_err(|e| e.to_string())?,
+            ))
+        }
+        "searchClasses" => {
+            let path: String = crate::codec::arg(args, 0)?;
+            let query: Option<String> = crate::codec::arg(args, 1)?;
+            let limit: i64 = crate::codec::arg(args, 2)?;
+            Ok(Value::String(
+                serde_json::to_string(&search_classes(
+                    &path,
+                    query.as_deref().unwrap_or(""),
+                    limit,
+                )?)
+                .map_err(|e| e.to_string())?,
+            ))
+        }
+        "materializeDexEntries" => {
+            let path: String = crate::codec::arg(args, 0)?;
+            let out_dir: String = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                serde_json::to_string(&materialize_dex_entries(&path, &out_dir)?)
+                    .map_err(|e| e.to_string())?,
+            ))
+        }
+        "inspectClassWithFallback" => {
+            let path: String = crate::codec::arg(args, 0)?;
+            let cls: Option<String> = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                inspect_class_with_dex_fallback(&path, cls.as_deref().unwrap_or(""))?.to_string(),
             ))
         }
         "disassembleMethod" => {

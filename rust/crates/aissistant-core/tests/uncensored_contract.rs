@@ -19,6 +19,7 @@ fn all_domain_modules_dispatch_live() {
     let cases = [
         ("platform.aiclient", "prefillExecutingText", "[]"),
         ("platform.hygiene", "cleanCmd", "[]"),
+        ("platform.overlay_hub", "version", "[]"),
         (
             "platform.provider_retry",
             "classifyName",
@@ -61,6 +62,11 @@ fn all_domain_modules_dispatch_live() {
             r#"["```sh\nid\n```"]"#,
         ),
         ("ui.theme", "relativeLuminance", r#"[-1]"#),
+        (
+            "ui.bubble_spec",
+            "createSpec",
+            r#"[false,"user","hi","",true]"#,
+        ),
         ("ui.format", "stripAiSlop", r#"["Certainly! Done."]"#),
         ("data.evidence", "boundedSnippet", r#"["abc",10]"#),
         (
