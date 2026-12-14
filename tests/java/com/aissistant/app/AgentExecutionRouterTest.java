@@ -105,11 +105,12 @@ public final class AgentExecutionRouterTest {
         String lowRootPrompt = fencedRootPrompt.toLowerCase(java.util.Locale.US);
         check(fencedRootPrompt.contains("ROOT: GRANTED") && fencedRootPrompt.contains("observe_app")
                         && fencedRootPrompt.contains("scroll_app") && fencedRootPrompt.contains("<package_name>")
+                        && fencedRootPrompt.contains("never prefix `adb shell`")
                         && !lowRootPrompt.contains("whatsapp") && !lowRootPrompt.contains("telegram")
                         && !lowRootPrompt.contains("youtube") && !lowRootPrompt.contains("instagram")
                         && !lowRootPrompt.contains("tiktok") && !lowRootPrompt.contains("chrome")
-                        && fencedRootPrompt.length() < 1300,
-                "fenced agent prompt injects ROOT: GRANTED, generic <package_name> UI examples, no hardcoded apps, and stays compact");
+                        && fencedRootPrompt.length() < 1400,
+                "fenced agent prompt injects ROOT: GRANTED, generic <package_name> UI examples, direct shell guidance, no hardcoded apps, and stays compact");
 
         String fencedSandboxPrompt = AgentPrompt.buildLocalFencedAgent("/data/data/com.aissistant.app/files/agent-work/test",
                 false, true, true, false, "", "", "");

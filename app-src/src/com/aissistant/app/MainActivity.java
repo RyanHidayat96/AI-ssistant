@@ -7044,6 +7044,7 @@ public class MainActivity extends Activity {
                     // "An assistant message with 'tool_calls' must be followed by tool messages".
                     boolean aborted = false;
                     int evidenceCallsThisTurn = 0;
+                    StringBuilder fencedToolOutputs = new StringBuilder();
                     List<JSONObject> plannedCalls = taskSteps.planToolBatch(reply.toolCalls);
                     for (int i = 0; i < reply.toolCalls.length(); i++) {
                         long toolStartedAtMs = System.currentTimeMillis();
@@ -7154,23 +7155,31 @@ public class MainActivity extends Activity {
                                     toolStartedAtMs, Math.max(0L, System.currentTimeMillis() - toolStartedAtMs), toolContract));
                         }
                         try {
-                            JSONObject tm = new JSONObject();
                             String modelResult = modelOut(cmd, result);
                             if (nativeToolCalls) {
+                                JSONObject tm = new JSONObject();
                                 tm.put("role", "tool");
                                 tm.put("tool_call_id", callId);
                                 tm.put("content", modelResult);
+                                synchronized (messages) { messages.add(tm); }
                             } else {
-                                tm.put("role", "user");
-                                tm.put("content", "TOOL OUTPUT (" + toolName + "):\n" + modelResult);
+                                if (fencedToolOutputs.length() > 0) fencedToolOutputs.append("\n\n");
+                                fencedToolOutputs.append("TOOL OUTPUT (").append(toolName).append("):\n").append(modelResult);
                             }
-                            synchronized (messages) { messages.add(tm); }
                             if (outcomeVerifiedThisCall) {
                                 completeVerifiedPlanStepFromEvidence(modelResult);
                             }
                             settleTaskStep(taskSteps, modelResult);
                         } catch (Throwable ignored) { }
                         if (loopBroken || reportOnly || stop) aborted = true;
+                    }
+                    if (!nativeToolCalls && fencedToolOutputs.length() > 0) {
+                        try {
+                            JSONObject tm = new JSONObject();
+                            tm.put("role", "user");
+                            tm.put("content", fencedToolOutputs.toString());
+                            synchronized (messages) { messages.add(tm); }
+                        } catch (Throwable ignored) { }
                     }
                     if (stop) break;
                     int bubblesAfterTurn = bubbleCount();
@@ -7286,6 +7295,7 @@ public class MainActivity extends Activity {
                     break;
                 }
                 refusalPushes = 0;
+                StringBuilder shellToolOutputs = new StringBuilder();
                 for (String cmd : cmds) {
                     if (stop) break;
                     updateAutoProgress(taskPolicy.mode().name().toLowerCase(Locale.US) + "_shell",
@@ -7297,14 +7307,20 @@ public class MainActivity extends Activity {
                     result = recordTaskStep(taskSteps, "run_shell", cmd, result);
                     if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
                     try {
-                        JSONObject tm = new JSONObject();
-                        tm.put("role", "user");
                         String modelResult = modelOut(cmd, result);
-                        tm.put("content", "TOOL OUTPUT:\n" + modelResult);
-                        synchronized (messages) { messages.add(tm); }
+                        if (shellToolOutputs.length() > 0) shellToolOutputs.append("\n\n");
+                        shellToolOutputs.append("TOOL OUTPUT:\n").append(modelResult);
                         settleTaskStep(taskSteps, modelResult);
                     } catch (Throwable ignored) { }
                     if (loopBroken || reportOnly) break;
+                }
+                if (shellToolOutputs.length() > 0) {
+                    try {
+                        JSONObject tm = new JSONObject();
+                        tm.put("role", "user");
+                        tm.put("content", shellToolOutputs.toString());
+                        synchronized (messages) { messages.add(tm); }
+                    } catch (Throwable ignored) { }
                 }
                 int bubblesAfterTurn = bubbleCount();
                 silentTurns = bubblesAfterTurn == bubblesBeforeTurn ? silentTurns + 1 : 0;
@@ -7471,8 +7487,17 @@ public class MainActivity extends Activity {
         return executeCommand(cmd, true);
     }
 
+    /** Strip accidental host `adb shell` prefixes since the agent shell already runs on-device. */
+    static String stripHostAdbShellPrefix(String cmd) {
+        if (cmd == null || cmd.isEmpty()) return cmd == null ? "" : cmd;
+        String s = cmd.replaceAll("(?im)^([ \\t]*)(?:adb(?:\\s+-s\\s+\\S+)?\\s+shell\\s+)+", "$1");
+        s = s.replaceAll("(?i)([;&|]{1,2}\\s*)adb(?:\\s+-s\\s+\\S+)?\\s+shell\\s+", "$1");
+        return s.trim();
+    }
+
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
     private String executeCommand(String cmd, boolean echoCommand) {
+        cmd = stripHostAdbShellPrefix(cmd);
         cmd = ToolWorkspace.normalizeKnownToolInvocation(cmd);
         String observationGate = taskPolicy.observationRedirect(cmd);
         if (!observationGate.isEmpty()) {
@@ -7903,8 +7928,14 @@ public class MainActivity extends Activity {
         if ("act_app".equals(toolName) || "scroll_app".equals(toolName)) {
             String pkg = args == null ? "" : args.optString("package", "");
             String snapshot = AgentA11y.activeSnapshotToken(pkg);
-            // No target tree means the action cannot safely use a snapshot-derived duplicate key.
-            if (snapshot.isEmpty()) return "";
+            // No target tree means act_app cannot safely use a snapshot-derived duplicate key,
+            // while scroll_app still gets a bounded nosnap key so identical loops cannot spin.
+            if (snapshot.isEmpty()) {
+                if ("scroll_app".equals(toolName)) {
+                    return AgentTools.idempotencyKey(toolName, base + "|nosnap");
+                }
+                return "";
+            }
             base += "|snapshot=" + snapshot;
         }
         return AgentTools.idempotencyKey(toolName, base);
@@ -8713,7 +8744,7 @@ public class MainActivity extends Activity {
      */
     private int modelOutputBudget(boolean finalTurn, int thinking) {
         if (finalTurn) return 1000;
-        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return 700;
+        if (taskPolicy.mode() == TaskRunPolicy.Mode.INFORMATION) return thinking > 0 ? 1800 : 700;
         if (taskPolicy.mode() == TaskRunPolicy.Mode.DIAGNOSIS) return thinking >= 2 ? 2200 : 1200;
         return thinking >= 2 ? 2400 : 1600;
     }

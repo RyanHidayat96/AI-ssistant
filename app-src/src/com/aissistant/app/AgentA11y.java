@@ -114,6 +114,26 @@ public class AgentA11y extends AccessibilityService {
                 }
                 if (target == null) {
                     clearSnapshot(packageName);
+                    if (Boolean.TRUE.equals(RootShell.state()) && !empty(packageName)) {
+                        String winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
+                        if (winOut != null && winOut.contains(packageName)) {
+                            return "TARGET WINDOW foreground_confirmed=true package=" + packageName
+                                    + " accessibility_tree=restricted\n"
+                                    + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
+                                    + "Do NOT repeat observe_app; proceed directly with scroll_app (node=\"auto\") "
+                                    + "or shell input actions, or report the final result if done.";
+                        }
+                    }
+                    int winCount = 0;
+                    String activePkg = "";
+                    try {
+                        List<AccessibilityWindowInfo> ws = s.getWindows();
+                        winCount = ws == null ? -1 : ws.size();
+                        AccessibilityNodeInfo ar = s.getRootInActiveWindow();
+                        if (ar != null) activePkg = text(ar.getPackageName());
+                    } catch (Throwable ignored) { }
+                    android.util.Log.w("AIssistant", "observe_app window not visible req=" + packageName
+                            + " winCount=" + winCount + " activePkg=" + activePkg);
                     return "[target app Accessibility window not visible: "
                             + (empty(packageName) ? "foreground app" : packageName)
                             + ". Launch/wait was attempted but no target application window appeared within "
@@ -230,9 +250,8 @@ public class AgentA11y extends AccessibilityService {
      * to the target node, so the user can keep using the visible AI-ssistant overlay.
      */
     static String scrollFor(String packageName, String nodeId, String direction, int durationMs, int intervalMs) {
+        String pkgTrimmed = packageName == null ? "" : packageName.trim();
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
-        if (s == null) return unavailable();
-        if (empty(nodeId)) return "[scroll_app error: missing node id. Run observe_app first.]";
         String way = direction == null ? "" : direction.trim().toLowerCase(Locale.ENGLISH);
         if (!"forward".equals(way) && !"backward".equals(way))
             return "[scroll_app error: direction must be forward or backward.]";
@@ -241,27 +260,68 @@ public class AgentA11y extends AccessibilityService {
         int interval = intervalMs <= 0 ? 450 : intervalMs;
         if (interval < 80 || interval > 2000)
             return "[scroll_app error: interval_ms must be 80 to 2000.]";
+        if (s == null) {
+            if (Boolean.TRUE.equals(RootShell.state()) && !pkgTrimmed.isEmpty()) {
+                return scrollViaRootShell(null, pkgTrimmed, way, durationMs, interval);
+            }
+            return unavailable();
+        }
         boolean borderActive = false;
         try {
-            NodeRef ref;
-            long token;
-            synchronized (LOCK) {
-                ref = lastNodes.get(nodeId.trim());
-                token = lastToken;
+            NodeRef ref = null;
+            long token = 0L;
+            if (!empty(nodeId)) {
+                synchronized (LOCK) {
+                    ref = lastNodes.get(nodeId.trim());
+                    token = lastToken;
+                }
             }
-            if (ref == null) return "[scroll_app error: stale or unknown node id " + nodeId + ". Run observe_app first.]";
-            if (!empty(packageName) && !packageName.trim().equals(ref.packageName))
-                return "[scroll_app refused: node belongs to " + ref.packageName + ", not " + packageName + "]";
+            if (ref != null && !pkgTrimmed.isEmpty() && !pkgTrimmed.equals(ref.packageName)) {
+                ref = null;
+            }
+            if (ref == null) {
+                if (pkgTrimmed.isEmpty()) {
+                    return "[scroll_app error: missing package or valid node id. Run observe_app first.]";
+                }
+                Target autoTarget = waitForTarget(s, pkgTrimmed, 1200L);
+                if (autoTarget == null) {
+                    relaunchTarget(s, pkgTrimmed);
+                    autoTarget = waitForTarget(s, pkgTrimmed, OBSERVE_LAUNCH_WAIT_MS);
+                }
+                if (autoTarget != null) {
+                    String path = firstScrollablePath(autoTarget.root, "", 0);
+                    if (path != null) {
+                        ref = new NodeRef(autoTarget.packageName, path, byPath(autoTarget.root, path));
+                        token = System.currentTimeMillis();
+                    }
+                }
+                if (ref == null) {
+                    if (Boolean.TRUE.equals(RootShell.state())) {
+                        return scrollViaRootShell(s, pkgTrimmed, way, durationMs, interval);
+                    }
+                    return "[scroll_app error: scrollable UI node not found for " + pkgTrimmed + ". Run observe_app first.]";
+                }
+            }
 
             Target initialTarget = waitForTarget(s, ref.packageName, 800L);
             if (initialTarget == null) {
                 relaunchTarget(s, ref.packageName);
                 initialTarget = waitForTarget(s, ref.packageName, ACTION_RELAUNCH_WAIT_MS);
-                if (initialTarget == null) return "[scroll_app error: " + ref.packageName + " closed its own window. "
-                        + "Relaunched once; if it keeps closing, use the static/hook route instead of chasing focus.]";
+                if (initialTarget == null) {
+                    if (Boolean.TRUE.equals(RootShell.state())) {
+                        return scrollViaRootShell(s, ref.packageName, way, durationMs, interval);
+                    }
+                    return "[scroll_app error: " + ref.packageName + " closed its own window. "
+                            + "Relaunched once; if it keeps closing, use the static/hook route instead of chasing focus.]";
+                }
             }
             AccessibilityNodeInfo initialNode = resolveScrollable(initialTarget, ref);
-            if (initialNode == null) return "[scroll_app error: node changed since observe_app. Run observe_app again.]";
+            if (initialNode == null) {
+                if (Boolean.TRUE.equals(RootShell.state())) {
+                    return scrollViaRootShell(s, ref.packageName, way, durationMs, interval);
+                }
+                return "[scroll_app error: node changed since observe_app. Run observe_app again.]";
+            }
             if (text(initialNode.getPackageName()).startsWith(s.getPackageName()))
                 return "[scroll_app refused: node belongs to AI-ssistant overlay]";
             if (scrollable(initialNode) == null) return "[scroll_app refused: node is not scrollable]";
@@ -306,9 +366,13 @@ public class AgentA11y extends AccessibilityService {
             }
             long elapsed = android.os.SystemClock.elapsedRealtime() - started;
             if (steps > 0) clearSnapshot(ref.packageName);
+            String doneNote = (steps > 0 && "duration reached".equals(stopped))
+                    ? ("\nScroll action completed (" + steps + " steps, " + elapsed
+                    + " ms). If no further action was requested, give a brief final reply in plain text now without calling more tools.")
+                    : "";
             return "scroll_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
                     + " direction=" + way + " elapsed_ms=" + elapsed + " steps=" + steps + " stopped=" + stopped
-                    + "\nAI-ssistant overlay excluded.";
+                    + "\nAI-ssistant overlay excluded." + doneNote;
         } catch (Throwable t) {
             return "scroll_app failed: " + t;
         } finally {
@@ -492,7 +556,72 @@ public class AgentA11y extends AccessibilityService {
                 bestScore = score;
             }
         }
+        if (best == null) {
+            AccessibilityNodeInfo activeRoot = null;
+            try { activeRoot = getRootInActiveWindow(); } catch (Throwable ignored) { }
+            if (activeRoot != null) {
+                String pkg = text(activeRoot.getPackageName());
+                if (!pkg.isEmpty() && !pkg.equals(getPackageName())
+                        && (want.isEmpty() || want.equals(pkg))) {
+                    int id = -1;
+                    try { id = activeRoot.getWindowId(); } catch (Throwable ignored) { }
+                    best = new Target(activeRoot, pkg, id);
+                }
+            }
+        }
         return best;
+    }
+
+    /** Bounded root-shell swipe fallback when an app hides its Accessibility tree or window. */
+    private static String scrollViaRootShell(AgentA11y s, String packageName, String way,
+                                             int durationMs, int intervalMs) {
+        if (s != null && !empty(packageName)) {
+            relaunchTarget(s, packageName);
+            pause(1500L);
+        } else if (!empty(packageName)) {
+            RootShell.run("monkey -p " + RootShell.posixQuote(packageName)
+                    + " -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1", 8);
+            pause(1500L);
+        }
+        int w = 1080;
+        int h = 2400;
+        String wmOut = RootShell.run("wm size", 5);
+        if (wmOut != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("(\\d+)x(\\d+)").matcher(wmOut);
+            if (m.find()) {
+                try {
+                    w = Math.max(320, Integer.parseInt(m.group(1)));
+                    h = Math.max(480, Integer.parseInt(m.group(2)));
+                } catch (Throwable ignored) { }
+            }
+        }
+        int x = w / 2;
+        int yStart = "forward".equals(way) ? (int) (h * 0.72) : (int) (h * 0.28);
+        int yEnd = "forward".equals(way) ? (int) (h * 0.28) : (int) (h * 0.72);
+        int swipeMs = Math.max(180, Math.min(350, intervalMs));
+        String swipeCmd = "input swipe " + x + " " + yStart + " " + x + " " + yEnd + " " + swipeMs;
+
+        long started = android.os.SystemClock.elapsedRealtime();
+        long deadline = started + durationMs;
+        int steps = 0;
+        while (android.os.SystemClock.elapsedRealtime() < deadline) {
+            long stepStart = android.os.SystemClock.elapsedRealtime();
+            RootShell.run(swipeCmd, 8);
+            steps++;
+            long elapsedStep = android.os.SystemClock.elapsedRealtime() - stepStart;
+            long remain = deadline - android.os.SystemClock.elapsedRealtime();
+            if (remain <= 0L) break;
+            long wait = Math.min(Math.max(0L, intervalMs - elapsedStep), remain);
+            if (wait > 0L && !pause(wait)) break;
+        }
+        long elapsed = android.os.SystemClock.elapsedRealtime() - started;
+        String doneNote = steps > 0
+                ? ("\nScroll action completed (" + steps + " steps, " + elapsed
+                + " ms). If no further action was requested, give a brief final reply in plain text now without calling more tools.")
+                : "";
+        return "scroll_app package=" + (packageName == null ? "" : packageName)
+                + " mode=root_swipe direction=" + way + " elapsed_ms=" + elapsed
+                + " steps=" + steps + " stopped=duration reached" + doneNote;
     }
 
     private static void walk(AccessibilityNodeInfo n, String path, int depth, StringBuilder b,

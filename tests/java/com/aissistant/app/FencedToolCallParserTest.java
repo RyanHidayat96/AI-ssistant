@@ -17,6 +17,7 @@ public final class FencedToolCallParserTest {
         testOpenAiShapeJsonBlock();
         testArrayAndMultiLineBlocks();
         testIgnoresRegularAndUnknownJson();
+        testCoalesceConsecutiveUserMessages();
         System.out.println("FencedToolCallParserTest: PASS");
     }
 
@@ -71,6 +72,32 @@ public final class FencedToolCallParserTest {
         check(calls.length() == 0, "ordinary and unknown JSON blocks must NOT become tool calls");
         String stripped = FencedToolCallParser.stripToolFences(reply);
         check(stripped.contains("\"hello\":\"world\""), "ordinary JSON block stays visible to user");
+    }
+
+    private static void testCoalesceConsecutiveUserMessages() throws Exception {
+        JSONArray in = new JSONArray();
+        in.put(new JSONObject().put("role", "system").put("content", "sys"));
+        in.put(new JSONObject().put("role", "user").put("content", "[SAVED TASK STATE]"));
+        in.put(new JSONObject().put("role", "user").put("content", "buka aplikasi dan skrol"));
+        in.put(new JSONObject().put("role", "assistant").put("content", "ok"));
+        in.put(new JSONObject().put("role", "user").put("content", "TOOL OUTPUT (observe_app):\nok"));
+        in.put(new JSONObject().put("role", "user").put("content", "TOOL OUTPUT (scroll_app):\nok"));
+        JSONArray multiParts = new JSONArray().put(new JSONObject().put("type", "text").put("text", "img"));
+        in.put(new JSONObject().put("role", "user").put("content", multiParts));
+        in.put(new JSONObject().put("role", "tool").put("tool_call_id", "c1").put("content", "done"));
+
+        JSONArray out = AiClient.coalesceConsecutiveUserMessages(in);
+        check(out.length() == 6, "expected 6 messages after coalescing adjacent string user turns, got " + out.length());
+        check("system".equals(out.getJSONObject(0).getString("role")), "idx 0 is system");
+        String firstUser = out.getJSONObject(1).getString("content");
+        check(firstUser.contains("[SAVED TASK STATE]") && firstUser.contains("buka aplikasi"),
+                "checkpoint + user turn coalesced");
+        check("assistant".equals(out.getJSONObject(2).getString("role")), "idx 2 is assistant");
+        String toolOutUser = out.getJSONObject(3).getString("content");
+        check(toolOutUser.contains("observe_app") && toolOutUser.contains("scroll_app"),
+                "consecutive fenced tool outputs coalesced");
+        check(out.getJSONObject(4).get("content") instanceof JSONArray, "multimodal array user message preserved separately");
+        check("tool".equals(out.getJSONObject(5).getString("role")), "native tool message preserved");
     }
 
     private static void check(boolean condition, String message) {

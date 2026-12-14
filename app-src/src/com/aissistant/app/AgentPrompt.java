@@ -135,15 +135,16 @@ final class AgentPrompt {
         if (includeUi && a11yReady) {
             prompt.append("To open/inspect any app UI (if package is unknown, find it with pm list packages first), output:\n```tool\n"
                     + "{\"tool\":\"observe_app\",\"package\":\"<package_name>\"}\n```\n"
-                    + "Then act/scroll using returned node IDs:\n```tool\n"
-                    + "{\"tool\":\"scroll_app\",\"package\":\"<package_name>\",\"node\":\"<node_id>\",\"direction\":\"forward\",\"duration_ms\":3000}\n```\n");
+                    + "Then act/scroll using returned node IDs (set duration_ms to requested seconds * 1000):\n```tool\n"
+                    + "{\"tool\":\"scroll_app\",\"package\":\"<package_name>\",\"node\":\"<node_id>\",\"direction\":\"forward\",\"duration_ms\":2000}\n```\n");
         }
-        prompt.append("To run an Android/Linux command, output:\n```bash\n<command>\n```\n");
+        prompt.append("To run an on-device Android shell command directly (never prefix `adb shell`), output:\n```bash\n<command>\n```\n");
         if (includeRea) {
             prompt.append("To inspect/hook binaries via REA, output:\n```tool\n"
                     + "{\"tool\":\"rea_dispatch\",\"tool_name\":\"<tool>\"}\n```\n");
         }
-        prompt.append("Emit ONE concrete action block now (no essays, no asking to continue). "
+        prompt.append("Emit ONE concrete action block per turn (never emit scroll_app before observe_app returns node IDs, "
+                + "or pass \"node\":\"auto\" when scrolling an app directly; never ask to continue). "
                 + "Wait for TOOL OUTPUT, then run the next action or report the verified result briefly.");
         if (taskPolicy != null && !taskPolicy.trim().isEmpty()) {
             appendSection(prompt, "TASK", taskPolicy, 220);

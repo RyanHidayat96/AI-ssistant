@@ -86,6 +86,44 @@ public final class AiClient {
         }
     }
 
+    /**
+     * Merges consecutive plain-text {@code role=user} messages so strict alternating Jinja templates
+     * (such as Gemma and Mistral) never fail with {@code loop.index0 % 2} HTTP 400 errors.
+     */
+    public static JSONArray coalesceConsecutiveUserMessages(JSONArray in) {
+        if (in == null) return new JSONArray();
+        JSONArray out = new JSONArray();
+        try {
+            JSONObject prevUser = null;
+            for (int i = 0; i < in.length(); i++) {
+                JSONObject m = in.optJSONObject(i);
+                if (m == null) continue;
+                String role = m.optString("role", "");
+                Object rawContent = m.opt("content");
+                if ("user".equals(role) && rawContent instanceof String
+                        && prevUser != null && prevUser.opt("content") instanceof String) {
+                    String merged = ((String) prevUser.opt("content")).trim();
+                    String next = ((String) rawContent).trim();
+                    if (!merged.isEmpty() && !next.isEmpty()) merged = merged + "\n\n" + next;
+                    else if (merged.isEmpty()) merged = next;
+                    prevUser.put("content", merged);
+                    continue;
+                }
+                JSONObject copy = new JSONObject();
+                java.util.Iterator<String> keys = m.keys();
+                while (keys.hasNext()) {
+                    String k = keys.next();
+                    copy.put(k, m.get(k));
+                }
+                out.put(copy);
+                prevUser = ("user".equals(role) && rawContent instanceof String) ? copy : null;
+            }
+            return out;
+        } catch (Throwable t) {
+            return in;
+        }
+    }
+
     /** the live connection, so the Stop button can abort a blocked read */
     private static volatile HttpURLConnection active;
     private static volatile ProviderCooldownStore cooldownStore;
@@ -720,7 +758,7 @@ public final class AiClient {
                 outbound.put(new JSONObject().put("role", "assistant").put("content", PREFILL_EXECUTING));
                 lastUsedPrefill = true;
             }
-            body.put("messages", minimal ? plainMessages(outbound) : outbound);
+            body.put("messages", coalesceConsecutiveUserMessages(minimal ? plainMessages(outbound) : outbound));
             body.put("temperature", temperature);
             body.put("max_tokens", maxTokens > 0 ? maxTokens : 8192);
             body.put("stream", true);

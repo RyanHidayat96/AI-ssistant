@@ -217,6 +217,8 @@ public final class LocalLlmManager {
                 cmd.add("auto");
                 cmd.add("--cache-reuse");
                 cmd.add("256");
+                cmd.add("--repeat-penalty");
+                cmd.add("1.1");
                 cmd.add("--no-webui");
 
                 ProcessBuilder pb = new ProcessBuilder(cmd);
