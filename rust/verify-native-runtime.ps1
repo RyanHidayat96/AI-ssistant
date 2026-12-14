@@ -24,7 +24,6 @@ New-Item -ItemType Directory -Force -Path $Classes | Out-Null
 
 $sources = @(
   (Join-Path $Root "app-src\src\rustanything\RustAnythingJson.java"),
-  (Join-Path $Root "app-src\src\rustanything\RustAnythingError.java"),
   (Join-Path $Root "app-src\src\rustanything\AissistantCoreNative.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\security\AppLock.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\ReleaseRollout.java"),

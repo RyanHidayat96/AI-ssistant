@@ -24,6 +24,7 @@ captures/
 *.log
 *.tmp
 tmp-*
+.tmp-*
 *.swp
 *.bak
 *~
@@ -41,3 +42,8 @@ target/
 rust/**/target/
 rust/jniLibs/
 rust/.record-cp/
+
+# Local probe / decompile / APK artifacts
+/.probe/
+/appAPK/
+/HDR_BRIDGE.txt

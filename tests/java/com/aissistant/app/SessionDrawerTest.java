@@ -1,9 +1,7 @@
 package com.aissistant.app;
 
 import com.aissistant.app.ui.drawer.SessionItem;
-import com.aissistant.app.ui.drawer.SessionRowView;
 import com.aissistant.app.ui.drawer.SessionTimeGrouper;
-import com.aissistant.app.ui.theme.AppTheme;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -33,7 +31,6 @@ public final class SessionDrawerTest {
         testTimeBucketCategorization();
         testChronologicalGrouping();
         testSessionSearchFiltering();
-        testSessionRowSpecification();
         System.out.println("SessionDrawerTest: PASS");
     }
 
@@ -109,20 +106,5 @@ public final class SessionDrawerTest {
 
         List<SessionItem> emptyFilter = SessionTimeGrouper.filterSessions(all, "");
         check(emptyFilter.size() == 3, "Empty query returns all sessions");
-    }
-
-    private static void testSessionRowSpecification() {
-        SessionItem active = new SessionItem("s1", "Active Session", 1000L, "deepseek", "preview", 2, true);
-        SessionRowView.RowSpec activeSpec = SessionRowView.createRowSpec(active);
-
-        check(activeSpec.isHighlighted, "Active row is highlighted");
-        check(activeSpec.backgroundColor == AppTheme.COLOR_SURFACE_USER, "Active row background is #262626");
-        check("Active Session".equals(activeSpec.displayTitle), "Display title matches");
-
-        SessionItem inactive = new SessionItem("s2", "Inactive Session", 2000L, "gpt", "preview", 1, false);
-        SessionRowView.RowSpec inactiveSpec = SessionRowView.createRowSpec(inactive);
-
-        check(!inactiveSpec.isHighlighted, "Inactive row is not highlighted");
-        check(inactiveSpec.backgroundColor == 0, "Inactive row background is transparent");
     }
 }

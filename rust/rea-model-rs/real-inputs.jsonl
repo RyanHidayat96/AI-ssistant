@@ -1,7 +1,0 @@
-{"fn": "computeCoveragePercentage", "args": [0, 0, 0, 0]}
-{"fn": "computeCoveragePercentage", "args": [2, 1, 1, 0]}
-{"fn": "computeCoveragePercentage", "args": [2, 2, 1, 0]}
-{"fn": "computeCoveragePercentage", "args": [4, 3, 0, 0]}
-{"fn": "computeCoveragePercentage", "args": [6, 5, 0, 0]}
-{"fn": "computeCoveragePercentage", "args": [3, 3, 2, 2]}
-{"fn": "computeCoveragePercentage", "args": [-5, -1, 4, 2]}

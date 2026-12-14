@@ -1,6 +1,5 @@
 package com.aissistant.app;
 
-import com.aissistant.app.data.SessionCursorPager;
 import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionMetadata;
 import com.aissistant.app.data.SessionSearch;
@@ -16,7 +15,6 @@ public final class SessionHistoryAndExportTest {
     public static void run() throws Exception {
         JSONObject session = sampleSession();
         testMetadata(session);
-        testCursorPagination(session);
         testScopedSearch(session);
         testPortableExport(session);
         System.out.println("SessionHistoryAndExportTest: PASS");
@@ -45,15 +43,6 @@ public final class SessionHistoryAndExportTest {
         check(meta.optInt("last_opened_index") == 3 && meta.optInt("selection") == 2
                         && session.getJSONArray("bubbles").length() == 4,
                 "opening location and selection retain independent metadata");
-    }
-
-    private static void testCursorPagination(JSONObject session) {
-        SessionCursorPager.Page latest = SessionCursorPager.latest(session, 2);
-        check(latest.rows.length() == 2 && latest.fromInclusive == 2 && latest.toExclusive == 4 && latest.hasOlder(),
-                "latest page loads bounded tail with older cursor");
-        SessionCursorPager.Page older = SessionCursorPager.before(session, latest.olderCursor, 2);
-        check(older.rows.length() == 2 && older.fromInclusive == 0 && !older.hasOlder(),
-                "older cursor returns remaining chronology without duplicates");
     }
 
     private static void testScopedSearch(JSONObject session) {

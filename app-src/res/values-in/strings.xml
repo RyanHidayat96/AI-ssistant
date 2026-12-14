@@ -6,11 +6,9 @@
     <string name="common_delete">Hapus</string>
     <string name="common_clear">Bersihkan</string>
     <string name="common_close">Tutup</string>
-    <string name="common_open">Buka</string>
     <string name="common_enable">Aktifkan</string>
     <string name="common_disable">Nonaktifkan</string>
     <string name="common_change">Ganti</string>
-    <string name="common_continue">Lanjutkan</string>
     <string name="common_settings">Pengaturan</string>
     <string name="common_password">Password</string>
     <string name="common_test">TES</string>
@@ -43,7 +41,6 @@
     <string name="automation_external_prompt_title">Gunakan prompt eksternal?</string>
     <string name="automation_external_prompt_message">App lain mengirim teks ini. Tinjau sebelum mengirimnya ke provider yang dipilih.\n\n%1$s</string>
     <string name="toast_mic_permission_denied">Izin mikrofon ditolak — aktifkan di Pengaturan app</string>
-    <string name="toast_still_working">Masih bekerja — hentikan dulu</string>
     <string name="lock_title">AI-ssistant terkunci</string>
     <string name="lock_detail">Masukkan password untuk membuka app.</string>
     <string name="lock_unlock">Buka</string>
@@ -110,9 +107,7 @@
     <string name="storage_cleanup_failed">Gagal membersihkan storage: %1$s</string>
     <string name="settings_saved">Tersimpan</string>
     <string name="lock_current_password">Password saat ini</string>
-    <string name="lock_new_password">Password baru (minimal %1$d karakter)</string>
     <string name="lock_repeat_password">Ulangi password baru</string>
-    <string name="lock_change_title">Ganti password</string>
     <string name="lock_enable_title">Aktifkan kunci app</string>
     <string name="lock_change_message">Masukkan password lama sebelum menggantinya.</string>
     <string name="lock_enable_message">Password diminta saat app dibuka kembali tanpa sesi app aktif.</string>
@@ -127,7 +122,6 @@
     <string name="chat_review">REVIEW</string>
     <string name="chat_auto">AUTO</string>
     <string name="chat_input_hint">Tanya AI-ssistant</string>
-    <string name="a11y_root_status">Status akses root. Tap untuk meminta atau mencoba ulang akses root.</string>
     <string name="a11y_add_attachment">Tambah lampiran</string>
     <string name="a11y_send_message">Kirim pesan</string>
     <string name="a11y_stop_run">Hentikan tugas berjalan</string>
@@ -146,8 +140,6 @@
     <string name="chat_requesting_root">Meminta root… setujui prompt KernelSU/Magisk bila muncul</string>
     <string name="chat_stopping">Menghentikan…</string>
     <string name="chat_input_sent">Masukan dikirim ke agent · dipakai di langkah berikutnya</string>
-    <string name="chat_no_model_selected">Belum ada model dipilih. Buka ⋮ → Model &amp; provider, tambahkan provider dan model, lalu pilih model.</string>
-    <string name="chat_working_step">Bekerja · langkah %1$d</string>
     <string name="chat_stopped">Dihentikan.</string>
     <string name="chat_automatic_off">Perintah otomatis mati. Aktifkan dahulu di Pengaturan.</string>
     <string name="chat_review_again">Tindakan berisiko perlu direview lagi</string>
@@ -172,15 +164,12 @@
     <string name="permission_data">Baca, ubah, atau hapus data</string>
     <string name="permission_network">Gunakan jaringan atau layanan eksternal</string>
     <string name="permission_message">Kirim pesan atau lakukan panggilan</string>
-    <string name="permission_other">Tindakan lain berdampak tinggi</string>
     <string name="models_title">Model &amp; provider</string>
     <string name="models_no_providers">Belum ada provider — tap + untuk tambah (DeepSeek, OpenAI, OpenRouter, atau server lokal).</string>
     <string name="models_no_models">Belum ada model — tap + lalu tambahkan pada provider.</string>
     <string name="models_hint">Tap model untuk memakai · TES memeriksa koneksi · atur atau hapus bila perlu</string>
     <string name="models_add_provider">Tambah provider</string>
     <string name="models_add_model">Tambah model</string>
-    <string name="models_providers_count">PROVIDER · %1$d</string>
-    <string name="models_models_count">MODEL · %1$d</string>
     <string name="models_test_duration">%1$.1f dtk</string>
     <string name="overlay_default_status">AI-ssistant · bekerja</string>
     <string name="overlay_input_hint">Ketik prompt…</string>
@@ -271,19 +260,15 @@
     <string name="runtime_no_model">Belum ada model dipilih. Buka ⋮ → Model &amp; provider, tambahkan provider dan model, lalu pilih model.</string>
     <string name="runtime_limit_reached">Runtime menahan loop; agent menyiapkan status dari bukti yang ada.</string>
     <string name="runtime_image_retry">Model menolak gambar — dicoba ulang hanya dengan path file</string>
-    <string name="runtime_model_waiting">Menunggu model (maks 20 detik) - step %1$d</string>
     <string name="runtime_model_wait_countdown">Menunggu model · sisa %1$d detik - step %2$d</string>
     <string name="runtime_model_rate_limit_wait">Provider terkena rate limit. Menunggu %1$d detik sebelum retry - langkah %2$d</string>
     <string name="runtime_model_rate_limit_retry">Provider terkena rate limit. Menunggu %1$d detik, retry %2$d/%3$d.</string>
     <string name="runtime_model_manual_retry">Coba ulang manual diminta — menghubungkan sekarang.</string>
     <string name="runtime_model_retry_wait">Menunggu provider · %1$d detik sebelum retry - langkah %2$d</string>
     <string name="runtime_model_cooldown_wait">Cooldown provider masih aktif. Menunggu %1$d detik sebelum mengirim request lagi.</string>
-    <string name="runtime_model_cooldown_saved">Cooldown provider disimpan: %1$d detik. Percakapan tetap tersimpan; saat dilanjutkan, waktu tunggu ini tetap berlaku.</string>
     <string name="runtime_model_cooldown_paused">Cooldown provider disimpan: %1$d detik. Batas retry otomatis tercapai; percakapan tetap tersimpan.</string>
     <string name="runtime_model_billing">Saldo atau kuota tagihan provider habis. Periksa akun sebelum melanjutkan.</string>
-    <string name="runtime_model_connected">Terhubung - menulis - step %1$d</string>
     <string name="runtime_model_wait_down">Model tidak merespons dalam %1$d detik - sesi dihentikan. Cek provider, base URL, atau model, lalu coba lagi.</string>
-    <string name="runtime_model_waiting_seconds">Menunggu model (maks %1$d detik) - step %2$d</string>
     <string name="runtime_model_reconnecting">Koneksi model terputus - retry %1$d/%2$d</string>
     <string name="runtime_model_reconnecting_detail">Koneksi model terputus. Retry %1$d/%2$d. Status: %3$s</string>
     <string name="runtime_model_no_response">Tidak ada respons dari provider model</string>
@@ -302,14 +287,11 @@
     <string name="runtime_rejected">Ditolak · %1$s · %2$s</string>
     <string name="runtime_repeat_cached">Guard: perintah sama sudah berjalan %1$d kali · memakai output sebelumnya · %2$s</string>
     <string name="runtime_runaway">Guard: loop tak terkendali %1$d perintah · tugas dihentikan · %2$s</string>
-    <string name="runtime_repeat_change">Guard: pengulangan ketiga · agent harus mengganti pendekatan · %1$s</string>
-    <string name="runtime_workspace_redirect">Workspace: ada path di luar folder sesi · dialihkan ke $WD</string>
     <string name="runtime_workspace_blocked">Workspace: path di luar sesi ini diblokir</string>
     <string name="overlay_stopped">Dihentikan…</string>
     <string name="overlay_main_closed">(app sudah ditutup — buka AI-ssistant dulu)</string>
     <string name="overlay_send_failed">Gagal kirim: %1$s</string>    <string name="shell_command">$ %1$s</string>
     <string name="chat_active_model">%1$s · %2$s</string>
-    <string name="chat_streaming">%1$s ▍</string>
     <string name="review_run_queued_count">Review &amp; jalankan %1$d perintah antrean</string>
     <string name="models_provider_summary">%1$s  ·  %2$s</string>
     <string name="models_active_indicator">● %1$s</string>
@@ -328,13 +310,12 @@
     <string name="chat_progress_observe">Memeriksa kondisi saat ini</string>
     <string name="chat_progress_inspect">Memeriksa bukti yang relevan</string>
     <string name="chat_progress_operate">Mengoperasikan target, lalu memeriksa hasil</string>
-    <string name="chat_progress_prepare">Menyiapkan pekerjaan</string>
     <string name="chat_progress_change">Menerapkan perubahan yang diminta</string>
     <string name="chat_progress_build">Membangun hasil yang diminta</string>
     <string name="chat_progress_verify">Memverifikasi hasil</string>
     <string name="chat_progress_focused_step">Menjalankan langkah terfokus</string>
     <string name="chat_thinking_suffix"> · berpikir: %1$d</string>
-    <string name="mention_search_hint">Cari app terinstal…</string>    <string name="settings_thinking_section">PENALARAN - OTOMATIS PILIH PER TUGAS</string>
+    <string name="mention_search_hint">Cari app terinstal…</string>
     <string name="menu_clear_chat">Bersihkan chat ini</string>
     <string name="menu_floating_overlay">Overlay mengambang</string>
     <string name="menu_root_status">Akses root · %1$s</string>
@@ -353,7 +334,6 @@
     <string name="chat_command_group_action"> - %1$s</string>
     <string name="chat_action_hide">sembunyikan</string>
     <string name="chat_action_show_output">lihat output</string>
-    <string name="chat_jump_down">Ke bawah</string>
     <string name="busy_stopping">Menghentikan...</string>
     <string name="busy_working">Bekerja...</string>
     <string name="busy_working_step">Bekerja... langkah %1$d</string>
@@ -381,9 +361,6 @@
     <string name="root_checking">MEMERIKSA...</string>
     <string name="root_available">ROOT &#10003;</string>
     <string name="root_unavailable">TANPA ROOT</string>
-    <string name="a11y_root_enabled">Akses root aktif. Ketuk untuk mengetes lagi.</string>
-    <string name="a11y_root_checking">Memeriksa akses root.</string>
-    <string name="a11y_root_unavailable">Akses root tidak tersedia. Ketuk untuk meminta akses root.</string>
     <string name="history_recovered_chat">Chat dipulihkan</string>
     <string name="history_empty_preview">kosong</string>
     <string name="history_metadata">%1$d pesan - %2$s</string>
@@ -413,7 +390,6 @@
     <string name="chat_edit_ready">Mengubah pesan. Kirim untuk membuat cabang dari sini.</string>
     <string name="chat_edit_changed">Pesan berubah. Mulai ubah lagi.</string>
     <string name="a11y_action">Tindakan</string>
-    <string name="a11y_manual_command">Perintah manual: %1$s</string>
     <string name="review_allow_once">Izinkan sekali</string>
     <string name="review_allow_chat">Izinkan di chat ini</string>
     <string name="review_allow_always">Izinkan selalu (%1$s)</string>
@@ -431,15 +407,12 @@
     <string name="a11y_service_desc">Mengizinkan agent AI-ssistant membaca dan mengoperasikan UI app lain lewat Accessibility, tanpa screenshot.</string>
     <string name="runtime_loop_report">Runtime menghentikan loop: terlalu banyak model turn tanpa penyelesaian. Agent harus memberi laporan dari bukti yang sudah ada.</string>
     <string name="runtime_no_executable_action">Runtime menjeda task ini: setelah diarahkan ulang, model tetap tidak memilih langkah berikutnya yang dapat dieksekusi. Bukti yang ada tetap tersimpan untuk resume atau review.</string>
-    <string name="runtime_silent_loop_report">Runtime menghentikan loop sunyi: context internal bertambah, tapi tidak ada output baru di sesi. Agent harus membuat laporan dari bukti yang sudah ada.</string>
     <string name="runtime_still_working">Masih bekerja - langkah %1$d. Belum ada output baru, lanjut terus.</string>
-    <string name="chat_task_activity_title">Aktivitas task</string>
     <string name="chat_task_activity_working">Aktivitas task berjalan</string>
     <string name="chat_task_activity_completed">Aktivitas task selesai</string>
     <string name="chat_task_activity_stopped">Aktivitas task dihentikan</string>
     <string name="chat_task_activity_paused">Aktivitas task dijeda</string>
     <string name="chat_task_activity_detail">%1$d pembaruan · %2$d perintah · %3$s</string>
-    <string name="chat_task_activity_last_step">Milestone terakhir: %1$s</string>
     <string name="chat_task_activity_current_step">Saat ini: %1$s</string>
     <string name="chat_task_activity_recent_steps">Aktivitas terbaru</string>
     <string name="chat_task_activity_commands">Menjalankan %1$d perintah · %2$s</string>
@@ -460,9 +433,6 @@
     <string name="chat_action_show_details">Tampilkan detail</string>
     <string name="a11y_show_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menampilkan detail</string>
     <string name="a11y_hide_task_activity">Aktivitas task: %1$d pembaruan, %2$d perintah. Aktifkan untuk menyembunyikan detail</string>
-    <string name="runtime_refusal_push">Penolakan terdeteksi - didorong sekali untuk menjawab atau bertindak</string>
-    <string name="runtime_refusal_prefill">Menolak lagi - dikirim ulang dengan prefill eksekusi paksa</string>
-    <string name="runtime_refusal_rotate">%1$s menolak walau sudah dipaksa - beralih ke model lain</string>
     <!-- kebersihan perangkat: skrip shell mengirim marker netral, resource ini yang menerjemahkan -->
     <string name="hygiene_selinux_restored">SELinux dipulihkan ke Enforcing</string>
     <string name="hygiene_state_clean">device-state: BERSIH</string>
@@ -491,7 +461,6 @@
     <string name="runtime_guard_probe">Guard: loop probe tidak menghasilkan bukti baru - %1$s</string>
     <string name="notification_stopped_guard">dihentikan guard</string>
     <string name="chat_progress_search">Mencari referensi</string>
-    <string name="research_unblock">Buntu karena kemampuan kurang? Cari solusi persisnya, baca halaman resminya, lalu setup tool-nya sendiri dan lanjut.</string>
     <string name="code_copy">Salin</string>
     <string name="code_expand">Luaskan</string>
     <string name="code_run">Jalankan $</string>

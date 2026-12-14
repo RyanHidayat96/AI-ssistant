@@ -1,4 +1,0 @@
-{"fn":"hideSelfOverlays","args":[null,"com.aissistant.app"]}
-{"fn":"hideSelfOverlays","args":["Window #1 Window{aaa u0 com.aissistant.app}\n  mViewVisibility=0x0\nWindow #2 Window{bbb u0 com.target.app}\n  mCurrentFocus=true","com.aissistant.app"]}
-{"fn":"hideSelfOverlays","args":["surface com.aissistant.app overlay\n  frame=[0,0][100,100]\n  ownerUid=10123\notherLine","com.aissistant.app"]}
-{"fn":"hideSelfOverlays","args":["\nline1\r\nline2","com.aissistant.app"]}

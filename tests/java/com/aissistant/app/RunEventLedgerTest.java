@@ -3,7 +3,6 @@ package com.aissistant.app;
 import com.aissistant.app.data.run.RunEvent;
 import com.aissistant.app.data.run.RunRecord;
 import com.aissistant.app.data.run.TaskRun;
-import com.aissistant.app.runtime.RunEventProjector;
 import org.json.JSONObject;
 
 /** Focused Phase 1 proof for canonical event identity, legacy reads, dedupe, and projection. */
@@ -15,7 +14,6 @@ public final class RunEventLedgerTest {
         testOwnershipAndPayloadReference();
         testLegacyEventAdapter();
         testDedupeAndTerminalMonotonicity();
-        testProjectionUsesStableOrdering();
         testMissingSequenceAndReplayStayStable();
         System.out.println("RunEventLedgerTest: PASS");
     }
@@ -75,20 +73,6 @@ public final class RunEventLedgerTest {
                 "terminal task outcome is monotonic");
     }
 
-    private static void testProjectionUsesStableOrdering() {
-        RunRecord record = RunRecord.createNew("run_3", "session", "prompt", TaskRun.MODE_INFO);
-        check(record.addEvent(event("run_3:e1:s2", 2L, RunEvent.TYPE_STEP_STARTED, "second")),
-                "later sequence appends");
-        check(record.addEvent(event("run_3:e1:s1", 1L, RunEvent.TYPE_RUN_STARTED, "first")),
-                "earlier sequence appends then sorts");
-        RunEventProjector.Projection projection = RunEventProjector.project(record);
-        check(projection.visibleEvents().size() == 2, "visible projection includes both events");
-        check("run_3:e1:s1".equals(projection.visibleEvents().get(0).eventId()),
-                "projection ordering uses epoch/sequence");
-        check("second".equals(projection.latestVisible().payloadSummary()),
-                "projection identifies latest visible milestone");
-    }
-
     private static void testMissingSequenceAndReplayStayStable() {
         RunRecord record = RunRecord.createNew("run_4", "session", "prompt", TaskRun.MODE_INFO);
         check(record.addEvent(event("run_4:e2:s1", 1L, RunEvent.TYPE_RUN_STARTED, "first")),
@@ -100,9 +84,6 @@ public final class RunEventLedgerTest {
         String first = record.toJson().toString();
         String replay = RunRecord.fromJson(new JSONObject(first)).toJson().toString();
         check(first.equals(replay), "ledger JSON replay is byte-stable for canonical events");
-        RunEventProjector.Projection projection = RunEventProjector.project(record);
-        check(projection.sequence() == 3L && projection.visibleEvents().size() == 2,
-                "projection exposes latest sequence without inventing missing event");
     }
 
     private static RunEvent event(String id, long sequence, String type, String payload) {

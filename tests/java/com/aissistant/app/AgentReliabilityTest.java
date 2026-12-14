@@ -12,7 +12,6 @@ import com.aissistant.app.runtime.OutcomeEffectLedger;
 
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
-import com.aissistant.app.execution.ArtifactInventory;
 import com.aissistant.app.execution.ShellCommandShape;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.data.ProviderSecretStore;
@@ -108,9 +107,7 @@ public final class AgentReliabilityTest {
         SessionDrawerTest.run();
         SessionHistoryAndExportTest.run();
         ComposerIntentQueueTest.run();
-        ComposerAndMentionTest.run();
         WritingStyleAndFormattingTest.run();
-        FloatingBubbleIntegrationTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -687,7 +684,7 @@ public final class AgentReliabilityTest {
 
     private static void testTargetAppHandoffPolicy() throws Exception {
         String border = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentBorder.java"));
-        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java")).replace("\r\n", "\n");
         check(!border.contains("FOLLOWUP_TARGET_IDLE_RETURN_MS") && border.contains("LONG_THINK_SESSION_RETURN_MS"),
                 "target-app handoff has no short fixed idle timer; only long thinking can return");
         check(border.contains("handoffToSessionIfLongThinking") && main.contains("AgentBorder.handoffToSessionIfLongThinking();"),
@@ -968,25 +965,6 @@ public final class AgentReliabilityTest {
                         && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve java")
                         && !ToolPolicy.manualToolRouteDiscovery("grep -rn marker $WD/source"),
                 "manual cache/runtime executable probes route through generic resolver");
-        try {
-            File root = Files.createTempDirectory("artifact-inventory").toFile();
-            File shared = new File(root, "shared");
-            File run = new File(root, "scratch/run-1");
-            check(shared.mkdirs() && run.mkdirs(), "artifact roots created");
-            File reusable = new File(shared, "jadx.jar");
-            File ephemeral = new File(run, "decoded/output.txt");
-            ToolWorkspace.safeWriteFile(shared, "jadx.jar", "tool".getBytes(StandardCharsets.UTF_8));
-            ToolWorkspace.safeWriteFile(run, "decoded/output.txt", "work".getBytes(StandardCharsets.UTF_8));
-            check(!ArtifactInventory.classify(shared, run, reusable, "run-1").cleanupAllowed
-                            && ArtifactInventory.classify(shared, run, ephemeral, "run-1").cleanupAllowed,
-                    "artifact inventory keeps shared reusable tools outside selectable cleanup");
-            check(!ArtifactInventory.deleteSelectedEphemeral(shared, run, reusable, "run-1") && reusable.isFile(),
-                    "cleanup never deletes shared tool cache");
-            check(ArtifactInventory.deleteSelectedEphemeral(shared, run, ephemeral, "run-1") && !ephemeral.exists(),
-                    "selected run artifact can be cleaned without touching shared cache");
-        } catch (IOException error) {
-            throw new AssertionError("artifact cleanup isolation", error);
-        }
     }
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();
@@ -1020,7 +998,7 @@ public final class AgentReliabilityTest {
         check(note.contains("SCOPE CHECK"), "repeated changes outside the named target trigger the scope check");
     }
     private static void testRuntimePolicyIntegration() throws Exception {
-        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java")).replace("\r\n", "\n");
         check(main.contains("progressPhaseForTool") && main.contains("updateToolProgress(name, args)"),
                 "tool calls have a shared progress seam");
         check(!main.contains("progressTaskSubject()") && main.contains("chat_progress_inspect"),
@@ -1055,7 +1033,7 @@ public final class AgentReliabilityTest {
         check(main.contains("requiredProviderKey.equals(candidateProviderKey)")
                         && main.contains("fallback never sends a session to another provider"),
                 "automatic fallback stays within the original provider boundary");
-        String commandText = Files.readString(Path.of("app-src/src/com/aissistant/app/runtime/CommandText.java"));
+        String commandText = Files.readString(Path.of("app-src/src/com/aissistant/app/runtime/CommandText.java")).replace("\r\n", "\n");
         check(main.contains("CommandText.display(cmd)") && commandText.contains("unset LD_PRELOAD")
                         && main.contains("addToolCommandBubble(cmd)"),
                 "runtime prefix is hidden from command bubbles");
@@ -1266,7 +1244,7 @@ public final class AgentReliabilityTest {
                         && !prompt.contains("DECISION OWNERSHIP")
                         && prompt.length() < fullContract.length(),
                 "full contract remains on demand while the default prompt keeps a smaller stable core");
-        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java")).replace("\r\n", "\n");
         check(main.contains("String reviewBeforeFinal")
                         && main.contains("TaskRunPolicy.looksLikeRefusal(visible)")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")

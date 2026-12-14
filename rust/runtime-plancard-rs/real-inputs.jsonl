@@ -1,4 +1,0 @@
-{"fn":"renderReaCard","args":[null,null,null]}
-{"fn":"renderReaCard","args":["inspect_elf","",""]}
-{"fn":"renderReaCard","args":["decompile_jadx","com.target.app","Found checkLicense() returning false.\nNeeds patch at 0x1024."]}
-{"fn":"renderReaCard","args":["frida_trace","libtarget.so","  line1\nline2  "]}

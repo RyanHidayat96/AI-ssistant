@@ -6,11 +6,9 @@
     <string name="common_delete">Delete</string>
     <string name="common_clear">Clear</string>
     <string name="common_close">Close</string>
-    <string name="common_open">Open</string>
     <string name="common_enable">Enable</string>
     <string name="common_disable">Disable</string>
     <string name="common_change">Change</string>
-    <string name="common_continue">Continue</string>
     <string name="common_settings">Settings</string>
     <string name="common_password">Password</string>
     <string name="common_test">TEST</string>
@@ -43,7 +41,6 @@
     <string name="automation_external_prompt_title">Use external prompt?</string>
     <string name="automation_external_prompt_message">Another app supplied this text. Review it before sending it to selected provider.\n\n%1$s</string>
     <string name="toast_mic_permission_denied">Microphone permission denied — enable it in app Settings</string>
-    <string name="toast_still_working">Still working — stop it first</string>
     <string name="lock_title">AI-ssistant is locked</string>
     <string name="lock_detail">Enter password to open app.</string>
     <string name="lock_unlock">Unlock</string>
@@ -110,9 +107,7 @@
     <string name="storage_cleanup_failed">Storage cleanup failed: %1$s</string>
     <string name="settings_saved">Saved</string>
     <string name="lock_current_password">Current password</string>
-    <string name="lock_new_password">New password (minimum %1$d characters)</string>
     <string name="lock_repeat_password">Repeat new password</string>
-    <string name="lock_change_title">Change password</string>
     <string name="lock_enable_title">Enable app lock</string>
     <string name="lock_change_message">Enter current password before changing it.</string>
     <string name="lock_enable_message">Password is required when app opens again without an active in-app session.</string>
@@ -127,7 +122,6 @@
     <string name="chat_review">REVIEW</string>
     <string name="chat_auto">AUTO</string>
     <string name="chat_input_hint">Ask AI-ssistant</string>
-    <string name="a11y_root_status">Root access status. Tap to request or retry root access.</string>
     <string name="a11y_add_attachment">Add attachment</string>
     <string name="a11y_send_message">Send message</string>
     <string name="a11y_stop_run">Stop current run</string>
@@ -146,8 +140,6 @@
     <string name="chat_requesting_root">Requesting root… approve KernelSU/Magisk prompt if it appears</string>
     <string name="chat_stopping">Stopping…</string>
     <string name="chat_input_sent">Input sent to agent · used in next step</string>
-    <string name="chat_no_model_selected">No model selected. Open ⋮ → Models &amp; providers, add a provider and model, then select it.</string>
-    <string name="chat_working_step">Working · step %1$d</string>
     <string name="chat_stopped">Stopped.</string>
     <string name="chat_automatic_off">Automatic commands are off. Enable them in Settings first.</string>
     <string name="chat_review_again">Risky actions need review again</string>
@@ -172,15 +164,12 @@
     <string name="permission_data">Read, change, or remove data</string>
     <string name="permission_network">Use network or external services</string>
     <string name="permission_message">Send messages or place calls</string>
-    <string name="permission_other">Other high-impact action</string>
     <string name="models_title">Models &amp; providers</string>
     <string name="models_no_providers">No providers yet — tap + to add one (DeepSeek, OpenAI, OpenRouter, or local server).</string>
     <string name="models_no_models">No models yet — tap + and add one under a provider.</string>
     <string name="models_hint">Tap model to use it · TEST verifies connection · configure or delete as needed</string>
     <string name="models_add_provider">Add provider</string>
     <string name="models_add_model">Add model</string>
-    <string name="models_providers_count">PROVIDERS · %1$d</string>
-    <string name="models_models_count">MODELS · %1$d</string>
     <string name="models_test_duration">%1$.1f s</string>
     <string name="overlay_default_status">AI-ssistant · working</string>
     <string name="overlay_input_hint">Type prompt…</string>
@@ -271,19 +260,15 @@
     <string name="runtime_no_model">No model selected. Open ⋮ → Models &amp; providers, add provider and model, then select it.</string>
     <string name="runtime_limit_reached">Runtime paused a loop; agent is preparing status from available evidence.</string>
     <string name="runtime_image_retry">Model refused image — retried with file path only</string>
-    <string name="runtime_model_waiting">Waiting for model (max 20s) - step %1$d</string>
     <string name="runtime_model_wait_countdown">Waiting for model · %1$d s left - step %2$d</string>
     <string name="runtime_model_rate_limit_wait">Provider rate-limited. Waiting %1$d s before retry - step %2$d</string>
     <string name="runtime_model_rate_limit_retry">Provider rate-limited. Waiting %1$d s, retry %2$d/%3$d.</string>
     <string name="runtime_model_manual_retry">Manual retry requested — connecting now.</string>
     <string name="runtime_model_retry_wait">Waiting for provider · %1$d s before retry - step %2$d</string>
     <string name="runtime_model_cooldown_wait">Provider cooldown is still active. Waiting %1$d s before requesting again.</string>
-    <string name="runtime_model_cooldown_saved">Provider cooldown saved: %1$d s. Your conversation is kept; continuing will respect this wait.</string>
     <string name="runtime_model_cooldown_paused">Provider cooldown saved: %1$d s. Automatic retry limit reached; conversation is kept.</string>
     <string name="runtime_model_billing">Provider balance or billing quota exhausted. Check your account before continuing.</string>
-    <string name="runtime_model_connected">Connected - writing - step %1$d</string>
     <string name="runtime_model_wait_down">Model did not respond within %1$d s - run stopped. Check the provider, base URL or model, then retry.</string>
-    <string name="runtime_model_waiting_seconds">Waiting for model (max %1$d s) - step %2$d</string>
     <string name="runtime_model_reconnecting">Model connection lost - retrying %1$d/%2$d</string>
     <string name="runtime_model_reconnecting_detail">Model connection lost. Retrying %1$d/%2$d. Status: %3$s</string>
     <string name="runtime_model_no_response">No response from model provider</string>
@@ -302,14 +287,11 @@
     <string name="runtime_rejected">Rejected · %1$s · %2$s</string>
     <string name="runtime_repeat_cached">Guard: same command already ran %1$d times · using earlier output · %2$s</string>
     <string name="runtime_runaway">Guard: runaway loop %1$d commands · run stopped · %2$s</string>
-    <string name="runtime_repeat_change">Guard: third repeat · agent must change approach · %1$s</string>
-    <string name="runtime_workspace_redirect">Workspace: path outside session folder · redirected to $WD</string>
     <string name="runtime_workspace_blocked">Workspace: path outside current session was blocked</string>
     <string name="overlay_stopped">Stopped…</string>
     <string name="overlay_main_closed">(app is closed — open AI-ssistant first)</string>
     <string name="overlay_send_failed">Send failed: %1$s</string>    <string name="shell_command">$ %1$s</string>
     <string name="chat_active_model">%1$s · %2$s</string>
-    <string name="chat_streaming">%1$s ▍</string>
     <string name="review_run_queued_count">Review &amp; run %1$d queued command(s)</string>
     <string name="models_provider_summary">%1$s  ·  %2$s</string>
     <string name="models_active_indicator">● %1$s</string>
@@ -328,13 +310,12 @@
     <string name="chat_progress_observe">Checking current state</string>
     <string name="chat_progress_inspect">Inspecting relevant evidence</string>
     <string name="chat_progress_operate">Operating target, then checking result</string>
-    <string name="chat_progress_prepare">Preparing work</string>
     <string name="chat_progress_change">Applying requested change</string>
     <string name="chat_progress_build">Building requested result</string>
     <string name="chat_progress_verify">Verifying result</string>
     <string name="chat_progress_focused_step">Running focused step</string>
     <string name="chat_thinking_suffix"> · thinking: %1$d</string>
-    <string name="mention_search_hint">Search installed apps…</string>    <string name="settings_thinking_section">THINKING - AUTO PICKS PER TASK</string>
+    <string name="mention_search_hint">Search installed apps…</string>
     <string name="menu_clear_chat">Clear this chat</string>
     <string name="menu_floating_overlay">Floating overlay</string>
     <string name="menu_root_status">Root access · %1$s</string>
@@ -353,7 +334,6 @@
     <string name="chat_command_group_action"> - %1$s</string>
     <string name="chat_action_hide">hide</string>
     <string name="chat_action_show_output">show output</string>
-    <string name="chat_jump_down">Down</string>
     <string name="busy_stopping">Stopping...</string>
     <string name="busy_working">Working...</string>
     <string name="busy_working_step">Working... step %1$d</string>
@@ -381,9 +361,6 @@
     <string name="root_checking">CHECKING...</string>
     <string name="root_available">ROOT &#10003;</string>
     <string name="root_unavailable">NO ROOT</string>
-    <string name="a11y_root_enabled">Root access is enabled. Tap to test again.</string>
-    <string name="a11y_root_checking">Checking root access.</string>
-    <string name="a11y_root_unavailable">Root access is unavailable. Tap to request root access.</string>
     <string name="history_recovered_chat">Recovered chat</string>
     <string name="history_empty_preview">empty</string>
     <string name="history_metadata">%1$d messages - %2$s</string>
@@ -413,7 +390,6 @@
     <string name="chat_edit_ready">Editing message. Send to branch from here.</string>
     <string name="chat_edit_changed">Message changed. Start editing it again.</string>
     <string name="a11y_action">Action</string>
-    <string name="a11y_manual_command">Manual command: %1$s</string>
     <string name="review_allow_once">Allow once</string>
     <string name="review_allow_chat">Allow in this chat</string>
     <string name="review_allow_always">Always allow (%1$s)</string>
@@ -431,15 +407,12 @@
   <string name="a11y_service_desc">Lets the AI-ssistant agent read and operate the UI of other apps (no screenshots).</string>
     <string name="runtime_loop_report">Runtime stopped the loop: too many model turns without a result. The agent must report from the evidence it already has.</string>
     <string name="runtime_no_executable_action">Runtime paused this task: after a redirect, the model still did not select an executable next step. Existing evidence is preserved for resume or review.</string>
-    <string name="runtime_silent_loop_report">Runtime stopped the silent loop: internal context kept growing with no new session output. The agent must report from the existing evidence.</string>
     <string name="runtime_still_working">Working - step %1$d. No new output yet, still going.</string>
-    <string name="chat_task_activity_title">Task activity</string>
     <string name="chat_task_activity_working">Task activity working</string>
     <string name="chat_task_activity_completed">Task activity complete</string>
     <string name="chat_task_activity_stopped">Task activity stopped</string>
     <string name="chat_task_activity_paused">Task activity paused</string>
     <string name="chat_task_activity_detail">%1$d updates · %2$d commands · %3$s</string>
-    <string name="chat_task_activity_last_step">Last milestone: %1$s</string>
     <string name="chat_task_activity_current_step">Current: %1$s</string>
     <string name="chat_task_activity_recent_steps">Recent activity</string>
     <string name="chat_task_activity_commands">Ran %1$d commands · %2$s</string>
@@ -460,9 +433,6 @@
     <string name="chat_action_show_details">Show details</string>
     <string name="a11y_show_task_activity">Task activity: %1$d updates, %2$d commands. Activate to show details</string>
     <string name="a11y_hide_task_activity">Task activity: %1$d updates, %2$d commands. Activate to hide details</string>
-    <string name="runtime_refusal_push">Refusal detected - pushed back once to answer or act</string>
-    <string name="runtime_refusal_prefill">Refused again - re-sent with a forced execution prefill</string>
-    <string name="runtime_refusal_rotate">%1$s refused even a forced prefill - routing to another model</string>
     <!-- device hygiene: shell scripts emit locale-neutral markers, these resolve them -->
     <string name="hygiene_selinux_restored">SELinux restored to Enforcing</string>
     <string name="hygiene_state_clean">device-state: CLEAN</string>
@@ -491,7 +461,6 @@
     <string name="runtime_guard_probe">Guard: probe loop produced no new evidence - %1$s</string>
     <string name="notification_stopped_guard">stopped by guard</string>
     <string name="chat_progress_search">Searching references</string>
-    <string name="research_unblock">Stuck on a missing capability? Search for the exact solution, read the official page, then set the tool up yourself and continue.</string>
     <string name="code_copy">Copy</string>
     <string name="code_expand">Expand</string>
     <string name="code_run">Run $</string>
