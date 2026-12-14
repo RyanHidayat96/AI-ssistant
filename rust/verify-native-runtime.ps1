@@ -41,6 +41,8 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\FileSnapshotStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\LocalFileTools.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\AgentExecutionRouter.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\AgentTeamBoard.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\SubagentPrompt.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\ContextCompactor.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\DoomLoopDetector.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunGuard.java"),

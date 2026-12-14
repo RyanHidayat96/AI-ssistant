@@ -48,6 +48,7 @@ dependencies = [
  "runtime-policy-rs",
  "runtime-router-rs",
  "runtime-step-rs",
+ "runtime-teamwork-rs",
  "security-rs",
  "serde_json",
  "theme-rs",
@@ -712,6 +713,16 @@ version = "0.1.0"
 dependencies = [
  "jni",
  "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "runtime-teamwork-rs"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "runtime-step-rs",
  "serde",
  "serde_json",
 ]

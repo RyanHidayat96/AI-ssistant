@@ -56,7 +56,9 @@ fn shell_transform_re() -> &'static Regex {
 }
 fn shell_verify_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?s-u)\b(?:test|diff|cmp|sha(?:1|256)?sum|md5sum|file|wc)\b").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(r"(?s-u)\b(?:test|diff|cmp|sha(?:1|256)?sum|md5sum|file|wc)\b").unwrap()
+    })
 }
 fn shell_operate_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -72,7 +74,12 @@ fn shell_observe_re() -> &'static Regex {
 }
 fn shell_inspect_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?s-u)\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump|sed|awk|cat|head|tail)\b").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s-u)\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump|sed|awk|cat|head|tail)\b",
+        )
+        .unwrap()
+    })
 }
 
 fn shell_phase(command: Option<&str>) -> &'static str {
@@ -115,11 +122,20 @@ pub fn may_have_side_effect(
     }
     if name == "run_shell" {
         let phase = shell_phase(action.as_deref());
-        return Ok(!matches!(phase, "observe" | "inspect" | "verify" | "toolchain"));
+        return Ok(!matches!(
+            phase,
+            "observe" | "inspect" | "verify" | "toolchain"
+        ));
     }
     Ok(!matches!(
         name,
         "observe_app"
+            | "read_file"
+            | "glob_files"
+            | "grep_files"
+            | "delegate_explore"
+            | "team_board_read"
+            | "team_wait"
             | "list_skills"
             | "list_capabilities"
             | "read_skill"

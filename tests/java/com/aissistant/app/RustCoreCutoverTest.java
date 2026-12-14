@@ -20,6 +20,7 @@ import com.aissistant.app.rea.engine.ReaFridaEngine;
 import com.aissistant.app.rea.engine.ReaManagedEngine;
 import com.aissistant.app.rea.model.ReconstructionLedger;
 import com.aissistant.app.runtime.AgentExecutionRouter;
+import com.aissistant.app.runtime.AgentTeamBoard;
 import com.aissistant.app.runtime.ApkInspector;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.ContextCompactor;
@@ -28,6 +29,7 @@ import com.aissistant.app.runtime.FencedToolCallParser;
 import com.aissistant.app.runtime.InvestigationLedger;
 import com.aissistant.app.runtime.PlanCardRenderer;
 import com.aissistant.app.runtime.RunGuard;
+import com.aissistant.app.runtime.SubagentPrompt;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.TaskStepController;
 import com.aissistant.app.runtime.UntrustedDataBoundary;
@@ -46,7 +48,7 @@ import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 35 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 36 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -68,8 +70,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 35,
-                "Expected 35 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 36,
+                "Expected 36 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -266,9 +268,18 @@ public final class RustCoreCutoverTest {
             FileSnapshotStore snaps = new FileSnapshotStore(new java.io.File("."));
             check(snaps.size() == 0, "snapshot store size");
         });
+        // 36. runtime-teamwork-rs
+        verifyUnit("runtime-teamwork-rs", () -> {
+            check(SubagentPrompt.buildTeammateSystemPrompt(true).contains("STRICTLY READ-ONLY"), "teammate prompt");
+            AgentTeamBoard board = new AgentTeamBoard(null);
+            AgentTeamBoard.BoardOpResult cr = board.createTask("Audit", "Check", null);
+            check(cr.ok && "t1".equals(cr.task.id), "board createTask");
+            check("explore".equals(AissistantCoreNative.callString("runtime-teamwork-rs", "normalizeRole", "researcher")),
+                    "normalizeRole");
+        });
 
-        check(verifiedUnits == 35, "Expected 35 verified units, got " + verifiedUnits);
-        System.out.println("35/35 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 36, "Expected 36 verified units, got " + verifiedUnits);
+        System.out.println("36/36 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

@@ -3,6 +3,7 @@ package com.aissistant.app.runtime;
 import com.aissistant.app.AgentTools;
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -136,14 +137,10 @@ public final class AgentTeamCoordinator {
         String cleanBrief = brief == null ? "" : brief.trim();
         String cleanTaskId = taskId == null ? "" : taskId.trim();
 
-        if (cleanName.isEmpty() || !cleanName.matches("[a-z0-9_-]{1,24}")) {
-            return "[TEAM_ERROR: teammate name must match [a-z0-9_-]{1,24}]";
-        }
-        if ("coordinator".equals(cleanName) || "lead".equals(cleanName) || "all".equals(cleanName)) {
-            return "[TEAM_ERROR: teammate name '" + cleanName + "' is reserved]";
-        }
-        if (cleanBrief.isEmpty()) {
-            return "[TEAM_ERROR: brief is required for spawn_teammate]";
+        String argErr = AissistantCoreNative.callString(
+                "runtime-teamwork-rs", "validateSpawnArgs", cleanName, cleanBrief);
+        if (argErr != null && !argErr.isEmpty()) {
+            return argErr;
         }
         if (handles.containsKey(cleanName)) {
             return "[TEAM_ERROR: teammate '" + cleanName + "' already exists in this run; use team_message to steer or wake it]";
@@ -667,25 +664,11 @@ public final class AgentTeamCoordinator {
             String body = args != null ? args.optString("message", "") : "";
             return sendMessage(handle.name, to, body);
         }
-        String action = "run_shell".equals(toolName) ? args.optString("command", "") : toolName;
-        if (readOnly) {
-            boolean blocked;
-            if ("rea_dispatch".equals(toolName)) {
-                String reaOp = args == null ? "" : args.optString("tool", args.optString("op", "")).toLowerCase(Locale.US);
-                blocked = reaOp.contains("install") || reaOp.contains("patch")
-                        || reaOp.contains("start_adb") || reaOp.contains("stop_adb")
-                        || reaOp.contains("frida") || reaOp.contains("reboot")
-                        || reaOp.contains("delete") || reaOp.contains("write");
-            } else {
-                blocked = "edit_file".equals(toolName) || "write_file".equals(toolName)
-                        || "revert_file".equals(toolName) || "act_app".equals(toolName) || "scroll_app".equals(toolName)
-                        || ("run_shell".equals(toolName)
-                        ? (!isBenignReadOnlyShell(action) && TaskStepController.mayHaveSideEffect(toolName, action))
-                        : TaskStepController.mayHaveSideEffect(toolName, action));
-            }
-            if (blocked) {
-                return "[TEAM_READONLY: '" + toolName + "' mutation blocked for role=" + handle.role + "]";
-            }
+        String guardErr = AissistantCoreNative.callString(
+                "runtime-teamwork-rs", "checkTeammateToolGuard",
+                readOnly, handle.role, toolName, args == null ? null : args.toString());
+        if (guardErr != null && !guardErr.isEmpty()) {
+            return guardErr;
         }
         if (toolExecutor == null) {
             return "[TEAM_ERROR: no tool executor configured]";
@@ -736,22 +719,7 @@ public final class AgentTeamCoordinator {
         return sb.toString();
     }
 
-    private static boolean isBenignReadOnlyShell(String cmd) {
-        if (cmd == null) return false;
-        String trimmed = cmd.trim();
-        if (trimmed.isEmpty()) return false;
-        String low = trimmed.toLowerCase(Locale.US);
-        if (low.contains(">") || low.contains("<<")) return false;
-        if (low.matches("(?s).*\\b(?:rm|mv|cp|mkdir|rmdir|touch|chmod|chown|chgrp|ln|tee|dd|sed\\s+-i|install|uninstall|am\\s|pm\\s+(?:install|uninstall|clear|disable|enable)|kill|pkill|setenforce|setprop|reboot|su\\s+-c)\\b.*")) {
-            return false;
-        }
-        return low.matches("(?s)^\\s*(?:(?:/system/bin/|/system/xbin/)?(?:uname|arch|id|whoami|pwd|ls|cat|head|tail|find|grep|wc|stat|file|ps|pidof|getprop|getenforce|dumpsys|pm\\s+(?:list|path|dump)|df|free|uptime|date|md5sum|sha(?:1|256)?sum|xxd|od|which|command\\s+-v|echo))\\b.*");
-    }
-
     private static String normalizeRole(String role) {
-        String low = role == null ? "" : role.trim().toLowerCase(Locale.US);
-        if ("explore".equals(low) || "researcher".equals(low)) return "explore";
-        if ("verifier".equals(low) || "reviewer".equals(low)) return "verifier";
-        return "worker";
+        return AissistantCoreNative.callString("runtime-teamwork-rs", "normalizeRole", role);
     }
 }
