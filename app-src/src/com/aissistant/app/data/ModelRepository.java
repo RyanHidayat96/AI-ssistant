@@ -2,13 +2,13 @@ package com.aissistant.app.data;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import rustanything.AissistantCoreNative;
 
 import java.util.Set;
 
 /**
- * Owns persisted provider/model data, selection, and migration.
- *
- * UI code receives JSON records for rendering but never reads or writes preference keys directly.
+ * Owns persisted provider/model credential integration, delegating selection,
+ * classification, and local-model mutation to Rust {@code data-domain-rs}.
  */
 public final class ModelRepository {
 
@@ -54,11 +54,8 @@ public final class ModelRepository {
 
     public JSONObject findById(JSONArray rows, String id) {
         if (rows == null || id == null) return null;
-        for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i);
-            if (row != null && id.equals(row.optString("id"))) return row;
-        }
-        return null;
+        return parseNullableObject(AissistantCoreNative.callString(
+                "data-domain-rs", "modelFindById", rows.toString(), id));
     }
 
     public JSONObject activeModel() {
@@ -81,33 +78,28 @@ public final class ModelRepository {
     }
 
     public static boolean isLocalProvider(JSONObject provider) {
-        if (provider == null) return false;
-        return PROVIDER_TYPE_LOCAL_GGUF.equals(provider.optString("type", ""))
-                || LOCAL_BASE_URL.equalsIgnoreCase(provider.optString("baseUrl", "").trim())
-                || LOCAL_PROVIDER_ID.equals(provider.optString("id", ""));
+        return provider != null && AissistantCoreNative.callBoolean(
+                "data-domain-rs", "modelIsLocalProvider", provider.toString());
     }
 
     public static boolean isLocalModel(JSONObject model) {
-        if (model == null) return false;
-        return LOCAL_PROVIDER_ID.equals(model.optString("providerId", ""))
-                || !model.optString("localPath", "").trim().isEmpty();
+        return model != null && AissistantCoreNative.callBoolean(
+                "data-domain-rs", "modelIsLocalModel", model.toString());
     }
 
     public JSONObject ensureLocalProvider(String displayName) {
         JSONArray ps = providers();
-        JSONObject existing = findById(ps, LOCAL_PROVIDER_ID);
-        if (existing != null) return existing;
-        JSONObject p = new JSONObject();
         try {
-            p.put("id", LOCAL_PROVIDER_ID);
-            p.put("type", PROVIDER_TYPE_LOCAL_GGUF);
-            p.put("name", (displayName == null || displayName.trim().isEmpty())
-                    ? "Local GGUF (On-Device)" : displayName.trim());
-            p.put("baseUrl", LOCAL_BASE_URL);
-            ps.put(p);
-            saveProviders(ps);
-        } catch (Throwable ignored) { }
-        return p;
+            JSONObject res = new JSONObject(AissistantCoreNative.callString(
+                    "data-domain-rs", "modelEnsureLocalProvider", ps.toString(), displayName));
+            if (res.optBoolean("created", false)) {
+                saveProviders(res.optJSONArray("providers"));
+            }
+            JSONObject p = res.optJSONObject("provider");
+            return p != null ? p : new JSONObject();
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
     }
 
     public JSONObject upsertLocalModel(String id, String label, String filename, String localPath,
@@ -115,51 +107,33 @@ public final class ModelRepository {
                                        boolean toolsEnabled, boolean uncensored) {
         ensureLocalProvider(null);
         JSONArray ms = models();
-        String safeId = (id == null || id.trim().isEmpty())
-                ? "local-" + Math.abs((localPath == null ? label : localPath).hashCode())
-                : id.trim();
-        JSONObject target = findById(ms, safeId);
-        boolean isNew = (target == null);
-        if (isNew) {
-            target = new JSONObject();
-            ms.put(target);
-        }
         try {
-            target.put("id", safeId);
-            target.put("providerId", LOCAL_PROVIDER_ID);
-            target.put("name", (filename == null || filename.trim().isEmpty()) ? safeId : filename.trim());
-            target.put("label", (label == null || label.trim().isEmpty()) ? target.optString("name") : label.trim());
-            target.put("localPath", localPath == null ? "" : localPath.trim());
-            target.put("sizeBytes", Math.max(0L, sizeBytes));
-            target.put("ctxSize", Math.max(1024, ctxSize));
-            target.put("threads", Math.max(0, threads));
-            target.put("toolsEnabled", toolsEnabled);
-            target.put("uncensored", uncensored);
-            target.put("vision", false);
-            if (isNew || !target.has("enabled")) target.put("enabled", true);
-            saveModels(ms);
-        } catch (Throwable ignored) { }
-        return target;
+            JSONObject res = new JSONObject(AissistantCoreNative.callString(
+                    "data-domain-rs", "modelUpsertLocal",
+                    ms.toString(), id, label, filename, localPath,
+                    sizeBytes, ctxSize, threads, toolsEnabled, uncensored));
+            saveModels(res.optJSONArray("models"));
+            JSONObject m = res.optJSONObject("model");
+            return m != null ? m : new JSONObject();
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
     }
 
     public boolean removeLocalModel(String id) {
         if (id == null || id.trim().isEmpty()) return false;
-        JSONArray ms = models();
-        JSONArray next = new JSONArray();
-        boolean removed = false;
-        for (int i = 0; i < ms.length(); i++) {
-            JSONObject row = ms.optJSONObject(i);
-            if (row != null && id.equals(row.optString("id"))) {
-                removed = true;
-            } else if (row != null) {
-                next.put(row);
+        try {
+            JSONObject res = new JSONObject(AissistantCoreNative.callString(
+                    "data-domain-rs", "modelRemove", models().toString(), id));
+            boolean removed = res.optBoolean("removed", false);
+            if (removed) {
+                saveModels(res.optJSONArray("models"));
+                ensureActiveSelection();
             }
+            return removed;
+        } catch (Throwable ignored) {
+            return false;
         }
-        if (removed) {
-            saveModels(next);
-            ensureActiveSelection();
-        }
-        return removed;
     }
 
     public String label(JSONObject model) {
@@ -188,38 +162,21 @@ public final class ModelRepository {
     }
 
     public JSONObject firstEnabledModel(String excludedId) {
-        JSONArray models = models();
-        for (int i = 0; i < models.length(); i++) {
-            JSONObject model = models.optJSONObject(i);
-            if (model == null) continue;
-            if (excludedId != null && excludedId.equals(model.optString("id"))) continue;
-            if (model.optBoolean("enabled", true) && providerFor(model) != null) return model;
-        }
-        return null;
+        return parseNullableObject(AissistantCoreNative.callString(
+                "data-domain-rs", "modelFirstEnabled",
+                models().toString(), providers().toString(), excludedId));
     }
 
     public JSONObject nextEnabledModelAfter(String afterId, Set<String> triedIds) {
-        JSONArray models = models();
-        if (models.length() == 0) return null;
-        int start = 0;
-        for (int i = 0; i < models.length(); i++) {
-            JSONObject model = models.optJSONObject(i);
-            if (model != null && afterId != null && afterId.equals(model.optString("id"))) {
-                start = (i + 1) % models.length();
-                break;
-            }
+        JSONArray tried = new JSONArray();
+        if (triedIds != null) {
+            for (String s : triedIds) tried.put(s);
         }
-        for (int offset = 0; offset < models.length(); offset++) {
-            JSONObject model = models.optJSONObject((start + offset) % models.length());
-            if (model == null) continue;
-            String id = model.optString("id");
-            if (id.isEmpty() || triedIds != null && triedIds.contains(id)) continue;
-            if (model.optBoolean("enabled", true) && providerFor(model) != null) return model;
-        }
-        return null;
+        return parseNullableObject(AissistantCoreNative.callString(
+                "data-domain-rs", "modelNextEnabledAfter",
+                models().toString(), providers().toString(), afterId, tried.toString()));
     }
 
-    /** Ensures stored active id points at an enabled model with a provider. */
     public void ensureActiveSelection() {
         JSONObject active = activeModel();
         if (active != null && active.optBoolean("enabled", true) && providerFor(active) != null) return;
@@ -227,35 +184,19 @@ public final class ModelRepository {
         store.setActiveModelId(next == null ? "" : next.optString("id"));
     }
 
-    /** One-time migration from the old single-endpoint preference shape. */
     public void migrateLegacyEndpoint() {
         try {
             if (providers().length() > 0 || store.legacyBaseUrl().isEmpty()) return;
-            String providerId = "p" + System.currentTimeMillis();
-            String modelId = "m" + (System.currentTimeMillis() + 1);
-            JSONArray providers = new JSONArray();
-            JSONObject provider = new JSONObject();
-            provider.put("id", providerId);
-            provider.put("name", "Default");
-            provider.put("baseUrl", store.legacyBaseUrl());
-            provider.put("apiKey", store.legacyApiKey());
-            providers.put(provider);
-            JSONArray models = new JSONArray();
-            JSONObject model = new JSONObject();
-            model.put("id", modelId);
-            model.put("providerId", providerId);
-            model.put("name", store.legacyModel());
-            model.put("label", store.legacyModel());
-            model.put("enabled", true);
-            models.put(model);
-            saveProviders(providers);
-            saveModels(models);
-            store.setActiveModelId(modelId);
+            JSONObject res = new JSONObject(AissistantCoreNative.callString(
+                    "data-domain-rs", "modelBuildLegacyMigration",
+                    store.legacyBaseUrl(), store.legacyApiKey(), store.legacyModel()));
+            saveProviders(res.optJSONArray("providers"));
+            saveModels(res.optJSONArray("models"));
+            store.setActiveModelId(res.optString("model_id", ""));
             store.clearLegacyEndpoint();
         } catch (Throwable ignored) { }
     }
 
-    /** Moves old plaintext provider keys into the opaque credential store on first read. */
     private JSONArray loadProviders(JSONArray rows) throws Exception {
         if (secretStore == null) return rows;
         boolean changed = false;
@@ -280,9 +221,6 @@ public final class ModelRepository {
             }
             if (!reference.isEmpty()) copy.put("apiKey", secretStore.readProviderSecret(reference));
             visible.put(copy);
-            // Do not discard a legacy plaintext row if Keystore write failed. The next read
-            // can retry migration; losing a user's provider configuration is worse than a
-            // temporary compatibility fallback.
             if (rowChanged) {
                 JSONObject persisted = new JSONObject(copy.toString());
                 persisted.remove("apiKey");
@@ -293,7 +231,6 @@ public final class ModelRepository {
         return visible;
     }
 
-    /** Persists provider metadata without credential values. Empty explicit input removes old secret. */
     private String storeProviders(JSONArray input) {
         if (input == null) return "[]";
         if (secretStore == null) return input.toString();
@@ -319,8 +256,6 @@ public final class ModelRepository {
                                 secretStore.deleteProviderSecret(oldReference);
                             }
                         } else if (!oldReference.isEmpty()) {
-                            // Existing secret stays usable if its replacement could not be
-                            // committed. New secret is not persisted in plaintext.
                             copy.put("apiKeyRef", oldReference);
                         }
                     }
@@ -329,5 +264,14 @@ public final class ModelRepository {
             } catch (Throwable ignored) { }
         }
         return stored.toString();
+    }
+
+    private static JSONObject parseNullableObject(String raw) {
+        if (raw == null || raw.isEmpty()) return null;
+        try {
+            return new JSONObject(raw);
+        } catch (Throwable ignored) {
+            return null;
+        }
     }
 }

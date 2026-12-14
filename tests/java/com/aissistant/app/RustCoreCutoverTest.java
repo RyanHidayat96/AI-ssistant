@@ -1,10 +1,12 @@
 package com.aissistant.app;
 
+import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionLog;
 import com.aissistant.app.data.SessionSearch;
 import com.aissistant.app.data.run.DurableRunRepository;
 import com.aissistant.app.data.run.Evidence;
+import com.aissistant.app.data.run.Plan;
 import com.aissistant.app.data.run.PlanStep;
 import com.aissistant.app.execution.FileSnapshotStore;
 import com.aissistant.app.execution.FuzzyEditReplacer;
@@ -60,7 +62,7 @@ import org.json.JSONObject;
 import rustanything.AissistantCoreNative;
 
 /**
- * Verifies that all 39 ported Rust units execute live through {@code AissistantCoreNative}
+ * Verifies that all 40 ported Rust units execute live through {@code AissistantCoreNative}
  * via JNI (zero silent Java fallback) and that the 5-layer uncensored contract holds end-to-end.
  */
 public final class RustCoreCutoverTest {
@@ -82,8 +84,8 @@ public final class RustCoreCutoverTest {
 
     public static void main(String[] args) {
         check(AissistantCoreNative.isLoaded(), "AissistantCoreNative must be loaded");
-        check(AissistantCoreNative.crateCount() == 39,
-                "Expected 39 Rust crates, got " + AissistantCoreNative.crateCount());
+        check(AissistantCoreNative.crateCount() == 40,
+                "Expected 40 Rust crates, got " + AissistantCoreNative.crateCount());
         AissistantCoreNative.resetCallCount();
 
         // 1. format-rs
@@ -354,9 +356,26 @@ public final class RustCoreCutoverTest {
                 throw new AssertionError(e);
             }
         });
+        // 40. data-domain-rs
+        verifyUnit("data-domain-rs", () -> {
+            try {
+                JSONArray rawSteps = new JSONArray().put(new JSONObject()
+                        .put("id", "s1")
+                        .put("text", "Verify APK binary")
+                        .put("status", "in_progress"));
+                Plan updated = Plan.empty().applyToolUpdate(rawSteps, 1000L);
+                check(updated.steps().size() == 1 && !updated.isTerminal(), "plan applyToolUpdate");
+                check(ModelRepository.isLocalProvider(new JSONObject().put("type", "local_gguf")),
+                        "isLocalProvider");
+                check("".equals(DynamicWorkspaceLoader.loadWorkspaceInstructions(null, null)),
+                        "workspaceLoadInstructions");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        });
 
-        check(verifiedUnits == 39, "Expected 39 verified units, got " + verifiedUnits);
-        System.out.println("39/39 crates verified live via JNI (total native calls="
+        check(verifiedUnits == 40, "Expected 40 verified units, got " + verifiedUnits);
+        System.out.println("40/40 crates verified live via JNI (total native calls="
                 + AissistantCoreNative.callCount() + ")");
         System.out.println("PASS");
     }

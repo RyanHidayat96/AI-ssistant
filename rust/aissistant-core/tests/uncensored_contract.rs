@@ -131,6 +131,11 @@ fn all_28_crates_dispatch_live() {
             "toolsIdempotencyKey",
             r#"["run_shell","id"]"#,
         ),
+        (
+            "data-domain-rs",
+            "modelIsLocalProvider",
+            r#"["{\"type\":\"local_gguf\"}"]"#,
+        ),
     ];
     assert_eq!(cases.len(), CRATE_COUNT);
     for (crate_name, fn_name, args_json) in cases {
