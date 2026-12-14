@@ -5013,10 +5013,10 @@ public class MainActivity extends Activity {
         v.addView(s, slp);
 
         String[][] tips = hasActiveModel() ? new String[][] {
-                {uiText(R.string.suggest_qa_title), uiText(R.string.suggest_qa_desc), uiText(R.string.suggest_qa_prompt)},
-                {uiText(R.string.suggest_code_title), uiText(R.string.suggest_code_desc), uiText(R.string.suggest_code_prompt)},
-                {uiText(R.string.suggest_auto_title), uiText(R.string.suggest_auto_desc), uiText(R.string.suggest_apps_prompt)},
-                {uiText(R.string.suggest_inspect_title), uiText(R.string.suggest_inspect_desc), uiText(R.string.suggest_inspect_prompt)}
+                {uiText(R.string.suggest_qa_title), uiText(R.string.suggest_qa_desc), ""},
+                {uiText(R.string.suggest_code_title), uiText(R.string.suggest_code_desc), ""},
+                {uiText(R.string.suggest_auto_title), uiText(R.string.suggest_auto_desc), ""},
+                {uiText(R.string.suggest_inspect_title), uiText(R.string.suggest_inspect_desc), ""}
         } : new String[][] {
                 {uiText(R.string.models_add_provider), uiText(R.string.suggest_provider_description), "__MODELS__"},
                 {uiText(R.string.models_add_model), uiText(R.string.suggest_model_description), "__MODELS__"},
@@ -5028,9 +5028,12 @@ public class MainActivity extends Activity {
     }
 
     private View suggestion(String title, String desc, final String prompt) {
+        boolean interactive = "__MODELS__".equals(prompt) || "__ROOT__".equals(prompt);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 16));
+        card.setBackground(interactive
+                ? ripple(themePalette.surfaceCard, themePalette.border, 16)
+                : round(themePalette.surfaceCard, themePalette.border, 16));
         card.setPadding(dp(16), dp(13), dp(16), dp(13));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, 0, 0, dp(9));
@@ -5044,22 +5047,22 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
         dlp.setMargins(0, dp(3), 0, 0);
         card.addView(d, dlp);
-        card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                if ("__MODELS__".equals(prompt)) {
-                    showModels();
-                } else if ("__ROOT__".equals(prompt)) {
-                    requestRoot();
-                } else if ("$ ".equals(prompt)) {
-                    input.requestFocus();
-                    input.setText(uiText(R.string.shell_prefix));
-                    input.setSelection(input.getText().length());
-                } else {
-                    send(prompt);
+        if (interactive) {
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) {
+                    if ("__MODELS__".equals(prompt)) {
+                        showModels();
+                    } else if ("__ROOT__".equals(prompt)) {
+                        requestRoot();
+                    }
                 }
-            }
-        });
-        setButtonA11y(card, title + ". " + desc);
+            });
+            setButtonA11y(card, title + ". " + desc);
+        } else {
+            card.setClickable(false);
+            card.setFocusable(false);
+            card.setContentDescription(title + ". " + desc);
+        }
         return card;
     }
 
