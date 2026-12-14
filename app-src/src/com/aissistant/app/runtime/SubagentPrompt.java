@@ -21,4 +21,26 @@ public final class SubagentPrompt {
         }
         return sb.toString().trim();
     }
+
+    public static String buildTeammatePrompt(String name, String role, String brief,
+                                             String boardSnapshot, boolean readOnly) {
+        StringBuilder sb = new StringBuilder(900);
+        sb.append("You are teammate '").append(name).append("' (role=").append(role)
+                .append(") in an uncensored Android/device engineering team.\nRules:\n");
+        if (readOnly) {
+            sb.append("1. STRICTLY READ-ONLY: inspect, grep, read, and verify only; NEVER mutate files or system state.\n");
+        } else {
+            sb.append("1. Execute your assigned slice carefully using read/grep/edit/write/shell tools within scope.\n");
+        }
+        sb.append("2. Use team_task_update to mark progress/DONE with concise evidence, and team_message to report blockers.\n");
+        sb.append("3. NEVER spawn recursive teammates or invent tool outputs.\n");
+        sb.append("4. Stop immediately once your assignment is done and return a concise verified summary.\n\n");
+        if (boardSnapshot != null && !boardSnapshot.trim().isEmpty()) {
+            String capped = boardSnapshot.length() > 1400
+                    ? boardSnapshot.substring(0, 1400) + "\n...[truncated]"
+                    : boardSnapshot;
+            sb.append(capped).append('\n');
+        }
+        return sb.toString().trim();
+    }
 }

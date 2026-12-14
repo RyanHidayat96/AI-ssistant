@@ -10,7 +10,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 /** Owns tool schemas and rejects malformed calls before any executor sees them. */
-final class AgentTools {
+public final class AgentTools {
     private AgentTools() { }
 
     static JSONArray definitions() throws Exception {
@@ -55,6 +55,7 @@ final class AgentTools {
         addListEvidence(result);
         addReaDispatch(result);
         addFileTools(result);
+        addTeamTools(result);
         return result;
     }
 
@@ -65,13 +66,20 @@ final class AgentTools {
     static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
                                     boolean includeUi, boolean includeRea) throws Exception {
         return definitionsFor(subset, includeUi, includeRea,
-                AgentExecutionRouter.AgentMode.BUILD, true);
+                AgentExecutionRouter.AgentMode.BUILD, true, false);
     }
 
     static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
                                     boolean includeUi, boolean includeRea,
                                     AgentExecutionRouter.AgentMode agentMode,
                                     boolean allowSubagent) throws Exception {
+        return definitionsFor(subset, includeUi, includeRea, agentMode, allowSubagent, false);
+    }
+
+    static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+                                    boolean includeUi, boolean includeRea,
+                                    AgentExecutionRouter.AgentMode agentMode,
+                                    boolean allowSubagent, boolean enableTeamwork) throws Exception {
         if (subset == null || subset == AgentExecutionRouter.ToolSubset.NONE) {
             return new JSONArray();
         }
@@ -123,6 +131,12 @@ final class AgentTools {
             default:
                 allow = null;
         }
+        if (allow != null && enableTeamwork
+                && subset != AgentExecutionRouter.ToolSubset.WEB_ONLY
+                && subset != AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL) {
+            allow.addAll(Arrays.asList("team_task_create", "team_task_update",
+                    "team_board_read", "spawn_teammate", "team_wait", "team_message"));
+        }
         if (allow != null && agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
             allow.removeAll(Arrays.asList("edit_file", "write_file", "revert_file",
                     "act_app", "scroll_app"));
@@ -134,6 +148,30 @@ final class AgentTools {
         if (allow == null) {
             return all;
         }
+        JSONArray filtered = new JSONArray();
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject item = all.optJSONObject(i);
+            if (item == null) continue;
+            JSONObject fn = item.optJSONObject("function");
+            String name = fn == null ? "" : fn.optString("name", "");
+            if (allow.contains(name)) filtered.put(item);
+        }
+        return filtered;
+    }
+
+    public static JSONArray definitionsForTeammate(String role,
+                                                   AgentExecutionRouter.AgentMode mode,
+                                                   boolean includeRea) throws Exception {
+        Set<String> allow = new HashSet<>();
+        allow.addAll(Arrays.asList("run_shell", "read_file", "glob_files", "grep_files",
+                "read_skill", "team_board_read", "team_task_update", "team_message"));
+        boolean readOnly = (mode == AgentExecutionRouter.AgentMode.PLAN_READONLY)
+                || "explore".equalsIgnoreCase(role) || "reviewer".equalsIgnoreCase(role);
+        if (!readOnly) {
+            allow.addAll(Arrays.asList("edit_file", "write_file", "revert_file"));
+            if (includeRea) allow.add("rea_dispatch");
+        }
+        JSONArray all = definitions();
         JSONArray filtered = new JSONArray();
         for (int i = 0; i < all.length(); i++) {
             JSONObject item = all.optJSONObject(i);
@@ -396,6 +434,10 @@ final class AgentTools {
             case "edit_file":
             case "write_file":
             case "revert_file":
+            case "team_task_create":
+            case "team_task_update":
+            case "team_message":
+            case "spawn_teammate":
                 return com.aissistant.app.data.run.ToolInvocation.EFFECT_WORKSPACE_MUTATION;
             case "rea_dispatch":
                 return com.aissistant.app.rea.ReaToolRegistry.effectClassFor(action);
@@ -403,6 +445,8 @@ final class AgentTools {
             case "glob_files":
             case "grep_files":
             case "delegate_explore":
+            case "team_board_read":
+            case "team_wait":
             case "observe_app":
             case "list_skills":
             case "list_capabilities":
@@ -453,6 +497,12 @@ final class AgentTools {
             source = "explore-subagent";
             timeoutMs = 45_000L;
             remediation = "Keep explore prompt concise and read-only.";
+        } else if ("team_task_create".equals(name) || "team_task_update".equals(name)
+                || "team_board_read".equals(name) || "spawn_teammate".equals(name)
+                || "team_wait".equals(name) || "team_message".equals(name)) {
+            source = "agent-teamwork";
+            timeoutMs = 90_000L;
+            remediation = "Inspect the shared team board with team_board_read and coordinate via team_task_update / team_wait.";
         }
         boolean effectful = !com.aissistant.app.data.run.ToolInvocation.EFFECT_READ_ONLY.equals(effect);
         return new ToolContract(ToolContract.VERSION, "AgentTools." + name + ".input/v1",
@@ -468,7 +518,9 @@ final class AgentTools {
         // observe_app arguments must see the post-action window, never a prior tree.
         if ("observe_app".equals(toolName) || "read_file".equals(toolName)
                 || "glob_files".equals(toolName) || "grep_files".equals(toolName)
-                || "delegate_explore".equals(toolName)) return "";
+                || "delegate_explore".equals(toolName)
+                || "team_board_read".equals(toolName) || "team_wait".equals(toolName)
+                || "team_message".equals(toolName) || "spawn_teammate".equals(toolName)) return "";
         String act = action == null ? "" : action.trim();
         return "idemp_" + (toolName == null ? "tool" : toolName) + "_" + Integer.toHexString(act.hashCode());
     }
@@ -551,6 +603,78 @@ final class AgentTools {
         addSchema(list, "delegate_explore",
                 "Run a bounded isolated read-only subagent to search/inspect files and return concise findings.",
                 subProps, new String[]{"prompt"});
+    }
+
+    private static void addTeamTools(JSONArray list) throws Exception {
+        // team_task_create
+        JSONObject createProps = new JSONObject();
+        createProps.put("title", new JSONObject().put("type", "string")
+                .put("description", "Short imperative task title for the shared team board."));
+        createProps.put("description", new JSONObject().put("type", "string")
+                .put("description", "Clear scope, inputs, and completion criteria for the task."));
+        JSONObject depsItem = new JSONObject().put("type", "string");
+        createProps.put("depends_on", new JSONObject().put("type", "array").put("items", depsItem)
+                .put("description", "Optional list of prerequisite task IDs (e.g. ['t1'])."));
+        addSchema(list, "team_task_create",
+                "Create a durable task on the shared AgentTeamBoard with versioned CAS ownership.",
+                createProps, new String[]{"title", "description"});
+
+        // team_task_update
+        JSONObject updateProps = new JSONObject();
+        updateProps.put("task_id", new JSONObject().put("type", "string")
+                .put("description", "Target task ID on the shared team board (e.g. 't1')."));
+        updateProps.put("status", new JSONObject().put("type", "string")
+                .put("enum", new JSONArray(Arrays.asList("OPEN", "IN_PROGRESS", "DONE", "BLOCKED")))
+                .put("description", "New task status."));
+        updateProps.put("owner", new JSONObject().put("type", "string")
+                .put("description", "Optional owner/teammate name."));
+        updateProps.put("result", new JSONObject().put("type", "string")
+                .put("description", "Optional concise verified result or blocker note."));
+        updateProps.put("expected_version", new JSONObject().put("type", "integer").put("minimum", 0)
+                .put("description", "Optional CAS version check to reject concurrent conflicting edits."));
+        addSchema(list, "team_task_update",
+                "Update task ownership/status/result on the shared team board using CAS conflict checks.",
+                updateProps, new String[]{"task_id", "status"});
+
+        // team_board_read
+        addSchema(list, "team_board_read",
+                "Read current tasks, CAS versions, owners, and recent messages from the shared team board.",
+                new JSONObject(), new String[]{});
+
+        // spawn_teammate
+        JSONObject spawnProps = new JSONObject();
+        spawnProps.put("name", new JSONObject().put("type", "string")
+                .put("description", "Short unique teammate name matching [a-z0-9_-]{1,24} (e.g. 'scanner', 'fixer')."));
+        spawnProps.put("role", new JSONObject().put("type", "string")
+                .put("enum", new JSONArray(Arrays.asList("explore", "worker", "verifier")))
+                .put("description", "Specialized role: explore (read-only), worker (edits/commands), or verifier (audit/test)."));
+        spawnProps.put("brief", new JSONObject().put("type", "string")
+                .put("description", "Self-contained assignment specifying target scope and definition of done."));
+        spawnProps.put("task_id", new JSONObject().put("type", "string")
+                .put("description", "Optional shared board task ID to claim for this teammate."));
+        addSchema(list, "spawn_teammate",
+                "Spawn a specialized teammate to execute an assignment asynchronously (parallel on Cloud, sequential on Local GGUF).",
+                spawnProps, new String[]{"name", "role", "brief"});
+
+        // team_wait
+        JSONObject waitProps = new JSONObject();
+        waitProps.put("names", new JSONObject().put("type", "array").put("items", new JSONObject().put("type", "string"))
+                .put("description", "Optional list of teammate names to wait for (defaults to all active teammates)."));
+        waitProps.put("timeout_sec", new JSONObject().put("type", "integer").put("minimum", 5).put("maximum", 90)
+                .put("description", "Maximum seconds to wait for teammates to report back (default 45)."));
+        addSchema(list, "team_wait",
+                "Wait for spawned teammates to finish and return their verified reports and updated board summary.",
+                waitProps, new String[]{});
+
+        // team_message
+        JSONObject msgProps = new JSONObject();
+        msgProps.put("to", new JSONObject().put("type", "string")
+                .put("description", "Recipient teammate name, 'coordinator', or 'all'."));
+        msgProps.put("message", new JSONObject().put("type", "string")
+                .put("description", "Concise coordination message for the shared team log."));
+        addSchema(list, "team_message",
+                "Post a coordination message on the shared team board.",
+                msgProps, new String[]{"to", "message"});
     }
 
     private static void addSchema(JSONArray list, String name, String description,

@@ -546,4 +546,13 @@
     <string name="local_catalog_meta">%1$s \u00b7 Min %2$d GB RAM \u00b7 %3$s</string>
     <string name="local_tps_suffix">%1$s \u00b7 %2$.1f tok/s</string>
     <string name="local_small_no_tools_note">Local model is in fast chat-only mode (tools off). Enable Agent Tools in model settings or switch to a 4B+/Cloud model for automatic device execution.</string>
+    <string name="teamwork_popover_model_label">Model</string>
+    <string name="teamwork_toggle_label">Enable agent teamwork</string>
+    <string name="teamwork_info_title">Agent Teamwork</string>
+    <string name="teamwork_info_body">Enables multi-agent coordination with a shared task board and specialized teammates (up to 3 parallel workers on Cloud APIs, sequential on Local GGUF). Skipped automatically on casual chat.</string>
+    <string name="teamwork_enabled_toast">Agent teamwork enabled</string>
+    <string name="teamwork_disabled_toast">Agent teamwork disabled</string>
+    <string name="teamwork_badge">Team</string>
+    <string name="composer_teamwork_mode">Agent teamwork: %1$s</string>
+    <string name="teamwork_running_status">Team: %1$d active (%2$s)</string>
 </resources>

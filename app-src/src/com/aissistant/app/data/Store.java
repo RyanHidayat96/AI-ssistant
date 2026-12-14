@@ -72,6 +72,8 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
     public void setLocalIdleUnloadMinutes(int mins) { sp.edit().putInt("localIdleUnloadMinutes", Math.max(0, mins)).apply(); }
     public boolean localApiServerExposed() { return sp.getBoolean("localApiServerExposed", false); }
     public void setLocalApiServerExposed(boolean exposed) { sp.edit().putBoolean("localApiServerExposed", exposed).apply(); }
+    public boolean agentTeamworkEnabled() { return sp.getBoolean("agentTeamworkEnabled", false); }
+    public void setAgentTeamworkEnabled(boolean enabled) { sp.edit().putBoolean("agentTeamworkEnabled", enabled).apply(); }
     public int thinking() { return sp.getInt("thinking", 3); }   // 0 off, 1 low, 2 high, 3 auto
 
     /** Provider cooldown survives a turn/app restart so a 429 cannot become a request storm. */

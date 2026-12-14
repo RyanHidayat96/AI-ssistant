@@ -352,7 +352,8 @@ public final class TaskStepController {
     public static boolean mayHaveSideEffect(String toolName, String action) {
         String earlyName = safeToolName(toolName);
         if ("read_file".equals(earlyName) || "glob_files".equals(earlyName)
-                || "grep_files".equals(earlyName) || "delegate_explore".equals(earlyName)) {
+                || "grep_files".equals(earlyName) || "delegate_explore".equals(earlyName)
+                || "team_board_read".equals(earlyName) || "team_wait".equals(earlyName)) {
             return false;
         }
         if (AissistantCoreNative.canUseNative(toolName, action)) {
@@ -376,7 +377,8 @@ public final class TaskStepController {
                 || "list_evidence".equals(name) || "read_learnings".equals(name)
                 || "save_checkpoint".equals(name) || "save_learning".equals(name)
                 || "read_file".equals(name) || "glob_files".equals(name)
-                || "grep_files".equals(name) || "delegate_explore".equals(name));
+                || "grep_files".equals(name) || "delegate_explore".equals(name)
+                || "team_board_read".equals(name) || "team_wait".equals(name));
     }
 
     private String noteFor(Phase next, Phase detected, boolean ran, boolean failed, boolean effectful, boolean changed) {
@@ -416,8 +418,13 @@ public final class TaskStepController {
     private static Phase phaseFor(String toolName, String action) {
         String name = safeToolName(toolName);
         if ("read_file".equals(name) || "glob_files".equals(name)
-                || "grep_files".equals(name) || "delegate_explore".equals(name)) {
+                || "grep_files".equals(name) || "delegate_explore".equals(name)
+                || "team_board_read".equals(name) || "team_wait".equals(name)) {
             return Phase.INSPECT;
+        }
+        if ("team_task_create".equals(name) || "team_task_update".equals(name)
+                || "team_message".equals(name) || "spawn_teammate".equals(name)) {
+            return Phase.PREPARE;
         }
         if ("edit_file".equals(name) || "write_file".equals(name) || "revert_file".equals(name)) {
             return Phase.ACT;

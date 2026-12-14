@@ -425,6 +425,9 @@ public class MainActivity extends Activity {
             new com.aissistant.app.runtime.DoomLoopDetector();
     private volatile com.aissistant.app.execution.FileSnapshotStore snapshotStore;
     private volatile AgentExecutionRouter.ExecutionProfile currentExecutionProfile;
+    private volatile com.aissistant.app.runtime.AgentTeamBoard activeTeamBoard;
+    private volatile com.aissistant.app.runtime.AgentTeamCoordinator activeTeamCoordinator;
+    private android.widget.PopupWindow modelTeamPopover;
     private volatile JSONObject currentRunModelObj;
     private final com.aissistant.app.execution.LocalFileTools.ShellBridge fileShellBridge =
             new com.aissistant.app.execution.LocalFileTools.ShellBridge() {
@@ -2258,7 +2261,7 @@ public class MainActivity extends Activity {
         composerModelChip.setMinimumHeight(dp(36));
         composerModelChip.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 18));
         composerModelChip.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { showComposerModelPicker(); }
+            @Override public void onClick(View view) { showModelTeamworkPopover(view); }
         });
         setButtonA11y(composerModelChip, uiText(R.string.chat_choose_model_a11y));
         head.addView(composerModelChip, new LinearLayout.LayoutParams(-2, -2));
@@ -4394,8 +4397,120 @@ public class MainActivity extends Activity {
     private void refreshComposerModelChip() {
         if (composerModelChip == null) return;
         String label = activeLabel();
-        composerModelChip.setText((label == null || label.trim().isEmpty()
-                ? uiText(R.string.chat_choose_model) : label) + " \u25BE");
+        String base = (label == null || label.trim().isEmpty())
+                ? uiText(R.string.chat_choose_model) : label;
+        if (store != null && store.agentTeamworkEnabled()) {
+            base = base + " \u00b7 " + uiText(R.string.teamwork_badge);
+        }
+        composerModelChip.setText(base + " \u25BE");
+    }
+
+    private void showModelTeamworkPopover(View anchor) {
+        if (modelTeamPopover != null && modelTeamPopover.isShowing()) {
+            modelTeamPopover.dismiss();
+            return;
+        }
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(10), dp(14), dp(10));
+        GradientDrawable cardBg = new GradientDrawable();
+        cardBg.setColor(themePalette.surfaceElevated);
+        cardBg.setCornerRadius(dp(16));
+        cardBg.setStroke(dp(1), themePalette.border);
+        card.setBackground(cardBg);
+        card.setElevation(dp(10));
+
+        // Row 1: Model  <provider>/<model>  >
+        LinearLayout modelRow = new LinearLayout(this);
+        modelRow.setOrientation(LinearLayout.HORIZONTAL);
+        modelRow.setGravity(Gravity.CENTER_VERTICAL);
+        modelRow.setPadding(dp(4), dp(10), dp(4), dp(10));
+        modelRow.setClickable(true);
+        modelRow.setFocusable(true);
+
+        TextView modelLbl = tv(14, FG, Typeface.BOLD);
+        modelLbl.setText(uiText(R.string.teamwork_popover_model_label));
+        LinearLayout.LayoutParams lblLp = new LinearLayout.LayoutParams(-2, -2);
+        lblLp.setMargins(0, 0, dp(16), 0);
+        modelRow.addView(modelLbl, lblLp);
+
+        JSONObject am = activeModelObj();
+        JSONObject ap = providerOf(am);
+        String provName = ap == null ? "" : ap.optString("name", "").trim();
+        String modName = activeLabel();
+        String combinedModel = provName.isEmpty() ? modName : (provName + "/" + modName);
+
+        TextView modelVal = tv(13, MUTED, Typeface.NORMAL);
+        modelVal.setSingleLine(true);
+        modelVal.setEllipsize(TextUtils.TruncateAt.END);
+        modelVal.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        modelVal.setText(combinedModel + "  \u203A");
+        modelRow.addView(modelVal, new LinearLayout.LayoutParams(0, -2, 1f));
+        card.addView(modelRow, new LinearLayout.LayoutParams(-1, -2));
+
+        View divider = new View(this);
+        divider.setBackgroundColor(themePalette.border);
+        card.addView(divider, new LinearLayout.LayoutParams(-1, 1));
+
+        // Row 2: Enable agent teamwork  (i)   [Switch]
+        LinearLayout teamRow = new LinearLayout(this);
+        teamRow.setOrientation(LinearLayout.HORIZONTAL);
+        teamRow.setGravity(Gravity.CENTER_VERTICAL);
+        teamRow.setPadding(dp(4), dp(8), dp(4), dp(6));
+
+        TextView teamLbl = tv(14, FG, Typeface.BOLD);
+        teamLbl.setText(uiText(R.string.teamwork_toggle_label));
+        teamRow.addView(teamLbl, new LinearLayout.LayoutParams(-2, -2));
+
+        TextView infoBtn = tv(11, MUTED, Typeface.BOLD);
+        infoBtn.setText("i");
+        infoBtn.setGravity(Gravity.CENTER);
+        infoBtn.setBackground(round(themePalette.surfaceCard, themePalette.border, 10));
+        LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        infoLp.setMargins(dp(8), 0, dp(16), 0);
+        infoBtn.setContentDescription(uiText(R.string.teamwork_info_title));
+        infoBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this)
+                        .setTitle(uiText(R.string.teamwork_info_title))
+                        .setMessage(uiText(R.string.teamwork_info_body))
+                        .setPositiveButton(uiText(R.string.common_close), null)
+                        .show();
+            }
+        });
+        teamRow.addView(infoBtn, infoLp);
+
+        View spacer = new View(this);
+        teamRow.addView(spacer, new LinearLayout.LayoutParams(0, 1, 1f));
+
+        final android.widget.Switch teamSwitch = new android.widget.Switch(this);
+        teamSwitch.setChecked(store != null && store.agentTeamworkEnabled());
+        teamSwitch.setContentDescription(uiText(R.string.teamwork_toggle_label));
+        teamSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
+                if (store != null) store.setAgentTeamworkEnabled(checked);
+                updateSubtitle();
+                toast(uiText(checked ? R.string.teamwork_enabled_toast : R.string.teamwork_disabled_toast));
+            }
+        });
+        teamRow.addView(teamSwitch, new LinearLayout.LayoutParams(-2, -2));
+        card.addView(teamRow, new LinearLayout.LayoutParams(-1, -2));
+
+        final android.widget.PopupWindow popup = new android.widget.PopupWindow(
+                card,
+                Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(340)),
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setOutsideTouchable(true);
+        modelRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                popup.dismiss();
+                showComposerModelPicker();
+            }
+        });
+        modelTeamPopover = popup;
+        popup.showAsDropDown(anchor, 0, dp(6));
     }
 
     private void refreshTopBarChips() {
@@ -4459,12 +4574,15 @@ public class MainActivity extends Activity {
         String thinkingState = thinkingNames[tMode];
         String reviewState = autoApprove ? uiText(R.string.chat_auto) : uiText(R.string.chat_review);
         String tempState = temporaryChat ? uiText(R.string.state_on) : uiText(R.string.state_off);
+        String teamState = (store != null && store.agentTeamworkEnabled())
+                ? uiText(R.string.state_on) : uiText(R.string.state_off);
         String[] items = new String[] {
                 uiText(R.string.composer_attach_file),
                 uiText(R.string.composer_thinking_effort, thinkingState),
                 uiText(R.string.composer_temp_chat, tempState),
                 uiText(R.string.composer_direct_shell),
-                uiText(R.string.composer_review_mode, reviewState)
+                uiText(R.string.composer_review_mode, reviewState),
+                uiText(R.string.composer_teamwork_mode, teamState)
         };
         new AlertDialog.Builder(this)
                 .setTitle(uiText(R.string.composer_action_sheet_title))
@@ -4498,6 +4616,13 @@ public class MainActivity extends Activity {
                                 toast(uiText(R.string.chat_review_again));
                             } else {
                                 confirmAutoApproval();
+                            }
+                        } else if (which == 5) {
+                            if (store != null) {
+                                boolean nextTeam = !store.agentTeamworkEnabled();
+                                store.setAgentTeamworkEnabled(nextTeam);
+                                updateSubtitle();
+                                toast(uiText(nextTeam ? R.string.teamwork_enabled_toast : R.string.teamwork_disabled_toast));
                             }
                         }
                     }
@@ -6526,6 +6651,11 @@ public class MainActivity extends Activity {
         if ("delegate_explore".equals(name)) {
             return runExploreSubagent(args.getString("prompt"), args.optString("focus", ""));
         }
+        if ("team_task_create".equals(name) || "team_task_update".equals(name)
+                || "team_board_read".equals(name) || "spawn_teammate".equals(name)
+                || "team_wait".equals(name) || "team_message".equals(name)) {
+            return dispatchTeamworkTool(name, args);
+        }
         if ("observe_app".equals(name)) {
             String requestedPkg = args.optString("package", "").trim();
             String pkg = packageKey(requestedPkg);
@@ -6671,6 +6801,7 @@ public class MainActivity extends Activity {
             doomLoopDetector.reset();
             snapshotStore = new com.aissistant.app.execution.FileSnapshotStore(workDirFile());
             refreshCustomSkillRoots();
+            initTeamworkForRun(execProfile);
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
             // from the old/default location. This runs on the worker, never the UI thread.
             // Casual chat / local QA skip redundant hardware probes.
@@ -7031,7 +7162,8 @@ public class MainActivity extends Activity {
                 // A refusal is not an outcome. Detect it BEFORE it reaches the transcript:
                 // committing a decline to `messages` anchors the next turn on the model's own
                 // refusal, and rendering it shows the user a dead end that is not the result.
-                boolean isRefusal = RefusalController.isActionableRefusal(
+                boolean isRefusal = !(taskSteps.verified() && visible.length() > 80)
+                        && RefusalController.isActionableRefusal(
                         finalTurn, hasToolCalls, !cmds.isEmpty(), visible)
                         && TaskRunPolicy.looksLikeRefusal(visible);
                 // A repair task may report evidence before its required completion review. Keep
@@ -7409,6 +7541,11 @@ public class MainActivity extends Activity {
             runErrored = true;
             addBubble("note", uiText(R.string.runtime_error_note, String.valueOf(t)));
         } finally {
+            if (activeTeamCoordinator != null) {
+                try { activeTeamCoordinator.shutdown(); } catch (Throwable ignored) { }
+                activeTeamCoordinator = null;
+            }
+            activeTeamBoard = null;
             activeFencedTextMode = false;
             hygieneQuiet();      // never leave a hooking server running for the next app to detect
             notifyRunFinished(runErrored ? "error" : (loopBroken ? getString(R.string.notification_stopped_guard) : ""));
@@ -7761,7 +7898,11 @@ public class MainActivity extends Activity {
         if (echoCommand) addToolCommandBubble(cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
         // in the shared cache and bind target/task-specific helpers to this session workspace.
-        String exec = ToolWorkspace.bootstrap(wd, toolsDir()) + ToolWorkspace.resolverOverrides() + cmd;
+        String boot = ToolWorkspace.bootstrap(wd, toolsDir())
+                .replace("export LD_LIBRARY_PATH=\"$RT/lib:$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"",
+                        "[ -n \"$RT\" ] && [ -d \"$RT/lib\" ] && export LD_LIBRARY_PATH=\"$RT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"; "
+                                + "[ -d \"$TOOLS/tlib\" ] && export LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"");
+        String exec = boot + ToolWorkspace.resolverOverrides() + cmd;
         boolean rawInput = needsRawInputPassThrough(cmd);
         boolean rawVisual = needsRawVisualIsolation(cmd);
         boolean targetScreenCommand = AgentBorder.drivesTargetAppCommand(cmd);
@@ -8643,14 +8784,133 @@ public class MainActivity extends Activity {
         catch (Exception error) { throw new IllegalStateException("Tool registry invalid", error); }
     }
 
-    private static JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
+    private JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
         if (profile == null) return tools();
+        boolean teamOn = store != null && store.agentTeamworkEnabled();
         try {
             return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools,
-                    profile.includeReaTools, profile.agentMode, true);
+                    profile.includeReaTools, profile.agentMode, true, teamOn);
         } catch (Exception error) {
             throw new IllegalStateException("Tool registry invalid", error);
         }
+    }
+
+    private void initTeamworkForRun(AgentExecutionRouter.ExecutionProfile execProfile) {
+        if (store == null || !store.agentTeamworkEnabled()) {
+            activeTeamCoordinator = null;
+            activeTeamBoard = null;
+            return;
+        }
+        String sid = (cur == null ? "default" : cur.optString("id", "default")).replaceAll("[^A-Za-z0-9_.-]", "_");
+        final com.aissistant.app.runtime.AgentTeamBoard board =
+                new com.aissistant.app.runtime.AgentTeamBoard(new java.io.File(getFilesDir(), "agent-team/" + sid));
+        boolean isLocal = execProfile != null && (execProfile.tier == AgentExecutionRouter.ModelTier.LOCAL_SMALL
+                || execProfile.tier == AgentExecutionRouter.ModelTier.LOCAL_MEDIUM);
+        boolean forceReadOnly = execProfile != null
+                && execProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY;
+        boolean includeRea = execProfile != null && execProfile.includeReaTools;
+        boolean isFenced = execProfile != null
+                && execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT;
+        int concurrency = isLocal
+                ? com.aissistant.app.runtime.AgentTeamCoordinator.MAX_LOCAL_CONCURRENCY
+                : com.aissistant.app.runtime.AgentTeamCoordinator.MAX_CLOUD_CONCURRENCY;
+
+        com.aissistant.app.runtime.AgentTeamCoordinator.ModelCaller caller =
+                new com.aissistant.app.runtime.AgentTeamCoordinator.ModelCaller() {
+                    @Override
+                    public com.aissistant.app.runtime.AgentTeamCoordinator.ModelTurn call(
+                            JSONArray subMsgs, JSONArray subTools, boolean fenced) {
+                        if (stop) {
+                            return new com.aissistant.app.runtime.AgentTeamCoordinator.ModelTurn(
+                                    false, "", null, "stopped");
+                        }
+                        JSONObject model = currentRunModelObj != null ? currentRunModelObj : activeModelObj();
+                        JSONObject provider = providerOf(model);
+                        if (model == null || provider == null) {
+                            return new com.aissistant.app.runtime.AgentTeamCoordinator.ModelTurn(
+                                    false, "", null, "no active model");
+                        }
+                        boolean local = com.aissistant.app.data.ModelRepository.isLocalModel(model);
+                        AiClient.Reply r = AiClient.complete(
+                                provider.optString("baseUrl", ""),
+                                provider.optString("apiKey", ""),
+                                model.optString("name", ""),
+                                subMsgs, fenced ? null : subTools,
+                                0.0, local ? 0 : -1, local ? 120 : 45, 1536,
+                                null, false, null, false);
+                        return new com.aissistant.app.runtime.AgentTeamCoordinator.ModelTurn(
+                                r.ok, r.text, r.toolCalls, r.error);
+                    }
+                };
+        com.aissistant.app.runtime.AgentTeamCoordinator.ToolExecutor exec =
+                new com.aissistant.app.runtime.AgentTeamCoordinator.ToolExecutor() {
+                    @Override
+                    public String execute(String toolName, JSONObject args) throws Exception {
+                        return dispatchTool(toolName, args);
+                    }
+                };
+        com.aissistant.app.runtime.AgentTeamCoordinator.StatusListener statusCb =
+                new com.aissistant.app.runtime.AgentTeamCoordinator.StatusListener() {
+                    @Override
+                    public void onStatusChanged(int activeCount, String activeNames) {
+                        if (activeCount > 0 && busy) {
+                            setRunStatus(uiText(R.string.teamwork_running_status, activeCount, activeNames));
+                        }
+                    }
+                };
+
+        activeTeamBoard = board;
+        activeTeamCoordinator = new com.aissistant.app.runtime.AgentTeamCoordinator(
+                board, concurrency, forceReadOnly, includeRea, isFenced, caller, exec, statusCb);
+    }
+
+    private String dispatchTeamworkTool(String name, JSONObject args) throws Exception {
+        com.aissistant.app.runtime.AgentTeamBoard board = activeTeamBoard;
+        com.aissistant.app.runtime.AgentTeamCoordinator coord = activeTeamCoordinator;
+        if (board == null || coord == null) {
+            return "[TEAM_DISABLED: Enable agent teamwork from the model selector popover first.]";
+        }
+        if ("team_task_create".equals(name)) {
+            List<String> deps = new ArrayList<String>();
+            JSONArray dArr = args.optJSONArray("depends_on");
+            if (dArr != null) {
+                for (int i = 0; i < dArr.length(); i++) {
+                    String d = dArr.optString(i, "").trim();
+                    if (!d.isEmpty()) deps.add(d);
+                }
+            }
+            return board.createTask(args.getString("title"), args.getString("description"), deps).message;
+        }
+        if ("team_task_update".equals(name)) {
+            int expectedVer = args.has("expected_version") ? args.optInt("expected_version", -1) : -1;
+            String res = args.has("result") ? args.optString("result", "") : null;
+            return board.updateTask(args.getString("task_id"), args.optString("owner", ""),
+                    args.getString("status"), res, expectedVer).message;
+        }
+        if ("team_board_read".equals(name)) {
+            return board.renderCompactSummary();
+        }
+        if ("spawn_teammate".equals(name)) {
+            return coord.spawnTeammate(args.getString("name"), args.getString("role"),
+                    args.getString("brief"), args.optString("task_id", ""));
+        }
+        if ("team_wait".equals(name)) {
+            List<String> names = new ArrayList<String>();
+            JSONArray nArr = args.optJSONArray("names");
+            if (nArr != null) {
+                for (int i = 0; i < nArr.length(); i++) {
+                    String n = nArr.optString(i, "").trim();
+                    if (!n.isEmpty()) names.add(n);
+                }
+            }
+            return coord.waitForTeammates(names, args.optInt("timeout_sec", 45));
+        }
+        if ("team_message".equals(name)) {
+            com.aissistant.app.runtime.AgentTeamBoard.TeamMessage msg =
+                    board.postMessage("coordinator", args.getString("to"), args.getString("message"));
+            return "Posted message " + msg.id + " to " + msg.to;
+        }
+        return "[TOOL ERROR: unknown teamwork tool]";
     }
 
     private java.io.File workDirFile() {
@@ -8879,6 +9139,13 @@ public class MainActivity extends Activity {
             if (profile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
                 userPrefs.append("[AGENT MODE: PLAN_READONLY - inspect, read, and plan only; state-mutating tools are disabled.]");
+            }
+            if (store != null && store.agentTeamworkEnabled()
+                    && profile.toolSubset != AgentExecutionRouter.ToolSubset.NONE
+                    && profile.toolSubset != AgentExecutionRouter.ToolSubset.WEB_ONLY
+                    && profile.toolSubset != AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL) {
+                if (userPrefs.length() > 0) userPrefs.append('\n');
+                userPrefs.append("[AGENT TEAMWORK ENABLED: Coordinate complex multi-part tasks using team_task_create, spawn_teammate (explore/worker/verifier), team_wait, team_board_read, team_task_update, and team_message before synthesizing final answer.]");
             }
         }
         String userPrefsStr = userPrefs.toString();

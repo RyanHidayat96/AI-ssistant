@@ -45,7 +45,13 @@ public final class FencedToolCallParser {
             "revert_file",
             "glob_files",
             "grep_files",
-            "delegate_explore"
+            "delegate_explore",
+            "team_task_create",
+            "team_task_update",
+            "team_board_read",
+            "spawn_teammate",
+            "team_wait",
+            "team_message"
     )));
 
     private static final Pattern FENCED_BLOCK = Pattern.compile(
