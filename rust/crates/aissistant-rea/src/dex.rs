@@ -214,31 +214,35 @@ fn parse_class_members_in_dex(dex: &[u8], desc: &str) -> Option<Value> {
         let direct_methods = uleb(dex, &mut pos) as usize;
         let virtual_methods = uleb(dex, &mut pos) as usize;
 
-        let mut field_idx = 0usize;
-        for _ in 0..static_fields.saturating_add(instance_fields) {
-            field_idx = field_idx.saturating_add(uleb(dex, &mut pos) as usize);
-            let flags = uleb(dex, &mut pos);
-            if let Some((f_name, f_type)) = field_name_and_type(dex, &h, field_idx) {
-                fields.push(json!({
-                    "name": f_name,
-                    "type": f_type,
-                    "access": format!("0x{:x}", flags as u32),
-                }));
+        for section_count in [static_fields, instance_fields] {
+            let mut field_idx = 0usize;
+            for _ in 0..section_count {
+                field_idx = field_idx.saturating_add(uleb(dex, &mut pos) as usize);
+                let flags = uleb(dex, &mut pos);
+                if let Some((f_name, f_type)) = field_name_and_type(dex, &h, field_idx) {
+                    fields.push(json!({
+                        "name": f_name,
+                        "type": f_type,
+                        "access": format!("0x{:x}", flags as u32),
+                    }));
+                }
             }
         }
 
-        let mut method_idx = 0usize;
-        for _ in 0..direct_methods.saturating_add(virtual_methods) {
-            method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
-            let flags = uleb(dex, &mut pos);
-            let _code_off = uleb(dex, &mut pos);
-            if let Some((m_name, m_sig)) = method_name_and_sig(dex, &h, method_idx) {
-                methods.push(json!({
-                    "name": m_name,
-                    "signature": m_sig,
-                    "access": format!("0x{:x}", flags as u32),
-                    "is_native": (flags & ACC_NATIVE) != 0,
-                }));
+        for section_count in [direct_methods, virtual_methods] {
+            let mut method_idx = 0usize;
+            for _ in 0..section_count {
+                method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
+                let flags = uleb(dex, &mut pos);
+                let _code_off = uleb(dex, &mut pos);
+                if let Some((m_name, m_sig)) = method_name_and_sig(dex, &h, method_idx) {
+                    methods.push(json!({
+                        "name": m_name,
+                        "signature": m_sig,
+                        "access": format!("0x{:x}", flags as u32),
+                        "is_native": (flags & ACC_NATIVE) != 0,
+                    }));
+                }
             }
         }
     }
@@ -291,15 +295,16 @@ pub fn disassemble_method(
         let mut any_native = false;
         let mut last_registers = 0i32;
 
-        let mut method_idx = 0usize;
-        for _ in 0..(direct_methods + virtual_methods) {
-            method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
-            let flags = uleb(dex, &mut pos);
-            let code_off = uleb(dex, &mut pos) as usize;
-            let m_name = method_name_of(dex, &h, method_idx);
-            if m_name != target_method {
-                continue;
-            }
+        for section_count in [direct_methods, virtual_methods] {
+            let mut method_idx = 0usize;
+            for _ in 0..section_count {
+                method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
+                let flags = uleb(dex, &mut pos);
+                let code_off = uleb(dex, &mut pos) as usize;
+                let m_name = method_name_of(dex, &h, method_idx);
+                if m_name != target_method {
+                    continue;
+                }
             any_found = true;
             let is_native = (flags & ACC_NATIVE) != 0;
             if is_native {
@@ -339,6 +344,7 @@ pub fn disassemble_method(
                 all_bytecode.push_str("    # no code_item (abstract/interface)\n");
             }
             all_bytecode.push_str(".end method\n\n");
+            }
         }
 
         if any_found {
@@ -442,34 +448,36 @@ pub fn trace_method_or_class_references(
                 uleb(dex, &mut pos);
                 uleb(dex, &mut pos);
             }
-            let mut method_idx = 0usize;
-            for _ in 0..(dm + vm) {
-                if callers.len() >= max {
-                    break;
+            for section_count in [dm, vm] {
+                let mut method_idx = 0usize;
+                for _ in 0..section_count {
+                    if callers.len() >= max {
+                        break;
+                    }
+                    method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
+                    uleb(dex, &mut pos); // flags
+                    let code_off = uleb(dex, &mut pos) as usize;
+                    if code_off == 0 || code_off.saturating_add(16) > dex.len() {
+                        continue;
+                    }
+                    let insns_size = read_nonneg_usize(dex, code_off + 12);
+                    let caller_method = method_name_of(dex, &h, method_idx);
+                    let caller_sig = method_signature_of(dex, &h, method_idx);
+                    scan_method_for_xrefs(
+                        dex,
+                        code_off + 16,
+                        insns_size,
+                        entry,
+                        &caller_class,
+                        &caller_method,
+                        &caller_sig,
+                        &hit_methods,
+                        &hit_fields,
+                        &hit_strings,
+                        &mut callers,
+                        max,
+                    );
                 }
-                method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
-                uleb(dex, &mut pos); // flags
-                let code_off = uleb(dex, &mut pos) as usize;
-                if code_off == 0 || code_off.saturating_add(16) > dex.len() {
-                    continue;
-                }
-                let insns_size = read_nonneg_usize(dex, code_off + 12);
-                let caller_method = method_name_of(dex, &h, method_idx);
-                let caller_sig = method_signature_of(dex, &h, method_idx);
-                scan_method_for_xrefs(
-                    dex,
-                    code_off + 16,
-                    insns_size,
-                    entry,
-                    &caller_class,
-                    &caller_method,
-                    &caller_sig,
-                    &hit_methods,
-                    &hit_fields,
-                    &hit_strings,
-                    &mut callers,
-                    max,
-                );
             }
         }
         callers.len() < max
@@ -524,26 +532,28 @@ pub fn discover_jni_bindings(path_str: &str, limit: i64) -> Result<Value, String
                 uleb(dex, &mut pos);
                 uleb(dex, &mut pos);
             }
-            let mut method_idx = 0usize;
-            for _ in 0..(dm + vm) {
-                if native_methods.len() >= max {
-                    break;
+            for section_count in [dm, vm] {
+                let mut method_idx = 0usize;
+                for _ in 0..section_count {
+                    if native_methods.len() >= max {
+                        break;
+                    }
+                    method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
+                    let flags = uleb(dex, &mut pos);
+                    uleb(dex, &mut pos);
+                    if (flags & ACC_NATIVE) == 0 {
+                        continue;
+                    }
+                    let m_name = method_name_of(dex, &h, method_idx);
+                    let sig = method_signature_of(dex, &h, method_idx);
+                    native_methods.push(json!({
+                        "class_name": descriptor_to_dot(&cls_desc),
+                        "method_name": m_name,
+                        "signature": sig,
+                        "expected_jni_symbol": to_jni_mangled_name(&cls_desc, &m_name),
+                        "dex_entry": entry,
+                    }));
                 }
-                method_idx = method_idx.saturating_add(uleb(dex, &mut pos) as usize);
-                let flags = uleb(dex, &mut pos);
-                uleb(dex, &mut pos);
-                if (flags & ACC_NATIVE) == 0 {
-                    continue;
-                }
-                let m_name = method_name_of(dex, &h, method_idx);
-                let sig = method_signature_of(dex, &h, method_idx);
-                native_methods.push(json!({
-                    "class_name": descriptor_to_dot(&cls_desc),
-                    "method_name": m_name,
-                    "signature": sig,
-                    "expected_jni_symbol": to_jni_mangled_name(&cls_desc, &m_name),
-                    "dex_entry": entry,
-                }));
             }
         }
         native_methods.len() < max
@@ -1739,6 +1749,244 @@ mod tests {
         assert_eq!(
             jni["native_methods"][0]["expected_jni_symbol"],
             "Java_com_example_Paywall_nativeInit"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn build_split_section_test_dex() -> Vec<u8> {
+        let strs = [
+            "()V",
+            "()Z",
+            "<init>",
+            "Lcom/example/Caller;",
+            "Lcom/example/Paywall;",
+            "Ljava/lang/Object;",
+            "V",
+            "Z",
+            "callPaywall",
+            "flag",
+            "isVip",
+            "nativeVip",
+            "tier",
+        ];
+        // type_ids: 0=Paywall(str4), 1=Caller(str3), 2=Object(str5), 3=V(str6), 4=Z(str7)
+        let type_str_idx = [4i32, 3, 5, 6, 7];
+        // proto_ids: 0=()V (shorty idx6="V", ret=3), 1=()Z (shorty idx7="Z", ret=4)
+        // field_ids: 0=(Paywall, Z, flag=str9), 1=(Paywall, Z, tier=str12)
+        // method_ids:
+        //   0: (Paywall, proto1=()Z, isVip=str10) -> virtual method idx 0!
+        //   1: (Paywall, proto0=()V, <init>=str2) -> direct method idx 1!
+        //   2: (Paywall, proto1=()Z, nativeVip=str11) -> native virtual method idx 2!
+        //   3: (Caller, proto0=()V, callPaywall=str8) -> virtual caller method idx 3!
+        let hdr_size = 112i32;
+        let str_ids_off = hdr_size;
+        let type_ids_off = str_ids_off + (strs.len() as i32) * 4;
+        let proto_ids_off = type_ids_off + (type_str_idx.len() as i32) * 4;
+        let field_ids_off = proto_ids_off + 2 * 12;
+        let method_ids_off = field_ids_off + 2 * 8;
+        let class_defs_off = method_ids_off + 4 * 8;
+        let data_off = class_defs_off + 2 * 32;
+
+        let mut data = Vec::new();
+        let mut str_data_offs = Vec::new();
+        for s in strs {
+            str_data_offs.push(data_off + (data.len() as i32));
+            let b = s.as_bytes();
+            data.push(b.len() as u8);
+            data.extend_from_slice(b);
+            data.push(0);
+        }
+        while !((data_off as usize) + data.len()).is_multiple_of(4) {
+            data.push(0);
+        }
+
+        // Code for Paywall.isVip(): const/4 v0, 1; return v0 (2 insns)
+        let code_is_vip_off = (data_off as u32) + (data.len() as u32);
+        write_le16(&mut data, 1);
+        write_le16(&mut data, 1);
+        write_le16(&mut data, 0);
+        write_le16(&mut data, 0);
+        write_le32(&mut data, 0);
+        write_le32(&mut data, 2);
+        write_le16(&mut data, 0x1012);
+        write_le16(&mut data, 0x000f);
+
+        // Code for Caller.callPaywall(): invoke-virtual {v0}, Paywall.isVip(); return-void (4 insns)
+        let code_caller_off = (data_off as u32) + (data.len() as u32);
+        write_le16(&mut data, 1);
+        write_le16(&mut data, 1);
+        write_le16(&mut data, 0);
+        write_le16(&mut data, 0);
+        write_le32(&mut data, 0);
+        write_le32(&mut data, 4);
+        write_le16(&mut data, 0x006e);
+        write_le16(&mut data, 0);
+        write_le16(&mut data, 0);
+        write_le16(&mut data, 0x000e);
+
+        // Paywall class_data: 1 static field (field_idx=1 "tier"), 1 instance field (delta resets -> field_idx=0 "flag"),
+        // 1 direct method (method_idx=1 "<init>"), 2 virtual methods (delta resets -> method_idx=0 "isVip", +2 -> method_idx=2 "nativeVip")
+        let class_data_paywall_off = data_off + (data.len() as i32);
+        data.extend_from_slice(&[1, 1, 1, 2]);
+        write_uleb(&mut data, 1); // static field idx 1 ("tier")
+        write_uleb(&mut data, 0x08); // ACC_STATIC
+        write_uleb(&mut data, 0); // instance field delta 0 -> field idx 0 ("flag")!
+        write_uleb(&mut data, 0x02); // ACC_PRIVATE
+        write_uleb(&mut data, 1); // direct method idx 1 ("<init>")
+        write_uleb(&mut data, 0x10001); // constructor | public
+        write_uleb(&mut data, 0);
+        write_uleb(&mut data, 0); // virtual method delta 0 -> method idx 0 ("isVip")!
+        write_uleb(&mut data, 0x01); // ACC_PUBLIC
+        write_uleb(&mut data, code_is_vip_off);
+        write_uleb(&mut data, 2); // virtual method delta 2 -> method idx 2 ("nativeVip")!
+        write_uleb(&mut data, 0x0101); // ACC_PUBLIC | ACC_NATIVE
+        write_uleb(&mut data, 0);
+
+        // Caller class_data: 0 sf, 0 if, 0 dm, 1 vm (method_idx=3 "callPaywall")
+        let class_data_caller_off = data_off + (data.len() as i32);
+        data.extend_from_slice(&[0, 0, 0, 1]);
+        write_uleb(&mut data, 3);
+        write_uleb(&mut data, 0x01);
+        write_uleb(&mut data, code_caller_off);
+
+        let total_size = data_off + (data.len() as i32);
+        let mut dex = Vec::new();
+        dex.extend_from_slice(&[0x64, 0x65, 0x78, 0x0a, 0x30, 0x33, 0x35, 0x00]);
+        dex.extend_from_slice(&[0u8; 24]);
+        write_le32(&mut dex, total_size);
+        write_le32(&mut dex, hdr_size);
+        write_le32(&mut dex, 0x12345678);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, strs.len() as i32);
+        write_le32(&mut dex, str_ids_off);
+        write_le32(&mut dex, type_str_idx.len() as i32);
+        write_le32(&mut dex, type_ids_off);
+        write_le32(&mut dex, 2);
+        write_le32(&mut dex, proto_ids_off);
+        write_le32(&mut dex, 2);
+        write_le32(&mut dex, field_ids_off);
+        write_le32(&mut dex, 4);
+        write_le32(&mut dex, method_ids_off);
+        write_le32(&mut dex, 2);
+        write_le32(&mut dex, class_defs_off);
+        write_le32(&mut dex, data.len() as i32);
+        write_le32(&mut dex, data_off);
+
+        for off in str_data_offs {
+            write_le32(&mut dex, off);
+        }
+        for idx in type_str_idx {
+            write_le32(&mut dex, idx);
+        }
+        // proto 0: ()V
+        write_le32(&mut dex, 6);
+        write_le32(&mut dex, 3);
+        write_le32(&mut dex, 0);
+        // proto 1: ()Z
+        write_le32(&mut dex, 7);
+        write_le32(&mut dex, 4);
+        write_le32(&mut dex, 0);
+
+        // field 0: Paywall, Z, flag
+        write_le16(&mut dex, 0);
+        write_le16(&mut dex, 4);
+        write_le32(&mut dex, 9);
+        // field 1: Paywall, Z, tier
+        write_le16(&mut dex, 0);
+        write_le16(&mut dex, 4);
+        write_le32(&mut dex, 12);
+
+        // method 0: Paywall, ()Z, isVip
+        write_le16(&mut dex, 0);
+        write_le16(&mut dex, 1);
+        write_le32(&mut dex, 10);
+        // method 1: Paywall, ()V, <init>
+        write_le16(&mut dex, 0);
+        write_le16(&mut dex, 0);
+        write_le32(&mut dex, 2);
+        // method 2: Paywall, ()Z, nativeVip
+        write_le16(&mut dex, 0);
+        write_le16(&mut dex, 1);
+        write_le32(&mut dex, 11);
+        // method 3: Caller, ()V, callPaywall
+        write_le16(&mut dex, 1);
+        write_le16(&mut dex, 0);
+        write_le32(&mut dex, 8);
+
+        // class_def 0: Paywall
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, 0x1);
+        write_le32(&mut dex, 2);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, -1);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, class_data_paywall_off);
+        write_le32(&mut dex, 0);
+
+        // class_def 1: Caller
+        write_le32(&mut dex, 1);
+        write_le32(&mut dex, 0x1);
+        write_le32(&mut dex, 2);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, -1);
+        write_le32(&mut dex, 0);
+        write_le32(&mut dex, class_data_caller_off);
+        write_le32(&mut dex, 0);
+
+        dex.extend_from_slice(&data);
+        dex
+    }
+
+    #[test]
+    fn dex_resets_field_and_method_deltas_across_sections() {
+        let dir = std::env::temp_dir().join(format!("rea_dex_split_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let apk = dir.join("split.apk");
+        {
+            let f = File::create(&apk).unwrap();
+            let mut z = zip::ZipWriter::new(f);
+            z.start_file("classes.dex", SimpleFileOptions::default())
+                .unwrap();
+            z.write_all(&build_split_section_test_dex()).unwrap();
+            z.finish().unwrap();
+        }
+        let path_s = apk.to_str().unwrap();
+
+        let members = parse_class_members(path_s, "Lcom/example/Paywall;").unwrap();
+        assert_eq!(members["found"], Value::Bool(true));
+        let field_names: Vec<&str> = members["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["name"].as_str())
+            .collect();
+        assert_eq!(field_names, vec!["tier", "flag"]);
+        let method_names: Vec<&str> = members["methods"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|v| v["name"].as_str())
+            .collect();
+        assert_eq!(method_names, vec!["<init>", "isVip", "nativeVip"]);
+
+        let dis = disassemble_method(path_s, "com.example.Paywall", "isVip").unwrap();
+        assert_eq!(dis["found"], Value::Bool(true));
+        assert!(dis["bytecode"].as_str().unwrap().contains("return"));
+
+        let xrefs = trace_method_or_class_references(path_s, "isVip", 20).unwrap();
+        let callers = xrefs.as_array().unwrap();
+        assert_eq!(callers.len(), 1);
+        assert_eq!(callers[0]["caller_method"], "callPaywall");
+
+        let jni = discover_jni_bindings(path_s, 20).unwrap();
+        assert_eq!(jni["native_method_count"], 1);
+        assert_eq!(
+            jni["native_methods"][0]["expected_jni_symbol"],
+            "Java_com_example_Paywall_nativeVip"
         );
 
         let _ = fs::remove_dir_all(&dir);

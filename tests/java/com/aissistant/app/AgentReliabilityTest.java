@@ -1000,9 +1000,11 @@ public final class AgentReliabilityTest {
                 "workspace resolver avoids recursive wrappers, requires verified artifacts, and normalizes known tool entry points");
         check(ToolPolicy.manualToolRouteDiscovery("ls /data_mirror/data_ce/null/0/com.termux/files/usr/bin/java")
                         && ToolPolicy.manualToolRouteDiscovery("find /data/adb/ai-ssistant/tools/shared -name '*.jar'")
+                        && ToolPolicy.manualToolRouteDiscovery("for b in apktool jadx frida; do command -v $b; done")
+                        && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve apktool")
                         && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve java")
                         && !ToolPolicy.manualToolRouteDiscovery("grep -rn marker $WD/source"),
-                "manual cache/runtime executable probes route through generic resolver");
+                "manual cache/runtime executable and raw command -v probes route through generic resolver");
     }
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();

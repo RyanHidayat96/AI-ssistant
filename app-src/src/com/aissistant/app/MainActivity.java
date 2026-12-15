@@ -8133,18 +8133,26 @@ public class MainActivity extends Activity {
                 synchronized (messages) {
                     for (JSONObject m : messages) msgs.put(m);
                 }
-                if (step == 1 && !finalTurn && activeTeamCoordinator != null && activeTeamBoard != null
+                if (!finalTurn && activeTeamCoordinator != null && activeTeamBoard != null
                         && activeTeamBoard.listTasks().isEmpty()
                         && (execProfile.intent == AgentExecutionRouter.TurnIntent.REVERSE_ENG
                         || execProfile.intent == AgentExecutionRouter.TurnIntent.CODING_REVIEW
                         || execProfile.intent == AgentExecutionRouter.TurnIntent.DEVICE_DEBUG
                         || execProfile.intent == AgentExecutionRouter.TurnIntent.DEVICE_OPS)) {
-                    msgs.put(new JSONObject().put("role", "user").put("content",
-                            "[TEAMWORK DIRECTIVE: Agent Teamwork is enabled for this multi-step task. "
-                                    + "Create 2-3 independent tasks with team_task_create (set write_scopes on parallel edits to detect overlap), "
-                                    + "launch continuable specialists with spawn_teammate (use inherit_context=true if they need discovered Lead context), "
-                                    + "steer/wake teammates via team_message or stop an off-track turn via team_interrupt, "
-                                    + "and collect verified results with team_wait before synthesizing the final step.]"));
+                    if (step == 1) {
+                        msgs.put(new JSONObject().put("role", "user").put("content",
+                                "[TEAMWORK DIRECTIVE: Agent Teamwork is enabled for this multi-step task. "
+                                        + "Create 2-3 independent tasks with team_task_create (set write_scopes on parallel edits to detect overlap), "
+                                        + "launch continuable specialists with spawn_teammate (use inherit_context=true if they need discovered Lead context), "
+                                        + "steer/wake teammates via team_message or stop an off-track turn via team_interrupt, "
+                                        + "and collect verified results with team_wait before synthesizing the final step.]"));
+                    } else if (step == 2 || step == 3) {
+                        msgs.put(new JSONObject().put("role", "user").put("content",
+                                "[TEAMWORK REQUIRED: Agent Teamwork is ON and the team board is still empty at step " + step + ". "
+                                        + "Do NOT continue solo sequentially. Immediately decompose the remaining independent workstreams with team_task_create (2-3 tasks), "
+                                        + "launch specialists with spawn_teammate (explore/worker/verifier; set inherit_context=true so they receive your baseline findings), "
+                                        + "and collect results with team_wait.]"));
+                    }
                 }
                 if (step > 1 && !finalTurn && activeTeamCoordinator != null) {
                     List<String> inboxUpdates = activeTeamCoordinator.drainCoordinatorInbox();
@@ -8252,6 +8260,9 @@ public class MainActivity extends Activity {
                     boolean localRequestHeld = false;
                     boolean localLoadFailed = false;
                     try {
+                        if (!isLocal && LocalLlmManager.get().currentEndpoint() != null) {
+                            LocalLlmManager.get().unload();
+                        }
                         if (isLocal) {
                             setRunStatus(uiText(R.string.local_loading_model, modelLabel));
                             int cfgCtx = requestModel.optInt("ctxSize", 0);

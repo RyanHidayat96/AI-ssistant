@@ -50,10 +50,15 @@ fn acq_tool_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?s-u)\b(?:jdk|java|python|node|apktool|jadx|smali|baksmali|frida|apksigner|zipalign|android-sdk|gradle|nmap|tcpdump)\b",
+            r"(?s-u)\b(?:jdk|java|python3?|node|apktool|jadx|smali|baksmali|frida|apksigner|zipalign|android-sdk|gradle|nmap|tcpdump)\b",
         )
         .unwrap()
     })
+}
+
+fn raw_which_probe_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?s-u)\b(?:command\s+-v|which|type)\b").unwrap())
 }
 
 fn detour_tools_re() -> &'static Regex {
@@ -259,6 +264,9 @@ pub fn manual_tool_route_discovery(cmd: Option<String>) -> Result<bool, String> 
         return Ok(false);
     }
     let c = cmd.unwrap_or_default().to_lowercase();
+    if raw_which_probe_re().is_match(&c) && acq_tool_re().is_match(&c) {
+        return Ok(true);
+    }
     let runtime_or_cache = c.contains("/data_mirror/")
         || c.contains("/data/data/")
         || c.contains("/data/user/")

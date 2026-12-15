@@ -162,8 +162,10 @@ public final class LocalModelTest {
                 "trim memory only unloads at TRIM_MEMORY_COMPLETE");
         check(mgr.contains("beginRequest()") && mgr.contains("endRequest(")
                         && main.contains("LocalLlmManager.get().beginRequest()")
-                        && main.contains("LocalLlmManager.get().endRequest("),
-                "active local requests guard llama-server from mid-inference trim unload");
+                        && main.contains("LocalLlmManager.get().endRequest(")
+                        && main.contains("!isLocal && LocalLlmManager.get().currentEndpoint() != null")
+                        && main.contains("TEAMWORK REQUIRED:"),
+                "active local requests guard llama-server, cloud turns unload idle local server, and teamwork reminder is enforced");
     }
 
     private static final class MemModelStore implements ModelStore {
