@@ -243,6 +243,14 @@ public final class SessionDrawerTest {
                     new java.util.HashSet<String>(), new java.util.HashSet<String>(), true);
             check(localFallback != null && "local_1".equals(localFallback.optString("id")),
                     "Local fallback works when allowed without crossing cloud provider boundary");
+
+            JSONArray editBubbles = new JSONArray()
+                    .put(legacyBubble)
+                    .put(new JSONObject().put("role", "assistant").put("text", "reply"));
+            String rawEditText = legacyBubble.getString("text");
+            JSONArray branched = ChatBranch.beforeEditedUser(editBubbles, 0, rawEditText);
+            check(branched != null && branched.length() == 0,
+                    "ChatBranch.beforeEditedUser accepts raw text matching legacy bubble with attachments");
         } catch (Exception e) {
             throw new AssertionError(e);
         }

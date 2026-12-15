@@ -3079,7 +3079,9 @@ public class MainActivity extends Activity {
                 }
             }
             @Override public void afterTextChanged(android.text.Editable e) {
-                if (editingBubbleIndex >= 0 && e.length() == 0) clearMessageEdit();
+                boolean noAttach;
+                synchronized (pendingAttachments) { noAttach = pendingAttachments.isEmpty(); }
+                if (editingBubbleIndex >= 0 && e.length() == 0 && noAttach) clearMessageEdit(false);
                 if (editingBubbleIndex < 0 && cur != null) SessionMetadata.setDraft(cur, e.toString());
                 refreshSendBtn();
             }
@@ -6950,16 +6952,29 @@ public class MainActivity extends Activity {
     }
 
     private void clearMessageEdit() {
+        clearMessageEdit(true);
+    }
+
+    private void clearMessageEdit(boolean clearEditAttachments) {
+        boolean wasEditing = editingBubbleIndex >= 0;
         editingBubbleIndex = -1;
         editingBubbleText = "";
         editingSessionId = "";
         if (input != null) input.setHint(uiText(R.string.chat_input_hint));
+        if (clearEditAttachments && wasEditing) {
+            synchronized (pendingAttachments) { pendingAttachments.clear(); }
+            renderAttachBar();
+            refreshSendBtn();
+        }
     }
 
-    /** Put an existing user turn into the composer; persistence waits until the new turn is sent. */
+    /** Put an existing user turn (text + attachments) into the composer; persistence waits until the new turn is sent. */
     private void beginMessageEdit(int bubbleIndex, String text) {
         if (busy || stop) { toast(uiText(R.string.chat_edit_stop_first)); return; }
         if (cur == null || input == null) return;
+        String rawTxt = "";
+        String cleanTxt = "";
+        JSONArray parsedAtts = null;
         synchronized (lock) {
             JSONArray bubbles = bubblesOf(cur);
             JSONObject bubble = bubbleIndex >= 0 && bubbleIndex < bubbles.length()
@@ -6968,22 +6983,61 @@ public class MainActivity extends Activity {
                 toast(uiText(R.string.chat_edit_changed));
                 return;
             }
-            String rawTxt = bubble.optString("text", "");
-            String cleanTxt = rawTxt;
+            rawTxt = bubble.optString("text", "");
+            cleanTxt = rawTxt;
             try {
-                cleanTxt = new JSONObject(AttachmentHelper.parseBubbleAttachments(bubble.toString()))
-                        .optString("displayText", rawTxt);
+                JSONObject parsed = new JSONObject(AttachmentHelper.parseBubbleAttachments(bubble.toString()));
+                cleanTxt = parsed.optString("displayText", rawTxt);
+                parsedAtts = parsed.optJSONArray("attachments");
             } catch (Throwable ignored) { }
             if (!TextUtils.equals(text, rawTxt) && !TextUtils.equals(text, cleanTxt)) {
                 toast(uiText(R.string.chat_edit_changed));
                 return;
             }
         }
+        // Restore existing attachments before updating input text so empty-caption bubbles keep edit mode active.
+        synchronized (pendingAttachments) {
+            pendingAttachments.clear();
+            if (parsedAtts != null) {
+                for (int i = 0; i < parsedAtts.length() && pendingAttachments.size() < MAX_ATTACHMENTS; i++) {
+                    JSONObject src = parsedAtts.optJSONObject(i);
+                    if (src == null) continue;
+                    String p = src.optString("path", "").trim();
+                    if (p.isEmpty()) continue;
+                    java.io.File f = new java.io.File(p);
+                    if (!f.isFile()) continue;
+                    String name = src.optString("name", "").trim();
+                    if (name.isEmpty()) name = f.getName();
+                    long size = src.optLong("size", -1L);
+                    if (size <= 0L) size = f.length();
+                    boolean isImg = src.optBoolean("isImage",
+                            AttachmentHelper.isImagePath(name) || AttachmentHelper.isImagePath(p));
+                    String mime = src.optString("mime", "").trim();
+                    if (mime.isEmpty()) mime = AttachmentHelper.detectMimeType(name);
+                    String badge = src.optString("badge", "").trim();
+                    if (badge.isEmpty()) badge = isImg ? "IMG" : AttachmentHelper.fileExtensionBadge(name);
+                    String sizeLabel = src.optString("sizeLabel", "").trim();
+                    if (sizeLabel.isEmpty()) sizeLabel = AttachmentHelper.formatFileSize(size);
+                    try {
+                        JSONObject copy = new JSONObject();
+                        copy.put("path", p);
+                        copy.put("name", name);
+                        copy.put("size", size);
+                        copy.put("mime", mime);
+                        copy.put("badge", badge);
+                        copy.put("sizeLabel", sizeLabel);
+                        copy.put("isImage", isImg);
+                        pendingAttachments.add(copy);
+                    } catch (Throwable ignored) { }
+                }
+            }
+        }
+        renderAttachBar();
         editingBubbleIndex = bubbleIndex;
-        editingBubbleText = text == null ? "" : text;
+        editingBubbleText = rawTxt;
         editingSessionId = cur.optString("id", "");
         input.setHint(uiText(R.string.chat_edit_hint));
-        input.setText(editingBubbleText);
+        input.setText(cleanTxt);
         input.setSelection(input.length());
         refreshSendBtn();
         showComposerKeyboard();
@@ -7017,7 +7071,7 @@ public class MainActivity extends Activity {
             runCoordinator.acknowledgeComposerIntent(cur, fork.intentId());
             runCoordinator.completeComposerIntent(cur, fork.intentId());
         }
-        clearMessageEdit();
+        clearMessageEdit(false);
         messages.clear();
         pending.clear();
         runCoordinator.cancelQueuedComposerIntents(cur);
@@ -14089,12 +14143,17 @@ public class MainActivity extends Activity {
     }
 
     private void removePendingAttachment(int index) {
+        boolean emptyNow;
         synchronized (pendingAttachments) {
             if (index >= 0 && index < pendingAttachments.size()) {
                 pendingAttachments.remove(index);
             }
+            emptyNow = pendingAttachments.isEmpty();
         }
         renderAttachBar();
+        if (editingBubbleIndex >= 0 && emptyNow && (input == null || input.length() == 0)) {
+            clearMessageEdit(false);
+        }
         refreshSendBtn();
     }
 
