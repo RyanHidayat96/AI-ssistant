@@ -13,6 +13,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -59,6 +60,7 @@ import com.aissistant.app.data.SessionMetadata;
 import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.SessionSearch;
+import com.aissistant.app.data.WorkspaceRegistry;
 import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
 import com.aissistant.app.local.LocalLlmManager;
@@ -411,6 +413,7 @@ public class MainActivity extends Activity {
     private static final int REQ_ATTACH = 7;
     private static final int REQ_EXPORT_SESSION = 8;
     private static final int REQ_IMPORT_GGUF = 9;
+    private static final int REQ_OPEN_WORKSPACE = 10;
     private final java.util.Map<String, String> localDownloadStatus = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<String, Integer> localDownloadPct = new java.util.concurrent.ConcurrentHashMap<>();
     private int lastModelsScrollY = 0;
@@ -1331,8 +1334,44 @@ public class MainActivity extends Activity {
         final EditText search = new EditText(this);
         LinearLayout searchPill = searchBarPill(search, uiText(R.string.history_search_hint));
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, dp(42));
-        slp.setMargins(dp(14), dp(2), dp(14), dp(12));
+        slp.setMargins(dp(14), dp(2), dp(14), dp(8));
         panel.addView(searchPill, slp);
+
+        LinearLayout wsRow = new LinearLayout(this);
+        wsRow.setOrientation(LinearLayout.HORIZONTAL);
+        wsRow.setGravity(Gravity.CENTER_VERTICAL);
+        wsRow.setPadding(dp(12), dp(9), dp(10), dp(9));
+        wsRow.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 12));
+        LinearLayout wsInfo = new LinearLayout(this);
+        wsInfo.setOrientation(LinearLayout.VERTICAL);
+        TextView wsTitle = tv(13, FG, Typeface.NORMAL);
+        wsTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        wsTitle.setSingleLine(true);
+        wsTitle.setEllipsize(TextUtils.TruncateAt.END);
+        String activeWs = activeWorkspacePath();
+        wsTitle.setText(activeWs.isEmpty()
+                ? uiText(R.string.workspace_open_folder)
+                : WorkspaceRegistry.displayName(activeWs));
+        wsInfo.addView(wsTitle);
+        TextView wsSub = tv(11, activeWs.isEmpty() ? MUTED : ACCENT, Typeface.NORMAL);
+        wsSub.setSingleLine(true);
+        wsSub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        wsSub.setText(activeWs.isEmpty() ? uiText(R.string.workspace_title) : activeWs);
+        wsInfo.addView(wsSub);
+        wsRow.addView(wsInfo, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView wsChev = new ImageView(this);
+        wsChev.setImageResource(R.drawable.ic_chevron_right_20);
+        wsChev.setImageTintList(ColorStateList.valueOf(MUTED));
+        wsRow.addView(wsChev, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        wsRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (sessionDrawer != null) sessionDrawer.dismiss();
+                showWorkspaceFolderDialog();
+            }
+        });
+        LinearLayout.LayoutParams wsCardLp = new LinearLayout.LayoutParams(-1, -2);
+        wsCardLp.setMargins(dp(14), 0, dp(14), dp(10));
+        panel.addView(wsRow, wsCardLp);
 
         View topDiv = new View(this);
         topDiv.setBackgroundColor(themePalette.divider);
@@ -1526,8 +1565,17 @@ public class MainActivity extends Activity {
         TextView preview = tv(12, MUTED, Typeface.NORMAL);
         preview.setSingleLine(true);
         preview.setEllipsize(TextUtils.TruncateAt.END);
+        String wsLbl = SessionMetadata.workspaceLabel(session);
         String status = item == null ? SessionMetadata.status(session) : item.status();
-        preview.setText(status.isEmpty() ? previewOf(session) : status + " \u00b7 " + previewOf(session));
+        StringBuilder pSb = new StringBuilder();
+        if (!wsLbl.isEmpty()) pSb.append(wsLbl);
+        if (!status.isEmpty()) {
+            if (pSb.length() > 0) pSb.append(" \u00b7 ");
+            pSb.append(status);
+        }
+        String pTxt = previewOf(session);
+        if (pSb.length() > 0) pSb.append(" \u00b7 ").append(pTxt); else pSb.append(pTxt);
+        preview.setText(pSb.toString());
         LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, -2);
         previewLp.setMargins(0, dp(2), 0, 0);
         info.addView(preview, previewLp);
@@ -2415,8 +2463,11 @@ public class MainActivity extends Activity {
             appendCleaned(cleaned, labels[0]);
         }
         if (checked[1]) {
-            if (Boolean.TRUE.equals(RootShell.state())) RootShell.run("rm -rf " + shQuote(workDir()), 60);
-            else deleteTree(new java.io.File(workDir()));
+            String scratch = sessionScratchDir();
+            if (WorkspaceRegistry.isManagedScratchDir(scratch, getFilesDir().getAbsolutePath())) {
+                if (Boolean.TRUE.equals(RootShell.state())) RootShell.run("rm -rf " + shQuote(scratch), 60);
+                else deleteTree(new java.io.File(scratch));
+            }
             appendCleaned(cleaned, labels[1]);
         }
         if (checked[2]) {
@@ -2459,6 +2510,11 @@ public class MainActivity extends Activity {
     }
 
     private String currentWorkspaceName() {
+        String custom = activeWorkspacePath();
+        if (!custom.isEmpty()) {
+            String lbl = cur == null ? "" : SessionMetadata.workspaceLabel(cur);
+            return !lbl.isEmpty() ? lbl : WorkspaceRegistry.displayName(custom);
+        }
         String wd = workDir();
         int slash = wd.lastIndexOf('/');
         return slash >= 0 ? wd.substring(slash + 1) : wd;
@@ -5528,7 +5584,14 @@ public class MainActivity extends Activity {
             boolean isLocal = ModelRepository.isLocalModel(m);
             boolean teamwork = store != null && store.agentTeamworkEnabled();
             SpannableStringBuilder sb = new SpannableStringBuilder();
+            if (hasCustomWorkspace()) {
+                int wsStart = sb.length();
+                sb.append(currentWorkspaceName());
+                sb.setSpan(new ForegroundColorSpan(ACCENT), wsStart, sb.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
             if (teamwork) {
+                if (sb.length() > 0) sb.append(" \u00B7 ");
                 int dotStart = sb.length();
                 sb.append("\u25CF ");
                 sb.setSpan(new ForegroundColorSpan(ACCENT), dotStart, sb.length(),
@@ -5735,6 +5798,8 @@ public class MainActivity extends Activity {
                 ? uiText(R.string.state_on) : uiText(R.string.state_off);
         String agentModeState = explicitPlanMode
                 ? uiText(R.string.composer_mode_plan) : uiText(R.string.composer_mode_build);
+        String wsDisplay = hasCustomWorkspace()
+                ? currentWorkspaceName() : uiText(R.string.workspace_default_label);
         String[] items = new String[] {
                 uiText(R.string.composer_attach_file),
                 uiText(R.string.composer_thinking_effort, thinkingState),
@@ -5743,7 +5808,8 @@ public class MainActivity extends Activity {
                 uiText(R.string.composer_review_mode, reviewState),
                 uiText(R.string.composer_teamwork_mode, teamState),
                 uiText(R.string.composer_agent_mode, agentModeState),
-                uiText(R.string.composer_compact_context)
+                uiText(R.string.composer_compact_context),
+                uiText(R.string.workspace_composer_item, wsDisplay)
         };
         new AlertDialog.Builder(this)
                 .setTitle(uiText(R.string.composer_action_sheet_title))
@@ -5787,6 +5853,8 @@ public class MainActivity extends Activity {
                             setExplicitPlanMode(!explicitPlanMode);
                         } else if (which == 7) {
                             runManualCompaction("");
+                        } else if (which == 8) {
+                            showWorkspaceFolderDialog();
                         }
                     }
                 })
@@ -6188,12 +6256,20 @@ public class MainActivity extends Activity {
     }
 
     private void newChat() {
+        newChatInternal(true);
+    }
+
+    private void newChatInternal(boolean inheritWorkspace) {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
         regeneratingBubbleIndex = -1;
+        String inheritedPath = inheritWorkspace ? activeWorkspacePath() : "";
+        String inheritedLabel = (inheritWorkspace && cur != null) ? SessionMetadata.workspaceLabel(cur) : "";
         // New chat on an already empty saved chat reuses it instead of stacking empty entries in history
         try {
-            if (!temporaryChat && cur != null && bubblesOf(cur).length() == 0) {
+            if (!temporaryChat && cur != null && bubblesOf(cur).length() == 0
+                    && (inheritWorkspace || activeWorkspacePath().isEmpty())) {
                 refreshTopBarChips();
+                updateSubtitle();
                 showChat();
                 return;
             }
@@ -6203,11 +6279,16 @@ public class MainActivity extends Activity {
         cloudAgentPromptWarm = false;
         synchronized (lock) {
             cur = newSessionObj();
+            if (!inheritedPath.isEmpty()) {
+                SessionMetadata.setWorkspace(cur, inheritedPath,
+                        inheritedLabel.isEmpty() ? WorkspaceRegistry.displayName(inheritedPath) : inheritedLabel);
+            }
             sessions.put(cur);
             sessionRepository.activate(cur);
             sessionRepository.save(sessions);
         }
         refreshTopBarChips();
+        updateSubtitle();
         messages.clear();
         clearMessageEdit();
         pending.clear();
@@ -6215,7 +6296,7 @@ public class MainActivity extends Activity {
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         if (input != null) input.setText("");
         showChat();
-        toast(uiText(R.string.history_new_chat));
+        if (inheritWorkspace) toast(uiText(R.string.history_new_chat));
     }
 
     private void openSession(String id) {
@@ -6232,6 +6313,7 @@ public class MainActivity extends Activity {
                 synchronized (lock) { sessionRepository.activate(cur); }
                 sessionRepository.save(sessions);
                 refreshTopBarChips();
+                updateSubtitle();
                 messages.clear();
                 clearMessageEdit();
                 allowInChat.clear();
@@ -6241,6 +6323,194 @@ public class MainActivity extends Activity {
                 return;
             }
         }
+    }
+
+    private void showWorkspaceFolderDialog() {
+        final java.util.ArrayList<String> menuLabels = new java.util.ArrayList<>();
+        final java.util.ArrayList<String> actionPaths = new java.util.ArrayList<>();
+        final java.util.ArrayList<Integer> actionKinds = new java.util.ArrayList<>(); // 0=SAF, 1=manual, 2=close, 3=recent
+
+        menuLabels.add(uiText(R.string.workspace_open_folder));
+        actionPaths.add("");
+        actionKinds.add(0);
+
+        menuLabels.add(uiText(R.string.workspace_enter_path));
+        actionPaths.add("");
+        actionKinds.add(1);
+
+        if (hasCustomWorkspace()) {
+            menuLabels.add(uiText(R.string.workspace_close_folder));
+            actionPaths.add("");
+            actionKinds.add(2);
+        }
+
+        if (store != null) {
+            try {
+                JSONArray recents = new JSONArray(store.recentWorkspacesJson());
+                for (int i = 0; i < recents.length(); i++) {
+                    JSONObject item = recents.optJSONObject(i);
+                    if (item == null) continue;
+                    String path = item.optString("path", "").trim();
+                    if (path.isEmpty()) continue;
+                    String label = item.optString("label", "").trim();
+                    if (label.isEmpty()) label = WorkspaceRegistry.displayName(path);
+                    menuLabels.add(label + " \u00b7 " + path);
+                    actionPaths.add(path);
+                    actionKinds.add(3);
+                }
+            } catch (Throwable ignored) { }
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.workspace_title))
+                .setItems(menuLabels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        int kind = actionKinds.get(which);
+                        if (kind == 0) {
+                            Intent treeIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                            treeIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                            try {
+                                startActivityForResult(treeIntent, REQ_OPEN_WORKSPACE);
+                            } catch (Throwable t) {
+                                toast(uiText(R.string.attachment_no_picker, t));
+                            }
+                        } else if (kind == 1) {
+                            promptManualWorkspacePath();
+                        } else if (kind == 2) {
+                            closeWorkspaceFolder();
+                        } else if (kind == 3) {
+                            openWorkspaceFolder(actionPaths.get(which));
+                        }
+                    }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .show();
+    }
+
+    private void promptManualWorkspacePath() {
+        final EditText pathInput = new EditText(this);
+        pathInput.setHint(uiText(R.string.workspace_path_hint));
+        String curWs = activeWorkspacePath();
+        if (!curWs.isEmpty()) pathInput.setText(curWs);
+        pathInput.setSingleLine(true);
+        pathInput.setTextColor(FG);
+        pathInput.setHintTextColor(MUTED);
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.workspace_enter_path))
+                .setView(pathInput)
+                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        openWorkspaceFolder(pathInput.getText().toString());
+                    }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .show();
+    }
+
+    private void openWorkspaceFolder(String rawPath) {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        final String canonical = WorkspaceRegistry.normalizePath(rawPath);
+        if (canonical.isEmpty()) {
+            toast(uiText(R.string.workspace_invalid_path, rawPath == null ? "" : rawPath));
+            return;
+        }
+        boolean exists = new java.io.File(canonical).isDirectory();
+        if (!exists && Boolean.TRUE.equals(RootShell.state())) {
+            try {
+                String chk = RootShell.run("[ -d " + shQuote(canonical) + " ] && echo OK", 10);
+                exists = chk != null && chk.contains("OK");
+            } catch (Throwable ignored) { }
+        }
+        if (!exists) {
+            toast(uiText(R.string.workspace_invalid_path, canonical));
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 30 && !Boolean.TRUE.equals(RootShell.state())
+                && !android.os.Environment.isExternalStorageManager()
+                && canonical.startsWith("/storage/emulated/0")
+                && !new java.io.File(canonical).canRead()) {
+            new AlertDialog.Builder(this)
+                    .setTitle(uiText(R.string.workspace_all_files_title))
+                    .setMessage(uiText(R.string.workspace_all_files_msg, canonical))
+                    .setPositiveButton(uiText(R.string.workspace_all_files_open), new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) {
+                            try {
+                                Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                        android.net.Uri.parse("package:" + getPackageName()));
+                                startActivity(i);
+                            } catch (Throwable ignored) {
+                                try {
+                                    startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                                } catch (Throwable ignored2) { }
+                            }
+                        }
+                    })
+                    .setNegativeButton(uiText(R.string.common_cancel), null)
+                    .show();
+        }
+        final String label = WorkspaceRegistry.displayName(canonical);
+        if (store != null) {
+            store.setRecentWorkspacesJson(WorkspaceRegistry.upsertRecentWorkspaces(
+                    store.recentWorkspacesJson(), canonical, label, System.currentTimeMillis()));
+        }
+        String matchedId = WorkspaceRegistry.findLatestSessionForWorkspace(sessions, canonical);
+        if (!matchedId.isEmpty()) {
+            if (cur == null || !matchedId.equals(cur.optString("id", ""))) {
+                openSession(matchedId);
+            } else {
+                refreshTopBarChips();
+                updateSubtitle();
+            }
+            toast(uiText(R.string.workspace_resumed, label));
+            return;
+        }
+        temporaryChat = false;
+        if (cur != null && bubblesOf(cur).length() == 0 && activeWorkspacePath().isEmpty()) {
+            synchronized (lock) {
+                SessionMetadata.setWorkspace(cur, canonical, label);
+                sessionRepository.save(sessions);
+            }
+            refreshTopBarChips();
+            updateSubtitle();
+            showChat();
+        } else {
+            persist();
+            cloudAgentPromptWarm = false;
+            synchronized (lock) {
+                cur = newSessionObj();
+                SessionMetadata.setWorkspace(cur, canonical, label);
+                sessions.put(cur);
+                sessionRepository.activate(cur);
+                sessionRepository.save(sessions);
+            }
+            refreshTopBarChips();
+            updateSubtitle();
+            messages.clear();
+            clearMessageEdit();
+            pending.clear();
+            allowInChat.clear();
+            if (pendingBar != null) pendingBar.setVisibility(View.GONE);
+            if (input != null) input.setText("");
+            showChat();
+        }
+        toast(uiText(R.string.workspace_opened, label));
+    }
+
+    private void closeWorkspaceFolder() {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        if (cur != null && bubblesOf(cur).length() == 0) {
+            synchronized (lock) {
+                SessionMetadata.clearWorkspace(cur);
+                sessionRepository.save(sessions);
+            }
+            refreshTopBarChips();
+            updateSubtitle();
+        } else {
+            newChatInternal(false);
+        }
+        toast(uiText(R.string.workspace_closed));
     }
 
     private void confirmDelete(final JSONObject s) {
@@ -8213,7 +8483,7 @@ public class MainActivity extends Activity {
             currentExecutionProfile = execProfile;
             currentRunModelObj = activeRunModel;
             doomLoopDetector.reset();
-            snapshotStore = new com.aissistant.app.execution.FileSnapshotStore(workDirFile());
+            snapshotStore = new com.aissistant.app.execution.FileSnapshotStore(new java.io.File(sessionScratchDir()));
             refreshCustomSkillRoots();
             initTeamworkForRun(execProfile);
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
@@ -9161,13 +9431,28 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** this conversation's PRIVATE workspace - sessions must never hand each other artefacts */
-    private String workDir() {
+    /** Always-internal per-session scratch directory used for snapshots, .tools, and cleanup. */
+    private String sessionScratchDir() {
         String id = cur == null ? "" : cur.optString("id", "");
         if (id.isEmpty()) id = "default";
         String safe = id.replaceAll("[^A-Za-z0-9_.-]", "_");
         if (Boolean.TRUE.equals(RootShell.state())) return "/data/local/tmp/ai-ssistant/" + safe;
         return new java.io.File(new java.io.File(getFilesDir(), "agent-work"), safe).getAbsolutePath();
+    }
+
+    private String activeWorkspacePath() {
+        if (temporaryChat || cur == null) return "";
+        return WorkspaceRegistry.normalizePath(SessionMetadata.workspacePath(cur));
+    }
+
+    private boolean hasCustomWorkspace() {
+        return !activeWorkspacePath().isEmpty();
+    }
+
+    /** Active workspace directory: bound user project folder when open, otherwise internal session scratch. */
+    private String workDir() {
+        String custom = activeWorkspacePath();
+        return !custom.isEmpty() ? custom : sessionScratchDir();
     }
 
     /** shared, persistent cache for downloaded tools (smali, jadx, python, ...) - reused by every session.
@@ -9181,16 +9466,20 @@ public class MainActivity extends Activity {
     }
     private static volatile String toolsCache = "";
 
-    /** create the workspace before a run, so nothing a session makes lands in the shared dir.
-     *  Also resolves the TOOL CACHE once: a persistent directory where downloaded binaries can be
-     *  *executed* (that is why /data/adb comes first, then the app's own files dir, then /data/local -
-     *  never /data/local/tmp, which cleaners wipe). */
+    /** create the session scratch & tool cache before a run without altering permissions or adding .tools
+     *  inside a user-selected project workspace folder. */
     private void ensureWorkDir() {
         foreignTmpWarned = false;
         try {
             String wd = workDir();
+            String scratch = sessionScratchDir();
+            boolean customWs = hasCustomWorkspace();
+            String prepWdir = customWs
+                    ? "WDIR=" + shQuote(wd) + "; [ -d \"$WDIR\" ] || mkdir -p \"$WDIR\";"
+                    : "WDIR=" + shQuote(wd) + "; mkdir -p \"$WDIR\" && chmod 755 \"$WDIR\" && chmod 755 \"$(dirname \"$WDIR\")\" 2>/dev/null;";
             String script =
-                    "WDIR=\"" + wd + "\"; mkdir -p \"$WDIR\" && chmod 755 \"$WDIR\" && chmod 755 \"$(dirname \"$WDIR\")\" 2>/dev/null;"
+                    prepWdir
+                  + " SCRATCH=" + shQuote(scratch) + "; mkdir -p \"$SCRATCH/.tools\" 2>/dev/null;"
                   + " probe() { D=\"$1\"; mkdir -p \"$D\" 2>/dev/null || return 1; chmod 700 \"$D\" 2>/dev/null;"
                   + "   rm -f \"$D/.probe\" 2>/dev/null; cp /system/bin/echo \"$D/.probe\" 2>/dev/null || return 1;"
                   + "   chmod 700 \"$D/.probe\" 2>/dev/null || return 1;"
@@ -9204,7 +9493,7 @@ public class MainActivity extends Activity {
                   + " if [ -z \"$T\" ]; then for D in /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && { T=\"$D\"; break; }; done; fi;"
                   + " [ -n \"$T\" ] || T=/data/local/ai-ssistant/tools;"
-                  + " mkdir -p \"$WDIR/.tools\" \"$T/shared\"; chmod 755 \"$WDIR/.tools\" \"$T/shared\" 2>/dev/null;"
+                  + " mkdir -p \"$T/shared\"; chmod 755 \"$SCRATCH/.tools\" \"$T/shared\" 2>/dev/null;"
                   + " if [ -d /data/local/ai-ssistant/tools/shared ] && [ \"$T\" != \"/data/local/ai-ssistant/tools\" ]; then"
                   + "   cp -rn /data/local/ai-ssistant/tools/shared/* \"$T/shared/\" 2>/dev/null;"
                   + "   [ -s /data/local/ai-ssistant/tools/tool-index.tsv ] && cat /data/local/ai-ssistant/tools/tool-index.tsv >> \"$T/tool-index.tsv\" 2>/dev/null;"
@@ -10620,7 +10909,7 @@ public class MainActivity extends Activity {
     private com.aissistant.app.execution.FileSnapshotStore ensureSnapshotStore() {
         com.aissistant.app.execution.FileSnapshotStore current = snapshotStore;
         if (current == null) {
-            current = new com.aissistant.app.execution.FileSnapshotStore(workDirFile());
+            current = new com.aissistant.app.execution.FileSnapshotStore(new java.io.File(sessionScratchDir()));
             snapshotStore = current;
         }
         return current;
@@ -13145,6 +13434,19 @@ public class MainActivity extends Activity {
             }
         } else if (req == REQ_IMPORT_GGUF && res == RESULT_OK && data != null && data.getData() != null) {
             importLocalGgufUri(data.getData());
+        } else if (req == REQ_OPEN_WORKSPACE && res == RESULT_OK && data != null && data.getData() != null) {
+            android.net.Uri treeUri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(treeUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Throwable ignored) { }
+            try {
+                String docId = android.provider.DocumentsContract.getTreeDocumentId(treeUri);
+                String resolved = WorkspaceRegistry.resolveSafTreeDocumentId(docId);
+                openWorkspaceFolder(resolved.isEmpty() ? docId : resolved);
+            } catch (Throwable t) {
+                toast(uiText(R.string.workspace_invalid_path, String.valueOf(treeUri)));
+            }
         }
     }
 

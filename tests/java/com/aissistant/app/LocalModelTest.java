@@ -2,6 +2,8 @@ package com.aissistant.app;
 
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.data.ModelStore;
+import com.aissistant.app.data.SessionMetadata;
+import com.aissistant.app.data.WorkspaceRegistry;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
 import com.aissistant.app.runtime.AgentExecutionRouter;
@@ -319,6 +321,32 @@ public final class LocalModelTest {
         int safeSplit = ToolBatchExecutor.findSafeCompactionSplitIndex(splitSample, 2);
         check(safeSplit == 1, "compaction split never orphans a trailing tool response from its assistant tool_calls");
 
+        check("/storage/emulated/0/Documents/MyApp".equals(WorkspaceRegistry.normalizePath("/sdcard/Documents/MyApp/")),
+                "WorkspaceRegistry canonicalizes /sdcard paths via Rust");
+        check("/storage/emulated/0/Projects/Demo".equals(WorkspaceRegistry.resolveSafTreeDocumentId("primary:Projects/Demo")),
+                "WorkspaceRegistry resolves SAF primary tree IDs via Rust");
+        check(!WorkspaceRegistry.isManagedScratchDir("/storage/emulated/0/Projects/Demo", "/data/user/0/com.aissistant.app/files")
+                        && WorkspaceRegistry.isManagedScratchDir("/data/local/tmp/ai-ssistant/123", "/data/user/0/com.aissistant.app/files"),
+                "WorkspaceRegistry strictly separates user project folders from internal scratch dirs");
+
+        JSONObject sOld = new JSONObject().put("id", "s1").put("updated_at_ms", 100L)
+                .put("bubbles", new JSONArray().put(new JSONObject().put("role", "user").put("text", "hi")));
+        SessionMetadata.setWorkspace(sOld, "/sdcard/RepoA/", "RepoA");
+        JSONObject sNew = new JSONObject().put("id", "s2").put("updated_at_ms", 500L)
+                .put("bubbles", new JSONArray().put(new JSONObject().put("role", "user").put("text", "resume")));
+        SessionMetadata.setWorkspace(sNew, "/storage/emulated/0/RepoA", "RepoA");
+        JSONArray sessArr = new JSONArray().put(sOld).put(sNew);
+        check("s2".equals(WorkspaceRegistry.findLatestSessionForWorkspace(sessArr, "/storage/emulated/0/RepoA")),
+                "auto-resume selects latest non-empty session matching canonical workspace path");
+
+        String recents = "[]";
+        for (int i = 0; i < 14; i++) {
+            recents = WorkspaceRegistry.upsertRecentWorkspaces(recents, "/storage/emulated/0/W" + i, null, i);
+        }
+        JSONArray recentArr = new JSONArray(recents);
+        check(recentArr.length() == 12 && "/storage/emulated/0/W13".equals(recentArr.getJSONObject(0).getString("path")),
+                "recent workspaces deduplicate and cap cleanly at 12");
+
         check(mgr.contains("beginRequest()") && mgr.contains("endRequest(")
                         && main.contains("LocalLlmManager.get().beginRequest()")
                         && main.contains("LocalLlmManager.get().endRequest(")
@@ -330,6 +358,11 @@ public final class LocalModelTest {
                         && main.contains("explicitPlanMode")
                         && main.contains("setExplicitPlanMode")
                         && main.contains("R.string.composer_compact_context")
+                        && main.contains("sessionScratchDir()")
+                        && main.contains("WorkspaceRegistry.isManagedScratchDir")
+                        && main.contains("openWorkspaceFolder(")
+                        && main.contains("ACTION_OPEN_DOCUMENT_TREE")
+                        && !main.contains("rm -rf \" + shQuote(workDir())")
                         && main.contains("summarizeMessagesWithLlm")
                         && main.contains("cloudHistoryCharBudget")
                         && main.contains("\"/compact\"")
@@ -337,7 +370,7 @@ public final class LocalModelTest {
                         && main.contains("R.string.local_delete_btn")
                         && main.contains("showUnifiedModelPicker(")
                         && !main.contains(".setItems(labels.toArray"),
-                "Wave 1, 2 & 3 SOTA upgrades, explicit Build/Plan toggle, ToolBatchExecutor, compaction, and unified picker exist");
+                "Workspace folder + auto-resume + scratch safety guards + Wave 1-3 SOTA upgrades verified");
     }
 
     private static final class MemModelStore implements ModelStore {

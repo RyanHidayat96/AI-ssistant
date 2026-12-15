@@ -26,8 +26,33 @@ public final class SessionMetadata {
             if (!meta.has("last_opened_index")) meta.put("last_opened_index", -1);
             if (!meta.has("last_opened_at_ms")) meta.put("last_opened_at_ms", 0L);
             if (!meta.has("selection")) meta.put("selection", -1);
+            if (!meta.has("workspace_path")) meta.put("workspace_path", "");
+            if (!meta.has("workspace_label")) meta.put("workspace_label", "");
         } catch (Throwable ignored) { }
         return meta;
+    }
+
+    public static String workspacePath(JSONObject session) {
+        return session == null ? "" : ensure(session).optString("workspace_path", "").trim();
+    }
+
+    public static String workspaceLabel(JSONObject session) {
+        return session == null ? "" : ensure(session).optString("workspace_label", "").trim();
+    }
+
+    public static void setWorkspace(JSONObject session, String path, String label) {
+        if (session == null) return;
+        try {
+            JSONObject meta = ensure(session);
+            String cleanPath = path == null ? "" : path.trim();
+            String cleanLabel = label == null ? "" : label.trim();
+            meta.put("workspace_path", cleanPath);
+            meta.put("workspace_label", cleanLabel);
+        } catch (Throwable ignored) { }
+    }
+
+    public static void clearWorkspace(JSONObject session) {
+        setWorkspace(session, "", "");
     }
 
     public static void setDraft(JSONObject session, String draft) {

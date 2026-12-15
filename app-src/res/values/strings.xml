@@ -643,4 +643,19 @@
     <string name="composer_mode_plan_pill">Plan</string>
     <string name="composer_compact_context">Compact context (/compact)</string>
     <string name="chat_input_hint_plan">Plan mode (read-only) \u2014 ask to inspect or design</string>
+    <string name="workspace_title">Workspace</string>
+    <string name="workspace_open_folder">Open folder\u2026</string>
+    <string name="workspace_enter_path">Enter folder path\u2026</string>
+    <string name="workspace_close_folder">Close workspace folder</string>
+    <string name="workspace_default_label">Default scratch</string>
+    <string name="workspace_composer_item">Workspace: %1$s</string>
+    <string name="workspace_opened">Workspace opened: %1$s</string>
+    <string name="workspace_resumed">Resumed session in %1$s</string>
+    <string name="workspace_closed">Workspace closed</string>
+    <string name="workspace_invalid_path">Folder not found or inaccessible: %1$s</string>
+    <string name="workspace_path_hint">/storage/emulated/0/Documents/MyProject</string>
+    <string name="workspace_all_files_title">Storage access required</string>
+    <string name="workspace_all_files_msg">Allow All Files Access so AI-ssistant can read and edit files directly inside %1$s without root.</string>
+    <string name="workspace_all_files_open">Open Settings</string>
+    <string name="workspace_recent_header">Recent folders</string>
 </resources>

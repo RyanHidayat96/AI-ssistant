@@ -93,6 +93,7 @@ fn all_domain_modules_dispatch_live() {
             r#"["{\"type\":\"local_gguf\"}"]"#,
         ),
         ("data.local_models", "assessRam", r#"[8589934592,4]"#),
+        ("data.workspace", "normalizePath", r#"["/sdcard/MyApp/"]"#),
         ("rea.registry", "totalToolCount", "[]"),
         (
             "rea.adapter",

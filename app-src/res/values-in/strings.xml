@@ -643,4 +643,19 @@
     <string name="composer_mode_plan_pill">Plan</string>
     <string name="composer_compact_context">Ringkas konteks (/compact)</string>
     <string name="chat_input_hint_plan">Mode Plan (baca saja) \u2014 minta analisa atau rencana</string>
+    <string name="workspace_title">Workspace</string>
+    <string name="workspace_open_folder">Buka folder\u2026</string>
+    <string name="workspace_enter_path">Ketik path folder\u2026</string>
+    <string name="workspace_close_folder">Tutup folder workspace</string>
+    <string name="workspace_default_label">Default (scratch)</string>
+    <string name="workspace_composer_item">Workspace: %1$s</string>
+    <string name="workspace_opened">Workspace dibuka: %1$s</string>
+    <string name="workspace_resumed">Melanjutkan sesi di %1$s</string>
+    <string name="workspace_closed">Folder workspace ditutup</string>
+    <string name="workspace_invalid_path">Folder tidak ditemukan atau tidak bisa diakses: %1$s</string>
+    <string name="workspace_path_hint">/storage/emulated/0/Documents/MyProject</string>
+    <string name="workspace_all_files_title">Butuh izin akses penyimpanan</string>
+    <string name="workspace_all_files_msg">Aktifkan Akses Semua File agar AI-ssistant bisa baca dan edit file langsung di %1$s tanpa root.</string>
+    <string name="workspace_all_files_open">Buka Pengaturan</string>
+    <string name="workspace_recent_header">Folder terakhir</string>
 </resources>

@@ -11,6 +11,7 @@ pub mod run_repo;
 pub mod session_export;
 pub mod session_log;
 pub mod session_search;
+pub mod workspace;
 
 /// Dispatches `(module, fn_name, args_json)` to a data module.
 pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
@@ -23,6 +24,7 @@ pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
         "session_search" => session_search::dispatch(fn_name, args),
         "domain" => domain::dispatch(fn_name, args),
         "local_models" => local_models::dispatch(fn_name, args),
+        "workspace" => workspace::dispatch(fn_name, args),
         _ => Err(format!("unknown data module: {module}")),
     })
 }
