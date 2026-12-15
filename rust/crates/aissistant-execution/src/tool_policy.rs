@@ -544,10 +544,16 @@ pub fn tool_acquisition_integrity_error(cmd: Option<String>) -> Result<String, S
         );
         return format_source_validation_error(&res);
     }
-    if let Some(caps) = acq_known_re().captures(raw)
-        && caps.get(4).is_none()
-    {
-        return Ok(INTEGRITY_REQUIRED.to_string());
+    if let Some(caps) = acq_known_re().captures(raw) {
+        if let Some(sha) = caps.get(4) {
+            let s = sha.as_str().trim();
+            let valid_sha = s.eq_ignore_ascii_case("auto")
+                || (s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+            if !valid_sha {
+                return Ok(INTEGRITY_REQUIRED.to_string());
+            }
+        }
+        return Ok(String::new());
     }
     if let Some(caps) = acq_apk_re().captures(raw) {
         let Some(sha) = caps.get(3) else {
@@ -646,6 +652,10 @@ mod tests {
                     .into()
             ))
             .unwrap(),
+            ""
+        );
+        assert_eq!(
+            tool_acquisition_integrity_error(Some("agent_tool_acquire_known jadx".into())).unwrap(),
             ""
         );
     }

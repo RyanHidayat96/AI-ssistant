@@ -8,7 +8,7 @@ The moment you notice the requested outcome needs a tool, library, or method you
 
 1. Search for the exact problem, not the goal: the error text, the file format, the protocol, or the name of the thing you are trying to do (`search_reference`).
 2. Read the most official result far enough to name the concrete tool and where its official release lives - the release page, the package, or the repository (`read_reference`). A search hit is a lead; only the official artefact counts.
-3. Get the release's published SHA-256 from its official release page or signed checksum file. Set it up with `agent_tool_setup <name> <version> <abi> <https-url> <sha256> [entry]`. A curated URL still needs its official digest: `agent_tool_acquire_known <name> <version> <abi> <sha256>`.
+3. Prefer `agent_tool_acquire_known <name>` for curated tools, `agent_tool_pkg_install` when Termux/pip/npm is present, or set up any official Android-compatible release (Android Bionic, static-musl, or JAR matching `getprop ro.product.cpu.abi`) with `agent_tool_setup <name> <version> <abi> <https-url> auto [entry]` (use `auto` on trusted release hosts such as GitHub, Maven Central, Adoptium, F-Droid, Termux, Alpine; provide explicit 64-char SHA-256 for unknown external hosts). When `xz=no`, prefer `.tar.gz`, `.zip`, `.jar`, or standalone static binaries.
 4. Verify it harmlessly (`--version`, `--help`, a sample input) with `agent_tool_exec`, never by assuming the download worked.
 5. Register it (`agent_tool_register_shared`) and continue the original task with it.
 
@@ -23,7 +23,7 @@ If the search route itself is unreachable, skip step 1 (name the tool from what 
 
 ## 2. Verification and provenance
 
-- A download that succeeds is not a trusted or working tool. The setup path requires HTTPS plus the official 64-character SHA-256 before download, verifies cached and downloaded bytes against it, then checks magic bytes (ELF / zip-jar / ar / gzip / shell text) and refuses HTML or error pages.
+- A download that succeeds is not a trusted or working tool. The setup path requires HTTPS plus `<sha256|auto>` (`auto` on trusted release hosts; explicit SHA-256 on external hosts), verifies magic bytes (ELF / zip-jar / ar / gzip / xz / zstd / shell text), rejects HTML or Windows PE pages, chmods and symlinks `bin/` tools into `$TOOLS/bin` (and `$TOOLS/jdk` for JDKs), and records SHA-256 provenance.
 - Registration records `name/version/abi/path/kind` in `tool-index.tsv`; `tool-sources.tsv` records source URL and expected SHA-256. Keep both: later runs can re-verify cache bytes instead of re-downloading.
 - Verify with the runtime that will actually execute it: a JAR needs the Java wrapper (`agent_tool_exec`), a native binary must match the device ABI, and a script needs its interpreter present.
 - Keep the launch context in the registration note (wrapper vs direct exec, required env, working dir) - "which command actually worked" is the part a later run cannot reconstruct.

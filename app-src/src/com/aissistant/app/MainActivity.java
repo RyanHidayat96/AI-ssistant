@@ -9459,7 +9459,7 @@ public class MainActivity extends Activity {
                   + " if [ -z \"$T\" ]; then for D in /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && { T=\"$D\"; break; }; done; fi;"
                   + " [ -n \"$T\" ] || T=/data/local/ai-ssistant/tools;"
-                  + " mkdir -p \"$T/shared\"; chmod 755 \"$SCRATCH/.tools\" \"$T/shared\" 2>/dev/null;"
+                  + " mkdir -p \"$T/shared\" \"$T/bin\"; chmod 755 \"$SCRATCH/.tools\" \"$T/shared\" \"$T/bin\" 2>/dev/null;"
                   + " if [ -d /data/local/ai-ssistant/tools/shared ] && [ \"$T\" != \"/data/local/ai-ssistant/tools\" ]; then"
                   + "   cp -rn /data/local/ai-ssistant/tools/shared/* \"$T/shared/\" 2>/dev/null;"
                   + "   [ -s /data/local/ai-ssistant/tools/tool-index.tsv ] && cat /data/local/ai-ssistant/tools/tool-index.tsv >> \"$T/tool-index.tsv\" 2>/dev/null;"
@@ -9468,7 +9468,7 @@ public class MainActivity extends Activity {
                   + " [ -f \"$T/tool-index.tsv\" ] || printf '# name\\tversion\\tabi\\texecutable\\tcontext\\n' > \"$T/tool-index.tsv\";"
                   + " P=/data/data/com.termux/files/usr/bin;"
                   + " { printf '# kind\\tname\\tpath\\tlaunch_context\\n';"
-                  + " [ -x \"$T/jdk/bin/java\" ] && printf 'runtime\\tjava\\t%s\\tjava wrapper sets LD_LIBRARY_PATH=$T/tlib\\n' \"$T/jdk/bin/java\";"
+                  + " for F in \"$T/jdk/bin/\"*; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'runtime\\t%s\\t%s\\tportable JDK on PATH; LD_LIBRARY_PATH=$T/tlib\\n' \"${F##*/}\" \"$F\"; done;"
                   + " for F in \"$T/bin/\"* \"$T/shared/\"*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'executable\\t%s\\t%s\\tPATH preloaded; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
                   + " for F in \"$T/\"*.jar \"$T/lib/\"*.jar \"$T/shared/\"*/*/*.jar \"$T/shared/\"*/*/*/lib/*.jar; do [ -f \"$F\" ] && printf 'java-archive\\t%s\\t%s\\tinvoke through java wrapper; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
                   + " [ -d \"$P\" ] && for F in \"$P/\"python3 \"$P/\"node \"$P/\"apktool \"$P/\"smali \"$P/\"baksmali \"$P/\"apksigner \"$P/\"zipalign \"$P/\"frida-server; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'termux\\t%s\\t%s\\tTermux user-space; verify context before use\\n' \"${F##*/}\" \"$F\"; done;"
@@ -9565,16 +9565,12 @@ public class MainActivity extends Activity {
                 || cmdLower.contains("agent_app_install")) {
             toolInventorySeen = true;
         }
-        if (!toolInventorySeen && manualToolDiscoveryRedirects < 2
+        boolean appendToolResolverTip = false;
+        if (!toolInventorySeen && manualToolDiscoveryRedirects < 1
                 && !isRootModuleInspectionOnly(cmdLower)
                 && (ToolPolicy.manualToolRouteDiscovery(cmd) || isManualToolsDirListing(cmdLower))) {
             manualToolDiscoveryRedirects++;
-            String blocked = "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not manually scan runtime, Termux, or "
-                    + "tool-cache directories first. Call agent_tool_resolve <name> (or agent_tool_list) once - "
-                    + "it checks remembered routes, shared cache, Termux, and system paths in one step.]";
-            if (echoCommand) addToolCommandBubble(cmd);
-            addBubble("tool", blocked);
-            return blocked;
+            appendToolResolverTip = true;
         }
         if (touchesForeignTmp(cmd)) {
             String blocked = "[WORKSPACE ISOLATION: this command points outside this session workspace ("
@@ -9792,6 +9788,10 @@ public class MainActivity extends Activity {
         }
         String out = UntrustedDataBoundary.redactSensitiveData(
                 withRecovery(foldLong(AgentWindowFilter.hideSelfOverlays(raw, getPackageName())), cmd));
+        if (appendToolResolverTip) {
+            out = (out == null ? "" : out)
+                    + "\n[RUNTIME TIP: Call agent_tool_resolve <name> to check device + persistent cache ($TOOLS) in one step; if missing, install a portable Android build into $TOOLS via agent_tool_acquire_known or agent_tool_setup <name> <ver> <abi> <https-url> auto [entry].]";
+        }
         if ((cmdLower.contains("agent_tool_setup") || cmdLower.contains("agent_tool_acquire_known")
                 || cmdLower.contains("agent_tool_register_shared") || cmdLower.contains("agent_tool_pkg_install")
                 || cmdLower.contains("agent_app_install"))

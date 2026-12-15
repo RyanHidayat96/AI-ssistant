@@ -5,9 +5,10 @@ Use when a task needs a command, runtime, SDK component, interpreter, or binary 
 1. Read the live inventory and `$TOOLS/tool-index.tsv` first. A remembered path is historical evidence, never proof of availability: confirm with `command -v <tool>` or `test -x <path>`.
 2. Test the closest candidate with `--version`, `--help`, or a harmless sample - in the same execution context (root vs app, namespace, ABI) that will run the real task.
 3. JVM tools (jadx, apktool, smali/baksmali, uber-apk-signer, apksigner) run through the available JDK wrapper: check `java -version` first, then `java -jar <path> ...`. Native tools must match the device ABI (`getprop ro.product.cpu.abi`; when unsure, inspect the ELF header with `readelf -h`).
-4. Reuse verified shared tools under `$TOOLS/shared/<name>/<version>/<abi>/`. Task-only helpers belong in `$WD/.tools/`.
-5. Record the tested executable, version, ABI, source, checksum when available, and purpose; register only after the test succeeds.
-6. If acquisition fails, classify: missing runtime, ABI mismatch, namespace visibility, SELinux denial, network restriction, or unavailable source - then pick one evidence-backed alternative.
+4. Reuse verified shared tools under `$TOOLS/shared/<name>/<version>/<abi>/`; `lifecycleExtensions` automatically prepends `$TOOLS/jdk/bin` and `$TOOLS/bin` to `PATH` across every future session. Task-only helpers belong in `$WD/.tools/`.
+5. When acquiring JDK/CLI tools on Android without Termux, desktop Linux `glibc` binaries will fail with missing loader: pick **Android Bionic** (e.g. `itsaky/openjdk-17-android`, `PojavLauncherTeam/android-openjdk-build-multiarch`), **static-musl**, or JAR builds matching `getprop ro.product.cpu.abi`, and prefer `.tar.gz`/`.zip`/standalone binaries when `xz` is unavailable.
+6. Record the tested executable, version, ABI, source, SHA-256, and purpose; `agent_tool_setup` handles linking `$TOOLS/bin` / `$TOOLS/jdk` and registering in `tool-index.tsv` + `tool-sources.tsv`.
+7. If acquisition fails, classify: missing runtime, ABI mismatch, glibc vs bionic mismatch, `xz` missing, SELinux denial, or unavailable source - then pick one evidence-backed alternative.
 
 ## Practical inventory notes for Android
 - Base system: `toybox` tools (`ls`, `cp`, `mv`, `rm`, `sed`, `grep`, `find`, `strings`, `xxd`, `timeout`), `unzip`, `curl`, `ping`, `getprop`, `setprop`, `pm`, `am`, `cmd`, `dumpsys`, `logcat`, `uiautomator`, `input`, `screencap`, `monkey`.

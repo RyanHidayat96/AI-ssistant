@@ -330,6 +330,8 @@ public final class ToolContractAndSandboxTest {
         check(ToolPolicy.toolAcquisitionIntegrityError(
                         "agent_tool_setup mytool 1.0 arm64-v8a https://github.com/org/repo/releases/download/v1/mytool.tgz auto")
                         .isEmpty(), "Runtime accepts agent_tool_setup with auto on trusted host");
+        check(ToolPolicy.toolAcquisitionIntegrityError("agent_tool_acquire_known jadx")
+                        .isEmpty(), "Runtime accepts agent_tool_acquire_known with default auto digest");
         check(ToolPolicy.toolAcquisitionIntegrityError(
                         "agent_app_install org.fdroid.fdroid https://f-droid.org/F-Droid.apk auto")
                         .isEmpty(), "Runtime accepts agent_app_install with auto on trusted host");
@@ -337,12 +339,13 @@ public final class ToolContractAndSandboxTest {
                         "agent_app_install org.example.app https://downloads.example.org/app.apk auto")
                         .contains("INTEGRITY_REQUIRED"), "Runtime rejects agent_app_install auto on untrusted host");
 
-        // Shell lifecycle extensions stay compatible with POSIX sh and cover pkg + APK flows
+        // Shell lifecycle extensions stay compatible with POSIX sh and cover pkg + APK + auto-PATH flows
         String ext = ToolWorkspace.lifecycleExtensions();
         check(ext.contains("tool_index_route()") && ext.contains("agent_tool_register_shared()")
                         && ext.contains("agent_tool_trusted_host()") && ext.contains("agent_tool_pkg_install()")
                         && ext.contains("agent_app_resolve()") && ext.contains("agent_app_install()")
-                        && ext.contains("unset -f")
+                        && ext.contains("$TOOLS/bin") && ext.contains("$TOOLS/jdk/bin")
+                        && ext.contains("XZ_MISSING") && ext.contains("unset -f")
                         && ext.contains("jadx_jar jvm_run rt_java")
                         && ext.contains("smali_patch_boolean smali_list_methods"),
                 "Lifecycle extensions provide deduplicating registry, package manager, APK helpers, and unset missing wrappers");

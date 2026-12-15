@@ -427,6 +427,7 @@ pub fn resolver_overrides() -> Result<String, String> {
         "    baksmali) echo \"https://repo1.maven.org/maven2/org/smali/baksmali/${V:-2.5.2}/baksmali-${V:-2.5.2}.jar\" ;;\n",
         "    apktool) echo \"https://github.com/iBotPeaches/Apktool/releases/download/v${V:-2.9.3}/apktool_${V:-2.9.3}.jar\" ;;\n",
         "    uber-apk-signer) echo \"https://github.com/patrickfav/uber-apk-signer/releases/download/v${V:-1.3.0}/uber-apk-signer-${V:-1.3.0}.jar\" ;;\n",
+        "    ecj) echo \"https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/${V:-3.39.0}/ecj-${V:-3.39.0}.jar\" ;;\n",
         "    *) return 1 ;;\n",
         "  esac\n",
         "}\n",
@@ -446,6 +447,8 @@ pub fn resolver_overrides() -> Result<String, String> {
         "    213c6172) echo 'kind=ar' ;;\n",
         "    1f8b0800|1f8b0808|1f8b0800*) echo 'kind=gzip' ;;\n",
         "    425a6839) echo 'kind=bzip2' ;;\n",
+        "    fd377a58) echo 'kind=xz' ;;\n",
+        "    28b52ffd) echo 'kind=zstd' ;;\n",
         "    4d5a9000|4d5a0000) echo 'artifact verify: Windows/PE binary - not executable on Android' >&2; return 1 ;;\n",
         "    *)\n",
         "      case \"$1\" in\n",
@@ -582,6 +585,8 @@ pub fn format_tool_error(
 /// Returns shared persistent lifecycle shell helpers for tool resolution and install.
 pub fn lifecycle_extensions() -> Result<String, String> {
     Ok(r####"
+[ -d "$TOOLS/jdk/bin" ] && PATH="$TOOLS/jdk/bin:$PATH"
+[ -d "$TOOLS/bin" ] && PATH="$TOOLS/bin:$PATH"
 [ -d "$TOOLS/py/bin" ] && PATH="$TOOLS/py/bin:$PATH"
 [ -d "$TOOLS/py" ] && export PYTHONPATH="$TOOLS/py${PYTHONPATH:+:$PYTHONPATH}"
 [ -d "$TOOLS/npm/node_modules/.bin" ] && PATH="$TOOLS/npm/node_modules/.bin:$PATH"
@@ -607,7 +612,7 @@ agent_tool_register_shared() {
 }
 agent_tool_trusted_host() {
   case "$1" in
-    github.com|objects.githubusercontent.com|release-assets.githubusercontent.com|raw.githubusercontent.com|repo1.maven.org|f-droid.org|files.pythonhosted.org|registry.npmjs.org|gitlab.com|deb.debian.org|packages.termux.dev|packages-cf.termux.dev) return 0 ;;
+    github.com|api.github.com|objects.githubusercontent.com|release-assets.githubusercontent.com|raw.githubusercontent.com|repo1.maven.org|f-droid.org|files.pythonhosted.org|registry.npmjs.org|gitlab.com|deb.debian.org|packages.termux.dev|packages-cf.termux.dev|api.adoptium.net|cdn.azul.com|download.java.net|dl-cdn.alpinelinux.org|busybox.net|sourceforge.net) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -656,13 +661,12 @@ agent_tool_acquire() {
   echo "downloaded=$OUT"; echo "sha256=$ACT"; echo "dir=$D"
 }
 agent_tool_acquire_known() {
-  N="$1"; V="${2:-}"; ABI="${3:-$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)}"; SUM="${4:-}"
+  N="$1"; V="${2:-}"; ABI="${3:-$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)}"; SUM="${4:-auto}"
   agent_tool_part "$N" || return $?
-  if [ -z "$V" ]; then case "$N" in jadx) V=1.5.1 ;; smali|baksmali) V=2.5.2 ;; apktool) V=2.9.3 ;; uber-apk-signer) V=1.3.0 ;; *) V=1.0.0 ;; esac; fi
+  if [ -z "$V" ]; then case "$N" in jadx) V=1.5.1 ;; smali|baksmali) V=2.5.2 ;; apktool) V=2.9.3 ;; uber-apk-signer) V=1.3.0 ;; ecj) V=3.39.0 ;; *) V=1.0.0 ;; esac; fi
   agent_tool_part "$V" && agent_tool_part "$ABI" || return $?
   P=$(agent_tool_find "$N" 2>/dev/null); case "$P" in /*) echo "cached_route=$P"; return 0 ;; esac
-  URL=$(agent_tool_known_source "$N" "$V") || { echo "[TOOL ERROR: NO_CURATED_SOURCE - research official source and SHA-256, then use agent_tool_setup]" >&2; return 2; }
-  [ -n "$SUM" ] || { echo "[TOOL ERROR: INTEGRITY_REQUIRED - curated URL found; pass <sha256|auto>: agent_tool_acquire_known $N $V $ABI auto]" >&2; return 2; }
+  URL=$(agent_tool_known_source "$N" "$V") || { echo "[TOOL ERROR: NO_CURATED_SOURCE - research official source via search_reference, then run: agent_tool_setup $N <ver> $ABI <https-url> auto]" >&2; return 2; }
   agent_tool_setup "$N" "$V" "$ABI" "$URL" "$SUM"
 }
 agent_tool_setup() {
@@ -670,7 +674,7 @@ agent_tool_setup() {
   N="$1"; V="$2"; ABI="$3"; URL="$4"; SUM="$5"; ENTRY="${6:-$N}"
   agent_tool_part "$N" && agent_tool_part "$V" && agent_tool_part "$ABI" && agent_tool_part "$ENTRY" || return $?
   agent_tool_validate_source "$URL" "$SUM" || return $?
-  P=$(agent_tool_find "$N" 2>/dev/null); case "$P" in /*) echo "cached_route=$P"; return 0 ;; esac
+  P=$(agent_tool_find "$ENTRY" 2>/dev/null); case "$P" in /*) echo "cached_route=$P"; return 0 ;; esac
   agent_tool_acquire "$N" "$V" "$ABI" "$URL" "$SUM" || return $?
   D="$TOOLS/shared/$N/$V/$ABI"; F="${URL##*/}"; F="${F%%\?*}"; [ -n "$F" ] || F="$N-$V.download"
   IN="$D/_downloads/$F"; [ -s "$IN" ] || { echo 'tool setup: downloaded file missing' >&2; return 1; }
@@ -680,35 +684,66 @@ agent_tool_setup() {
     *.jar) OUT="$D/$N.jar"; cp "$IN" "$OUT" ;;
     *.zip) command -v unzip >/dev/null 2>&1 || { echo 'tool setup: unzip unavailable' >&2; return 127; }; unzip -oq "$IN" -d "$D" ;;
     *.tar.gz|*.tgz) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xzf "$IN" -C "$D" ;;
-    *.tar.xz|*.txz) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xJf "$IN" -C "$D" ;;
+    *.tar.xz|*.txz)
+      if command -v xz >/dev/null 2>&1; then xz -dc "$IN" | tar -xf - -C "$D" || return $?
+      elif command -v unxz >/dev/null 2>&1; then unxz -c "$IN" | tar -xf - -C "$D" || return $?
+      elif command -v busybox >/dev/null 2>&1 && busybox xz --help >/dev/null 2>&1; then busybox xz -dc "$IN" | tar -xf - -C "$D" || return $?
+      elif tar -xJf "$IN" -C "$D" 2>/dev/null; then :
+      else echo '[TOOL ERROR: XZ_MISSING - xz unavailable on device; pick a .tar.gz/.zip/static-binary release or install portable busybox first]' >&2; return 127
+      fi ;;
     *.tar.bz2|*.tbz2) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xjf "$IN" -C "$D" ;;
     *.tar) command -v tar >/dev/null 2>&1 || { echo 'tool setup: tar unavailable' >&2; return 127; }; tar -xf "$IN" -C "$D" ;;
     *) cp "$IN" "$D/$ENTRY" ;;
   esac
-  J=$(find "$D" -type f -name '*.jar' 2>/dev/null | head -1)
-  if [ -f "$J" ] && { [ "$F" = *.jar ] || [ ! -f "$D/$ENTRY" ]; }; then
-    chmod 600 "$J"; agent_tool_verify_artifact "$J" >/dev/null || { rm -f "$J"; echo "tool setup: downloaded archive failed verification" >&2; return 1; }
-    agent_tool_register_shared "$N" "$V" "$ABI" "$J" java-jar; RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"; return "$RC"
+  X=$(find "$D" -maxdepth 4 -type f \( -path "*/bin/$ENTRY" -o -path "*/bin/$N" -o -name "$ENTRY" -o -name "$N" -o -name "$N.sh" \) ! -path '*/_downloads/*' 2>/dev/null | head -1)
+  case "$F" in *.jar) X="" ;; esac
+  if [ -n "$X" ] && [ -f "$X" ]; then
+    agent_tool_verify_artifact "$X" || return 1
+    chmod 755 "$X"
+    mkdir -p "$TOOLS/bin"
+    ln -sf "$X" "$TOOLS/bin/$ENTRY" 2>/dev/null || true
+    case "$X" in */bin/*)
+      BIN_DIR="${X%/*}"; TOOL_HOME="${BIN_DIR%/bin}"
+      chmod 755 "$BIN_DIR"/* 2>/dev/null || true
+      chmod 755 "$TOOL_HOME/lib/jexec" "$TOOL_HOME/lib/jspawnhelper" "$TOOL_HOME/lib/"*.so 2>/dev/null || true
+      if [ -f "$BIN_DIR/java" ] || [ -f "$BIN_DIR/javac" ]; then
+        ln -sfn "$TOOL_HOME" "$TOOLS/jdk" 2>/dev/null || true
+        for JB in java javac jar javap; do
+          if [ -x "$BIN_DIR/$JB" ]; then
+            ln -sf "$BIN_DIR/$JB" "$TOOLS/bin/$JB" 2>/dev/null || true
+            agent_tool_register_shared "$JB" "$V" "$ABI" "$BIN_DIR/$JB" executable || true
+          fi
+        done
+      fi ;;
+    esac
+    agent_tool_register_shared "$N" "$V" "$ABI" "$X" executable
+    RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"
+    echo "installed=$X bin=$TOOLS/bin/$ENTRY"
+    return "$RC"
   fi
-  X=$(find "$D" -type f \( -name "$ENTRY" -o -name "$N" -o -name "$N.sh" \) 2>/dev/null | head -1)
-  [ -n "$X" ] && [ -f "$X" ] || { echo "tool setup: entry $ENTRY not found under $D" >&2; return 1; }
-  agent_tool_verify_artifact "$X" || return 1; chmod 700 "$X"
-  agent_tool_register_shared "$N" "$V" "$ABI" "$X" executable; RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"; return "$RC"
+  J=$(find "$D" -type f -name '*.jar' ! -path '*/_downloads/*' 2>/dev/null | head -1)
+  if [ -n "$J" ] && [ -f "$J" ]; then
+    chmod 644 "$J"; agent_tool_verify_artifact "$J" >/dev/null || { rm -f "$J"; echo "tool setup: downloaded archive failed verification" >&2; return 1; }
+    agent_tool_register_shared "$N" "$V" "$ABI" "$J" java-jar
+    RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"
+    echo "installed_jar=$J"
+    return "$RC"
+  fi
+  echo "tool setup: entry $ENTRY not found under $D" >&2; return 1
 }
 agent_tool_find() {
   N="$1"; [ "$N" = python ] && N=python3
   case "$N" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES="$N" ;; esac
-  [ "$N" = java ] && [ -x "$TOOLS/jdk/bin/java" ] && { printf '%s\n' "$TOOLS/jdk/bin/java"; return 0; }
   P=$(tool_index_route "$N"); case "$P" in /*) { [ -x "$P" ] || [ -f "$P" ]; } && { printf '%s\n' "$P"; return 0; } ;; esac
   for A in $CANDIDATES; do
-    for F in "$TOOLS/bin/$A" "$TOOLS/py/bin/$A" "$TOOLS/npm/node_modules/.bin/$A" "$TOOLS/shared/"*/*/*/"$A" "$TERMUX_BIN/$A" /system/bin/"$A" /system/xbin/"$A" /vendor/bin/"$A"; do
+    for F in "$TOOLS/jdk/bin/$A" "$TOOLS/bin/$A" "$TOOLS/py/bin/$A" "$TOOLS/npm/node_modules/.bin/$A" "$TOOLS/shared/"*/*/*/"$A" "$TOOLS/shared/"*/*/*/bin/"$A" "$TOOLS/shared/"*/*/*/*/bin/"$A" "$TERMUX_BIN/$A" /system/bin/"$A" /system/xbin/"$A" /vendor/bin/"$A"; do
       [ -x "$F" ] && { printf '%s\n' "$F"; return 0; }
     done
     P=$(command -v "$A" 2>/dev/null)
     case "$P" in /*) [ -x "$P" ] && { printf '%s\n' "$P"; return 0; } ;; esac
   done
   if [ -d "$TOOLS/shared" ] && [ -n "$(ls -A "$TOOLS/shared" 2>/dev/null)" ]; then
-    U=$(find "$TOOLS/shared" -maxdepth 5 -type f \( -name "$N-*.jar" -o -name "$N.jar" -o -name "${N}_*.jar" \) 2>/dev/null | head -1)
+    U=$(find "$TOOLS/shared" -maxdepth 5 -type f \( -name "$N-*.jar" -o -name "$N.jar" -o -name "${N}_*.jar" \) ! -path '*/_downloads/*' 2>/dev/null | head -1)
     [ -n "$U" ] && [ -f "$U" ] && { echo "unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)" >&2; printf '%s\n' "$U"; return 0; }
   fi
   rt_find "$N"
@@ -720,7 +755,14 @@ agent_tool_resolve() {
     case "$P" in *.jar) echo "tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N" ;; *) echo "tool=$N kind=executable path=$P invoke=$P" ;; esac
     return 0
   fi
-  echo "tool=$N missing; install via 'agent_tool_pkg_install <pkg|pip|npm> <package> [bin]' (when runtime exists) OR research official HTTPS release then run: agent_tool_setup $N <version> <abi> <https-url> <sha256|auto> [entry]."
+  ABI=$(getprop ro.product.cpu.abi 2>/dev/null || uname -m 2>/dev/null || echo unknown)
+  HAS_PKG=none; [ -n "$RT" ] && { [ -x "$RT/bin/pkg" ] || [ -x "$RT/bin/apt-get" ]; } && HAS_PKG=termux
+  HAS_XZ=no; { command -v xz >/dev/null 2>&1 || command -v unxz >/dev/null 2>&1; } && HAS_XZ=yes
+  if agent_tool_known_source "$N" "" >/dev/null 2>&1; then
+    echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); curated portable route available: run 'agent_tool_acquire_known $N' (installs persistently into \$TOOLS)."
+  else
+    echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); install via 'agent_tool_pkg_install <pkg|pip|npm> <package> [bin]' (when runtime exists) OR find an official Android-compatible (Bionic / static-musl / JAR) HTTPS release via search_reference and run: agent_tool_setup $N <version> $ABI <https-url> auto [entry] (prefer .tar.gz/.zip/static binary when xz=no; saved persistently in \$TOOLS)."
+  fi
   return 127
 }
 agent_tool_pkg_install() {
@@ -1288,6 +1330,12 @@ mod tests {
         let ext = lifecycle_extensions().unwrap();
         assert!(ext.contains("agent_tool_register_shared"));
         assert!(ext.contains("agent_app_install"));
+        assert!(ext.contains("$TOOLS/jdk/bin"));
+        assert!(ext.contains("$TOOLS/bin"));
+        assert!(ext.contains("XZ_MISSING"));
+        let ov = resolver_overrides().unwrap();
+        assert!(ov.contains("fd377a58"));
+        assert!(ov.contains("ecj"));
 
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)

@@ -769,11 +769,13 @@ pub fn build_recovery_hints(
         h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `rea_dispatch`.\n");
     }
     if !missing.is_empty() {
-        if missing == "java" {
-            h.push_str("- `java` is not installed on this device. Do NOT re-list `$TOOLS/shared` or run JVM-based tools (jadx/apktool/smali/baksmali) until a JVM exists. Either install a compatible runtime/native tool via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to non-JVM on-device inspection (UI via `observe_app`, root app data `/data/data/<pkg>`, native binaries/hooks).\n");
+        if missing == "java" || missing == "javac" {
+            h.push_str(&format!(
+                "- `{missing}` is not installed on this device yet. Call `agent_tool_resolve {missing}` once. If missing and needed to compile/run code or JVM tools, acquire a portable Android-compatible build (Android Bionic OpenJDK or Termux `openjdk-17` or `ecj` JAR, matching `getprop ro.product.cpu.abi`) into `$TOOLS` via `agent_tool_pkg_install`, `agent_tool_acquire_known`, or `search_reference` + `agent_tool_setup` with `auto` on trusted release hosts; verify `--version` and resume (or pivot to native/structural inspection only if no compatible build exists).\n"
+            ));
         } else {
             h.push_str(&format!(
-                "- `{missing}` is not available. Run `agent_tool_resolve {missing}` first. If missing and needed on-device, install via `agent_tool_pkg_install` (when Termux/pip/npm fits) or find its official release via `search_reference` + `read_reference` and install persistently into `$TOOLS` via `agent_tool_setup {missing} <version> <abi> <https-url> <sha256|auto> [entry]` (or `agent_app_resolve`/`agent_app_install` for third-party Android apps); otherwise pivot to standard Android/root tools or `rea_dispatch`.\n"
+                "- `{missing}` is not available on this device yet. Run `agent_tool_resolve {missing}` once. If missing and needed, install persistently into `$TOOLS` via `agent_tool_pkg_install` (when Termux/pip/npm exists), `agent_tool_acquire_known`, or find an official Android-compatible (Bionic / static-musl / JAR) HTTPS release via `search_reference` and run `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]` (or `agent_app_resolve`/`agent_app_install` for third-party Android apps); verify with `--version` and continue.\n"
             ));
         }
     }

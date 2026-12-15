@@ -4,6 +4,7 @@ use std::sync::OnceLock;
 
 const TRUSTED_RELEASE_HOSTS: &[&str] = &[
     "github.com",
+    "api.github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "raw.githubusercontent.com",
@@ -15,6 +16,12 @@ const TRUSTED_RELEASE_HOSTS: &[&str] = &[
     "deb.debian.org",
     "packages.termux.dev",
     "packages-cf.termux.dev",
+    "api.adoptium.net",
+    "cdn.azul.com",
+    "download.java.net",
+    "dl-cdn.alpinelinux.org",
+    "busybox.net",
+    "sourceforge.net",
 ];
 
 fn part_re() -> Option<&'static Regex> {
@@ -126,6 +133,10 @@ pub fn is_curated_parts(name: &str, version: &str, host: &str, path: &str) -> bo
         "smali" | "baksmali" => {
             h == "repo1.maven.org"
                 && path == format!("/maven2/org/smali/{n}/{version}/{n}-{version}.jar")
+        }
+        "ecj" => {
+            h == "repo1.maven.org"
+                && path == format!("/maven2/org/eclipse/jdt/ecj/{version}/ecj-{version}.jar")
         }
         _ => false,
     }
@@ -256,5 +267,25 @@ mod tests {
         .unwrap();
         assert_eq!(v3["allowed"], true);
         assert_eq!(v3["code"], "OK_AUTO_VERIFY");
+
+        let v4: Value = serde_json::from_str(&validate_json(
+            Some("openjdk".into()),
+            Some("17".into()),
+            Some("https://api.adoptium.net/v3/binary/latest/17/ga/linux/aarch64/jdk/hotspot/normal/eclipse".into()),
+            Some("auto".into()),
+        ))
+        .unwrap();
+        assert_eq!(v4["allowed"], true);
+        assert_eq!(v4["code"], "OK_AUTO_VERIFY");
+
+        let v5: Value = serde_json::from_str(&validate_json(
+            Some("ecj".into()),
+            Some("3.39.0".into()),
+            Some("https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar".into()),
+            Some(digest.into()),
+        ))
+        .unwrap();
+        assert_eq!(v5["allowed"], true);
+        assert_eq!(v5["curated"], true);
     }
 }
