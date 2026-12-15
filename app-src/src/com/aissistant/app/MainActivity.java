@@ -4215,6 +4215,18 @@ public class MainActivity extends Activity {
                         @Override public void onOpenFile(String path, String name, String mimeType) {
                             openAttachmentFile(path, name, mimeType);
                         }
+                        @Override public void onDownloadImage(String path, String name, Runnable onSaved) {
+                            downloadAttachmentImage(path, name, onSaved);
+                        }
+                        @Override public void onShareImage(String path, String name) {
+                            shareAttachmentImage(path, name);
+                        }
+                        @Override public void onCopyImage(String path, String name) {
+                            copyAttachmentImage(path, name);
+                        }
+                        @Override public void onImageLongPress(View anchor, String path, String name) {
+                            showAttachmentImageMenu(anchor, path, name);
+                        }
                     });
             LinearLayout.LayoutParams bubbleLp = new LinearLayout.LayoutParams(user ? -2 : -1, -2);
             row.addView(bubble, bubbleLp);
@@ -14523,92 +14535,77 @@ public class MainActivity extends Activity {
             toast(uiText(R.string.attachment_file_missing));
             return;
         }
+        com.aissistant.app.ui.render.ImageViewerDialog.show(
+                this,
+                path,
+                name,
+                themePalette,
+                new com.aissistant.app.ui.render.ImageViewerDialog.Actions() {
+                    @Override public void onDownload(String p, String n, Runnable onSaved) {
+                        downloadAttachmentImage(p, n, onSaved);
+                    }
+                    @Override public void onShare(String p, String n) {
+                        shareAttachmentImage(p, n);
+                    }
+                    @Override public void onCopy(String p, String n) {
+                        copyAttachmentImage(p, n);
+                    }
+                    @Override public void onOpenExternal(String p, String n) {
+                        openAttachmentWithExternalApp(p, n, AttachmentHelper.detectMimeType(n), true);
+                    }
+                });
+    }
 
-        final android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
-        LinearLayout rootView = new LinearLayout(this);
-        rootView.setOrientation(LinearLayout.VERTICAL);
-        rootView.setBackgroundColor(0xFF000000);
-
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(dp(14), dp(12), dp(12), dp(12));
-        topBar.setBackgroundColor(0xDD111318);
-
-        TextView titleTv = tv(14, 0xFFF2F4F8, Typeface.BOLD);
-        titleTv.setText(name == null || name.isEmpty() ? file.getName() : name);
-        titleTv.setSingleLine(true);
-        titleTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        topBar.addView(titleTv, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        TextView openExtBtn = tv(12, ON_ACCENT, Typeface.BOLD);
-        openExtBtn.setText(uiText(R.string.attachment_open_external));
-        openExtBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
-        openExtBtn.setBackground(round(ACCENT_BG, LINE, 10));
-        openExtBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                openAttachmentWithExternalApp(path, name, AttachmentHelper.detectMimeType(name), true);
-            }
-        });
-        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
-        olp.setMargins(dp(8), 0, dp(8), 0);
-        topBar.addView(openExtBtn, olp);
-
-        TextView closeBtn = tv(18, 0xFFF2F4F8, Typeface.BOLD);
-        closeBtn.setText("\u2715");
-        closeBtn.setGravity(Gravity.CENTER);
-        closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); }
-        });
-        topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        rootView.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
-
-        final ImageView fullIv = new ImageView(this);
-        fullIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        fullIv.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); }
-        });
-        rootView.addView(fullIv, new LinearLayout.LayoutParams(-1, 0, 1f));
-
-        final android.graphics.Bitmap[] loadedRef = new android.graphics.Bitmap[1];
-        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) {
-                android.graphics.Bitmap bm = loadedRef[0];
-                loadedRef[0] = null;
-                if (bm != null && !bm.isRecycled()) bm.recycle();
-            }
-        });
-
-        final int maxDim = Math.max(1080, Math.min(2048,
-                Math.max(getResources().getDisplayMetrics().widthPixels,
-                        getResources().getDisplayMetrics().heightPixels)));
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    android.graphics.BitmapFactory.Options b = new android.graphics.BitmapFactory.Options();
-                    b.inJustDecodeBounds = true;
-                    android.graphics.BitmapFactory.decodeFile(path, b);
-                    int sample = 1;
-                    while (b.outWidth / (sample * 2) >= maxDim || b.outHeight / (sample * 2) >= maxDim) sample *= 2;
-                    android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
-                    o.inSampleSize = sample;
-                    final android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeFile(path, o);
-                    ui.post(new Runnable() {
-                        @Override public void run() {
-                            if (bm != null && dialog.isShowing()) {
-                                loadedRef[0] = bm;
-                                fullIv.setImageBitmap(bm);
-                            } else if (bm != null && !bm.isRecycled()) {
-                                bm.recycle();
-                            }
+    private void downloadAttachmentImage(String path, String name, final Runnable onSaved) {
+        com.aissistant.app.data.ImageMediaExporter.saveToGalleryAsync(
+                this, path, name, new com.aissistant.app.data.ImageMediaExporter.SaveCallback() {
+                    @Override public void onComplete(com.aissistant.app.data.ImageMediaExporter.ExportResult result) {
+                        if (result != null && result.ok) {
+                            if (onSaved != null) onSaved.run();
+                            toast(uiText(R.string.image_saved_gallery, result.locationLabel));
+                        } else {
+                            String err = result == null ? "" : result.error;
+                            toast(uiText(R.string.image_save_failed, err));
                         }
-                    });
-                } catch (Throwable ignored) { }
-            }
-        }, "img-viewer").start();
+                    }
+                });
+    }
 
-        dialog.setContentView(rootView);
-        dialog.show();
+    private void shareAttachmentImage(String path, String name) {
+        if (!com.aissistant.app.data.ImageMediaExporter.shareImage(
+                this, path, name, uiText(R.string.image_action_share))) {
+            toast(uiText(R.string.image_share_failed));
+        }
+    }
+
+    private void copyAttachmentImage(String path, String name) {
+        if (com.aissistant.app.data.ImageMediaExporter.copyImageToClipboard(this, path, name)) {
+            toast(uiText(R.string.image_copied_clipboard));
+        } else {
+            toast(uiText(R.string.image_copy_failed));
+        }
+    }
+
+    private void showAttachmentImageMenu(View anchor, final String path, final String name) {
+        PopupMenu pm = new PopupMenu(this, anchor);
+        pm.getMenu().add(0, 1, 1, uiText(R.string.image_action_save_gallery));
+        pm.getMenu().add(0, 2, 2, uiText(R.string.image_action_share));
+        pm.getMenu().add(0, 3, 3, uiText(R.string.image_action_copy_full));
+        pm.getMenu().add(0, 4, 4, uiText(R.string.attachment_open_external));
+        pm.getMenu().add(0, 5, 5, uiText(R.string.image_action_info));
+        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
+            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
+                int id = item.getItemId();
+                if (id == 1) downloadAttachmentImage(path, name, null);
+                else if (id == 2) shareAttachmentImage(path, name);
+                else if (id == 3) copyAttachmentImage(path, name);
+                else if (id == 4) openAttachmentWithExternalApp(path, name, AttachmentHelper.detectMimeType(name), true);
+                else if (id == 5) com.aissistant.app.ui.render.ImageViewerDialog.showInfoDialog(
+                        MainActivity.this, path, name, themePalette);
+                return true;
+            }
+        });
+        pm.show();
     }
 
     private void openAttachmentFile(String path, String name, String mimeType) {
@@ -14626,6 +14623,9 @@ public class MainActivity extends Activity {
             return;
         }
         android.net.Uri contentUri = AttachmentContentProvider.uriForFile(this, file);
+        if (contentUri == null && AttachmentHelper.isImagePath(path)) {
+            contentUri = com.aissistant.app.data.ImageMediaExporter.ensureShareableUri(this, path, name);
+        }
         if (contentUri == null) {
             toast(uiText(R.string.attachment_file_missing));
             return;

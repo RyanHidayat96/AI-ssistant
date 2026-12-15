@@ -1,6 +1,7 @@
 package com.aissistant.app.ui.render;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -19,9 +20,12 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.LineBackgroundSpan;
 import android.util.LruCache;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewOutlineProvider;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TableLayout;
@@ -56,6 +60,10 @@ public final class AndroidBubbleRenderer {
     public interface AttachmentHandler {
         void onOpenImage(String path, String name);
         void onOpenFile(String path, String name, String mimeType);
+        default void onDownloadImage(String path, String name, Runnable onSaved) { }
+        default void onShareImage(String path, String name) { }
+        default void onCopyImage(String path, String name) { }
+        default void onImageLongPress(View anchor, String path, String name) { }
     }
 
     private static final int THUMB_CACHE_KB = (int) Math.min(16384L, Math.max(4096L,
@@ -185,7 +193,7 @@ public final class AndroidBubbleRenderer {
             LinearLayout attWrap = new LinearLayout(context);
             attWrap.setOrientation(LinearLayout.VERTICAL);
             addUserAttachments(context, attWrap, attachments, maxAssistantWidth, pal, attachmentHandler,
-                    Math.min(maxAssistantWidth, dp(context, 300)), dp(context, 380));
+                    Math.min(maxAssistantWidth, dp(context, 300)), dp(context, 380), true);
             LinearLayout.LayoutParams awlp = new LinearLayout.LayoutParams(-2, -2);
             if (content.getChildCount() > 0) awlp.setMargins(0, dp(context, 8), 0, 0);
             content.addView(attWrap, awlp);
@@ -750,7 +758,7 @@ public final class AndroidBubbleRenderer {
                                            final AppTheme.ThemePalette pal,
                                            final AttachmentHandler handler) {
         addUserAttachments(context, parent, attachments, maxInnerWidth, pal, handler,
-                Math.min(maxInnerWidth, dp(context, 230)), dp(context, 260));
+                Math.min(maxInnerWidth, dp(context, 230)), dp(context, 260), false);
     }
 
     private static void addUserAttachments(final Context context,
@@ -760,7 +768,8 @@ public final class AndroidBubbleRenderer {
                                            final AppTheme.ThemePalette pal,
                                            final AttachmentHandler handler,
                                            final int singleMaxW,
-                                           final int singleMaxH) {
+                                           final int singleMaxH,
+                                           final boolean showDownloadOverlay) {
         final List<JSONObject> images = new ArrayList<>();
         final List<JSONObject> files = new ArrayList<>();
         for (int i = 0; i < attachments.length(); i++) {
@@ -777,8 +786,8 @@ public final class AndroidBubbleRenderer {
             if (images.size() == 1) {
                 JSONObject img = images.get(0);
                 View tile = createImagePreviewView(context, img, Math.min(maxInnerWidth, singleMaxW),
-                        singleMaxH, false, pal, handler);
-                parent.addView(tile);
+                        singleMaxH, false, showDownloadOverlay, pal, handler);
+                parent.addView(tile, new LinearLayout.LayoutParams(-2, -2));
             } else {
                 LinearLayout grid = new LinearLayout(context);
                 grid.setOrientation(LinearLayout.VERTICAL);
@@ -793,7 +802,8 @@ public final class AndroidBubbleRenderer {
                         if (i > 0) rlp.setMargins(0, gap, 0, 0);
                         grid.addView(row, rlp);
                     }
-                    View tile = createImagePreviewView(context, images.get(i), tileSize, tileSize, true, pal, handler);
+                    View tile = createImagePreviewView(context, images.get(i), tileSize, tileSize,
+                            true, showDownloadOverlay, pal, handler);
                     LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tileSize, tileSize);
                     if (i % 2 == 1) tlp.setMargins(gap, 0, 0, 0);
                     row.addView(tile, tlp);
@@ -815,6 +825,7 @@ public final class AndroidBubbleRenderer {
                                                final int targetW,
                                                final int targetH,
                                                final boolean squareCrop,
+                                               final boolean showDownloadOverlay,
                                                final AppTheme.ThemePalette pal,
                                                final AttachmentHandler handler) {
         final String path = img.optString("path", "");
@@ -823,6 +834,11 @@ public final class AndroidBubbleRenderer {
         if (!f.isFile()) {
             return createFileAttachmentCard(context, img, targetW, pal, handler);
         }
+
+        int cornerPx = dp(context, showDownloadOverlay ? 16 : 12);
+        final FrameLayout card = new FrameLayout(context);
+        card.setBackground(shape(pal.surfaceCard, pal.border, cornerPx, cornerPx, cornerPx, cornerPx));
+        applyRoundedClip(card, cornerPx);
 
         final ImageView iv = new ImageView(context);
         iv.setScaleType(squareCrop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
@@ -833,18 +849,67 @@ public final class AndroidBubbleRenderer {
             iv.setMinimumWidth(dp(context, 120));
             iv.setMinimumHeight(dp(context, 90));
         }
-        iv.setBackground(shape(pal.surfaceCard, pal.border, dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12)));
-        applyRoundedClip(iv, dp(context, 12));
         iv.setContentDescription(name);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(squareCrop ? targetW : -2, squareCrop ? targetH : -2));
+        iv.setClickable(true);
         iv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (handler != null) handler.onOpenImage(path, name);
             }
         });
+        iv.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                if (handler != null) handler.onImageLongPress(v, path, name);
+                return true;
+            }
+        });
 
+        card.addView(iv, new FrameLayout.LayoutParams(
+                squareCrop ? targetW : -2, squareCrop ? targetH : -2));
         loadThumbnailAsync(iv, path, Math.max(targetW, targetH));
-        return iv;
+
+        if (showDownloadOverlay) {
+            int btnSize = dp(context, squareCrop ? 34 : 38);
+            int padPx = dp(context, squareCrop ? 7 : 9);
+            int marginPx = dp(context, squareCrop ? 6 : 8);
+
+            final ImageButton dlBtn = new ImageButton(context);
+            dlBtn.setImageResource(R.drawable.ic_download_20);
+            dlBtn.setImageTintList(ColorStateList.valueOf(0xFFF2F4F8));
+            dlBtn.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            dlBtn.setPadding(padPx, padPx, padPx, padPx);
+            GradientDrawable badgeBg = new GradientDrawable();
+            badgeBg.setShape(GradientDrawable.OVAL);
+            badgeBg.setColor(0xA8111318);
+            badgeBg.setStroke(dp(context, 1), 0x33FFFFFF);
+            dlBtn.setBackground(badgeBg);
+            dlBtn.setContentDescription(context.getString(R.string.a11y_download_image));
+
+            final Runnable onSaved = new Runnable() {
+                @Override public void run() {
+                    dlBtn.setImageResource(R.drawable.ic_check_16);
+                    dlBtn.setImageTintList(ColorStateList.valueOf(pal.ok));
+                    MAIN_HANDLER.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            dlBtn.setImageResource(R.drawable.ic_download_20);
+                            dlBtn.setImageTintList(ColorStateList.valueOf(0xFFF2F4F8));
+                        }
+                    }, 1800L);
+                }
+            };
+            dlBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                    if (handler != null) handler.onDownloadImage(path, name, onSaved);
+                }
+            });
+
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(btnSize, btnSize, Gravity.TOP | Gravity.END);
+            dlp.setMargins(marginPx, marginPx, marginPx, marginPx);
+            card.addView(dlBtn, dlp);
+        }
+
+        return card;
     }
 
     private static View createFileAttachmentCard(final Context context,

@@ -488,6 +488,151 @@ pub fn validate_provider_file_name(segment: Option<&str>) -> bool {
     !raw.chars().any(char::is_control)
 }
 
+fn strip_internal_image_prefix(file_part: &str) -> String {
+    let cleaned = clean_display_filename(file_part);
+    if let Some(after_ast) = cleaned.strip_prefix("ast_")
+        && let Some((ts, rest)) = after_ast.split_once('_')
+        && ts.len() >= 10
+        && ts.chars().all(|c| c.is_ascii_digit())
+    {
+        if let Some((idx, tail)) = rest.split_once('_')
+            && !idx.is_empty()
+            && idx.chars().all(|c| c.is_ascii_digit())
+        {
+            return tail.to_string();
+        }
+        if let Some((idx, ext)) = rest.split_once('.')
+            && !idx.is_empty()
+            && idx.chars().all(|c| c.is_ascii_digit())
+            && !ext.is_empty()
+        {
+            return format!(".{ext}");
+        }
+    }
+    cleaned
+}
+
+fn valid_image_extension(path_or_name: &str) -> Option<String> {
+    let ext = extension_lower(path_or_name);
+    if IMAGE_EXTENSIONS.contains(&ext.as_str()) {
+        Some(ext)
+    } else {
+        None
+    }
+}
+
+fn sanitize_filename_stem(raw_stem: &str) -> String {
+    let mut out = String::with_capacity(raw_stem.len());
+    let mut prev_underscore = false;
+    for ch in raw_stem.chars() {
+        let invalid =
+            ch.is_control() || matches!(ch, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
+        let mapped = if invalid { '_' } else { ch };
+        if mapped == '_' {
+            if !prev_underscore && !out.is_empty() {
+                out.push('_');
+            }
+            prev_underscore = true;
+        } else {
+            out.push(mapped);
+            prev_underscore = false;
+        }
+    }
+    let trimmed = out.trim_matches(|c: char| c == '.' || c == '_' || c <= ' ');
+    let chars: Vec<char> = trimmed.chars().collect();
+    let capped: String = if chars.len() > 72 {
+        chars[..72].iter().collect()
+    } else {
+        trimmed.to_string()
+    };
+    capped
+        .trim_matches(|c: char| c == '.' || c == '_' || c <= ' ')
+        .to_string()
+}
+
+/// Builds a sanitized Gallery export filename, MIME type, extension, and target relative directory.
+pub fn prepare_image_export(
+    raw_name: Option<&str>,
+    source_path: Option<&str>,
+    timestamp_ms: i64,
+) -> String {
+    let name_arg = java_trim(raw_name.unwrap_or(""));
+    let path_arg = java_trim(source_path.unwrap_or(""));
+    let ext = valid_image_extension(name_arg)
+        .or_else(|| valid_image_extension(path_arg))
+        .unwrap_or_else(|| ".png".to_string());
+
+    let candidate = if !name_arg.is_empty() {
+        name_arg
+    } else {
+        path_arg
+    };
+    let file_part = candidate.rsplit(['/', '\\']).next().unwrap_or("").trim();
+    let stripped = if file_part.is_empty() {
+        String::new()
+    } else {
+        strip_internal_image_prefix(file_part)
+    };
+    let without_ext = match stripped.rsplit_once('.') {
+        Some((stem, found_ext)) if !found_ext.is_empty() && found_ext.len() <= 8 => stem,
+        _ => stripped.as_str(),
+    };
+    let mut stem = sanitize_filename_stem(without_ext);
+    if stem.is_empty() {
+        stem = if timestamp_ms > 0 {
+            format!("AIssistant_{timestamp_ms}")
+        } else {
+            "AIssistant_image".to_string()
+        };
+    }
+
+    let display_name = format!("{stem}{ext}");
+    let mime_type = detect_mime_type(Some(&display_name));
+    json!({
+        "displayName": display_name,
+        "mimeType": mime_type,
+        "extension": ext,
+        "relativeDir": "Pictures/AI-ssistant"
+    })
+    .to_string()
+}
+
+/// Formats concise image metadata such as `"1200 × 2670 · 299 KB · PNG"`.
+pub fn format_image_metadata(
+    name: Option<&str>,
+    width: i32,
+    height: i32,
+    size_bytes: i64,
+    mime: Option<&str>,
+) -> String {
+    let mut parts = Vec::new();
+    if width > 0 && height > 0 {
+        parts.push(format!("{width} \u{00d7} {height}"));
+    }
+    let size_label = format_file_size(size_bytes);
+    if !size_label.is_empty() {
+        parts.push(size_label);
+    }
+    let badge = file_extension_badge(name);
+    if badge != "FILE" {
+        parts.push(badge);
+    } else if let Some(raw_mime) = mime {
+        let lower = java_trim(raw_mime).to_ascii_lowercase();
+        if let Some(sub) = lower.strip_prefix("image/") {
+            let fmt = match sub {
+                "jpeg" => "JPG",
+                "svg+xml" => "SVG",
+                other if !other.is_empty() && other != "*" => other,
+                _ => "",
+            };
+            if !fmt.is_empty() {
+                parts.push(fmt.to_uppercase());
+            }
+        }
+    }
+    parts.join(" \u{00b7} ")
+}
+
 pub fn dispatch(fn_name: &str, args: &[Value]) -> Result<Value, String> {
     match fn_name {
         "isImagePath" => {
@@ -535,6 +680,30 @@ pub fn dispatch(fn_name: &str, args: &[Value]) -> Result<Value, String> {
         "extractMarkdownImages" => {
             let txt: Option<String> = super::codec::arg(args, 0)?;
             Ok(Value::String(extract_markdown_images(txt.as_deref())))
+        }
+        "prepareImageExport" => {
+            let raw_name: Option<String> = super::codec::arg(args, 0)?;
+            let source_path: Option<String> = super::codec::arg(args, 1)?;
+            let ts: i64 = super::codec::arg(args, 2)?;
+            Ok(Value::String(prepare_image_export(
+                raw_name.as_deref(),
+                source_path.as_deref(),
+                ts,
+            )))
+        }
+        "formatImageMetadata" => {
+            let name: Option<String> = super::codec::arg(args, 0)?;
+            let width: i32 = super::codec::arg(args, 1)?;
+            let height: i32 = super::codec::arg(args, 2)?;
+            let size_bytes: i64 = super::codec::arg(args, 3)?;
+            let mime: Option<String> = super::codec::arg(args, 4)?;
+            Ok(Value::String(format_image_metadata(
+                name.as_deref(),
+                width,
+                height,
+                size_bytes,
+                mime.as_deref(),
+            )))
         }
         _ => Err(format!("unknown attachments fn: {fn_name}")),
     }
@@ -658,5 +827,45 @@ mod tests {
         assert!(cleaned.contains("![Web](https://example.com/pic.png)"));
         assert!(cleaned.contains("![Ignored](/sdcard/Pictures/code.png)"));
         assert!(!cleaned.contains("/sdcard/Pictures/playstore_akulaku.png"));
+    }
+
+    #[test]
+    fn prepares_clean_image_export_and_formats_metadata() {
+        let named: Value = serde_json::from_str(&prepare_image_export(
+            Some("playstore_akulaku.png"),
+            Some("/data/user/0/com.aissistant.app/files/attachments/ast_1797352410309_0.png"),
+            1_797_352_500_000,
+        ))
+        .unwrap();
+        assert_eq!(named["displayName"], "playstore_akulaku.png");
+        assert_eq!(named["mimeType"], "image/png");
+        assert_eq!(named["relativeDir"], "Pictures/AI-ssistant");
+
+        let staged_only: Value = serde_json::from_str(&prepare_image_export(
+            Some("ast_1797352410309_0.jpg"),
+            None,
+            1_797_352_500_000,
+        ))
+        .unwrap();
+        assert_eq!(staged_only["displayName"], "AIssistant_1797352500000.jpg");
+        assert_eq!(staged_only["mimeType"], "image/jpeg");
+
+        let unsafe_name: Value = serde_json::from_str(&prepare_image_export(
+            Some("../../foo:bar*?.webp"),
+            None,
+            1234,
+        ))
+        .unwrap();
+        assert_eq!(unsafe_name["displayName"], "foo_bar.webp");
+        assert_eq!(unsafe_name["mimeType"], "image/webp");
+
+        assert_eq!(
+            format_image_metadata(Some("shot.png"), 1200, 2670, 306_546, Some("image/png")),
+            "1200 \u{00d7} 2670 \u{00b7} 299 KB \u{00b7} PNG"
+        );
+        assert_eq!(
+            format_image_metadata(Some("noext"), 0, 0, 2048, Some("image/jpeg")),
+            "2 KB \u{00b7} JPG"
+        );
     }
 }

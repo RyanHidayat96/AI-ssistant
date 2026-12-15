@@ -55,4 +55,20 @@ public final class AttachmentHelper {
         return NativeCore.callString("data.attachments", "extractMarkdownImages",
                 text == null ? "" : text);
     }
+
+    public static String prepareImageExport(String rawName, String sourcePath, long timestampMs) {
+        return NativeCore.callString("data.attachments", "prepareImageExport",
+                rawName == null ? "" : rawName,
+                sourcePath == null ? "" : sourcePath,
+                timestampMs);
+    }
+
+    public static String formatImageMetadata(String name, int width, int height, long sizeBytes, String mime) {
+        return NativeCore.callString("data.attachments", "formatImageMetadata",
+                name == null ? "" : name,
+                width,
+                height,
+                sizeBytes,
+                mime == null ? "" : mime);
+    }
 }

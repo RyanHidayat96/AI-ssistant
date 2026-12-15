@@ -251,6 +251,19 @@ public final class SessionDrawerTest {
             JSONArray branched = ChatBranch.beforeEditedUser(editBubbles, 0, rawEditText);
             check(branched != null && branched.length() == 0,
                     "ChatBranch.beforeEditedUser accepts raw text matching legacy bubble with attachments");
+
+            JSONObject exportMeta = new JSONObject(com.aissistant.app.data.AttachmentHelper.prepareImageExport(
+                    "playstore_akulaku.png",
+                    "/data/user/0/com.aissistant.app/files/attachments/ast_1797352410309_0.png",
+                    1797352500000L));
+            check("playstore_akulaku.png".equals(exportMeta.optString("displayName"))
+                    && "image/png".equals(exportMeta.optString("mimeType"))
+                    && "Pictures/AI-ssistant".equals(exportMeta.optString("relativeDir")),
+                    "prepareImageExport returns clean gallery filename and MIME metadata");
+            String formattedMeta = com.aissistant.app.data.AttachmentHelper.formatImageMetadata(
+                    "playstore_akulaku.png", 1200, 2670, 306546L, "image/png");
+            check("1200 \u00d7 2670 \u00b7 299 KB \u00b7 PNG".equals(formattedMeta),
+                    "formatImageMetadata formats dimensions, size, and format badge: " + formattedMeta);
         } catch (Exception e) {
             throw new AssertionError(e);
         }
