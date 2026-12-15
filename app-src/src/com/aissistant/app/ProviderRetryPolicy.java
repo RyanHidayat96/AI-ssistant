@@ -1,8 +1,5 @@
 package com.aissistant.app;
 
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-
 /** Pure recovery decisions shared by transport, UI classification, and offline tests. */
 public final class ProviderRetryPolicy {
     enum Failure { NONE, ACCOUNT_LIMIT, UPSTREAM_OVERLOAD, BILLING, AUTH, REQUEST_SIZE, TRANSIENT, OTHER }
@@ -34,17 +31,9 @@ public final class ProviderRetryPolicy {
 
     /** Valid server hints win. Zero is a valid hint; -1 means absent or invalid. */
     static long retryAfterMs(String raw, long nowMs) {
-        if (raw == null || raw.trim().isEmpty()) return -1L;
-        String value = raw.trim();
-        try {
-            double seconds = Double.parseDouble(value);
-            if (!Double.isFinite(seconds) || seconds < 0) return -1L;
-            return milliseconds(seconds, 1000L);
-        } catch (NumberFormatException ignored) { }
-        try {
-            long at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli();
-            return Math.max(0L, at - nowMs);
-        } catch (RuntimeException ignored) { return -1L; }
+        if (raw == null) return -1L;
+        return com.aissistant.core.NativeCore.callLong(
+                "platform.provider_retry", "retryAfterMs", raw, nowMs);
     }
 
     public static long retryAfterBodyMs(String body) {
@@ -118,10 +107,5 @@ public final class ProviderRetryPolicy {
         if (status != 400 || error == null) return false;
         return com.aissistant.core.NativeCore.callBoolean(
                 "platform.provider_retry", "canRetryPlain", 400, error);
-    }
-
-    private static long milliseconds(double value, long multiplier) {
-        // Retain server windows even when they exceed the live retry budget.
-        return (long) Math.min(Long.MAX_VALUE / 2.0, Math.ceil(value * multiplier));
     }
 }

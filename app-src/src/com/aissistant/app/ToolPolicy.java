@@ -1,10 +1,5 @@
 package com.aissistant.app;
 
-import com.aissistant.app.execution.ToolSourceRegistry;
-
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 /** Shared, Android-free command policy for persistent tool reuse and artifact routing. */
 public final class ToolPolicy {
     private ToolPolicy() { }
@@ -34,38 +29,9 @@ public final class ToolPolicy {
      * remain checked by the helper itself, which is the authoritative boundary at download time.
      */
     static String toolAcquisitionIntegrityError(String cmd) {
-        if (cmd == null) return "";
-        Matcher setup = Pattern.compile("(?:^|[;&\\n]\\s*)agent_tool_setup\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)\\s+(\\S+)(?:\\s+(\\S+))?")
-                .matcher(cmd);
-        if (setup.find()) {
-            if (setup.group(5) == null) return ToolWorkspaceError.integrityRequired();
-            ToolSourceRegistry.Validation result = ToolSourceRegistry.validate(
-                    setup.group(1), setup.group(2), setup.group(4), setup.group(5));
-            return result.allowed ? "" : ToolWorkspaceError.from(result);
-        }
-        Matcher known = Pattern.compile("(?:^|[;&\\n]\\s*)agent_tool_acquire_known\\s+(\\S+)(?:\\s+(\\S+))?(?:\\s+(\\S+))?(?:\\s+(\\S+))?")
-                .matcher(cmd);
-        if (known.find() && known.group(4) == null) return ToolWorkspaceError.integrityRequired();
-        Matcher apk = Pattern.compile("(?:^|[;&\\n]\\s*)agent_app_install\\s+(\\S+)\\s+(\\S+)(?:\\s+(\\S+))?")
-                .matcher(cmd);
-        if (apk.find()) {
-            if (apk.group(3) == null) return ToolWorkspaceError.integrityRequired();
-            ToolSourceRegistry.Validation result = ToolSourceRegistry.validateApkSource(
-                    apk.group(1), apk.group(2), apk.group(3));
-            return result.allowed ? "" : ToolWorkspaceError.from(result);
-        }
-        return "";
-    }
-
-    /** Small bridge keeps policy package-local while source registry stays Android-free. */
-    private static final class ToolWorkspaceError {
-        static String integrityRequired() {
-            return "[TOOL ERROR: INTEGRITY_REQUIRED - obtain official SHA-256, then use verified tool setup]";
-        }
-
-        static String from(ToolSourceRegistry.Validation result) {
-            return "[TOOL ERROR: " + result.code + " - " + result.message + "]";
-        }
+        if (cmd == null || cmd.isEmpty()) return "";
+        return com.aissistant.core.NativeCore.callString(
+                "execution.tool_policy", "toolAcquisitionIntegrityError", cmd);
     }
 
     /** Extract only a simple executable name from a shell diagnostic; paths and prose are never commands. */

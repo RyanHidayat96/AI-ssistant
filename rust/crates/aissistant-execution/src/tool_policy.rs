@@ -483,6 +483,79 @@ pub fn focused_job_plan_satisfied(checkpoint: Option<String>) -> Result<bool, St
         && has(&["smaller", "bounded", "narrow", "why not", "cannot answer"]))
 }
 
+fn acq_setup_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?:^|[;&\n][ \t\n\x0B\x0C\r]*)agent_tool_setup[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?").unwrap()
+    })
+}
+
+fn acq_known_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?:^|[;&\n][ \t\n\x0B\x0C\r]*)agent_tool_acquire_known[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?").unwrap()
+    })
+}
+
+fn acq_apk_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?:^|[;&\n][ \t\n\x0B\x0C\r]*)agent_app_install[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?").unwrap()
+    })
+}
+
+fn format_source_validation_error(raw_json: &str) -> Result<String, String> {
+    let v: Value = serde_json::from_str(raw_json).map_err(|e| e.to_string())?;
+    if v.get("allowed").and_then(Value::as_bool).unwrap_or(false) {
+        return Ok(String::new());
+    }
+    let code = v
+        .get("code")
+        .and_then(Value::as_str)
+        .unwrap_or("INVALID_SOURCE");
+    let message = v.get("message").and_then(Value::as_str).unwrap_or("");
+    Ok(format!("[TOOL ERROR: {code} - {message}]"))
+}
+
+/// Port of `toolAcquisitionIntegrityError` (`app-src/src/com/aissistant/app/ToolPolicy.java:36`).
+pub fn tool_acquisition_integrity_error(cmd: Option<String>) -> Result<String, String> {
+    const INTEGRITY_REQUIRED: &str =
+        "[TOOL ERROR: INTEGRITY_REQUIRED - obtain official SHA-256, then use verified tool setup]";
+    let Some(raw) = cmd.as_deref() else {
+        return Ok(String::new());
+    };
+    if let Some(caps) = acq_setup_re().captures(raw) {
+        let Some(sha) = caps.get(5) else {
+            return Ok(INTEGRITY_REQUIRED.to_string());
+        };
+        let res = crate::fuzzy::source_registry::validate_json(
+            caps.get(1).map(|m| m.as_str().to_string()),
+            caps.get(2).map(|m| m.as_str().to_string()),
+            caps.get(4).map(|m| m.as_str().to_string()),
+            Some(sha.as_str().to_string()),
+        );
+        return format_source_validation_error(&res);
+    }
+    if let Some(caps) = acq_known_re().captures(raw)
+        && caps.get(4).is_none()
+    {
+        return Ok(INTEGRITY_REQUIRED.to_string());
+    }
+    if let Some(caps) = acq_apk_re().captures(raw) {
+        let Some(sha) = caps.get(3) else {
+            return Ok(INTEGRITY_REQUIRED.to_string());
+        };
+        let res = crate::fuzzy::source_registry::validate_json(
+            caps.get(1).map(|m| m.as_str().to_string()),
+            Some("apk".to_string()),
+            caps.get(2).map(|m| m.as_str().to_string()),
+            Some(sha.as_str().to_string()),
+        );
+        return format_source_validation_error(&res);
+    }
+    Ok(String::new())
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "usesToolInventory" => {
@@ -530,6 +603,10 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = focused_job_plan_satisfied(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "toolAcquisitionIntegrityError" => {
+            let out = tool_acquisition_integrity_error(crate::codec::arg(args, 0)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -547,6 +624,21 @@ mod tests {
         assert!(direct_source_transformation(Some("jadx -d out app.apk".into())).unwrap());
         assert!(
             !expensive_artifact_materialization(Some("frida -U -f com.target".into())).unwrap()
+        );
+        assert!(
+            tool_acquisition_integrity_error(Some(
+                "agent_tool_setup jadx 1.5.1 arm64 https://github.com/a/b".into()
+            ))
+            .unwrap()
+            .contains("INTEGRITY_REQUIRED")
+        );
+        assert_eq!(
+            tool_acquisition_integrity_error(Some(
+                "agent_tool_setup jadx 1.5.1 arm64 https://github.com/skylot/jadx/releases/download/v1.5.1/jadx-1.5.1.zip auto"
+                    .into()
+            ))
+            .unwrap(),
+            ""
         );
     }
 }

@@ -345,6 +345,147 @@ pub fn can_retry_plain(status: i64, error: Option<String>) -> Result<bool, Strin
             || e.contains("not permitted")))
 }
 
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = y - if m <= 2 { 1 } else { 0 };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+fn days_in_month(y: i64, m: i64) -> i64 {
+    let leap = (y % 4 == 0 && y % 100 != 0) || (y % 400 == 0);
+    match m {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if leap {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
+    }
+}
+
+fn parse_rfc1123_epoch_ms(s: &str) -> Option<i64> {
+    let mut rest = s;
+    let expected_dow: Option<i64> = if let Some((dow, after)) = rest.split_once(", ") {
+        let code = match dow {
+            "Sun" => 0,
+            "Mon" => 1,
+            "Tue" => 2,
+            "Wed" => 3,
+            "Thu" => 4,
+            "Fri" => 5,
+            "Sat" => 6,
+            _ => return None,
+        };
+        rest = after;
+        Some(code)
+    } else {
+        None
+    };
+
+    let parts: Vec<&str> = rest.split(' ').collect();
+    if parts.len() != 5 {
+        return None;
+    }
+    let (day_s, mon_s, year_s, time_s, zone_s) = (parts[0], parts[1], parts[2], parts[3], parts[4]);
+    if day_s.is_empty() || day_s.len() > 2 || !day_s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let day: i64 = day_s.parse().ok()?;
+    let month: i64 = match mon_s {
+        "Jan" => 1,
+        "Feb" => 2,
+        "Mar" => 3,
+        "Apr" => 4,
+        "May" => 5,
+        "Jun" => 6,
+        "Jul" => 7,
+        "Aug" => 8,
+        "Sep" => 9,
+        "Oct" => 10,
+        "Nov" => 11,
+        "Dec" => 12,
+        _ => return None,
+    };
+    if year_s.len() != 4 || !year_s.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let year: i64 = year_s.parse().ok()?;
+    if day < 1 || day > days_in_month(year, month) {
+        return None;
+    }
+    let tparts: Vec<&str> = time_s.split(':').collect();
+    if (tparts.len() != 2 && tparts.len() != 3)
+        || tparts
+            .iter()
+            .any(|p| p.len() != 2 || !p.bytes().all(|b| b.is_ascii_digit()))
+    {
+        return None;
+    }
+    let hour: i64 = tparts[0].parse().ok()?;
+    let min: i64 = tparts[1].parse().ok()?;
+    let sec: i64 = if tparts.len() == 3 {
+        tparts[2].parse().ok()?
+    } else {
+        0
+    };
+    if hour > 23 || min > 59 || sec > 59 {
+        return None;
+    }
+    let offset_secs: i64 = match zone_s {
+        "GMT" | "UT" | "Z" => 0,
+        _ if zone_s.len() == 5
+            && (zone_s.starts_with('+') || zone_s.starts_with('-'))
+            && zone_s[1..].bytes().all(|b| b.is_ascii_digit()) =>
+        {
+            let oh: i64 = zone_s[1..3].parse().ok()?;
+            let om: i64 = zone_s[3..5].parse().ok()?;
+            if oh > 23 || om > 59 {
+                return None;
+            }
+            let mag = oh * 3600 + om * 60;
+            if zone_s.starts_with('-') { -mag } else { mag }
+        }
+        _ => return None,
+    };
+    let days = days_from_civil(year, month, day);
+    if let Some(dow) = expected_dow {
+        let actual_dow = (days + 4).rem_euclid(7);
+        if actual_dow != dow {
+            return None;
+        }
+    }
+    let secs = days * 86_400 + hour * 3600 + min * 60 + sec - offset_secs;
+    secs.checked_mul(1000)
+}
+
+/// Port of `retryAfterMs` (`app-src/src/com/aissistant/app/ProviderRetryPolicy.java:36`).
+pub fn retry_after_ms(raw: Option<String>, now_ms: i64) -> Result<i64, String> {
+    let Some(raw_str) = raw else {
+        return Ok(-1);
+    };
+    let value = java_trim(&raw_str);
+    if value.is_empty() {
+        return Ok(-1);
+    }
+    if let Ok(seconds) = value.parse::<f64>() {
+        if !seconds.is_finite() || seconds < 0.0 {
+            return Ok(-1);
+        }
+        return Ok(milliseconds(seconds, 1000));
+    }
+    match parse_rfc1123_epoch_ms(value) {
+        Some(at) => Ok(at.saturating_sub(now_ms).max(0)),
+        None => Ok(-1),
+    }
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "classifyName" => {
@@ -404,6 +545,25 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = can_retry_plain(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "retryAfterMs" => {
+            let out = retry_after_ms(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
         _ => Err(format!("no function `{name}`")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_numeric_and_rfc1123_retry_after() {
+        assert_eq!(retry_after_ms(Some("1.25".into()), 0).unwrap(), 1250);
+        assert_eq!(
+            retry_after_ms(Some("Wed, 21 Oct 2015 07:28:00 GMT".into()), 1445412470000).unwrap(),
+            10_000
+        );
+        assert_eq!(retry_after_ms(Some("bad".into()), 0).unwrap(), -1);
     }
 }

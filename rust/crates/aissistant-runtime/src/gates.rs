@@ -4,6 +4,7 @@ use crate::codec::{arg, to_json};
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::Value;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 fn java_trim(s: &str) -> &str {
@@ -805,6 +806,218 @@ pub fn build_recovery_hints(
     }
 }
 
+fn re_label_open() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:am[ \t\n\x0B\x0C\r]+start|monkey|cmd[ \t\n\x0B\x0C\r]+activity)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_label_swipe() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?s)(?-u:\b)swipe(?-u:\b)").expect("const"))
+}
+
+fn re_label_text() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)input[ \t\n\x0B\x0C\r]+text(?-u:\b)").expect("const")
+    })
+}
+
+fn re_label_tap() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)input[ \t\n\x0B\x0C\r]+(?:tap|keyevent|press|roll)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_drives() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)monkey(?-u:\b)|(?-u:\b)am[ \t\n\x0B\x0C\r]+start(?-u:\b)|(?-u:\b)input[ \t\n\x0B\x0C\r]+(?:tap|text|keyevent|swipe|roll|press)(?-u:\b)|(?-u:\b)(?:sendevent|uinput)(?-u:\b)|(?-u:\b)service[ \t\n\x0B\x0C\r]+call[ \t\n\x0B\x0C\r]+input(?-u:\b)|(?-u:\b)cmd[ \t\n\x0B\x0C\r]+activity(?-u:\b)|(?-u:\b)dumpsys[ \t\n\x0B\x0C\r]+(?:window|activity|input|accessibility|surfaceflinger)(?-u:\b)|(?-u:\b)cmd[ \t\n\x0B\x0C\r]+(?:window|accessibility|input)(?-u:\b)|(?-u:\b)screencap(?-u:\b)|(?-u:\b)uiautomator[ \t\n\x0B\x0C\r]+dump(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_controls() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)monkey(?-u:\b)|(?-u:\b)am[ \t\n\x0B\x0C\r]+start(?-u:\b)|(?-u:\b)input[ \t\n\x0B\x0C\r]+(?:tap|text|keyevent|swipe|roll|press)(?-u:\b)|(?-u:\b)(?:sendevent|uinput)(?-u:\b)|(?-u:\b)service[ \t\n\x0B\x0C\r]+call[ \t\n\x0B\x0C\r]+input(?-u:\b)|(?-u:\b)cmd[ \t\n\x0B\x0C\r]+(?:activity|input)(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_follow_deny() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:timeout|sleep|find|jadx|apktool|baksmali|smali|java|python|node|gradle|make|ninja|unzip|zip|tar|dd|cp|mv|rm|install|uninstall|am[ \t\n\x0B\x0C\r]+start|monkey)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_follow_rec() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:grep|rg)(?-u:\b).*(?:[ \t\n\x0B\x0C\r]-r(?-u:\b)|--recursive)")
+            .expect("const")
+    })
+}
+
+fn re_follow_ok() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:cat|grep|rg|head|tail|sed|awk|wc|stat|test|logcat|ps|pidof|getprop)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_launches() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)monkey(?-u:\b)|(?-u:\b)am[ \t\n\x0B\x0C\r]+start(?-u:\b)|(?-u:\b)cmd[ \t\n\x0B\x0C\r]+activity(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_observes() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)(?:screencap|uiautomator)(?-u:\b)|(?-u:\b)dumpsys[ \t\n\x0B\x0C\r]+(?:window|activity|input|accessibility|surfaceflinger)(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_pkg_explicit() -> &'static FancyRegex {
+    static RE: OnceLock<FancyRegex> = OnceLock::new();
+    RE.get_or_init(|| {
+        FancyRegex::new(
+            r"(?<![A-Za-z0-9_.])@([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)(?![A-Za-z0-9_.])",
+        )
+        .expect("const")
+    })
+}
+
+fn re_pkg_implicit() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?:^|[^A-Za-z0-9_.])((?i-u:(?:com|org|net|io|app)\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+))",
+        )
+        .expect("const")
+    })
+}
+
+fn re_ui_anchor() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?:(?-u:\b)id=[^ \t\n\x0B\x0C\r/]+/|(?-u:\b)resource-id=["']?[^ \t\n\x0B\x0C\r"']*:id/)([A-Za-z0-9_]+)"#,
+        )
+        .expect("const")
+    })
+}
+
+pub fn border_label_for_command(cmd: Option<String>) -> Result<String, String> {
+    let Some(cmd) = cmd else {
+        return Ok("Operating\u{2026}".to_string());
+    };
+    if re_label_open().is_match(&cmd) {
+        return Ok("Opening app\u{2026}".to_string());
+    }
+    if re_label_swipe().is_match(&cmd) {
+        return Ok("Scrolling\u{2026}".to_string());
+    }
+    if re_label_text().is_match(&cmd) {
+        return Ok("Typing\u{2026}".to_string());
+    }
+    if re_label_tap().is_match(&cmd) {
+        return Ok("Tapping\u{2026}".to_string());
+    }
+    Ok("Operating\u{2026}".to_string())
+}
+
+pub fn border_drives_target_app(c: Option<String>) -> Result<bool, String> {
+    Ok(c.as_deref().is_some_and(|s| re_drives().is_match(s)))
+}
+
+pub fn border_controls_target_app(c: Option<String>) -> Result<bool, String> {
+    Ok(c.as_deref().is_some_and(|s| re_controls().is_match(s)))
+}
+
+pub fn border_supports_immediate_target_followup(cmd: Option<String>) -> Result<bool, String> {
+    let Some(raw) = cmd else {
+        return Ok(false);
+    };
+    let c = raw.to_lowercase();
+    if c.is_empty()
+        || aissistant_execution::tool_policy::expensive_artifact_materialization(Some(c.clone()))?
+    {
+        return Ok(false);
+    }
+    if re_follow_deny().is_match(&c)
+        || re_follow_rec().is_match(&c)
+        || re_fresh_redir().is_match(&c).unwrap_or(false)
+    {
+        return Ok(false);
+    }
+    Ok(re_follow_ok().is_match(&c))
+}
+
+pub fn border_launches_target_app(c: Option<String>) -> Result<bool, String> {
+    Ok(c.as_deref().is_some_and(|s| re_launches().is_match(s)))
+}
+
+pub fn border_observes_target_screen(c: Option<String>) -> Result<bool, String> {
+    Ok(c.as_deref().is_some_and(|s| re_observes().is_match(s)))
+}
+
+pub fn extract_mentioned_target_package(text: Option<String>) -> Result<String, String> {
+    let Some(s) = text else {
+        return Ok(String::new());
+    };
+    if let Ok(Some(caps)) = re_pkg_explicit().captures(&s)
+        && let Some(m) = caps.get(1)
+    {
+        return Ok(m.as_str().to_string());
+    }
+    if let Some(caps) = re_pkg_implicit().captures(&s)
+        && let Some(m) = caps.get(1)
+    {
+        return Ok(m.as_str().to_string());
+    }
+    Ok(String::new())
+}
+
+pub fn extract_target_ui_anchors(
+    observation: Option<String>,
+    max_count: i64,
+) -> Result<Vec<String>, String> {
+    let Some(obs) = observation else {
+        return Ok(Vec::new());
+    };
+    if max_count <= 0 {
+        return Ok(Vec::new());
+    }
+    let cap = max_count as usize;
+    let mut seen = HashSet::new();
+    let mut ordered = Vec::new();
+    for caps in re_ui_anchor().captures_iter(&obs) {
+        if ordered.len() >= cap {
+            break;
+        }
+        if let Some(m) = caps.get(1) {
+            let low = m.as_str().to_lowercase();
+            if seen.insert(low.clone()) {
+                ordered.push(low);
+            }
+        }
+    }
+    Ok(ordered)
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "stripHostAdbShellPrefix" => to_json(strip_host_adb_shell_prefix(arg(args, 0)?)),
@@ -848,6 +1061,18 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             arg(args, 3)?,
             arg(args, 4)?,
         )),
+        "borderLabelForCommand" => to_json(border_label_for_command(arg(args, 0)?)),
+        "borderDrivesTargetApp" => to_json(border_drives_target_app(arg(args, 0)?)),
+        "borderControlsTargetApp" => to_json(border_controls_target_app(arg(args, 0)?)),
+        "borderSupportsImmediateTargetFollowup" => {
+            to_json(border_supports_immediate_target_followup(arg(args, 0)?))
+        }
+        "borderLaunchesTargetApp" => to_json(border_launches_target_app(arg(args, 0)?)),
+        "borderObservesTargetScreen" => to_json(border_observes_target_screen(arg(args, 0)?)),
+        "extractMentionedTargetPackage" => to_json(extract_mentioned_target_package(arg(args, 0)?)),
+        "extractTargetUiAnchors" => {
+            to_json(extract_target_ui_anchors(arg(args, 0)?, arg(args, 1)?))
+        }
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -887,5 +1112,21 @@ mod tests {
         .unwrap();
         assert!(hinted.contains("[recovery hints"));
         assert!(hinted.contains("nsenter -t 1"));
+        assert_eq!(
+            border_label_for_command(Some("input swipe 1 2 3 4".into())).unwrap(),
+            "Scrolling\u{2026}"
+        );
+        assert!(
+            border_supports_immediate_target_followup(Some("cat a >/dev/null".into())).unwrap()
+        );
+        assert!(!border_supports_immediate_target_followup(Some("cat a >/tmp/b".into())).unwrap());
+        assert_eq!(
+            extract_mentioned_target_package(Some("check @com.pkg.name".into())).unwrap(),
+            "com.pkg.name"
+        );
+        assert_eq!(
+            extract_target_ui_anchors(Some("id=com.app/Btn_1".into()), 8).unwrap(),
+            vec!["btn_1".to_string()]
+        );
     }
 }

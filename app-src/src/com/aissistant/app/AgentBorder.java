@@ -24,6 +24,7 @@ import android.view.WindowManager;
 import android.view.WindowInsets;
 
 import com.aissistant.app.data.run.TargetOperationLease;
+import com.aissistant.core.NativeCore;
 
 /**
  * Animated edge while the agent drives another app.
@@ -80,12 +81,7 @@ public final class AgentBorder {
     }
 
     private static String labelForCommand(String cmd) {
-        if (cmd == null) return "Operating\u2026";
-        if (cmd.matches("(?s).*\\b(am\\s+start|monkey|cmd\\s+activity)\\b.*")) return "Opening app\u2026";
-        if (cmd.matches("(?s).*\\bswipe\\b.*")) return "Scrolling\u2026";
-        if (cmd.matches("(?s).*\\binput\\s+text\\b.*")) return "Typing\u2026";
-        if (cmd.matches("(?s).*\\binput\\s+(tap|keyevent|press|roll)\\b.*")) return "Tapping\u2026";
-        return "Operating\u2026";
+        return NativeCore.callString("runtime.gates", "borderLabelForCommand", cmd);
     }
 
     /** Start one command that controls or observes another app. Always pair with {@link #endOperation()}. */
@@ -253,26 +249,12 @@ public final class AgentBorder {
     }
 
     private static boolean drivesTargetApp(String c) {
-        return c.matches("(?s).*\\bmonkey\\b.*")
-                || c.matches("(?s).*\\bam\\s+start\\b.*")
-                || c.matches("(?s).*\\binput\\s+(tap|text|keyevent|swipe|roll|press)\\b.*")
-                || c.matches("(?s).*\\b(sendevent|uinput)\\b.*")
-                || c.matches("(?s).*\\bservice\\s+call\\s+input\\b.*")
-                || c.matches("(?s).*\\bcmd\\s+activity\\b.*")
-                || c.matches("(?s).*\\bdumpsys\\s+(window|activity|input|accessibility|surfaceflinger)\\b.*")
-                || c.matches("(?s).*\\bcmd\\s+(window|accessibility|input)\\b.*")
-                || c.matches("(?s).*\\bscreencap\\b.*")
-                || c.matches("(?s).*\\buiautomator\\s+dump\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "borderDrivesTargetApp", c);
     }
 
     /** UI state reads still isolate overlay, but do not claim user app is being operated. */
     private static boolean controlsTargetApp(String c) {
-        return c.matches("(?s).*\\bmonkey\\b.*")
-                || c.matches("(?s).*\\bam\\s+start\\b.*")
-                || c.matches("(?s).*\\binput\\s+(tap|text|keyevent|swipe|roll|press)\\b.*")
-                || c.matches("(?s).*\\b(sendevent|uinput)\\b.*")
-                || c.matches("(?s).*\\bservice\\s+call\\s+input\\b.*")
-                || c.matches("(?s).*\\bcmd\\s+(activity|input)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "borderControlsTargetApp", c);
     }
 
     /** Public classifier for the run loop: true means keep the target app in front for this command. */
@@ -287,25 +269,16 @@ public final class AgentBorder {
      * independent work still hands off immediately and the model-thinking timer remains the cap.
      */
     static boolean supportsImmediateTargetFollowup(String cmd) {
-        String c = cmd == null ? "" : cmd.toLowerCase(java.util.Locale.ENGLISH);
-        if (c.isEmpty() || ToolPolicy.expensiveArtifactMaterialization(c)) return false;
-        if (c.matches("(?s).*\\b(timeout|sleep|find|jadx|apktool|baksmali|smali|java|python|node|gradle|"
-                + "make|ninja|unzip|zip|tar|dd|cp|mv|rm|install|uninstall|am\\s+start|monkey)\\b.*")) return false;
-        if (c.matches("(?s).*\\b(?:grep|rg)\\b.*(?:\\s-r\\b|--recursive).*")
-                || c.matches("(?s).*[^0-9]>{1,2}\\s*(?!/dev/null\\b).*")) return false;
-        return c.matches("(?s).*\\b(cat|grep|rg|head|tail|sed|awk|wc|stat|test|logcat|ps|pidof|getprop)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "borderSupportsImmediateTargetFollowup", cmd);
     }
 
     /** Starting a target immediately is necessary; the first input/gesture waits after launch. */
     private static boolean launchesTargetApp(String c) {
-        return c.matches("(?s).*\\bmonkey\\b.*")
-                || c.matches("(?s).*\\bam\\s+start\\b.*")
-                || c.matches("(?s).*\\bcmd\\s+activity\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "borderLaunchesTargetApp", c);
     }
 
     private static boolean observesTargetScreen(String c) {
-        return c.matches("(?s).*\\b(screencap|uiautomator)\\b.*")
-                || c.matches("(?s).*\\bdumpsys\\s+(window|activity|input|accessibility|surfaceflinger)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "borderObservesTargetScreen", c);
     }
 
     /** Synchronize raw-command transition. Border remains only for an in-flight target action. */

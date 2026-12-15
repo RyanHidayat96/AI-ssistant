@@ -9333,10 +9333,11 @@ public class MainActivity extends Activity {
 
     /** Collects target resource names from observed UI without treating UI text as executable input. */
     private void collectTargetUiAnchors(String observation) {
-        if (observation == null) return;
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                "(?:\\bid=[^\\s/]+/|\\bresource-id=[\\\"']?[^\\s\\\"']*:id/)([A-Za-z0-9_]+)").matcher(observation);
-        while (matcher.find() && targetUiAnchors.size() < 8) targetUiAnchors.add(matcher.group(1).toLowerCase(Locale.US));
+        if (observation == null || targetUiAnchors.size() >= 8) return;
+        for (String id : NativeCore.callStringList("runtime.gates", "extractTargetUiAnchors", observation, 8)) {
+            if (targetUiAnchors.size() >= 8) break;
+            targetUiAnchors.add(id);
+        }
     }
 
     /** Source reads after a UI baseline must begin at a concrete visible resource id, never a whole-file dump. */
@@ -9395,15 +9396,7 @@ public class MainActivity extends Activity {
     }
 
     private String mentionedTargetPackage() {
-        String text = runTaskText == null ? "" : runTaskText;
-        java.util.regex.Matcher explicit = java.util.regex.Pattern.compile(
-                "(?<![A-Za-z0-9_.])@([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z][A-Za-z0-9_]*)+)(?![A-Za-z0-9_.])")
-                .matcher(text);
-        if (explicit.find()) return explicit.group(1);
-        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                "(?i)(?:^|[^A-Za-z0-9_.])((?:com|org|net|io|app)\\.[a-z][a-z0-9_]*(?:\\.[a-z][a-z0-9_]*)+)")
-                .matcher(text);
-        return matcher.find() ? matcher.group(1) : "";
+        return NativeCore.callString("runtime.gates", "extractMentionedTargetPackage", runTaskText);
     }
 
     private static boolean isBehaviorChangeTask(String task) {

@@ -514,6 +514,22 @@ public final class RustCoreCutoverTest {
             String compact = TableScrollRenderer.renderCompactTable(
                     new String[]{"| A | B |", "| --- | --- |", "| 1 | 22 |"}, 0, 3);
             check(compact.contains("─") && compact.contains("22"), "compactTable");
+            check(NativeCore.callBoolean("runtime.gates", "borderSupportsImmediateTargetFollowup", "cat a >/dev/null"),
+                    "borderFollowup");
+            check("com.pkg.name".equals(NativeCore.callString("runtime.gates", "extractMentionedTargetPackage", "check @com.pkg.name")),
+                    "extractMentionedTargetPackage");
+            check(NativeCore.callString("execution.tool_policy", "toolAcquisitionIntegrityError",
+                    "agent_tool_setup jadx 1.5.1 arm64 https://github.com/a/b").contains("INTEGRITY_REQUIRED"),
+                    "toolAcquisitionIntegrityError");
+            check(NativeCore.callLong("platform.provider_retry", "retryAfterMs",
+                    "Wed, 21 Oct 2015 07:28:00 GMT", 1445412470000L) == 10000L, "retryAfterMs rfc1123");
+            try {
+                AppLock.PasswordHash pwHash = AppLock.create("1234".toCharArray());
+                check(AppLock.verify("1234".toCharArray(), pwHash.salt, pwHash.hash, pwHash.kdf, pwHash.iterations),
+                        "appLock verify");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
         });
 
         check(verifiedUnits == 45, "Expected 45 verified units, got " + verifiedUnits);
