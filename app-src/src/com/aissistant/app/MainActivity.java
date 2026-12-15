@@ -272,7 +272,7 @@ public class MainActivity extends Activity {
     private LinearLayout liveExecTeamList;
     private View liveExecToolsDivider;
     private TextView liveExecToolsHeader;
-    private TextView liveExecToolsChevron;
+    private ImageView liveExecToolsChevron;
     private LinearLayout liveExecToolList;
     private boolean liveExecPlanExpanded = true;
     private boolean liveExecToolsExpanded = false;
@@ -1506,7 +1506,7 @@ public class MainActivity extends Activity {
                 ImageView folderIc = new ImageView(this);
                 folderIc.setImageResource(R.drawable.ic_folder_20);
                 folderIc.setImageTintList(ColorStateList.valueOf(MUTED));
-                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(16), dp(16));
+                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(20), dp(20));
                 flp.setMargins(0, 0, dp(10), 0);
                 openRow.addView(folderIc, flp);
                 TextView openTv = tv(13, MUTED, Typeface.NORMAL);
@@ -1567,12 +1567,38 @@ public class MainActivity extends Activity {
         }
     }
 
+    private ImageButton drawerActionIcon(int drawable, int tint, String label, int boxDp, int padDp,
+                                         View.OnClickListener listener) {
+        ImageButton b = new ImageButton(this);
+        b.setImageResource(drawable);
+        b.setImageTintList(ColorStateList.valueOf(tint));
+        b.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        b.setPadding(dp(padDp), dp(padDp), dp(padDp), dp(padDp));
+        b.setBackground(ripple(Color.TRANSPARENT, 0, boxDp / 2));
+        if (listener != null) b.setOnClickListener(listener);
+        setButtonA11y(b, label);
+        b.setLayoutParams(new LinearLayout.LayoutParams(dp(boxDp), dp(boxDp)));
+        return b;
+    }
+
+    private ImageView expandChevronIcon(boolean open, int tint) {
+        ImageView iv = new ImageView(this);
+        iv.setImageResource(R.drawable.ic_chevron_right_20);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setImageTintList(ColorStateList.valueOf(tint));
+        iv.setRotation(open ? 90f : 0f);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        lp.setMargins(dp(6), 0, 0, 0);
+        iv.setLayoutParams(lp);
+        return iv;
+    }
+
     private View drawerSectionHeader(String titleText, String addDesc, boolean topGap,
                                      View.OnClickListener onAddClick) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), topGap ? dp(14) : dp(6), dp(4), dp(4));
+        row.setPadding(dp(10), topGap ? dp(14) : dp(6), dp(2), dp(4));
 
         TextView label = tv(12, MUTED, Typeface.NORMAL);
         label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -1580,8 +1606,9 @@ public class MainActivity extends Activity {
         label.setSingleLine(true);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        ImageButton addBtn = bubbleActionSmall(R.drawable.ic_add_24, MUTED, addDesc, onAddClick);
-        row.addView(addBtn, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        ImageButton addBtn = drawerActionIcon(R.drawable.ic_add_24, FG, addDesc, 40, 9, onAddClick);
+        addBtn.setAlpha(0.85f);
+        row.addView(addBtn);
         return row;
     }
 
@@ -1590,14 +1617,14 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(10), dp(6), dp(4), dp(6));
+        row.setPadding(dp(10), dp(4), dp(2), dp(4));
         row.setBackground(ripple(Color.TRANSPARENT, 0, 8));
 
         ImageView folderIc = new ImageView(this);
         folderIc.setImageResource(R.drawable.ic_folder_20);
         folderIc.setImageTintList(ColorStateList.valueOf(MUTED));
-        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(16), dp(16));
-        flp.setMargins(0, 0, dp(8), 0);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        flp.setMargins(0, 0, dp(10), 0);
         row.addView(folderIc, flp);
 
         TextView label = tv(13, MUTED, Typeface.NORMAL);
@@ -1607,29 +1634,33 @@ public class MainActivity extends Activity {
         label.setEllipsize(TextUtils.TruncateAt.END);
         row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        ImageButton openExplorerBtn = bubbleActionSmall(
-                R.drawable.ic_open_in_new_20, MUTED,
+        ImageButton openExplorerBtn = drawerActionIcon(
+                R.drawable.ic_open_in_new_20, FG,
                 uiText(R.string.drawer_open_in_explorer, pg.workspaceLabel),
+                38, 8,
                 new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         if (sessionDrawer != null) sessionDrawer.dismiss();
                         openFolderInExplorer(pg.workspacePath);
                     }
                 });
-        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        openExplorerBtn.setAlpha(0.85f);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(38), dp(38));
         elp.setMargins(0, 0, dp(2), 0);
         row.addView(openExplorerBtn, elp);
 
-        ImageButton addChatBtn = bubbleActionSmall(
-                R.drawable.ic_add_24, MUTED,
+        ImageButton addChatBtn = drawerActionIcon(
+                R.drawable.ic_add_24, FG,
                 uiText(R.string.drawer_new_project_chat, pg.workspaceLabel),
+                38, 8,
                 new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         if (sessionDrawer != null) sessionDrawer.dismiss();
                         newChatInWorkspace(pg.workspacePath, pg.workspaceLabel);
                     }
                 });
-        row.addView(addChatBtn, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        addChatBtn.setAlpha(0.85f);
+        row.addView(addChatBtn);
         row.setOnClickListener(onToggleCollapse);
         return row;
     }
@@ -1651,7 +1682,7 @@ public class MainActivity extends Activity {
         row.setBackground(active
                 ? ripple(themePalette.surfaceCard, themePalette.border, 8)
                 : ripple(Color.TRANSPARENT, 0, 8));
-        row.setPadding(indented ? dp(28) : dp(10), dp(9), dp(4), dp(9));
+        row.setPadding(indented ? dp(28) : dp(10), dp(6), dp(2), dp(6));
 
         if (rowMeta != null && rowMeta.item.isPinned()) {
             View pinDot = new View(this);
@@ -1672,23 +1703,24 @@ public class MainActivity extends Activity {
             View statusDot = new View(this);
             statusDot.setBackground(round(ACCENT, Color.TRANSPARENT, 4));
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
-            dlp.setMargins(dp(8), 0, dp(4), 0);
+            dlp.setMargins(dp(8), 0, dp(2), 0);
             row.addView(statusDot, dlp);
         } else if (rowMeta != null && !rowMeta.ageLabel.isEmpty()) {
             TextView ageTv = tv(12, MUTED, Typeface.NORMAL);
             ageTv.setText(rowMeta.ageLabel);
             ageTv.setSingleLine(true);
             LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
-            alp.setMargins(dp(8), 0, dp(4), 0);
+            alp.setMargins(dp(8), 0, dp(2), 0);
             row.addView(ageTv, alp);
         }
 
-        ImageButton actions = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
+        ImageButton actions = drawerActionIcon(
+                R.drawable.ic_more_horiz_20, FG, uiText(R.string.a11y_more_options), 38, 8,
                 new View.OnClickListener() {
                     @Override public void onClick(View view) { showSessionActions(view, session); }
                 });
-        actions.setAlpha(0.6f);
-        row.addView(actions, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        actions.setAlpha(0.8f);
+        row.addView(actions);
 
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
@@ -3689,9 +3721,7 @@ public class MainActivity extends Activity {
         title.setEllipsize(TextUtils.TruncateAt.END);
         headerRow.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView chev = tv(12, open ? MUTED : ACCENT, Typeface.BOLD);
-        chev.setText(open ? "\u25BE" : "\u25B8");
-        chev.setPadding(dp(8), 0, 0, 0);
+        ImageView chev = expandChevronIcon(open, open ? MUTED : ACCENT);
         headerRow.addView(chev);
         card.addView(headerRow);
 
@@ -4567,8 +4597,7 @@ public class MainActivity extends Activity {
         t.setText(title);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, -2, 1);
         card.addView(t, tlp);
-        TextView chev = tv(12, MUTED, Typeface.NORMAL);
-        chev.setText(open ? "\u25BE" : "\u25B8");
+        ImageView chev = expandChevronIcon(open, MUTED);
         card.addView(chev);
         card.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) {
@@ -4986,6 +5015,7 @@ public class MainActivity extends Activity {
         LinearLayout toolsHeadRow = new LinearLayout(this);
         toolsHeadRow.setOrientation(LinearLayout.HORIZONTAL);
         toolsHeadRow.setGravity(Gravity.CENTER_VERTICAL);
+        toolsHeadRow.setPadding(0, dp(4), 0, dp(4));
         toolsHeadRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 liveExecToolsExpanded = !liveExecToolsExpanded;
@@ -4998,8 +5028,8 @@ public class MainActivity extends Activity {
         toolsHeadRow.addView(toolsHdr, new LinearLayout.LayoutParams(0, -2, 1f));
         liveExecToolsHeader = toolsHdr;
 
-        TextView toolsChev = tv(11, MUTED, Typeface.BOLD);
-        toolsChev.setPadding(dp(6), 0, dp(2), 0);
+        ImageView toolsChev = expandChevronIcon(false, FG);
+        toolsChev.setAlpha(0.85f);
         toolsChev.setVisibility(View.GONE);
         toolsHeadRow.addView(toolsChev);
         liveExecToolsChevron = toolsChev;
@@ -5061,19 +5091,17 @@ public class MainActivity extends Activity {
             else if (!e.detail.isEmpty() && !e.detail.equals(tText)) rightMeta = e.detail;
         }
         if (!rightMeta.isEmpty()) {
-            TextView metaTv = tv(10, metaColor, Typeface.NORMAL);
+            TextView metaTv = tv(11, metaColor, Typeface.NORMAL);
             metaTv.setTypeface(Typeface.MONOSPACE);
             metaTv.setText(rightMeta);
             metaTv.setPadding(dp(6), 0, 0, 0);
             row.addView(metaTv);
         }
 
-        final TextView chevTv = hasDetail ? tv(13, expanded ? ACCENT : FG, Typeface.BOLD) : null;
-        if (chevTv != null) {
-            chevTv.setAlpha(expanded ? 1f : 0.8f);
-            chevTv.setText(expanded ? "\u25BE" : "\u25B8");
-            chevTv.setPadding(dp(8), dp(2), dp(2), dp(2));
-            row.addView(chevTv);
+        final ImageView chevIv = hasDetail ? expandChevronIcon(expanded, expanded ? ACCENT : FG) : null;
+        if (chevIv != null) {
+            chevIv.setAlpha(expanded ? 1f : 0.85f);
+            row.addView(chevIv);
         }
         container.addView(row, new LinearLayout.LayoutParams(-1, -2));
 
@@ -5135,9 +5163,10 @@ public class MainActivity extends Activity {
                         else expandedActionRows.remove(rowKey);
                     }
                     detailBox.setVisibility(nowOpen ? View.VISIBLE : View.GONE);
-                    if (chevTv != null) {
-                        chevTv.setText(nowOpen ? "\u25BE" : "\u25B8");
-                        chevTv.setTextColor(nowOpen ? ACCENT : MUTED);
+                    if (chevIv != null) {
+                        chevIv.setRotation(nowOpen ? 90f : 0f);
+                        chevIv.setImageTintList(ColorStateList.valueOf(nowOpen ? ACCENT : FG));
+                        chevIv.setAlpha(nowOpen ? 1f : 0.85f);
                     }
                 }
             });
@@ -5352,7 +5381,9 @@ public class MainActivity extends Activity {
                 liveExecToolsHeader.setText(actionCountLabel);
                 liveExecToolsHeader.setVisibility(View.VISIBLE);
                 if (liveExecToolsChevron != null) {
-                    liveExecToolsChevron.setText(liveExecToolsExpanded ? "\u25BE" : "\u25B8");
+                    liveExecToolsChevron.setRotation(liveExecToolsExpanded ? 90f : 0f);
+                    liveExecToolsChevron.setImageTintList(ColorStateList.valueOf(liveExecToolsExpanded ? ACCENT : FG));
+                    liveExecToolsChevron.setAlpha(liveExecToolsExpanded ? 1f : 0.85f);
                     liveExecToolsChevron.setVisibility(View.VISIBLE);
                 }
                 // Merge adjacent identical (displayHeadline, ok) entries so repeated checks stay crisp
@@ -6533,13 +6564,13 @@ public class MainActivity extends Activity {
                 Intent viewDoc = new Intent(Intent.ACTION_VIEW);
                 viewDoc.setDataAndType(docUri, android.provider.DocumentsContract.Document.MIME_TYPE_DIR);
                 viewDoc.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, docUri);
-                viewDoc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                viewDoc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(viewDoc);
                 return;
             } catch (Throwable ignored) { }
             try {
                 Intent browseTree = new Intent(Intent.ACTION_VIEW, docUri);
-                browseTree.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                browseTree.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(browseTree);
                 return;
             } catch (Throwable ignored) { }
