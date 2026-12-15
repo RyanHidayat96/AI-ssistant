@@ -656,7 +656,7 @@ pub fn tool_phase(name: Option<String>) -> Result<String, String> {
     let s = name.as_deref().unwrap_or("");
     let phase = match s {
         "observe_app" => "observe",
-        "act_app" | "scroll_app" => "operate",
+        "act_app" | "scroll_app" | "drive_app_fast" => "operate",
         "read_reference" => "reference",
         "read_skill" | "list_skills" => "guidance",
         "read_evidence" | "list_evidence" | "save_checkpoint" => "evidence",
@@ -763,7 +763,10 @@ fn phase_for_action(action: Option<&str>) -> String {
     if low.starts_with("observe_app") {
         return "observe".to_string();
     }
-    if low.starts_with("act_app") || low.starts_with("scroll_app") {
+    if low.starts_with("act_app")
+        || low.starts_with("scroll_app")
+        || low.starts_with("drive_app_fast")
+    {
         return "operate".to_string();
     }
     if low.starts_with("read_reference") {

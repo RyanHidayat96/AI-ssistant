@@ -189,6 +189,25 @@ public final class JevUiDriver {
                         "agent.jev", "jevBuildRequest",
                         obs.structuredJson, goal.trim(), valuesJson, history.toString(),
                         cfg.baseUrl, cfg.model));
+                for (int settle = 0; settle < 4 && !built.optBoolean("ok", false); settle++) {
+                    if (bridge.isCancelled() || System.currentTimeMillis() >= deadline) break;
+                    bridge.onProgress("Waiting for target UI to finish loading...");
+                    sleepCapped(600L, deadline, bridge);
+                    if (bridge.isCancelled() || System.currentTimeMillis() >= deadline) break;
+                    obs = bridge.observe(packageName);
+                    lastSnapshotText = obs.rawText;
+                    if (!obs.ok || obs.restricted) {
+                        String why = obs.restricted
+                                ? "Target app hides Accessibility tree; use scroll_app (node=\"auto\") or shell input."
+                                : "Target Accessibility window unavailable; fallback to observe_app / shell.";
+                        return formatResult("escalate", why,
+                                stepsDone, System.currentTimeMillis() - started, totalJevMs, servedModel, trace, lastSnapshotText);
+                    }
+                    built = new JSONObject(NativeCore.callString(
+                            "agent.jev", "jevBuildRequest",
+                            obs.structuredJson, goal.trim(), valuesJson, history.toString(),
+                            cfg.baseUrl, cfg.model));
+                }
             } catch (Throwable e) {
                 return formatResult("escalate", "Failed building Jev request: " + trimError(e.getMessage()),
                         stepsDone, System.currentTimeMillis() - started, totalJevMs, servedModel, trace, lastSnapshotText);

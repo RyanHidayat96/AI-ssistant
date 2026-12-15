@@ -1287,6 +1287,34 @@ pub fn from_tool_call_json(
                 &cap_preview(&result, 2000),
             )
         }
+        "drive_app_fast" => {
+            let pkg = opt_str(&args, "package");
+            let goal = opt_str(&args, "goal");
+            let target = if !pkg.is_empty() {
+                compact(&pkg, 42)
+            } else {
+                compact(&goal, 42)
+            };
+            make_entry(
+                &name,
+                "Fast UI",
+                &target,
+                "",
+                "",
+                KIND_UI,
+                ok,
+                exit_code,
+                duration_ms,
+                0,
+                0,
+                false,
+                internal_only,
+                "Fast UI",
+                &target,
+                "",
+                &cap_preview(&result, 2000),
+            )
+        }
         _ if name == "rea_dispatch" || name.starts_with("rea_") => {
             let op = {
                 let o = first_non_empty_opt(&args, &["op", "tool"]);
@@ -1722,6 +1750,14 @@ pub fn in_flight_label(tool_name: Option<String>, args_json: Option<String>) -> 
             }
         }
         "scroll_app" => "Scrolling screen…".to_string(),
+        "drive_app_fast" => {
+            let pkg = opt_str(&args, "package");
+            if pkg.is_empty() {
+                "Fast UI driving…".to_string()
+            } else {
+                format!("Fast UI · {}", compact(&pkg, 28))
+            }
+        }
         _ if name == "rea_dispatch" || name.starts_with("rea_") => {
             let op = {
                 let o = first_non_empty_opt(&args, &["op", "tool"]);

@@ -146,6 +146,43 @@ public final class JevUiDriverTest {
         check(guarded.contains("status=escalate") && guarded.contains("Safety guard") && actions.isEmpty(),
                 "expected safety guard escalate with 0 actions, got: " + guarded);
 
+        // 5. Cold-start ComposeView splash with 0 interactive nodes -> settle retry -> done
+        actions.clear();
+        final AtomicInteger coldObserveSeq = new AtomicInteger(0);
+        JevUiDriver.UiBridge coldBridge = new JevUiDriver.UiBridge() {
+            @Override public JevUiDriver.Observation observe(String pkg) {
+                int c = coldObserveSeq.incrementAndGet();
+                if (c == 1) {
+                    String loadingStruct = "{\"package\":\"com.android.vending\",\"screenWidth\":900,\"screenHeight\":1600,\"nodes\":[{\"id\":\"n0\",\"class\":\"ComposeView\",\"text\":\"\",\"left\":0,\"top\":0,\"right\":900,\"bottom\":1600,\"click\":false,\"edit\":false,\"scroll\":false,\"check\":false}]}";
+                    return new JevUiDriver.Observation(true, false, "com.android.vending", "n0 class=ComposeView", loadingStruct);
+                }
+                String readyStruct = "{\"package\":\"com.android.vending\",\"screenWidth\":900,\"screenHeight\":1600,\"nodes\":[{\"id\":\"n0\",\"class\":\"View\",\"text\":\"Search\",\"left\":360,\"top\":1472,\"right\":540,\"bottom\":1600,\"click\":true,\"edit\":false,\"scroll\":false,\"check\":false}]}";
+                return new JevUiDriver.Observation(true, false, "com.android.vending", "n0 class=View text=\"Search\"", readyStruct);
+            }
+            @Override public String act(String pkg, String nodeId, String action, String text) {
+                actions.add(action + ":" + nodeId);
+                return "act_app ok=true";
+            }
+            @Override public String performBack() { return "act_app ok=true"; }
+            @Override public boolean isCancelled() { return false; }
+            @Override public void onProgress(String status) { }
+        };
+        final AtomicInteger coldJevSeq = new AtomicInteger(0);
+        String coldOut = JevUiDriver.runLoop("com.android.vending", "Tap Search", null, cfg, coldBridge,
+                new JevUiDriver.HttpTransport() {
+                    @Override public JevUiDriver.HttpResponse post(String url, Map<String, String> headers, String jsonBody, int timeoutMs) {
+                        int k = coldJevSeq.incrementAndGet();
+                        if (k == 1) {
+                            return new JevUiDriver.HttpResponse(200,
+                                    "{\"model\":\"jev-1.13-free\",\"answers\":{\"op\":{\"choice\":\"click\",\"confidence\":0.94},\"target_click\":{\"choice\":\"n0\",\"confidence\":0.91},\"done\":{\"noul\":0.01},\"stuck\":{\"noul\":0.01}}}");
+                        }
+                        return new JevUiDriver.HttpResponse(200,
+                                "{\"model\":\"jev-1.13-free\",\"answers\":{\"done\":{\"noul\":0.92},\"stuck\":{\"noul\":0.01}}}");
+                    }
+                });
+        check(coldOut.contains("status=done") && coldOut.contains("steps=1") && actions.size() == 1,
+                "expected cold-start settle retry to complete with 1 step, got: " + coldOut);
+
         System.out.println("[PASS] JevUiDriverTest");
     }
 }

@@ -298,6 +298,7 @@ pub fn is_target_experiment(action: Option<String>) -> Result<bool, String> {
     let low = action.to_lowercase();
     Ok(low.contains("act_app")
         || low.contains("scroll_app")
+        || low.contains("drive_app_fast")
         || low.contains("observe_app")
         || re_exp().is_match(&low))
 }

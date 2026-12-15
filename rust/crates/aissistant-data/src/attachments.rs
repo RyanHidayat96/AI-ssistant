@@ -328,6 +328,94 @@ pub fn parse_bubble_attachments(bubble_json: Option<&str>) -> String {
     .to_string()
 }
 
+fn clean_markdown_image_path(raw_target: &str) -> Option<String> {
+    let mut t = java_trim(raw_target);
+    if t.starts_with('<') {
+        if let Some(end_gt) = t.find('>') {
+            t = java_trim(&t[1..end_gt]);
+        }
+    } else if (t.ends_with('"') || t.ends_with('\''))
+        && let Some(q) = t.chars().last()
+    {
+        let without_end = &t[..t.len() - q.len_utf8()];
+        if let Some(open_idx) = without_end.rfind(q)
+            && open_idx > 0
+            && without_end[..open_idx].ends_with(char::is_whitespace)
+        {
+            t = java_trim(&without_end[..open_idx]);
+        }
+    }
+    if let Some(rest) = t.strip_prefix("file://") {
+        t = java_trim(rest);
+    }
+    if t.starts_with('/') && !t.starts_with("//") && is_image_path(Some(t)) {
+        Some(t.to_string())
+    } else {
+        None
+    }
+}
+
+pub fn extract_markdown_images(text: Option<&str>) -> String {
+    let raw = text.unwrap_or("");
+    let mut out_lines: Vec<String> = Vec::new();
+    let mut attachments: Vec<Value> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut in_fence = false;
+
+    for line in raw.lines() {
+        let trimmed = line.trim_start();
+        if trimmed.starts_with("```") {
+            in_fence = !in_fence;
+            out_lines.push(line.to_string());
+            continue;
+        }
+        if in_fence || !line.contains("![") {
+            out_lines.push(line.to_string());
+            continue;
+        }
+
+        let mut cleaned_line = String::with_capacity(line.len());
+        let mut cursor = 0usize;
+        let mut matched_any = false;
+        while let Some(rel_bang) = line[cursor..].find("![") {
+            let bang_idx = cursor + rel_bang;
+            let Some(rel_mid) = line[bang_idx + 2..].find("](") else {
+                break;
+            };
+            let target_start = bang_idx + 2 + rel_mid + 2;
+            let Some(rel_end) = line[target_start..].find(')') else {
+                break;
+            };
+            let end_idx = target_start + rel_end;
+            let raw_target = &line[target_start..end_idx];
+            if let Some(path) = clean_markdown_image_path(raw_target) {
+                cleaned_line.push_str(&line[cursor..bang_idx]);
+                push_unique_attachment(
+                    &mut attachments,
+                    &mut seen,
+                    normalize_attachment_entry(&path, None, None, None),
+                );
+                matched_any = true;
+            } else {
+                cleaned_line.push_str(&line[cursor..=end_idx]);
+            }
+            cursor = end_idx + 1;
+        }
+        cleaned_line.push_str(&line[cursor..]);
+        if matched_any && cleaned_line.trim().is_empty() {
+            continue;
+        }
+        out_lines.push(cleaned_line);
+    }
+
+    let cleaned_text = out_lines.join("\n").trim().to_string();
+    json!({
+        "cleanedText": cleaned_text,
+        "attachments": attachments
+    })
+    .to_string()
+}
+
 pub fn derive_clean_title(
     raw_text: Option<&str>,
     attachments_json: Option<&str>,
@@ -444,6 +532,10 @@ pub fn dispatch(fn_name: &str, args: &[Value]) -> Result<Value, String> {
             let seg: Option<String> = super::codec::arg(args, 0)?;
             Ok(Value::Bool(validate_provider_file_name(seg.as_deref())))
         }
+        "extractMarkdownImages" => {
+            let txt: Option<String> = super::codec::arg(args, 0)?;
+            Ok(Value::String(extract_markdown_images(txt.as_deref())))
+        }
         _ => Err(format!("unknown attachments fn: {fn_name}")),
     }
 }
@@ -550,5 +642,21 @@ mod tests {
         assert!(!validate_provider_file_name(Some("a/b.txt")));
         assert!(!validate_provider_file_name(Some("..")));
         assert!(!validate_provider_file_name(Some("")));
+    }
+
+    #[test]
+    fn extracts_local_markdown_images_outside_code_fences() {
+        let md = "Play Store opened.\n\n![Akulaku](/sdcard/Pictures/playstore_akulaku.png)\n![Dup](<file:///sdcard/Pictures/playstore_akulaku.png>)\n![Web](https://example.com/pic.png)\n```md\n![Ignored](/sdcard/Pictures/code.png)\n```\nDone.";
+        let parsed: Value = serde_json::from_str(&extract_markdown_images(Some(md))).unwrap();
+        let atts = parsed["attachments"].as_array().unwrap();
+        assert_eq!(atts.len(), 1);
+        assert_eq!(atts[0]["path"], "/sdcard/Pictures/playstore_akulaku.png");
+        assert_eq!(atts[0]["name"], "playstore_akulaku.png");
+        assert_eq!(atts[0]["isImage"], true);
+        let cleaned = parsed["cleanedText"].as_str().unwrap();
+        assert!(cleaned.contains("Play Store opened."));
+        assert!(cleaned.contains("![Web](https://example.com/pic.png)"));
+        assert!(cleaned.contains("![Ignored](/sdcard/Pictures/code.png)"));
+        assert!(!cleaned.contains("/sdcard/Pictures/playstore_akulaku.png"));
     }
 }

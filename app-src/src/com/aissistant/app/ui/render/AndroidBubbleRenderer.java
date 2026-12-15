@@ -179,6 +179,18 @@ public final class AndroidBubbleRenderer {
             }
         }
 
+        JSONArray attachments = item != null && item.metadata() != null ? item.metadata().optJSONArray("attachments") : null;
+        if (attachments != null && attachments.length() > 0) {
+            int maxAssistantWidth = Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.88f);
+            LinearLayout attWrap = new LinearLayout(context);
+            attWrap.setOrientation(LinearLayout.VERTICAL);
+            addUserAttachments(context, attWrap, attachments, maxAssistantWidth, pal, attachmentHandler,
+                    Math.min(maxAssistantWidth, dp(context, 300)), dp(context, 380));
+            LinearLayout.LayoutParams awlp = new LinearLayout.LayoutParams(-2, -2);
+            if (content.getChildCount() > 0) awlp.setMargins(0, dp(context, 8), 0, 0);
+            content.addView(attWrap, awlp);
+        }
+
         if (content.getChildCount() == 0) {
             addBody(context, content, "", pal.fg, AppTheme.TEXT_SIZE_BODY_SP, Typeface.NORMAL);
         }
@@ -737,6 +749,18 @@ public final class AndroidBubbleRenderer {
                                            final int maxInnerWidth,
                                            final AppTheme.ThemePalette pal,
                                            final AttachmentHandler handler) {
+        addUserAttachments(context, parent, attachments, maxInnerWidth, pal, handler,
+                Math.min(maxInnerWidth, dp(context, 230)), dp(context, 260));
+    }
+
+    private static void addUserAttachments(final Context context,
+                                           final LinearLayout parent,
+                                           final JSONArray attachments,
+                                           final int maxInnerWidth,
+                                           final AppTheme.ThemePalette pal,
+                                           final AttachmentHandler handler,
+                                           final int singleMaxW,
+                                           final int singleMaxH) {
         final List<JSONObject> images = new ArrayList<>();
         final List<JSONObject> files = new ArrayList<>();
         for (int i = 0; i < attachments.length(); i++) {
@@ -752,8 +776,8 @@ public final class AndroidBubbleRenderer {
         if (!images.isEmpty()) {
             if (images.size() == 1) {
                 JSONObject img = images.get(0);
-                View tile = createImagePreviewView(context, img, Math.min(maxInnerWidth, dp(context, 230)),
-                        dp(context, 260), false, pal, handler);
+                View tile = createImagePreviewView(context, img, Math.min(maxInnerWidth, singleMaxW),
+                        singleMaxH, false, pal, handler);
                 parent.addView(tile);
             } else {
                 LinearLayout grid = new LinearLayout(context);

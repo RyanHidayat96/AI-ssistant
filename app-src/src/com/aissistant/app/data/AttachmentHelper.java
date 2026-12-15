@@ -50,4 +50,9 @@ public final class AttachmentHelper {
         return NativeCore.callBoolean("data.attachments", "validateProviderFileName",
                 segment == null ? "" : segment);
     }
+
+    public static String extractMarkdownImages(String text) {
+        return NativeCore.callString("data.attachments", "extractMarkdownImages",
+                text == null ? "" : text);
+    }
 }

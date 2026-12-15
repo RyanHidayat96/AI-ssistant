@@ -4170,6 +4170,20 @@ public class MainActivity extends Activity {
                     displayShown = parsedAtt.optString("displayText", shown);
                     parsedAttachments = parsedAtt.optJSONArray("attachments");
                 } catch (Throwable ignored) { }
+            } else if (!user) {
+                try {
+                    JSONObject extracted = new JSONObject(AttachmentHelper.extractMarkdownImages(shown));
+                    JSONArray metaAtts = srcBubble != null ? srcBubble.optJSONArray("attachments") : null;
+                    JSONArray mdAtts = extracted.optJSONArray("attachments");
+                    if (metaAtts != null && metaAtts.length() > 0) {
+                        parsedAttachments = metaAtts;
+                    } else if (mdAtts != null && mdAtts.length() > 0) {
+                        parsedAttachments = mdAtts;
+                    }
+                    if (parsedAttachments != null && parsedAttachments.length() > 0) {
+                        displayShown = extracted.optString("cleanedText", shown);
+                    }
+                } catch (Throwable ignored) { }
             }
             JSONObject uiMeta = new JSONObject();
             try {
@@ -4179,7 +4193,7 @@ public class MainActivity extends Activity {
                 }
             } catch (Throwable ignored) { }
             UiMessageItem item = new UiMessageItem("bubble_" + bubbleIndex, user
-                    ? UiMessageItem.ROLE_USER : UiMessageItem.ROLE_ASSISTANT, user ? displayShown : shown, t,
+                    ? UiMessageItem.ROLE_USER : UiMessageItem.ROLE_ASSISTANT, displayShown, t,
                     false, bubbleModel, reasoningText, uiMeta);
             View bubble = AndroidBubbleRenderer.create(this, item, themePalette,
                     new AndroidBubbleRenderer.TextFormatter() {
@@ -4196,12 +4210,12 @@ public class MainActivity extends Activity {
                     new AndroidBubbleRenderer.RunShellHandler() {
                         @Override public void runShell(String command) { runCodeCardShell(command); }
                     },
-                    user ? new AndroidBubbleRenderer.AttachmentHandler() {
+                    new AndroidBubbleRenderer.AttachmentHandler() {
                         @Override public void onOpenImage(String path, String name) { openAttachmentImage(path, name); }
                         @Override public void onOpenFile(String path, String name, String mimeType) {
                             openAttachmentFile(path, name, mimeType);
                         }
-                    } : null);
+                    });
             LinearLayout.LayoutParams bubbleLp = new LinearLayout.LayoutParams(user ? -2 : -1, -2);
             row.addView(bubble, bubbleLp);
             if (isLongResponse) {
@@ -9605,6 +9619,7 @@ public class MainActivity extends Activity {
                                         if (streamMeta.thinkingMs > 0L) meta.put("thinking_ms", streamMeta.thinkingMs);
                                         if (mLabel != null && !mLabel.isEmpty()) meta.put("model", mLabel);
                                     } catch (Throwable ignored) { }
+                                    attachAssistantImages(visible, meta);
                                     addBubble("assistant", visible, meta);
                                 }
                             }
@@ -9617,6 +9632,7 @@ public class MainActivity extends Activity {
                                 if (streamMeta.thinkingMs > 0L) meta.put("thinking_ms", streamMeta.thinkingMs);
                                 if (mLabel != null && !mLabel.isEmpty()) meta.put("model", mLabel);
                             } catch (Throwable ignored) { }
+                            attachAssistantImages(visible, meta);
                             addBubble("assistant", visible, meta);
                         }
                         performHaptic(root, HapticFeedbackConstants.KEYBOARD_TAP);
@@ -9917,7 +9933,9 @@ public class MainActivity extends Activity {
                                     requestModel = rotated;
                                     android.util.Log.i("AIssistant", "Refusal persisted, rotated active model to " + shortLabel(activeRunModel));
                                 } else if (!actionTask && !visible.isEmpty()) {
-                                    addBubble("assistant", visible);
+                                    JSONObject meta = new JSONObject();
+                                    attachAssistantImages(visible, meta);
+                                    addBubble("assistant", visible, meta);
                                     lastAssistantSaid = visible;
                                     try {
                                         JSONObject am = new JSONObject();
@@ -9950,7 +9968,9 @@ public class MainActivity extends Activity {
                     // Not pushable (budget spent, or an INFORMATION reply): the answer is real, keep it.
                     if ((isRefusal || isConfirmationQuestion) && !visible.isEmpty()) {
                         if (RefusalController.shouldCommitSuppressedReply(isRefusal, isConfirmationQuestion, visible, actionTask)) {
-                            addBubble("assistant", visible);
+                            JSONObject meta = new JSONObject();
+                            attachAssistantImages(visible, meta);
+                            addBubble("assistant", visible, meta);
                             lastAssistantSaid = visible;
                             try {
                                 JSONObject am = new JSONObject();
@@ -10629,11 +10649,81 @@ public class MainActivity extends Activity {
         return NativeCore.callBoolean("runtime.gates", "isPreBaselineRuntimeDetour", command);
     }
 
+    private void attachAssistantImages(String visible, JSONObject meta) {
+        if (visible == null || visible.isEmpty() || meta == null) return;
+        try {
+            JSONObject extracted = new JSONObject(AttachmentHelper.extractMarkdownImages(visible));
+            JSONArray rawArr = extracted.optJSONArray("attachments");
+            if (rawArr == null || rawArr.length() == 0) return;
+            JSONArray staged = new JSONArray();
+            java.io.File dir = new java.io.File(getFilesDir(), "attachments");
+            dir.mkdirs();
+            long now = System.currentTimeMillis();
+            boolean rootOk = Boolean.TRUE.equals(RootShell.state());
+            for (int i = 0; i < rawArr.length(); i++) {
+                JSONObject item = rawArr.optJSONObject(i);
+                if (item == null) continue;
+                String p = item.optString("path", "").trim();
+                if (p.isEmpty()) continue;
+                java.io.File src = new java.io.File(p);
+                boolean needsStage = !src.isFile() || !src.canRead() || p.startsWith("/data/local/tmp/");
+                if (needsStage) {
+                    String name = item.optString("name", "image.png");
+                    int dot = name.lastIndexOf('.');
+                    String ext = (dot >= 0 && dot < name.length() - 1) ? name.substring(dot) : ".png";
+                    java.io.File dst = new java.io.File(dir, "ast_" + now + "_" + i + ext);
+                    boolean copied = false;
+                    if (src.isFile() && src.canRead()) {
+                        try (java.io.InputStream in = new java.io.FileInputStream(src);
+                             java.io.OutputStream out = new java.io.FileOutputStream(dst)) {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            copied = true;
+                        } catch (Throwable ignored) { }
+                    } else if (rootOk) {
+                        String qSrc = "'" + p.replace("'", "'\\''") + "'";
+                        String qDst = "'" + dst.getAbsolutePath().replace("'", "'\\''") + "'";
+                        RootShell.run("cp " + qSrc + " " + qDst + " && chmod 644 " + qDst, 10);
+                        copied = dst.isFile() && dst.length() > 0L;
+                    }
+                    if (copied) {
+                        item.put("path", dst.getAbsolutePath());
+                        item.put("size", dst.length());
+                        item.put("sizeLabel", AttachmentHelper.formatFileSize(dst.length()));
+                    }
+                } else {
+                    long len = src.length();
+                    if (len > 0L && item.optLong("size", -1L) <= 0L) {
+                        item.put("size", len);
+                        item.put("sizeLabel", AttachmentHelper.formatFileSize(len));
+                    }
+                }
+                staged.put(item);
+            }
+            if (staged.length() > 0) meta.put("attachments", staged);
+        } catch (Throwable ignored) { }
+    }
+
     /** Prefer actionable target nodes to repeated shell focus probes during an interactive task. */
     private String targetUiProbeRedirect(String command) {
         if (targetA11yRestricted || uiProbeRedirects >= 1) return "";
         if (!TaskRunPolicy.shouldRouteUiProbeToAccessibility(runTaskText, AgentA11y.ready(), command)) return "";
         uiProbeRedirects++;
+        boolean jevReady = store != null && store.isJevReady();
+        if (jevReady) {
+            String pkg = mentionedTargetPackage();
+            String msg = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
+                    + "target-app task and Fast UI Accelerator (Jev) is ENABLED. Do not use shell UI probes or launch intents. "
+                    + "Call drive_app_fast FIRST with target package, concrete multi-step goal, and any known search/form text in values; "
+                    + "use observe_app/act_app/scroll_app only if drive_app_fast escalates or for final verification.]";
+            if (activeFencedTextMode) {
+                msg += "\nOutput:\n```tool\n{\"tool\":\"drive_app_fast\",\"package\":\""
+                        + (pkg == null || pkg.isEmpty() ? "<package_name>" : pkg)
+                        + "\",\"goal\":\"<concrete multi-step UI goal>\"}\n```";
+            }
+            return msg;
+        }
         String msg = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
                 + "target-app task and Accessibility is ready. Shell focus/accessibility probes do not expose "
                 + "actionable target nodes. Call observe_app with the target package (it launches and waits if "
@@ -11840,6 +11930,12 @@ public class MainActivity extends Activity {
                         + "create 2-3 tasks with team_task_create (declare write_scopes on parallel edits), launch continuable specialists "
                         + "with spawn_teammate (explore/worker/verifier; set inherit_context=true when they need Lead context), steer running or wake idle teammates "
                         + "via team_message, interrupt stray turns via team_interrupt, wait via team_wait, and synthesize the verified result.]");
+            }
+            if (store != null && store.isJevReady() && profile.includeUiTools && AgentA11y.ready()) {
+                if (userPrefs.length() > 0) userPrefs.append('\n');
+                userPrefs.append("[FAST UI ACCELERATOR ENABLED: Prefer drive_app_fast(package, goal, values) as your FIRST UI action "
+                        + "for multi-step app navigation, search, taps, and form fills (~0.4s/step); put known search queries or field inputs in values. "
+                        + "Use observe_app/act_app/scroll_app only if drive_app_fast escalates or for final verification/scroll.]");
             }
         }
         String userPrefsStr = userPrefs.toString();
