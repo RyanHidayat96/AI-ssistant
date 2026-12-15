@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Thin JNI facade over Rust {@code ui-markdown-inline-rs} session chronological grouping & filtering.
+ * Thin JNI facade over Rust {@code aissistant-ui} session chronological grouping & filtering.
  */
 public final class SessionTimeGrouper {
 

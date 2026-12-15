@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI handle facade + DTOs over Rust {@code runtime-teamwork-rs} durable shared task board.
+ * Thin JNI handle facade + DTOs over Rust {@code aissistant-agent} durable shared task board.
  */
 public final class AgentTeamBoard {
 

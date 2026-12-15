@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Owns persistence and journal I/O for chat sessions, delegating pure ordering,
- * deletion, forking, legacy migration, and journal merging to Rust {@code data-domain-rs}.
+ * deletion, forking, legacy migration, and journal merging to Rust {@code aissistant-data}.
  */
 public final class SessionRepository {
 

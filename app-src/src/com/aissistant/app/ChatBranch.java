@@ -4,7 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
-/** Thin JNI facade over Rust {@code agent-domain-rs} transcript branching and response variants. */
+/** Thin JNI facade over Rust {@code aissistant-agent} transcript branching and response variants. */
 public final class ChatBranch {
     private ChatBranch() { }
 

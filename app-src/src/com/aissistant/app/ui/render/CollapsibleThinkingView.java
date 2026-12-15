@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade + DTO over Rust {@code runtime-orchestrator-rs} thinking block extractor.
+ * Thin JNI facade + DTO over Rust {@code aissistant-runtime} thinking block extractor.
  */
 public final class CollapsibleThinkingView {
 

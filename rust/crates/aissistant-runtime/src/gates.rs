@@ -1018,6 +1018,85 @@ pub fn extract_target_ui_anchors(
     Ok(ordered)
 }
 
+fn cat_regexes() -> &'static [(&'static str, Regex)] {
+    static RE: OnceLock<Vec<(&'static str, Regex)>> = OnceLock::new();
+    RE.get_or_init(|| {
+        vec![
+            (
+                "install",
+                Regex::new(r"(pkg|apt|apt-get|dpkg|pip|pip3|npm|yarn|pnpm|gem|go|apk|pm|magisk|cargo)[ \t\n\x0B\x0C\r]+(-{1,2}[A-Za-z0-9_=-]+[ \t\n\x0B\x0C\r]+)*(install|add|i|-i)(?-u:\b)")
+                    .expect("const"),
+            ),
+            (
+                "destructive",
+                Regex::new(r"(rm[ \t\n\x0B\x0C\r]+-[a-zA-Z]*[rf]|(?-u:\b)shred[ \t\n\x0B\x0C\r]|dd[ \t\n\x0B\x0C\r]+[^|;]*of=/dev/|(?-u:\b)mkfs|MASTER_CLEAR|--wipe|truncate[ \t\n\x0B\x0C\r]+-s[ \t\n\x0B\x0C\r]+0|pm[ \t\n\x0B\x0C\r]+(-[A-Za-z0-9_-]+[ \t\n\x0B\x0C\r]+)*(uninstall|disable-user|disable|clear|suspend)|cmd[ \t\n\x0B\x0C\r]+package[ \t\n\x0B\x0C\r]+(uninstall|suspend))")
+                    .expect("const"),
+            ),
+            (
+                "system",
+                Regex::new(r"mount[ \t\n\x0B\x0C\r]+[^|;]*(remount|,rw)|setenforce[ \t\n\x0B\x0C\r]+0|settings[ \t\n\x0B\x0C\r]+put|\|[ \t\n\x0B\x0C\r]*(sh|bash)(?-u:\b)")
+                    .expect("const"),
+            ),
+            (
+                "egress",
+                Regex::new(r"(curl[^|;]*(--data|-d[ \t\n\x0B\x0C\r]|-F[ \t\n\x0B\x0C\r]|-T[ \t\n\x0B\x0C\r]|--upload-file|-X[ \t\n\x0B\x0C\r]*(POST|PUT|PATCH))|wget[^|;]*--post-data|(?-u:\b)scp(?-u:\b)|(?-u:\b)rsync(?-u:\b)|(?-u:\b)nc[ \t\n\x0B\x0C\r]+-)")
+                    .expect("const"),
+            ),
+            (
+                "messaging",
+                Regex::new(r"((?-u:\b)sendto(?-u:\b)|(?-u:\b)smsto(?-u:\b)|service[ \t\n\x0B\x0C\r]+call[ \t\n\x0B\x0C\r]+isms|android\.intent\.action\.SEND(?-u:\b))")
+                    .expect("const"),
+            ),
+            (
+                "call",
+                Regex::new(r"((?-u:\b)tel:(?-u:\b)|service[ \t\n\x0B\x0C\r]+call[ \t\n\x0B\x0C\r]+phone|am[ \t\n\x0B\x0C\r]+start[^;]*ACTION_CALL|am[ \t\n\x0B\x0C\r]+start[^;]*tel:)")
+                    .expect("const"),
+            ),
+        ]
+    })
+}
+
+fn re_raw_fg_deny() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s)(?-u:\b)(?:am[ \t\n\x0B\x0C\r]+start|cmd[ \t\n\x0B\x0C\r]+activity|monkey)(?-u:\b)",
+        )
+        .expect("const")
+    })
+}
+
+fn re_raw_fg_allow() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)input[ \t\n\x0B\x0C\r]+(?:tap|text|keyevent|swipe|roll|press)(?-u:\b)|(?-u:\b)cmd[ \t\n\x0B\x0C\r]+input(?-u:\b)|(?-u:\b)service[ \t\n\x0B\x0C\r]+call[ \t\n\x0B\x0C\r]+input(?-u:\b)|(?-u:\b)(?:sendevent|uinput)(?-u:\b))")
+            .expect("const")
+    })
+}
+
+pub fn permission_category(cmd: Option<String>) -> Result<String, String> {
+    let Some(raw) = cmd else {
+        return Ok(String::new());
+    };
+    if raw.is_empty() {
+        return Ok(String::new());
+    }
+    for (key, re) in cat_regexes() {
+        if re.is_match(&raw) {
+            return Ok((*key).to_string());
+        }
+    }
+    Ok(String::new())
+}
+
+pub fn is_raw_input_targeting_foreground(cmd: Option<String>) -> Result<bool, String> {
+    let c = cmd.unwrap_or_default().to_lowercase();
+    if re_raw_fg_deny().is_match(&c) {
+        return Ok(false);
+    }
+    Ok(re_raw_fg_allow().is_match(&c))
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "stripHostAdbShellPrefix" => to_json(strip_host_adb_shell_prefix(arg(args, 0)?)),
@@ -1073,6 +1152,10 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
         "extractTargetUiAnchors" => {
             to_json(extract_target_ui_anchors(arg(args, 0)?, arg(args, 1)?))
         }
+        "permissionCategory" => to_json(permission_category(arg(args, 0)?)),
+        "isRawInputTargetingForeground" => {
+            to_json(is_raw_input_targeting_foreground(arg(args, 0)?))
+        }
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -1127,6 +1210,39 @@ mod tests {
         assert_eq!(
             extract_target_ui_anchors(Some("id=com.app/Btn_1".into()), 8).unwrap(),
             vec!["btn_1".to_string()]
+        );
+        assert_eq!(
+            permission_category(Some("pm install -r /data/local/tmp/a.apk".into())).unwrap(),
+            "install"
+        );
+        assert_eq!(
+            permission_category(Some("rm -rf /data/local/tmp/foo".into())).unwrap(),
+            "destructive"
+        );
+        assert_eq!(
+            permission_category(Some("setenforce 0".into())).unwrap(),
+            "system"
+        );
+        assert_eq!(
+            permission_category(Some("scp a b:c".into())).unwrap(),
+            "egress"
+        );
+        assert_eq!(
+            permission_category(Some("am start -a android.intent.action.SEND".into())).unwrap(),
+            "messaging"
+        );
+        assert_eq!(
+            permission_category(Some(
+                "am start -a android.intent.action.CALL -d tel:123".into()
+            ))
+            .unwrap(),
+            "call"
+        );
+        assert_eq!(permission_category(Some("ls -la".into())).unwrap(), "");
+        assert!(is_raw_input_targeting_foreground(Some("input tap 1 2".into())).unwrap());
+        assert!(
+            !is_raw_input_targeting_foreground(Some("am start com.a/.B && input tap 1 2".into()))
+                .unwrap()
         );
     }
 }

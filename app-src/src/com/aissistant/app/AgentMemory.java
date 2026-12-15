@@ -9,7 +9,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Thin JNI facade over Rust {@code agent-domain-rs} session checkpoints, memory, and evidence. */
+/** Thin JNI facade over Rust {@code aissistant-agent} session checkpoints, memory, and evidence. */
 final class AgentMemory {
     private final String sessionDir;
     private final File dir;

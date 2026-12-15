@@ -1,9 +1,8 @@
 package com.aissistant.app.ui.model;
 
+import com.aissistant.core.NativeCore;
 import org.json.JSONException;
 import org.json.JSONObject;
-
-import java.util.regex.Pattern;
 
 /**
  * Unified model representing a single chat bubble item in the AI-ssistant conversation UI.
@@ -16,9 +15,6 @@ public final class UiMessageItem {
     public static final String ROLE_TOOL = "tool";
     public static final String ROLE_NOTE = "note";
     public static final String ROLE_PROGRESS = "agent_progress";
-
-    private static final Pattern CODE_FENCE_PATTERN = Pattern.compile("(?s)```[a-zA-Z0-9_-]*\\n.*?(?:```|$)");
-    private static final Pattern TABLE_PATTERN = Pattern.compile("(?m)^\\|.+?\\|[ \\t]*$\\r?\\n\\|[ \\t]*:?[-]+:?[ \\t]*(?:\\|[ \\t]*:?[-]+:?[ \\t]*)*\\|[ \\t]*$");
 
     private final String id;
     private final String role;
@@ -42,8 +38,8 @@ public final class UiMessageItem {
         this.isStreaming = isStreaming;
         this.modelLabel = modelLabel == null ? "" : modelLabel.trim();
         this.thinkingContent = thinkingContent == null ? "" : thinkingContent.trim();
-        this.hasCodeBlocks = CODE_FENCE_PATTERN.matcher(this.rawText).find();
-        this.hasTables = TABLE_PATTERN.matcher(this.rawText).find();
+        this.hasCodeBlocks = NativeCore.callBoolean("ui.code_blocks", "containsCodeBlock", this.rawText);
+        this.hasTables = NativeCore.callBoolean("ui.table", "containsTable", this.rawText);
         this.hasThinking = !this.thinkingContent.isEmpty() || this.rawText.contains("<think>");
         this.metadata = metadata == null ? new JSONObject() : metadata;
     }

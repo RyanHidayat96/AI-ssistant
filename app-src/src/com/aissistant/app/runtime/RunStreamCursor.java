@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code runtime-orchestrator-rs} stream sequence cursor.
+ * Thin JNI facade over Rust {@code aissistant-runtime} stream sequence cursor.
  */
 public final class RunStreamCursor {
     public enum Disposition { ACCEPTED, DUPLICATE, GAP, STALE_EPOCH }

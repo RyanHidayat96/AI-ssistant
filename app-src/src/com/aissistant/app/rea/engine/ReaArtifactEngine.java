@@ -6,7 +6,7 @@ import com.aissistant.core.NativeCore;
 import java.io.File;
 
 /**
- * Thin JNI facade over Rust {@code rea-extra-engines-rs} artifact inspection,
+ * Thin JNI facade over Rust {@code aissistant-rea} artifact inspection,
  * ASAR manifest extraction, Zip-Slip-safe unpacking, plist decoding, firmware scan,
  * and bundle diffing.
  */

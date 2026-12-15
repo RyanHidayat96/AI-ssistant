@@ -7,7 +7,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code agent-domain-rs} tool schemas (including {@code run_shell},
+ * Thin JNI facade over Rust {@code aissistant-agent} tool schemas (including {@code run_shell},
  * {@code observe_app}, {@code search_reference}, {@code rea_dispatch}, file and team tools),
  * argument validation, and execution contracts.
  */

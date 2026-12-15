@@ -4,7 +4,7 @@ import com.aissistant.core.NativeCore;
 
 import java.io.File;
 
-/** Thin JNI facade over Rust {@code agent-domain-rs} device tool-route memory. */
+/** Thin JNI facade over Rust {@code aissistant-agent} device tool-route memory. */
 final class ToolMemory {
     private static final int MAX_SUMMARY_ROUTES = 18;
     private static final int MAX_SUMMARY_CHARS = 1800;

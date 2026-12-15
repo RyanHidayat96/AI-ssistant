@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI handle facade over Rust {@code rea-extra-engines-rs} portable evidence bundle.
+ * Thin JNI handle facade over Rust {@code aissistant-rea} portable evidence bundle.
  */
 public final class EvidenceBundle {
 

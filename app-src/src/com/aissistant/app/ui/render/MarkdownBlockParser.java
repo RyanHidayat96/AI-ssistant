@@ -14,7 +14,7 @@ import java.util.Map;
 /**
  * Pure-Java model and native bridge for interleaved Markdown block parsing,
  * UTF-16 syntax highlight spans, and thinking-duration labels.
- * Uses {@code markdown-ast-rs} via JNI when loaded and falls back identically in Java.
+ * Uses {@code aissistant-ui} via JNI for Markdown AST & highlight spans.
  */
 public final class MarkdownBlockParser {
 

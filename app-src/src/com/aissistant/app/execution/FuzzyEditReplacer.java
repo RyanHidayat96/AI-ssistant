@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code execution-fuzzy-rs} 4-strategy cascading replacer.
+ * Thin JNI facade over Rust {@code aissistant-execution} 4-strategy cascading replacer.
  */
 public final class FuzzyEditReplacer {
 

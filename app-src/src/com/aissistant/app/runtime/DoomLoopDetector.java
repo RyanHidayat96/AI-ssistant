@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code runtime-router-rs} doom-loop detector.
+ * Thin JNI facade over Rust {@code aissistant-runtime} doom-loop detector.
  */
 public final class DoomLoopDetector {
 

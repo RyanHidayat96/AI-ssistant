@@ -8,7 +8,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI facade backed by `pure-domain-rs` for GGUF file utilities.
+ * Thin JNI facade backed by {@code aissistant-data} for GGUF file utilities.
  */
 public final class LocalModelFiles {
 

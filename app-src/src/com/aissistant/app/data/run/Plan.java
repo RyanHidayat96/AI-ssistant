@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Ordered execution plan backed by Rust {@code data-domain-rs} validation and state transitions.
+ * Ordered execution plan backed by Rust {@code aissistant-data} validation and state transitions.
  */
 public final class Plan {
 

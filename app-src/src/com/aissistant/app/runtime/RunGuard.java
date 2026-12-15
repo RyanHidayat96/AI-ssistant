@@ -3,7 +3,7 @@ package com.aissistant.app.runtime;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI handle facade over Rust {@code runtime-router-rs} RunGuard state machine.
+ * Thin JNI handle facade over Rust {@code aissistant-runtime} RunGuard state machine.
  */
 public final class RunGuard {
     private final long nativeHandle = NativeCore.callLong("runtime.router", "runGuardNew");

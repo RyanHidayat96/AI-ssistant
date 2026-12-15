@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI facade backed by `pure-domain-rs` for GGUF catalog parsing and hardware sizing.
+ * Thin JNI facade backed by {@code aissistant-data} for GGUF catalog parsing and hardware sizing.
  */
 public final class LocalModelCatalog {
 

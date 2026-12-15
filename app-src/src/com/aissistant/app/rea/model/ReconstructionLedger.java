@@ -14,8 +14,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Thin JNI handle facade over Rust {@code rea-extra-engines-rs} reconstruction ledger,
- * delegating scalar coverage computation to {@code rea-model-rs}.
+ * Thin JNI handle facade over Rust {@code aissistant-rea} reconstruction ledger,
+ * delegating scalar coverage computation to {@code aissistant-rea}.
  */
 public final class ReconstructionLedger {
 

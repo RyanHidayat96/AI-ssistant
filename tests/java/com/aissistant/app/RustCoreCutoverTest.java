@@ -530,6 +530,16 @@ public final class RustCoreCutoverTest {
             } catch (Exception e) {
                 throw new AssertionError(e);
             }
+            check("install".equals(NativeCore.callString("runtime.gates", "permissionCategory", "pm install -r /tmp/a.apk")),
+                    "permissionCategory install");
+            check("destructive".equals(NativeCore.callString("runtime.gates", "permissionCategory", "rm -rf /tmp/x")),
+                    "permissionCategory destructive");
+            check("".equals(NativeCore.callString("runtime.gates", "permissionCategory", "ls -la")),
+                    "permissionCategory benign");
+            check(NativeCore.callBoolean("runtime.gates", "isRawInputTargetingForeground", "input tap 5 5"),
+                    "isRawInputTargetingForeground allow");
+            check(!NativeCore.callBoolean("runtime.gates", "isRawInputTargetingForeground", "am start com.a/.B && input tap 5 5"),
+                    "isRawInputTargetingForeground deny");
         });
 
         check(verifiedUnits == 45, "Expected 45 verified units, got " + verifiedUnits);

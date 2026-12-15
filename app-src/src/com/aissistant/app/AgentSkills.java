@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 
-/** Thin JNI facade over Rust {@code agent-domain-rs} skill catalog parsing, ranking, and paging. */
+/** Thin JNI facade over Rust {@code aissistant-agent} skill catalog parsing, ranking, and paging. */
 final class AgentSkills {
     private static final String CATALOG_PATH = "agent/skills/catalog.tsv";
     private static final String SKILL_PREFIX = "agent/skills/";

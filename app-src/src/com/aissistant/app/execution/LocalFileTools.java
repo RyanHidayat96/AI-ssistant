@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
- * Thin JNI facade over Rust {@code execution-fuzzy-rs} NIO file tools with root ShellBridge fallback.
+ * Thin JNI facade over Rust {@code aissistant-execution} NIO file tools with root ShellBridge support.
  */
 public final class LocalFileTools {
 

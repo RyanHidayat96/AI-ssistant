@@ -8,7 +8,7 @@ import java.util.Set;
 
 /**
  * Owns persisted provider/model credential integration, delegating selection,
- * classification, and local-model mutation to Rust {@code data-domain-rs}.
+ * classification, and local-model mutation to Rust {@code aissistant-data}.
  */
 public final class ModelRepository {
 

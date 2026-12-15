@@ -5,7 +5,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade + DTO over Rust {@code runtime-fenced-parser-rs} tool presentation engine.
+ * Thin JNI facade + DTO over Rust {@code aissistant-runtime} tool presentation engine.
  */
 public final class ToolPresentation {
 

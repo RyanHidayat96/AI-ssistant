@@ -9,7 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Thin JNI facade over Rust {@code data-domain-rs} workspace instructions
+ * Thin JNI facade over Rust {@code aissistant-data} workspace instructions
  * ({@code AGENTS.md} / {@code CLAUDE.md}) and custom {@code SKILL.md} discovery.
  */
 public final class DynamicWorkspaceLoader {

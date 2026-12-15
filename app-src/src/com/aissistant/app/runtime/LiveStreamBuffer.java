@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI handle facade over Rust {@code runtime-orchestrator-rs} throttled stream buffer.
+ * Thin JNI handle facade over Rust {@code aissistant-runtime} throttled stream buffer.
  */
 public final class LiveStreamBuffer {
 

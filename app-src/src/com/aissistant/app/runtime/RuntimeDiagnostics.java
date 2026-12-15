@@ -10,7 +10,7 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Thin JNI facade backed by `pure-domain-rs` for bounded in-process health metrics.
+ * Thin JNI facade backed by {@code aissistant-runtime} for bounded in-process health metrics.
  */
 public final class RuntimeDiagnostics {
     private RuntimeDiagnostics() { }

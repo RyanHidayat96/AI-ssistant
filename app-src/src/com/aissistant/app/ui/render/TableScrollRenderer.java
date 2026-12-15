@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI facade backed by `pure-domain-rs` for markdown table detection, parsing,
+ * Thin JNI facade backed by {@code aissistant-ui} for markdown table detection, parsing,
  * and aligned mobile rendering.
  */
 public final class TableScrollRenderer {

@@ -13,7 +13,7 @@ import java.util.TreeSet;
 
 /**
  * Thin JNI facade delegating APK/AXML inspection, split-APK discovery, and Markdown
- * report formatting to native Rust crate {@code runtime-apk-rs}.
+ * report formatting to native Rust crate {@code aissistant-rea}.
  */
 public final class ApkInspector {
 

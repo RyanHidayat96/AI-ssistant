@@ -3,7 +3,7 @@ package com.aissistant.app.runtime;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code runtime-teamwork-rs} subagent & teammate prompt builders.
+ * Thin JNI facade over Rust {@code aissistant-agent} subagent & teammate prompt builders.
  */
 public final class SubagentPrompt {
 

@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade + enums/DTO over Rust {@code runtime-router-rs} adaptive execution router.
+ * Thin JNI facade + enums/DTO over Rust {@code aissistant-runtime} adaptive execution router.
  */
 public final class AgentExecutionRouter {
 

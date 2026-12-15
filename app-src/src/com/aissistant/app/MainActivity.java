@@ -297,30 +297,6 @@ public class MainActivity extends Activity {
     };
     /** Stable persisted value; displayed title comes from resources. */
     private static final String NEW_CHAT_TITLE = "New chat";
-    /** a bad pattern must never take the app down - fall back and keep enough to still gate things */
-    private static java.util.regex.Pattern safeRe(String re, String fallback) {
-        try {
-            return java.util.regex.Pattern.compile(re);
-        } catch (Throwable t) {
-            android.util.Log.e("aissistant", "bad gate pattern, using fallback: " + t.getMessage());
-            return java.util.regex.Pattern.compile(fallback);
-        }
-    }
-
-    private static final java.util.regex.Pattern[] CAT_RE = {
-            safeRe("(pkg|apt|apt-get|dpkg|pip|pip3|npm|yarn|pnpm|gem|go|apk|pm|magisk|cargo)\\s+(-{1,2}[\\w=-]+\\s+)*(install|add|i|-i)\\b",
-                    "(install|add)"),
-            safeRe("(rm\\s+-[a-zA-Z]*[rf]|\\bshred\\s|dd\\s+[^|;]*of=/dev/|\\bmkfs|MASTER_CLEAR|--wipe|truncate\\s+-s\\s+0|pm\\s+(-[\\w-]+\\s+)*(uninstall|disable-user|disable|clear|suspend)|cmd\\s+package\\s+(uninstall|suspend))",
-                    "rm\\s+-[a-zA-Z]*[rf]|pm\\s+uninstall"),
-            safeRe("(mount\\s+[^|;]*(remount|,rw)|\\binsmod\\b|\\brmmod\\b|magisk\\s+--(install|remove|uninstall)|\\bksud\\b|setenforce\\s+0|>\\s*\\S*/data/adb/|(cp|mv|rm|ln|chmod|chown)\\s+[^;|]*/data/adb/|sed\\s+-i[^;|]*/data/adb/|wm\\s+(size|density)\\s+[0-9]|settings\\s+put|svc\\s+(data|wifi|bluetooth|power)|\\|\\s*(sh|bash)\\b|eval\\s+\\$\\(|curl[^|;]*(-o|--output)[^|;]*/data/local/tmp|wget[^|;]*/data/local/tmp|\\breboot\\b|\\bctl\\.(restart|start|stop)\\b|\\bsvc\\s+power\\s+(reboot|shutdown)\\b|\\bkill(all)?\\s+(-[0-9]+\\s+)?(zygote|system_server|init|systemui|surfaceflinger|com\\.android\\.systemui)\\b|\\bsetprop\\s+(sys\\.(powerctl|boot)|init\\.[a-z_.]*)\\b|(^|[;&|]\\s*)(stop|start)\\s*($|[;&|])",
-                    "mount\\s+[^|;]*(remount|,rw)|setenforce\\s+0|settings\\s+put|\\|\\s*(sh|bash)\\b"),
-            safeRe("(curl[^|;]*(--data|-d\\s|-F\\s|-T\\s|--upload-file|-X\\s*(POST|PUT|PATCH))|wget[^|;]*--post-data|\\bscp\\b|\\brsync\\b|\\bnc\\s+-)",
-                    "curl[^|;]*(--data|-d\\s|-F\\s)|\\bscp\\b|\\brsync\\b"),
-            safeRe("(\\bsendto\\b|\\bsmsto\\b|service\\s+call\\s+isms|android\\.intent\\.action\\.SEND\\b)",
-                    "\\bsendto\\b|\\bsmsto\\b|\\.SEND\\b"),
-            safeRe("(\\btel:\\b|service\\s+call\\s+phone|am\\s+start[^;]*ACTION_CALL|am\\s+start[^;]*tel:)",
-                    "\\btel:\\b|ACTION_CALL")
-    };
     private final java.util.Set<String> allowInChat = new java.util.HashSet<>();
     private volatile java.util.concurrent.CountDownLatch permLatch;
     private volatile java.util.concurrent.atomic.AtomicInteger permResult;
@@ -9523,12 +9499,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean rawInputWouldHitSelf(String cmd) {
-        String c = cmd == null ? "" : cmd.toLowerCase(Locale.ENGLISH);
-        if (c.matches("(?s).*\\b(am\\s+start|cmd\\s+activity|monkey)\\b.*")) return false;
-        if (!c.matches("(?s).*\\binput\\s+(tap|text|keyevent|swipe|roll|press)\\b.*")
-                && !c.matches("(?s).*\\bcmd\\s+input\\b.*")
-                && !c.matches("(?s).*\\bservice\\s+call\\s+input\\b.*")
-                && !c.matches("(?s).*\\b(sendevent|uinput)\\b.*")) return false;
+        if (!NativeCore.callBoolean("runtime.gates", "isRawInputTargetingForeground", cmd)) return false;
         try {
             String focus = RootShell.run("dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp|mFocusedWindow|mInputMethodTarget|mLastInputMethodTarget'", 6);
             return focus != null && focus.contains(getPackageName());
@@ -9719,11 +9690,9 @@ public class MainActivity extends Activity {
 
     /** which gate category this command belongs to (null = run it silently) */
     private String permissionCategory(String cmd) {
-        if (cmd == null) return null;
-        for (int i = 0; i < CAT_RE.length; i++) {
-            if (CAT_RE[i].matcher(cmd).find()) return CAT_KEYS[i];
-        }
-        return null;
+        if (cmd == null || cmd.isEmpty()) return null;
+        String cat = NativeCore.callString("runtime.gates", "permissionCategory", cmd);
+        return cat.isEmpty() ? null : cat;
     }
 
     /** append every gated decision to <files>/audit.log */

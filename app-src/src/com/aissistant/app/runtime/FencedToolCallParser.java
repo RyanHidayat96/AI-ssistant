@@ -4,7 +4,7 @@ import org.json.JSONArray;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code runtime-fenced-parser-rs} for fenced tool blocks.
+ * Thin JNI facade over Rust {@code aissistant-runtime} for fenced tool blocks.
  */
 public final class FencedToolCallParser {
 

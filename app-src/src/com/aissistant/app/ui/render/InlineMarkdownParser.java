@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI facade over Rust {@code ui-markdown-inline-rs} inline Markdown tokenizer.
+ * Thin JNI facade over Rust {@code aissistant-ui} inline Markdown tokenizer.
  */
 public final class InlineMarkdownParser {
 

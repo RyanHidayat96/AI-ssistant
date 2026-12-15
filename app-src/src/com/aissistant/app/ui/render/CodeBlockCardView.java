@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI facade backed by `pure-domain-rs` for fenced code block detection & extraction.
+ * Thin JNI facade backed by {@code aissistant-ui} for fenced code block detection & extraction.
  */
 public final class CodeBlockCardView {
 

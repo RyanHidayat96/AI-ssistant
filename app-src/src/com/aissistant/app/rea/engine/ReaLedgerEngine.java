@@ -15,7 +15,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * Thin JNI orchestrator over Rust {@code rea-extra-engines-rs} ledgers & evidence bundles,
+ * Thin JNI orchestrator over Rust {@code aissistant-rea} ledgers & evidence bundles,
  * mirroring hypotheses/observations into per-target {@link InvestigationLedger}.
  */
 public final class ReaLedgerEngine {

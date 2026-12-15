@@ -5,7 +5,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Navigation drawer session item DTO backed by Rust {@code ui-markdown-inline-rs} normalization.
+ * Navigation drawer session item DTO backed by Rust {@code aissistant-ui} normalization.
  */
 public final class SessionItem {
 

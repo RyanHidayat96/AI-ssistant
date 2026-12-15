@@ -10,7 +10,7 @@ import java.util.Base64;
 import java.util.List;
 
 /**
- * Thin JNI handle facade over Rust {@code execution-fuzzy-rs} per-workspace snapshot history.
+ * Thin JNI handle facade over Rust {@code aissistant-execution} per-workspace snapshot history.
  */
 public final class FileSnapshotStore {
 

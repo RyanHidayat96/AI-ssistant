@@ -4,7 +4,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI handle facade over Rust {@code runtime-orchestrator-rs} OutcomeEffectLedger.
+ * Thin JNI handle facade over Rust {@code aissistant-runtime} OutcomeEffectLedger.
  */
 public final class OutcomeEffectLedger {
     public static final class Outcome {

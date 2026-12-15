@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Thin JNI facade over Rust {@code runtime-orchestrator-rs} run-activity summarization.
+ * Thin JNI facade over Rust {@code aissistant-runtime} run-activity summarization.
  */
 public final class RunActivitySummary {
 

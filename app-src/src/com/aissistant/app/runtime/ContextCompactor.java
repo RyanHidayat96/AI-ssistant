@@ -14,7 +14,7 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Thin JNI facade over Rust {@code runtime-router-rs} context compactor & Stage-1 pruner.
+ * Thin JNI facade over Rust {@code aissistant-runtime} context compactor & Stage-1 pruner.
  */
 public final class ContextCompactor {
 

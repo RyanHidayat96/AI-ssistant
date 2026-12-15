@@ -3,7 +3,7 @@ package com.aissistant.app;
 import org.json.JSONArray;
 import com.aissistant.core.NativeCore;
 
-/** Thin JNI facade over Rust {@code agent-domain-rs} prompt composition and cross-session recall. */
+/** Thin JNI facade over Rust {@code aissistant-agent} prompt composition and cross-session recall. */
 final class AgentPrompt {
     private AgentPrompt() { }
 

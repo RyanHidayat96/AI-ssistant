@@ -10,7 +10,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-/** Thin JNI facade backed by `pure-domain-rs` for paged capability discovery. */
+/** Thin JNI facade backed by {@code aissistant-agent} for paged capability discovery. */
 final class CapabilityCatalog {
     private CapabilityCatalog() { }
 

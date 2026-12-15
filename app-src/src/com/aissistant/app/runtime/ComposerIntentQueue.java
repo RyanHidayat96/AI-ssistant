@@ -6,7 +6,7 @@ import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 /**
- * Thin JNI facade over Rust {@code runtime-orchestrator-rs} durable composer intent queue.
+ * Thin JNI facade over Rust {@code aissistant-runtime} durable composer intent queue.
  */
 public final class ComposerIntentQueue {
     private static final String KEY = "composer_intents";

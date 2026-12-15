@@ -4,7 +4,7 @@ import com.aissistant.core.NativeCore;
 
 import java.io.File;
 
-/** Thin JNI facade backed by `pure-domain-rs` for storage accounting & selective cleanup. */
+/** Thin JNI facade backed by {@code aissistant-execution} for storage accounting & selective cleanup. */
 final class StorageMaintenance {
     private StorageMaintenance() { }
 

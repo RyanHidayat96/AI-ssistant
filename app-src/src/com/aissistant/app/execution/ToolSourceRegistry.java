@@ -6,7 +6,7 @@ import com.aissistant.core.NativeCore;
 import java.net.URI;
 
 /**
- * Thin JNI facade over Rust {@code execution-fuzzy-rs} artifact source integrity policy.
+ * Thin JNI facade over Rust {@code aissistant-execution} artifact source integrity policy.
  */
 public final class ToolSourceRegistry {
 
