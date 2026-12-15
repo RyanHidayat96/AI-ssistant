@@ -195,6 +195,42 @@ public final class AgentExecutionRouterTest {
         check(cloudWarm.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_AGENT
                 && cloudWarm.toolSubset == AgentExecutionRouter.ToolSubset.NONE,
                 "warm cloud locks CLOUD_AGENT prefix while keeping 0 tools on casual turn");
+
+        // 4. Custom workspace promotes project questions from KNOWLEDGE_QA/WEB_ONLY to CODING_REVIEW/CLOUD_AGENT/CODING
+        AgentExecutionRouter.ExecutionProfile noWsProj = AgentExecutionRouter.resolve(
+                cloudModel, cloudProvider, "ini project apa", TaskRunPolicy.Mode.INFORMATION, false, false, 4096, false);
+        check(noWsProj.intent == AgentExecutionRouter.TurnIntent.KNOWLEDGE_QA
+                        && noWsProj.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_QA
+                        && noWsProj.toolSubset == AgentExecutionRouter.ToolSubset.WEB_ONLY,
+                "without workspace, project question stays KNOWLEDGE_QA");
+
+        AgentExecutionRouter.ExecutionProfile withWsProj = AgentExecutionRouter.resolve(
+                cloudModel, cloudProvider, "ini project apa", TaskRunPolicy.Mode.INFORMATION, false, false, 4096, true);
+        check(withWsProj.intent == AgentExecutionRouter.TurnIntent.CODING_REVIEW
+                        && withWsProj.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_AGENT
+                        && withWsProj.toolSubset == AgentExecutionRouter.ToolSubset.CODING
+                        && withWsProj.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NATIVE_JSON,
+                "with custom workspace, project question gets CLOUD_AGENT + CODING tools");
+
+        AgentExecutionRouter.ExecutionProfile withWsGreeting = AgentExecutionRouter.resolve(
+                cloudModel, cloudProvider, "helo", TaskRunPolicy.Mode.INFORMATION, false, false, 4096, true);
+        check(withWsGreeting.intent == AgentExecutionRouter.TurnIntent.CASUAL_CHAT
+                        && withWsGreeting.toolSubset == AgentExecutionRouter.ToolSubset.NONE,
+                "with custom workspace, plain greetings remain CASUAL_CHAT with 0 tools");
+
+        AgentExecutionRouter.ExecutionProfile localWsProj = AgentExecutionRouter.resolve(
+                smallLocal, null, "ini project apa", TaskRunPolicy.Mode.INFORMATION, false, false, 4096, true);
+        check(localWsProj.intent == AgentExecutionRouter.TurnIntent.CODING_REVIEW
+                        && localWsProj.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_FENCED_AGENT
+                        && localWsProj.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT,
+                "with custom workspace, local small model gets LOCAL_FENCED_AGENT file access");
+
+        String customWsPrompt = AgentPrompt.build("/storage/emulated/0/Download/Google_AI_Ultra_ID", "", "");
+        check(customWsPrompt.contains("ACTIVE PROJECT WORKSPACE:"),
+                "custom workspace prompt adds ACTIVE PROJECT WORKSPACE guidance");
+        String scratchWsPrompt = AgentPrompt.build("/data/data/com.aissistant.app/files/agent-work/s1", "", "");
+        check(!scratchWsPrompt.contains("ACTIVE PROJECT WORKSPACE:"),
+                "managed scratch dir omits ACTIVE PROJECT WORKSPACE guidance");
     }
 
     private static void testBatchThreadRecommendation() {

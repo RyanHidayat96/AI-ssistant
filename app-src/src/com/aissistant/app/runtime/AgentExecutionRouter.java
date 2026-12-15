@@ -186,21 +186,35 @@ public final class AgentExecutionRouter {
     }
 
     public static TurnIntent classifyIntent(String userText, TaskRunPolicy.Mode policyMode, boolean hasAttachment) {
+        return classifyIntent(userText, policyMode, hasAttachment, false);
+    }
+
+    public static TurnIntent classifyIntent(String userText, TaskRunPolicy.Mode policyMode,
+                                            boolean hasAttachment, boolean hasCustomWorkspace) {
         String mode = policyMode == null ? TaskRunPolicy.Mode.INFORMATION.name() : policyMode.name();
         String name = NativeCore.callString(
-                "runtime.router", "classifyIntent", userText, mode, hasAttachment);
+                "runtime.router", "classifyIntent", userText, mode, hasAttachment, hasCustomWorkspace);
         return TurnIntent.valueOf(name);
     }
 
     public static ExecutionProfile resolve(JSONObject model, JSONObject provider, String userText,
                                            TaskRunPolicy.Mode policyMode, boolean hasAttachment,
                                            boolean cloudAgentCacheWarm, int fallbackLocalCtxTokens) {
+        return resolve(model, provider, userText, policyMode, hasAttachment,
+                cloudAgentCacheWarm, fallbackLocalCtxTokens, false);
+    }
+
+    public static ExecutionProfile resolve(JSONObject model, JSONObject provider, String userText,
+                                           TaskRunPolicy.Mode policyMode, boolean hasAttachment,
+                                           boolean cloudAgentCacheWarm, int fallbackLocalCtxTokens,
+                                           boolean hasCustomWorkspace) {
         String mode = policyMode == null ? TaskRunPolicy.Mode.INFORMATION.name() : policyMode.name();
         String raw = NativeCore.callString(
                 "runtime.router", "resolve",
                 model == null ? null : model.toString(),
                 provider == null ? null : provider.toString(),
-                userText, mode, hasAttachment, cloudAgentCacheWarm, fallbackLocalCtxTokens);
+                userText, mode, hasAttachment, cloudAgentCacheWarm, fallbackLocalCtxTokens,
+                hasCustomWorkspace);
         try {
             JSONObject o = new JSONObject(raw);
             return new ExecutionProfile(

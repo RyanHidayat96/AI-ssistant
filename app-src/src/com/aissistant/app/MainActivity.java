@@ -1340,25 +1340,14 @@ public class MainActivity extends Activity {
         LinearLayout wsRow = new LinearLayout(this);
         wsRow.setOrientation(LinearLayout.HORIZONTAL);
         wsRow.setGravity(Gravity.CENTER_VERTICAL);
-        wsRow.setPadding(dp(12), dp(9), dp(10), dp(9));
+        wsRow.setPadding(dp(12), dp(11), dp(10), dp(11));
         wsRow.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 12));
-        LinearLayout wsInfo = new LinearLayout(this);
-        wsInfo.setOrientation(LinearLayout.VERTICAL);
         TextView wsTitle = tv(13, FG, Typeface.NORMAL);
         wsTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         wsTitle.setSingleLine(true);
         wsTitle.setEllipsize(TextUtils.TruncateAt.END);
-        String activeWs = activeWorkspacePath();
-        wsTitle.setText(activeWs.isEmpty()
-                ? uiText(R.string.workspace_open_folder)
-                : WorkspaceRegistry.displayName(activeWs));
-        wsInfo.addView(wsTitle);
-        TextView wsSub = tv(11, activeWs.isEmpty() ? MUTED : ACCENT, Typeface.NORMAL);
-        wsSub.setSingleLine(true);
-        wsSub.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        wsSub.setText(activeWs.isEmpty() ? uiText(R.string.workspace_title) : activeWs);
-        wsInfo.addView(wsSub);
-        wsRow.addView(wsInfo, new LinearLayout.LayoutParams(0, -2, 1f));
+        wsTitle.setText(uiText(R.string.workspace_open_folder));
+        wsRow.addView(wsTitle, new LinearLayout.LayoutParams(0, -2, 1f));
         ImageView wsChev = new ImageView(this);
         wsChev.setImageResource(R.drawable.ic_chevron_right_20);
         wsChev.setImageTintList(ColorStateList.valueOf(MUTED));
@@ -6327,38 +6316,17 @@ public class MainActivity extends Activity {
 
     private void showWorkspaceFolderDialog() {
         final java.util.ArrayList<String> menuLabels = new java.util.ArrayList<>();
-        final java.util.ArrayList<String> actionPaths = new java.util.ArrayList<>();
-        final java.util.ArrayList<Integer> actionKinds = new java.util.ArrayList<>(); // 0=SAF, 1=manual, 2=close, 3=recent
+        final java.util.ArrayList<Integer> actionKinds = new java.util.ArrayList<>(); // 0=SAF, 1=manual, 2=close
 
         menuLabels.add(uiText(R.string.workspace_open_folder));
-        actionPaths.add("");
         actionKinds.add(0);
 
         menuLabels.add(uiText(R.string.workspace_enter_path));
-        actionPaths.add("");
         actionKinds.add(1);
 
         if (hasCustomWorkspace()) {
             menuLabels.add(uiText(R.string.workspace_close_folder));
-            actionPaths.add("");
             actionKinds.add(2);
-        }
-
-        if (store != null) {
-            try {
-                JSONArray recents = new JSONArray(store.recentWorkspacesJson());
-                for (int i = 0; i < recents.length(); i++) {
-                    JSONObject item = recents.optJSONObject(i);
-                    if (item == null) continue;
-                    String path = item.optString("path", "").trim();
-                    if (path.isEmpty()) continue;
-                    String label = item.optString("label", "").trim();
-                    if (label.isEmpty()) label = WorkspaceRegistry.displayName(path);
-                    menuLabels.add(label + " \u00b7 " + path);
-                    actionPaths.add(path);
-                    actionKinds.add(3);
-                }
-            } catch (Throwable ignored) { }
         }
 
         new AlertDialog.Builder(this)
@@ -6380,8 +6348,6 @@ public class MainActivity extends Activity {
                             promptManualWorkspacePath();
                         } else if (kind == 2) {
                             closeWorkspaceFolder();
-                        } else if (kind == 3) {
-                            openWorkspaceFolder(actionPaths.get(which));
                         }
                     }
                 })
@@ -11094,7 +11060,8 @@ public class MainActivity extends Activity {
             JSONObject model, JSONObject provider, boolean hasAttach) {
         AgentExecutionRouter.ExecutionProfile profile = AgentExecutionRouter.resolve(
                 model, provider, runTaskText, taskPolicy.mode(),
-                hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+                hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens(),
+                hasCustomWorkspace());
         return explicitPlanMode ? profile.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY) : profile;
     }
 

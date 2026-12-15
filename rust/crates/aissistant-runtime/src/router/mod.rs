@@ -18,7 +18,10 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let t: Option<String> = crate::codec::arg(args, 0)?;
             let mode: Option<String> = crate::codec::arg(args, 1)?;
             let att: bool = crate::codec::arg(args, 2)?;
-            Ok(Value::String(engine::classify_intent(t, mode, att)))
+            let has_ws = args.get(3).and_then(Value::as_bool).unwrap_or(false);
+            Ok(Value::String(engine::classify_intent_with_workspace(
+                t, mode, att, has_ws,
+            )))
         }
         "classifyAgentMode" => {
             let t: Option<String> = crate::codec::arg(args, 0)?;
@@ -41,8 +44,9 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let att: bool = crate::codec::arg(args, 4)?;
             let warm: bool = crate::codec::arg(args, 5)?;
             let ctx: i32 = crate::codec::arg(args, 6)?;
-            Ok(Value::String(engine::resolve_json(
-                m, p, t, mode, att, warm, ctx,
+            let has_ws = args.get(7).and_then(Value::as_bool).unwrap_or(false);
+            Ok(Value::String(engine::resolve_json_with_workspace(
+                m, p, t, mode, att, warm, ctx, has_ws,
             )))
         }
         "doomLoopSignature" => {

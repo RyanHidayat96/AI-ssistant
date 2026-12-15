@@ -52,7 +52,7 @@ fn code_cue_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?s).*\b(?:kode|code|script|skrip|python|java|rust|javascript|typescript|kotlin|golang|sql|html|css|bash|powershell|regex|fungsi|function|method|class|bug|error|exception|stacktrace|nullpointer|npe|refactor|review|algoritma|algorithm|program|coding|syntax|snippet|json|yaml|xml|diff|git)\b.*",
+            r"(?s).*\b(?:kode|code|script|skrip|python|java|rust|javascript|typescript|kotlin|golang|sql|html|css|bash|powershell|regex|fungsi|function|method|class|bug|error|exception|stacktrace|nullpointer|npe|refactor|review|algoritma|algorithm|program|coding|syntax|snippet|json|yaml|xml|diff|git|project|proyek|repo|repository|workspace|codebase|arsitektur|architecture|struktur|structure|readme)\b.*",
         )
         .ok()
     })
@@ -184,6 +184,15 @@ pub fn classify_intent(
     policy_mode: Option<String>,
     has_attachment: bool,
 ) -> String {
+    classify_intent_with_workspace(user_text, policy_mode, has_attachment, false)
+}
+
+pub fn classify_intent_with_workspace(
+    user_text: Option<String>,
+    policy_mode: Option<String>,
+    has_attachment: bool,
+    has_custom_workspace: bool,
+) -> String {
     let raw = user_text.as_deref().unwrap_or("").trim();
     let low = raw.to_lowercase();
     let mode = policy_mode
@@ -243,13 +252,17 @@ pub fn classify_intent(
         return "DEVICE_DEBUG".to_string();
     }
     if has_code {
-        if mode == "INFORMATION"
+        if !has_custom_workspace
+            && mode == "INFORMATION"
             && !has_attachment
             && factual_question_re().is_some_and(|re| re.is_match(&low))
             && !code_task_cue_re().is_some_and(|re| re.is_match(&low))
         {
             return "KNOWLEDGE_QA".to_string();
         }
+        return "CODING_REVIEW".to_string();
+    }
+    if has_custom_workspace {
         return "CODING_REVIEW".to_string();
     }
     "KNOWLEDGE_QA".to_string()
@@ -386,8 +399,36 @@ pub fn resolve_json(
     cloud_agent_cache_warm: bool,
     fallback_local_ctx_tokens: i32,
 ) -> String {
+    resolve_json_with_workspace(
+        model_json,
+        provider_json,
+        user_text,
+        policy_mode,
+        has_attachment,
+        cloud_agent_cache_warm,
+        fallback_local_ctx_tokens,
+        false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn resolve_json_with_workspace(
+    model_json: Option<String>,
+    provider_json: Option<String>,
+    user_text: Option<String>,
+    policy_mode: Option<String>,
+    has_attachment: bool,
+    cloud_agent_cache_warm: bool,
+    fallback_local_ctx_tokens: i32,
+    has_custom_workspace: bool,
+) -> String {
     let tier = classify_tier(model_json.clone(), provider_json);
-    let intent = classify_intent(user_text.clone(), policy_mode.clone(), has_attachment);
+    let intent = classify_intent_with_workspace(
+        user_text.clone(),
+        policy_mode.clone(),
+        has_attachment,
+        has_custom_workspace,
+    );
     let agent_mode = classify_agent_mode(user_text.clone(), policy_mode);
     let model_family = classify_family(model_json.clone());
     let model = parse_obj(model_json.as_deref());
@@ -496,53 +537,123 @@ pub fn resolve_json(
         ),
         "CODING_REVIEW" => {
             if tier == "LOCAL_SMALL" {
-                build_profile_json(
-                    &tier,
-                    &intent,
-                    "LOCAL_CODING",
-                    "NONE",
-                    "NONE",
-                    &agent_mode,
-                    &model_family,
-                    false,
-                    false,
-                    false,
-                    false,
-                    false,
-                    ctx_tokens,
-                    1536,
-                    0,
-                    0.0,
-                    0.30,
-                )
+                if has_custom_workspace {
+                    if local_tools_enabled {
+                        build_profile_json(
+                            &tier,
+                            &intent,
+                            "LOCAL_AGENT",
+                            "LOCAL_MINIMAL",
+                            "NATIVE_JSON",
+                            &agent_mode,
+                            &model_family,
+                            false,
+                            false,
+                            false,
+                            false,
+                            false,
+                            ctx_tokens,
+                            1536,
+                            0,
+                            0.0,
+                            0.30,
+                        )
+                    } else {
+                        build_profile_json(
+                            &tier,
+                            &intent,
+                            "LOCAL_FENCED_AGENT",
+                            "LOCAL_MINIMAL",
+                            "FENCED_TEXT",
+                            &agent_mode,
+                            &model_family,
+                            false,
+                            false,
+                            false,
+                            false,
+                            false,
+                            ctx_tokens,
+                            1536,
+                            0,
+                            0.0,
+                            0.30,
+                        )
+                    }
+                } else {
+                    build_profile_json(
+                        &tier,
+                        &intent,
+                        "LOCAL_CODING",
+                        "NONE",
+                        "NONE",
+                        &agent_mode,
+                        &model_family,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        ctx_tokens,
+                        1536,
+                        0,
+                        0.0,
+                        0.30,
+                    )
+                }
             } else if tier == "LOCAL_MEDIUM" {
-                build_profile_json(
-                    &tier,
-                    &intent,
-                    "LOCAL_CODING",
-                    if local_tools_enabled {
-                        "CODING"
-                    } else {
-                        "NONE"
-                    },
-                    if local_tools_enabled {
-                        "NATIVE_JSON"
-                    } else {
-                        "NONE"
-                    },
-                    &agent_mode,
-                    &model_family,
-                    false,
-                    false,
-                    false,
-                    true,
-                    false,
-                    ctx_tokens,
-                    2048,
-                    -1,
-                    0.0,
-                    0.30,
-                )
+                if has_custom_workspace && !local_tools_enabled {
+                    build_profile_json(
+                        &tier,
+                        &intent,
+                        "LOCAL_FENCED_AGENT",
+                        "LOCAL_MINIMAL",
+                        "FENCED_TEXT",
+                        &agent_mode,
+                        &model_family,
+                        false,
+                        false,
+                        false,
+                        false,
+                        false,
+                        ctx_tokens,
+                        2048,
+                        -1,
+                        0.0,
+                        0.30,
+                    )
+                } else {
+                    build_profile_json(
+                        &tier,
+                        &intent,
+                        if has_custom_workspace && local_tools_enabled {
+                            "LOCAL_AGENT"
+                        } else {
+                            "LOCAL_CODING"
+                        },
+                        if local_tools_enabled {
+                            "CODING"
+                        } else {
+                            "NONE"
+                        },
+                        if local_tools_enabled {
+                            "NATIVE_JSON"
+                        } else {
+                            "NONE"
+                        },
+                        &agent_mode,
+                        &model_family,
+                        false,
+                        false,
+                        false,
+                        true,
+                        false,
+                        ctx_tokens,
+                        2048,
+                        -1,
+                        0.0,
+                        0.30,
+                    )
+                }
             } else {
                 build_profile_json(
                     &tier,
@@ -742,5 +853,67 @@ mod tests {
         assert_eq!(prof["promptProfile"], "LOCAL_FENCED_AGENT");
         assert_eq!(prof["toolDispatchMode"], "FENCED_TEXT");
         assert_eq!(prof["includeUiTools"], true);
+
+        let cloud_model = r#"{"id":"m1","name":"deepseek-chat"}"#;
+        let cloud_provider = r#"{"baseUrl":"https://api.deepseek.com"}"#;
+        let no_ws: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(cloud_model.into()),
+            Some(cloud_provider.into()),
+            Some("ini project apa".into()),
+            Some("INFORMATION".into()),
+            false,
+            false,
+            4096,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(no_ws["intent"], "KNOWLEDGE_QA");
+        assert_eq!(no_ws["promptProfile"], "CLOUD_QA");
+        assert_eq!(no_ws["toolSubset"], "WEB_ONLY");
+
+        let with_ws: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(cloud_model.into()),
+            Some(cloud_provider.into()),
+            Some("ini project apa".into()),
+            Some("INFORMATION".into()),
+            false,
+            false,
+            4096,
+            true,
+        ))
+        .unwrap();
+        assert_eq!(with_ws["intent"], "CODING_REVIEW");
+        assert_eq!(with_ws["promptProfile"], "CLOUD_AGENT");
+        assert_eq!(with_ws["toolSubset"], "CODING");
+        assert_eq!(with_ws["toolDispatchMode"], "NATIVE_JSON");
+
+        let greeting_with_ws: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(cloud_model.into()),
+            Some(cloud_provider.into()),
+            Some("helo".into()),
+            Some("INFORMATION".into()),
+            false,
+            false,
+            4096,
+            true,
+        ))
+        .unwrap();
+        assert_eq!(greeting_with_ws["intent"], "CASUAL_CHAT");
+        assert_eq!(greeting_with_ws["toolSubset"], "NONE");
+
+        let small_with_ws: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(small.into()),
+            None,
+            Some("ini project apa".into()),
+            Some("INFORMATION".into()),
+            false,
+            false,
+            4096,
+            true,
+        ))
+        .unwrap();
+        assert_eq!(small_with_ws["intent"], "CODING_REVIEW");
+        assert_eq!(small_with_ws["promptProfile"], "LOCAL_FENCED_AGENT");
+        assert_eq!(small_with_ws["toolDispatchMode"], "FENCED_TEXT");
     }
 }

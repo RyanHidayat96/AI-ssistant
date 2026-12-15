@@ -1,6 +1,10 @@
 use super::memory::memory_excerpt;
 use serde_json::Value;
 
+fn is_custom_workspace_path(wd: &str) -> bool {
+    wd.starts_with('/') && !wd.contains("/agent-work") && !wd.starts_with("/data/local/tmp/ai-ssistant")
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn prompt_build_with_caps(
     base_doc: &str,
@@ -27,6 +31,13 @@ pub fn prompt_build_with_caps(
     let mut prompt = String::with_capacity(12_000);
     prompt.push_str(base_doc);
     prompt.push_str(&format!("\n\nSESSION WORKSPACE: {wd}\n"));
+    if is_custom_workspace_path(wd) {
+        prompt.push_str(
+            "ACTIVE PROJECT WORKSPACE: User opened this folder as the active project workspace. \
+             Inspect files here directly with glob_files, read_file, grep_files, or run_shell when answering \
+             questions about this project/folder (never claim you cannot see project files without checking this path first).\n",
+        );
+    }
 
     append_section(&mut prompt, "TOOL INVENTORY SNAPSHOT", tool_probe, tool_cap);
     append_section(&mut prompt, "DEVICE FACTS", device_facts, facts_cap);
@@ -119,7 +130,13 @@ pub fn prompt_build_local_fenced_agent(
     } else {
         "- ACCESSIBILITY: OFF.\n"
     });
-    prompt.push_str(&format!("- WORKSPACE: {wd}\n\nACTIONS:\n"));
+    prompt.push_str(&format!("- WORKSPACE: {wd}\n"));
+    if is_custom_workspace_path(wd) {
+        prompt.push_str(
+            "- ACTIVE PROJECT WORKSPACE: User opened this folder; list/read files here directly to answer questions about it.\n",
+        );
+    }
+    prompt.push_str("\nACTIONS:\n");
     if include_ui && a11y_ready {
         prompt.push_str(
             "To open/inspect any app UI (if package is unknown, find it with pm list packages first), output:\n```tool\n\
@@ -341,4 +358,56 @@ fn append_section(prompt: &mut String, title: &str, text: Option<&str>, cap: i32
     }
     prompt.push_str(&memory_excerpt(Some(val), cap));
     prompt.push('\n');
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn custom_workspace_adds_active_project_guidance() {
+        let custom = prompt_build_with_caps(
+            "BASE",
+            Some("/storage/emulated/0/Download/Google_AI_Ultra_ID"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+        );
+        assert!(custom.contains("SESSION WORKSPACE: /storage/emulated/0/Download/Google_AI_Ultra_ID"));
+        assert!(custom.contains("ACTIVE PROJECT WORKSPACE:"));
+
+        let scratch = prompt_build_with_caps(
+            "BASE",
+            Some("/data/data/com.aissistant.app/files/agent-work/s1"),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            false,
+        );
+        assert!(scratch.contains("SESSION WORKSPACE: /data/data/com.aissistant.app/files/agent-work/s1"));
+        assert!(!scratch.contains("ACTIVE PROJECT WORKSPACE:"));
+
+        let fenced_scratch = prompt_build_local_fenced_agent(
+            Some("/data/local/tmp/ai-ssistant/test"),
+            true,
+            true,
+            true,
+            false,
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(!fenced_scratch.contains("ACTIVE PROJECT WORKSPACE:"));
+        assert!(fenced_scratch.len() < 1400);
+    }
 }
