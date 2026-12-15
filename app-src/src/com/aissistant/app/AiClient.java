@@ -420,6 +420,7 @@ public final class AiClient {
         Reply last = null;
         boolean plainRequest = minimal || plainOnly.contains(normalizeBaseUrl(baseUrl));
         boolean learnedPlain = false;
+        boolean forcedReasoningContent = false;
         boolean imagePartsStripped = false;
         boolean waitedForAccountLimit = false;
         long manualProbeCooldownDeadline = 0L;
@@ -466,7 +467,7 @@ public final class AiClient {
             long attemptStartedAt = System.currentTimeMillis();
             try {
                 last = completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                        timeoutSec, maxTokens, cb, plainRequest, usePrefill);
+                        timeoutSec, maxTokens, cb, plainRequest, usePrefill, forcedReasoningContent);
             } finally {
                 synchronized (modelStateLock) { requestInFlight = false; }
                 RuntimeDiagnostics.duration("provider.attempt", System.currentTimeMillis() - attemptStartedAt);
@@ -485,6 +486,12 @@ public final class AiClient {
                     && attempt < maxRetries) {
                 plainRequest = true;
                 learnedPlain = true;
+                continue;
+            }
+            if (!last.responseStarted && !forcedReasoningContent && last.statusCode == 400
+                    && needsReasoningContentBackfill(last.error) && attempt < maxRetries) {
+                forcedReasoningContent = true;
+                plainRequest = false;
                 continue;
             }
             if (!last.responseStarted && !imagePartsStripped && canRetryWithoutImages(last, messages)
@@ -645,9 +652,17 @@ public final class AiClient {
         } catch (Throwable ignored) { }
     }
 
+    private static boolean needsReasoningContentBackfill(String error) {
+        if (error == null) return false;
+        String lower = error.toLowerCase(java.util.Locale.US);
+        return lower.contains("reasoning_content")
+                && (lower.contains("must be passed") || lower.contains("missing") || lower.contains("required"));
+    }
+
     private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,
                                       JSONArray tools, double temperature, int thinking, int timeoutSec,
-                                      int maxTokens, StreamCb cb, boolean minimal, boolean usePrefill) {
+                                      int maxTokens, StreamCb cb, boolean minimal, boolean usePrefill,
+                                      boolean requireReasoningContent) {
         Reply out = new Reply();
         HttpURLConnection conn = null;
         int waitMs = timeoutSec > 0
@@ -669,7 +684,7 @@ public final class AiClient {
             }
             String base = normalizeBaseUrl(baseUrl);
             String url = chatCompletionsUrl(baseUrl);
-            if (!minimal && plainOnly.contains(base)) minimal = true;
+            if (!minimal && !requireReasoningContent && plainOnly.contains(base)) minimal = true;
 
             JSONObject reqSpec = new JSONObject();
             reqSpec.put("model", model);
@@ -680,6 +695,7 @@ public final class AiClient {
             reqSpec.put("max_tokens", maxTokens);
             reqSpec.put("minimal", minimal);
             reqSpec.put("use_prefill", usePrefill);
+            reqSpec.put("require_reasoning_content", requireReasoningContent);
             JSONObject built = new JSONObject(com.aissistant.core.NativeCore.callString(
                     "platform.aiclient", "buildRequestBody", reqSpec.toString()));
             lastUsedPrefill = built.optBoolean("used_prefill", false);

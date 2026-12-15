@@ -10421,10 +10421,7 @@ public class MainActivity extends Activity {
         if (echoCommand && !isTeammateExec) addToolCommandBubble(cmd);
         // Every command receives explicit tool-scope helpers. They keep portable tools structured
         // in the shared cache and bind target/task-specific helpers to this session workspace.
-        String boot = ToolWorkspace.bootstrap(wd, toolsDir())
-                .replace("export LD_LIBRARY_PATH=\"$RT/lib:$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"",
-                        "[ -n \"$RT\" ] && [ -d \"$RT/lib\" ] && export LD_LIBRARY_PATH=\"$RT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"; "
-                                + "[ -d \"$TOOLS/tlib\" ] && export LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\"");
+        String boot = ToolWorkspace.bootstrap(wd, toolsDir());
         String exec = boot + ToolWorkspace.resolverOverrides() + ToolWorkspace.lifecycleExtensions() + cmd;
         boolean rawInput = needsRawInputPassThrough(cmd);
         boolean rawVisual = needsRawVisualIsolation(cmd);

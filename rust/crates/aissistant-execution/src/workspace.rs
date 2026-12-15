@@ -173,7 +173,7 @@ pub fn normalize_known_tool_invocation(command: Option<String>) -> Result<String
             .map(|m| m.as_str())
             .unwrap_or("");
         let replacement = format!(
-            "mkdir -p \"$WD/tmp\"; export LD_LIBRARY_PATH=\"$RT/lib:$TOOLS/tlib${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}\"; {} -Djava.io.tmpdir=\"$WD/tmp\" -cp \"{}:$(dirname \"{}\")/*\" jadx.cli.JadxCLI",
+            "mkdir -p \"$WD/tmp\"; rt_exec {} -Djava.io.tmpdir=\"$WD/tmp\" -cp \"{}:$(dirname \"{}\")/*\" jadx.cli.JadxCLI",
             g1.as_str(),
             jar,
             jar
@@ -214,7 +214,22 @@ export RT
 for J in "$TOOLS/jdk" "$RT"/lib/jvm/* "$RT"; do
   if [ -x "$J/bin/java" ]; then export JAVA_HOME="$J"; export PATH="$J/bin:$PATH"; break; fi
 done
-export LD_LIBRARY_PATH="$RT/lib:$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+rt_lib_path() {
+  L=""
+  [ -n "$RT" ] && [ -d "$RT/lib" ] && L="$RT/lib"
+  [ -d "$TOOLS/tlib" ] && L="${L:+$L:}$TOOLS/tlib"
+  [ -n "$LD_LIBRARY_PATH" ] && L="${L:+$L:}$LD_LIBRARY_PATH"
+  printf '%s' "$L"
+}
+rt_exec() {
+  P="$1"; shift
+  case "$P" in
+    "$RT"/*|"$TOOLS"/*)
+      L="$(rt_lib_path)"
+      if [ -n "$L" ]; then LD_LIBRARY_PATH="$L" "$P" "$@"; else "$P" "$@"; fi ;;
+    *) "$P" "$@" ;;
+  esac
+}
 rt_java() {
   if [ -x "$TOOLS/jdk/bin/java" ]; then printf '%s\n' "$TOOLS/jdk/bin/java"; return 0; fi
   for J in "$RT"/lib/jvm/*/bin/java "$RT"/bin/java; do
@@ -288,10 +303,10 @@ jvm_run() {
         [ -x "$J" ] || { echo 'jvm_run: java runtime unavailable' >&2; return 127; }
         [ -n "$JAR" ] || { echo 'jvm_run: -jar needs an archive path' >&2; return 2; }
         case "$JAR" in *jadx*-all.jar)
-          LD_LIBRARY_PATH="$RT/lib:$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$J" $PRE -Djava.io.tmpdir="$WD/tmp" -cp "$JAR:$(dirname "$JAR")/*" jadx.cli.JadxCLI "$@"
+          rt_exec "$J" $PRE -Djava.io.tmpdir="$WD/tmp" -cp "$JAR:$(dirname "$JAR")/*" jadx.cli.JadxCLI "$@"
           return $? ;;
         esac
-        LD_LIBRARY_PATH="$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$J" $PRE -Djava.io.tmpdir="$WD/tmp" -jar "$JAR" "$@"
+        rt_exec "$J" $PRE -Djava.io.tmpdir="$WD/tmp" -jar "$JAR" "$@"
         return $? ;;
       *)
         PRE="$PRE $1"; shift ;;
@@ -299,16 +314,16 @@ jvm_run() {
   done
   J="$(rt_java)"
   [ -x "$J" ] || { echo 'jvm_run: java runtime unavailable' >&2; return 127; }
-  LD_LIBRARY_PATH="$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" "$J" $PRE -Djava.io.tmpdir="$WD/tmp"
+  rt_exec "$J" $PRE -Djava.io.tmpdir="$WD/tmp"
 }
-python3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
+python3() { P=$(agent_tool_find python3) || { echo 'python3: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
 python() { python3 "$@"; }
-node() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
-apktool() { P=$(agent_tool_find apktool) || { echo 'apktool: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
-smali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
-baksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
-apksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
-zipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; "$P" "$@"; }
+node() { P=$(agent_tool_find node) || { echo 'node: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
+apktool() { P=$(agent_tool_find apktool) || { echo 'apktool: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
+smali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
+baksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
+apksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
+zipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
 agent_tool_list() {
   echo 'REGISTERED TOOLS:'
   cat "$TOOLS/tool-index.tsv" 2>/dev/null
@@ -477,7 +492,7 @@ pub fn resolver_overrides() -> Result<String, String> {
         "  X=$(find \"$D\" -type f \\( -name \"$ENTRY\" -o -name \"$N\" -o -name \"$N.sh\" \\) 2>/dev/null | head -1); [ -n \"$X\" ] && [ -f \"$X\" ] || { echo \"tool setup: entry $ENTRY not found under $D\" >&2; return 1; }; agent_tool_verify_artifact \"$X\" || return 1; chmod 700 \"$X\"; agent_tool_register_shared \"$N\" \"$V\" \"$ABI\" \"$X\" executable; RC=$?; [ \"$RC\" -eq 0 ] && agent_tool_record_provenance \"$N\" \"$V\" \"$ABI\" \"$URL\" \"$SUM\"; return \"$RC\"\n",
         "}\n",
         "agent_tool_exec() {\n",
-        "  N=\"$1\"; shift; P=$(agent_tool_find \"$N\") || { echo \"$N: unavailable; run agent_tool_resolve $N\" >&2; return 127; }; case \"$P\" in *.jar) J=\"$(rt_java)\"; [ -x \"$J\" ] || { echo 'java runtime unavailable for archive tool' >&2; return 127; }; mkdir -p \"$WD/tmp\"; LD_LIBRARY_PATH=\"$TOOLS/tlib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -jar \"$P\" \"$@\" ;; *) \"$P\" \"$@\" ;; esac\n",
+        "  N=\"$1\"; shift; P=$(agent_tool_find \"$N\") || { echo \"$N: unavailable; run agent_tool_resolve $N\" >&2; return 127; }; case \"$P\" in *.jar) J=\"$(rt_java)\"; [ -x \"$J\" ] || { echo 'java runtime unavailable for archive tool' >&2; return 127; }; mkdir -p \"$WD/tmp\"; rt_exec \"$J\" -Djava.io.tmpdir=\"$WD/tmp\" -jar \"$P\" \"$@\" ;; *) rt_exec \"$P\" \"$@\" ;; esac\n",
         "}\n",
         "jadx() { agent_tool_exec jadx \"$@\"; }\n",
         "apktool() { agent_tool_exec apktool \"$@\"; }\n",
@@ -1385,5 +1400,13 @@ mod tests {
         clear_jobs().unwrap();
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn bootstrap_never_exports_global_ld_library_path() {
+        let script = bootstrap(Some("/tmp/w".into()), Some("/tmp/t".into())).unwrap();
+        assert!(!script.contains("export LD_LIBRARY_PATH"));
+        assert!(script.contains("rt_lib_path()"));
+        assert!(script.contains("rt_exec()"));
     }
 }

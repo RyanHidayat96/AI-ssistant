@@ -196,6 +196,25 @@ fn plain_messages_array(items: Vec<Value>) -> Vec<Value> {
     out
 }
 
+fn ensure_assistant_reasoning_content(items: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(mut map) = item.as_object().cloned() else {
+            out.push(item);
+            continue;
+        };
+        let role = map.get("role").and_then(Value::as_str).unwrap_or("");
+        if role == "assistant" && !map.contains_key("reasoning_content") {
+            map.insert(
+                "reasoning_content".to_string(),
+                Value::String(String::new()),
+            );
+        }
+        out.push(Value::Object(map));
+    }
+    out
+}
+
 pub fn plain_messages_json(raw_json: Option<&str>) -> String {
     let raw = raw_json.unwrap_or("");
     let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
@@ -466,6 +485,10 @@ pub fn build_request_body(spec: &Value) -> Value {
         .get("minimal")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let require_reasoning = spec
+        .get("require_reasoning_content")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let use_prefill = spec
         .get("use_prefill")
         .and_then(Value::as_bool)
@@ -490,6 +513,8 @@ pub fn build_request_body(spec: &Value) -> Value {
     }
     let cleaned = if minimal {
         plain_messages_array(outbound)
+    } else if thinking > 0 || require_reasoning {
+        ensure_assistant_reasoning_content(outbound)
     } else {
         outbound
     };
@@ -1060,5 +1085,56 @@ mod tests {
         assert_eq!(res_empty_len["ok"], false);
         assert_eq!(res_empty_len["finish_reason"], "length");
         assert_eq!(res_empty_len["cache_hit_tokens"], 32);
+    }
+
+    #[test]
+    fn build_request_body_backfills_reasoning_content_when_thinking_enabled() {
+        let spec = json!({
+            "model": "deepseek-flash",
+            "thinking": 2,
+            "temperature": 0.0,
+            "messages": [
+                {"role": "user", "content": "hi"},
+                {"role": "assistant", "content": "step1", "tool_calls": [{"id": "c1"}]},
+                {"role": "tool", "tool_call_id": "c1", "content": "ok"},
+                {"role": "assistant", "content": "step2", "reasoning_content": "kept"}
+            ]
+        });
+        let built = build_request_body(&spec);
+        let body: Value = serde_json::from_str(built["body"].as_str().unwrap()).unwrap();
+        let msgs = body["messages"].as_array().unwrap();
+        assert_eq!(msgs[1]["reasoning_content"], "");
+        assert_eq!(msgs[3]["reasoning_content"], "kept");
+
+        let retry_spec = json!({
+            "model": "deepseek-flash",
+            "thinking": 0,
+            "require_reasoning_content": true,
+            "messages": [
+                {"role": "assistant", "content": "prev"}
+            ]
+        });
+        let retry_body: Value =
+            serde_json::from_str(build_request_body(&retry_spec)["body"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(retry_body["messages"][0]["reasoning_content"], "");
+
+        let minimal_spec = json!({
+            "model": "plain",
+            "thinking": 2,
+            "minimal": true,
+            "require_reasoning_content": true,
+            "messages": [
+                {"role": "assistant", "content": "prev", "reasoning_content": "drop-me"}
+            ]
+        });
+        let minimal_body: Value =
+            serde_json::from_str(build_request_body(&minimal_spec)["body"].as_str().unwrap())
+                .unwrap();
+        assert!(
+            minimal_body["messages"][0]
+                .get("reasoning_content")
+                .is_none()
+        );
     }
 }
