@@ -3998,27 +3998,13 @@ public class MainActivity extends Activity {
     }
 
     private void pickModelAndRegenerate(final int bubbleIndex) {
-        JSONArray all = models();
-        final ArrayList<JSONObject> enabled = new ArrayList<>();
-        final ArrayList<String> labels = new ArrayList<>();
-        for (int i = 0; i < all.length(); i++) {
-            JSONObject model = all.optJSONObject(i);
-            if (model == null || !model.optBoolean("enabled", true)) continue;
-            enabled.add(model);
-            labels.add(shortLabel(model));
-        }
-        if (enabled.isEmpty()) { toast(uiText(R.string.chat_no_model)); return; }
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.action_switch_model))
-                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        JSONObject choice = enabled.get(which);
-                        store.setActiveModelId(choice.optString("id", ""));
-                        updateSubtitle();
-                        regenerateAssistantBubble(bubbleIndex, choice);
-                    }
-                })
-                .show();
+        showUnifiedModelPicker(uiText(R.string.action_switch_model), new ModelPickListener() {
+            @Override public void onPick(JSONObject choice) {
+                store.setActiveModelId(choice.optString("id", ""));
+                updateSubtitle();
+                regenerateAssistantBubble(bubbleIndex, choice);
+            }
+        });
     }
 
     private void regenerateAssistantBubble(int bubbleIndex, JSONObject overrideModel) {
@@ -5711,28 +5697,155 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** Lightweight picker stays in chat; it does not navigate away to model settings. */
-    private void showComposerModelPicker() {
+    private interface ModelPickListener {
+        void onPick(JSONObject choice);
+    }
+
+    /** Unified card-based model picker matching Models & providers and showing provider names clearly. */
+    private void showUnifiedModelPicker(String titleText, final ModelPickListener listener) {
         JSONArray all = models();
         final ArrayList<JSONObject> enabled = new ArrayList<>();
-        final ArrayList<String> labels = new ArrayList<>();
         for (int i = 0; i < all.length(); i++) {
             JSONObject model = all.optJSONObject(i);
             if (model == null || !model.optBoolean("enabled", true)) continue;
             enabled.add(model);
-            labels.add(shortLabel(model));
         }
         if (enabled.isEmpty()) { toast(uiText(R.string.chat_no_model)); return; }
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.chat_choose_model))
-                .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        JSONObject choice = enabled.get(which);
-                        store.setActiveModelId(choice.optString("id", ""));
-                        updateSubtitle();
-                    }
-                })
-                .show();
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackground(round(themePalette.drawer, themePalette.border, 18));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(18), dp(14), dp(10), dp(12));
+
+        TextView titleTv = tv(17, FG, Typeface.NORMAL);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleTv.setText(titleText);
+        header.addView(titleTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView closeBtn = tv(18, MUTED, Typeface.NORMAL);
+        closeBtn.setText("\u00d7");
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setBackground(circle(Color.TRANSPARENT));
+        closeBtn.setContentDescription(uiText(R.string.common_cancel));
+        header.addView(closeBtn, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        root.addView(header);
+
+        View div = new View(this);
+        div.setBackgroundColor(themePalette.divider);
+        root.addView(div, new LinearLayout.LayoutParams(-1, 1));
+
+        ScrollView scroll = new ScrollView(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.58f);
+                super.onMeasure(wSpec, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(true);
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(14), dp(12), dp(14), dp(14));
+
+        final AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(root)
+                .create();
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+
+        String activeId = store.activeModelId();
+        for (int i = 0; i < enabled.size(); i++) {
+            final JSONObject m = enabled.get(i);
+            boolean isActive = m.optString("id", "").equals(activeId);
+            boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(m);
+            JSONObject prov = providerOf(m);
+
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setBackground(ripple(
+                    isActive ? themePalette.surfaceElevated : themePalette.surfaceCard,
+                    isActive ? themePalette.accent : themePalette.border,
+                    14));
+            card.setPadding(dp(14), dp(11), dp(14), dp(11));
+
+            LinearLayout row1 = new LinearLayout(this);
+            row1.setOrientation(LinearLayout.HORIZONTAL);
+            row1.setGravity(Gravity.CENTER_VERTICAL);
+
+            String primary = shortLabel(m);
+            TextView nameTv = tv(14, FG, Typeface.NORMAL);
+            nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            nameTv.setText(primary);
+            nameTv.setMaxLines(2);
+            nameTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0, -2, 1f);
+            nameLp.setMargins(0, 0, dp(8), 0);
+            row1.addView(nameTv, nameLp);
+
+            if (isActive) {
+                row1.addView(statusPill(uiText(R.string.models_badge_active), OK, themePalette.diffAddBg));
+            } else if (isLocal) {
+                row1.addView(statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg));
+            }
+            card.addView(row1);
+
+            String provName = prov == null ? "" : prov.optString("name", "").trim();
+            if (provName.isEmpty() && prov != null) {
+                provName = prov.optString("baseUrl", "").trim();
+            }
+            if (provName.isEmpty()) {
+                provName = uiText(R.string.models_default_provider);
+            }
+            String sub;
+            if (isLocal) {
+                long sz = m.optLong("sizeBytes", 0L);
+                sub = sz > 0L ? (provName + " \u00b7 " + LocalModelCatalog.formatSizeGb(sz)) : provName;
+            } else {
+                String rawName = m.optString("name", "").trim();
+                sub = (!rawName.isEmpty() && !rawName.equals(primary))
+                        ? (provName + " \u00b7 " + rawName) : provName;
+            }
+            TextView provTv = tv(12, MUTED, Typeface.NORMAL);
+            provTv.setText(sub);
+            provTv.setSingleLine(true);
+            provTv.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams provLp = new LinearLayout.LayoutParams(-1, -2);
+            provLp.setMargins(0, dp(3), 0, 0);
+            card.addView(provTv, provLp);
+
+            card.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dialog.dismiss();
+                    if (listener != null) listener.onPick(m);
+                }
+            });
+
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+            clp.setMargins(0, 0, 0, i == enabled.size() - 1 ? 0 : dp(8));
+            list.addView(card, clp);
+        }
+
+        scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+        dialog.show();
+    }
+
+    /** Lightweight picker stays in chat; it does not navigate away to model settings. */
+    private void showComposerModelPicker() {
+        showUnifiedModelPicker(uiText(R.string.chat_choose_model), new ModelPickListener() {
+            @Override public void onPick(JSONObject choice) {
+                store.setActiveModelId(choice.optString("id", ""));
+                updateSubtitle();
+            }
+        });
     }
 
     /** the provider is connected once any byte or event has arrived in the current quiet stretch */

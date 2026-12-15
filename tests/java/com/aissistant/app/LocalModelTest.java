@@ -234,8 +234,10 @@ public final class LocalModelTest {
                         && main.contains("!isLocal && LocalLlmManager.get().currentEndpoint() != null")
                         && main.contains("TEAMWORK REQUIRED:")
                         && main.contains("deleteLocalModelFileAndEntry(")
-                        && main.contains("R.string.local_delete_btn"),
-                "active local requests guard llama-server, cloud turns unload idle local server, teamwork reminder and local delete button exist");
+                        && main.contains("R.string.local_delete_btn")
+                        && main.contains("showUnifiedModelPicker(")
+                        && !main.contains(".setItems(labels.toArray"),
+                "active local requests guard llama-server, cloud turns unload idle local server, teamwork reminder, local delete button, and unified model picker exist");
     }
 
     private static final class MemModelStore implements ModelStore {
