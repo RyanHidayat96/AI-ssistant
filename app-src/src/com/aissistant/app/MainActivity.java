@@ -12145,9 +12145,12 @@ public class MainActivity extends Activity {
                         || "id".equalsIgnoreCase(Locale.getDefault().getLanguage())));
 
                 int shownCount = 0;
+                java.util.Set<String> knownFiles = new java.util.HashSet<>();
                 for (final LocalModelCatalog.Entry entry : catalog) {
-                    final java.io.File targetFile = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(entry.filename));
-                    final java.io.File partFile = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(entry.filename) + ".part");
+                    String safeFilename = LocalModelStore.sanitizeFilename(entry.filename);
+                    knownFiles.add(safeFilename.toLowerCase(Locale.US));
+                    final java.io.File targetFile = new java.io.File(modelsDir, safeFilename);
+                    final java.io.File partFile = new java.io.File(modelsDir, safeFilename + ".part");
                     final boolean downloaded = targetFile.isFile() && LocalModelStore.validateGgufHeader(targetFile);
                     final boolean downloading = LocalModelDownloader.isDownloading(entry.id);
                     final boolean partial = !downloaded && partFile.isFile() && partFile.length() > 0L;
@@ -12301,6 +12304,18 @@ public class MainActivity extends Activity {
                         });
                         useBtn.setPadding(dp(14), 0, dp(14), 0);
                         btnRow.addView(useBtn, localChipLayout());
+
+                        TextView delBtn = actionChip(uiText(R.string.local_delete_btn),
+                                uiText(R.string.local_delete_btn) + " " + entry.name,
+                                new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        deleteLocalModelFileAndEntry(modelsDir, entry.name, entry.id, targetFile);
+                                    }
+                                });
+                        delBtn.setTextColor(DANGER);
+                        delBtn.setBackground(ripple(colorWithAlpha(DANGER, 26), colorWithAlpha(DANGER, 115), 10));
+                        delBtn.setPadding(dp(14), 0, dp(14), 0);
+                        btnRow.addView(delBtn, localChipLayout());
                     } else if (downloading) {
                         TextView pauseBtn = actionChip(uiText(R.string.local_pause_btn), uiText(R.string.local_pause_btn), new View.OnClickListener() {
                             @Override public void onClick(View v) { LocalModelDownloader.pause(entry.id); }
@@ -12364,6 +12379,89 @@ public class MainActivity extends Activity {
                     box.addView(card, clp);
                 }
 
+                // Also list any custom / imported .gguf files in modelsDir so they can be used or deleted
+                if (activeFilter[0] == 0 || activeFilter[0] == 2) {
+                    for (final java.io.File extraFile : LocalModelStore.listGgufFiles(modelsDir)) {
+                        String fileName = extraFile.getName();
+                        if (knownFiles.contains(fileName.toLowerCase(Locale.US))) continue;
+                        if (!extraFile.isFile() || !LocalModelStore.validateGgufHeader(extraFile)) continue;
+                        shownCount++;
+
+                        final LocalModelCatalog.FitAssessment extraFit = LocalModelCatalog.assessModelFit(
+                                totalRam, availRam, freeStorage, extraFile.length(), 4, isArm64, true);
+
+                        LinearLayout card = new LinearLayout(MainActivity.this);
+                        card.setOrientation(LinearLayout.VERTICAL);
+                        card.setBackground(round(themePalette.surfaceCard, themePalette.border, 14));
+                        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+                        LinearLayout titleRow = new LinearLayout(MainActivity.this);
+                        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+                        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+                        TextView title = tv(14, FG, Typeface.NORMAL);
+                        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                        title.setText(fileName);
+                        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                        tLp.setMargins(0, 0, dp(8), 0);
+                        titleRow.addView(title, tLp);
+                        titleRow.addView(buildFitBadge(extraFit.tier));
+                        card.addView(titleRow);
+
+                        TextView meta = tv(12, MUTED, Typeface.NORMAL);
+                        meta.setText(LocalModelCatalog.formatSizeGb(extraFile.length())
+                                + " \u00b7 " + uiText(R.string.local_custom_file_tag));
+                        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(-1, -2);
+                        mLp.setMargins(0, dp(3), 0, 0);
+                        card.addView(meta, mLp);
+
+                        LinearLayout btnRow = new LinearLayout(MainActivity.this);
+                        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+                        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
+                        brLp.setMargins(0, dp(8), 0, 0);
+
+                        TextView useBtn = actionChip(uiText(R.string.local_use_btn), fileName, new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                int threads = LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                                int ctx = LocalModelCatalog.recommendedCtxSize(totalRam);
+                                String slug = extraFile.getName().toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "-");
+                                JSONObject m = modelRepository.upsertLocalModel(
+                                        "local-file-" + slug,
+                                        extraFile.getName(),
+                                        extraFile.getName(),
+                                        extraFile.getAbsolutePath(),
+                                        extraFile.length(),
+                                        ctx, threads, false, true);
+                                if (m != null) {
+                                    store.setActiveModelId(m.optString("id"));
+                                    updateSubtitle();
+                                    toast(uiText(R.string.models_active, shortLabel(m)));
+                                }
+                                if (localLibraryDialog != null) localLibraryDialog.dismiss();
+                                refreshModelsPreservingScroll();
+                            }
+                        });
+                        useBtn.setPadding(dp(14), 0, dp(14), 0);
+                        btnRow.addView(useBtn, localChipLayout());
+
+                        TextView delBtn = actionChip(uiText(R.string.local_delete_btn),
+                                uiText(R.string.local_delete_btn) + " " + fileName,
+                                new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        deleteLocalModelFileAndEntry(modelsDir, extraFile.getName(), "", extraFile);
+                                    }
+                                });
+                        delBtn.setTextColor(DANGER);
+                        delBtn.setBackground(ripple(colorWithAlpha(DANGER, 26), colorWithAlpha(DANGER, 115), 10));
+                        delBtn.setPadding(dp(14), 0, dp(14), 0);
+                        btnRow.addView(delBtn, localChipLayout());
+
+                        card.addView(btnRow, brLp);
+                        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+                        clp.setMargins(0, 0, 0, dp(8));
+                        box.addView(card, clp);
+                    }
+                }
+
                 if (shownCount == 0) {
                     TextView emptyTv = tv(13, MUTED, Typeface.NORMAL);
                     emptyTv.setText(uiText(R.string.local_filter_empty));
@@ -12390,6 +12488,47 @@ public class MainActivity extends Activity {
             }
         });
         dlg.show();
+    }
+
+    private void deleteLocalModelFileAndEntry(final java.io.File modelsDir,
+                                              final String displayName,
+                                              final String catalogId,
+                                              final java.io.File targetFile) {
+        final long sizeBytes = targetFile.isFile() ? targetFile.length() : 0L;
+        final String sizeLabel = LocalModelCatalog.formatSizeGb(sizeBytes);
+        new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.local_delete_confirm_title))
+                .setMessage(uiText(R.string.local_delete_confirm_msg, displayName, sizeLabel))
+                .setPositiveButton(uiText(R.string.local_delete_btn), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        String absPath = targetFile.getAbsolutePath();
+                        LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
+                        if (ep != null && absPath.equals(ep.modelPath)) {
+                            LocalLlmManager.get().unload();
+                        }
+                        LocalModelStore.deleteModelFile(modelsDir, targetFile.getName());
+                        if (targetFile.exists()) targetFile.delete();
+                        if (catalogId != null && !catalogId.isEmpty()) {
+                            modelRepository.removeLocalModel("local-" + catalogId);
+                            localDownloadStatus.remove(catalogId);
+                            localDownloadPct.remove(catalogId);
+                        }
+                        JSONArray ms = models();
+                        for (int i = 0; i < ms.length(); i++) {
+                            JSONObject m = ms.optJSONObject(i);
+                            if (m != null && absPath.equals(m.optString("localPath", ""))) {
+                                modelRepository.removeLocalModel(m.optString("id"));
+                            }
+                        }
+                        ensureActiveStillValid();
+                        updateSubtitle();
+                        toast(uiText(R.string.local_deleted_toast, displayName, sizeLabel));
+                        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                        if (screen == 3) refreshModelsPreservingScroll();
+                    }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .show();
     }
 
     private LinearLayout.LayoutParams localChipLayout() {

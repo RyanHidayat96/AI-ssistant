@@ -567,6 +567,11 @@
     <string name="local_heavy_confirm_msg">%1$s (%2$s) cukup berat untuk RAM perangkat ini dan berisiko lambat atau tertutup otomatis. Tetap unduh?</string>
     <string name="local_heavy_confirm_go">Tetap unduh</string>
     <string name="local_filter_empty">Belum ada model pada filter ini.</string>
+    <string name="local_delete_btn">Hapus</string>
+    <string name="local_delete_confirm_title">Hapus model lokal?</string>
+    <string name="local_delete_confirm_msg">Hapus %1$s (%2$s) dari penyimpanan untuk mengosongkan ruang?</string>
+    <string name="local_deleted_toast">Dihapus: %1$s (%2$s dikosongkan)</string>
+    <string name="local_custom_file_tag">File GGUF impor / kustom</string>
     <string name="local_tps_suffix">%1$s \u00b7 %2$.1f tok/s</string>
     <string name="local_small_no_tools_note">Model lokal sedang dalam mode chat cepat (tool mati). Aktifkan Tool Agent di pengaturan model atau ganti ke model 4B+/Cloud untuk eksekusi perangkat otomatis.</string>
     <string name="teamwork_popover_model_label">Model</string>

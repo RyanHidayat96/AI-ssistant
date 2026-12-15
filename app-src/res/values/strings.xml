@@ -567,6 +567,11 @@
     <string name="local_heavy_confirm_msg">%1$s (%2$s) may exceed comfortable RAM on this device and slow down or unload. Download anyway?</string>
     <string name="local_heavy_confirm_go">Download anyway</string>
     <string name="local_filter_empty">No models match this filter.</string>
+    <string name="local_delete_btn">Delete</string>
+    <string name="local_delete_confirm_title">Delete local model?</string>
+    <string name="local_delete_confirm_msg">Delete %1$s (%2$s) from storage to free up space?</string>
+    <string name="local_deleted_toast">Deleted %1$s (%2$s freed)</string>
+    <string name="local_custom_file_tag">Imported / custom GGUF file</string>
     <string name="local_tps_suffix">%1$s \u00b7 %2$.1f tok/s</string>
     <string name="local_small_no_tools_note">Local model is in fast chat-only mode (tools off). Enable Agent Tools in model settings or switch to a 4B+/Cloud model for automatic device execution.</string>
     <string name="teamwork_popover_model_label">Model</string>
