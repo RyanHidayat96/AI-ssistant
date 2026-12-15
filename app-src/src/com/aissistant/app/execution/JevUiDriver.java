@@ -32,14 +32,21 @@ public final class JevUiDriver {
         public final String packageName;
         public final String rawText;
         public final String structuredJson;
+        public final int windowId;
 
         public Observation(boolean ok, boolean restricted, String packageName,
                            String rawText, String structuredJson) {
+            this(ok, restricted, packageName, rawText, structuredJson, -1);
+        }
+
+        public Observation(boolean ok, boolean restricted, String packageName,
+                           String rawText, String structuredJson, int windowId) {
             this.ok = ok;
             this.restricted = restricted;
             this.packageName = packageName == null ? "" : packageName;
             this.rawText = rawText == null ? "" : rawText;
             this.structuredJson = structuredJson == null ? "{}" : structuredJson;
+            this.windowId = windowId;
         }
     }
 
@@ -49,6 +56,11 @@ public final class JevUiDriver {
         String performBack();
         boolean isCancelled();
         void onProgress(String status);
+        default boolean isSnapshotFresh(String packageName, int windowId) { return true; }
+        default void waitForSettle(String packageName, String action, long actionTimeMs, long deadlineMs) {
+            long settleMs = ("set_text".equals(action) || "scroll_forward".equals(action)) ? 140L : 180L;
+            sleepCapped(settleMs, deadlineMs, this);
+        }
     }
 
     public static final class HttpResponse {
@@ -159,6 +171,7 @@ public final class JevUiDriver {
         StringBuilder trace = new StringBuilder();
         String lastSnapshotText = "";
         int actionFailures = 0;
+        int staleRetries = 0;
         int stepsDone = 0;
         boolean actedSinceObserve = false;
 
@@ -278,24 +291,39 @@ public final class JevUiDriver {
                 continue;
             }
 
-            // Execute Accessibility action
-            stepsDone++;
+            // Pre-act freshness guard: if the window changed during the Jev HTTP request, re-observe instead of blind-clicking.
             String op = decision.optString("op", "click");
             String a11yAction = decision.optString("a11yAction", "click");
             String nodeId = decision.optString("nodeId", "");
             String targetName = decision.optString("targetName", "");
             String text = decision.optString("text", "");
             String hEntry = decision.optString("historyEntry", op + " " + nodeId);
+            String targetPkg = obs.packageName.isEmpty() ? packageName : obs.packageName;
+            if (!"back".equals(a11yAction) && !bridge.isSnapshotFresh(targetPkg, obs.windowId)) {
+                staleRetries++;
+                trace.append("- step ").append(step).append(": stale_window_retry [jev=").append(callMs).append("ms]\n");
+                if (staleRetries >= 2) {
+                    String fresh = bridge.isCancelled() ? lastSnapshotText : bridge.observe(packageName).rawText;
+                    return formatResult("escalate", "Target window changed repeatedly while acting.",
+                            stepsDone, System.currentTimeMillis() - started, totalJevMs, servedModel, trace, fresh);
+                }
+                continue;
+            }
+            staleRetries = 0;
+
+            // Execute Accessibility action
+            stepsDone++;
             String label = targetName.isEmpty() ? nodeId : "\"" + targetName + "\"";
             bridge.onProgress("Fast UI step " + step + ": " + op + " " + label + " (" + callMs + "ms)");
 
+            long actStarted = System.currentTimeMillis();
             String actOut;
             if ("back".equals(a11yAction)) {
                 actOut = bridge.performBack();
             } else {
                 String effNode = ("auto".equals(nodeId) && "scroll_forward".equals(a11yAction))
                         ? findFallbackScrollNode(obs.structuredJson) : nodeId;
-                actOut = bridge.act(obs.packageName.isEmpty() ? packageName : obs.packageName, effNode, a11yAction, text);
+                actOut = bridge.act(targetPkg, effNode, a11yAction, text);
             }
             actedSinceObserve = true;
             boolean ok = actOut != null && (actOut.contains(" ok=true") || actOut.endsWith("ok=true"));
@@ -315,8 +343,7 @@ public final class JevUiDriver {
                 }
             }
 
-            long settleMs = ("set_text".equals(a11yAction) || "scroll_forward".equals(a11yAction)) ? 180L : 260L;
-            sleepCapped(settleMs, deadline, bridge);
+            bridge.waitForSettle(targetPkg, a11yAction, actStarted, deadline);
         }
 
         if (actedSinceObserve && !bridge.isCancelled()) {
@@ -412,16 +439,20 @@ public final class JevUiDriver {
             conn.setConnectTimeout(timeoutMs);
             conn.setReadTimeout(timeoutMs);
             conn.setDoOutput(true);
+            conn.setRequestProperty("Connection", "keep-alive");
             for (Map.Entry<String, String> e : headers.entrySet()) {
                 conn.setRequestProperty(e.getKey(), e.getValue());
             }
             byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+            conn.setFixedLengthStreamingMode(bytes.length);
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(bytes);
             }
             int code = conn.getResponseCode();
-            InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
-            String respBody = readAll(is);
+            String respBody;
+            try (InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream()) {
+                respBody = readAll(is);
+            }
             return new HttpResponse(code, respBody);
         }
     };

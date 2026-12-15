@@ -8975,7 +8975,7 @@ public class MainActivity extends Activity {
                         @Override public com.aissistant.app.execution.JevUiDriver.Observation observe(String pkg) {
                             AgentA11y.ObservedSnapshot s = AgentA11y.observeForJev(pkg);
                             return new com.aissistant.app.execution.JevUiDriver.Observation(
-                                    s.ok, s.restricted, s.packageName, s.rawObserveText, s.structuredJson);
+                                    s.ok, s.restricted, s.packageName, s.rawObserveText, s.structuredJson, s.windowId);
                         }
                         @Override public String act(String pkg, String nodeId, String action, String text) {
                             return AgentA11y.act(pkg, nodeId, action, text);
@@ -8989,11 +8989,24 @@ public class MainActivity extends Activity {
                         @Override public void onProgress(String status) {
                             setRunStatus(status);
                         }
+                        @Override public boolean isSnapshotFresh(String pkg, int windowId) {
+                            return AgentA11y.isTargetWindowCurrent(pkg, windowId);
+                        }
+                        @Override public void waitForSettle(String pkg, String action, long actionTimeMs, long deadlineMs) {
+                            long rem = deadlineMs - System.currentTimeMillis();
+                            if (rem <= 0L) return;
+                            boolean textOrScroll = "set_text".equals(action) || "scroll_forward".equals(action);
+                            long quietMs = textOrScroll ? 140L : 75L;
+                            long maxWaitMs = Math.min(rem, textOrScroll ? 400L : 240L);
+                            long sinceElapsed = android.os.SystemClock.elapsedRealtime()
+                                    - Math.max(0L, System.currentTimeMillis() - actionTimeMs);
+                            AgentA11y.waitForUiSettle(pkg, sinceElapsed, quietMs, maxWaitMs);
+                        }
                     };
             String result = com.aissistant.app.execution.JevUiDriver.runLoop(
                     requestedPkg, goal, valuesObj, cfg, bridge, null);
             String pkgKey = packageKey(requestedPkg);
-            if (!pkgKey.isEmpty() && result.contains("status=done")) {
+            if (!pkgKey.isEmpty() && (result.contains("status=done") || result.contains("LATEST SCREEN SNAPSHOT:"))) {
                 observedTargetUi.add(pkgKey);
             }
             if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains("steps=")) {

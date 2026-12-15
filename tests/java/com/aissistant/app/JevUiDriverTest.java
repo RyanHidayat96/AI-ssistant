@@ -183,6 +183,94 @@ public final class JevUiDriverTest {
         check(coldOut.contains("status=done") && coldOut.contains("steps=1") && actions.size() == 1,
                 "expected cold-start settle retry to complete with 1 step, got: " + coldOut);
 
+        // 6. Pre-act stale window retry: stale check prevents blind click, re-observes, then succeeds
+        actions.clear();
+        final AtomicInteger freshCheckCount = new AtomicInteger(0);
+        final AtomicInteger staleObserveCount = new AtomicInteger(0);
+        JevUiDriver.UiBridge staleBridge = new JevUiDriver.UiBridge() {
+            @Override public JevUiDriver.Observation observe(String pkg) {
+                staleObserveCount.incrementAndGet();
+                String struct = "{\"package\":\"com.android.vending\",\"screenWidth\":900,\"screenHeight\":1600,\"nodes\":[{\"id\":\"n0\",\"class\":\"View\",\"text\":\"Search\",\"left\":360,\"top\":1472,\"right\":540,\"bottom\":1600,\"click\":true,\"edit\":false,\"scroll\":false,\"check\":false}]}";
+                return new JevUiDriver.Observation(true, false, "com.android.vending", "n0 Search", struct, 42);
+            }
+            @Override public String act(String pkg, String nodeId, String action, String text) {
+                actions.add(action + ":" + nodeId);
+                return "act_app ok=true";
+            }
+            @Override public String performBack() { return "act_app ok=true"; }
+            @Override public boolean isCancelled() { return false; }
+            @Override public void onProgress(String status) { }
+            @Override public boolean isSnapshotFresh(String pkg, int windowId) {
+                return freshCheckCount.incrementAndGet() >= 2;
+            }
+            @Override public void waitForSettle(String pkg, String action, long actionTimeMs, long deadlineMs) { }
+        };
+        final AtomicInteger staleJevSeq = new AtomicInteger(0);
+        String staleOut = JevUiDriver.runLoop("com.android.vending", "Tap Search", null, cfg, staleBridge,
+                new JevUiDriver.HttpTransport() {
+                    @Override public JevUiDriver.HttpResponse post(String url, Map<String, String> headers, String jsonBody, int timeoutMs) {
+                        int k = staleJevSeq.incrementAndGet();
+                        if (k <= 2) {
+                            return new JevUiDriver.HttpResponse(200,
+                                    "{\"model\":\"jev-1.13-free\",\"answers\":{\"op\":{\"choice\":\"click\",\"confidence\":0.91},\"target_click\":{\"choice\":\"n0\",\"confidence\":0.90},\"done\":{\"noul\":0.01},\"stuck\":{\"noul\":0.01}}}");
+                        }
+                        return new JevUiDriver.HttpResponse(200,
+                                "{\"model\":\"jev-1.13-free\",\"answers\":{\"done\":{\"noul\":0.92},\"stuck\":{\"noul\":0.01}}}");
+                    }
+                });
+        check(staleOut.contains("status=done") && staleOut.contains("stale_window_retry")
+                        && actions.size() == 1 && staleObserveCount.get() >= 2,
+                "expected stale_window_retry then 1 safe action, got: " + staleOut);
+
+        // 7. Play Store autocomplete flow with margin acceptance (click 0.37 vs 0.20)
+        actions.clear();
+        final AtomicInteger psStage = new AtomicInteger(0);
+        JevUiDriver.UiBridge psBridge = new JevUiDriver.UiBridge() {
+            @Override public JevUiDriver.Observation observe(String pkg) {
+                int st = psStage.get();
+                String struct;
+                if (st == 0) {
+                    struct = "{\"package\":\"com.android.vending\",\"screenWidth\":900,\"screenHeight\":1600,\"nodes\":[{\"id\":\"n1\",\"class\":\"EditText\",\"text\":\"Search apps & games\",\"left\":112,\"top\":56,\"right\":884,\"bottom\":152,\"click\":true,\"edit\":true,\"scroll\":false,\"check\":false}]}";
+                } else if (st == 1) {
+                    struct = "{\"package\":\"com.android.vending\",\"screenWidth\":900,\"screenHeight\":1600,\"nodes\":[{\"id\":\"n1\",\"class\":\"EditText\",\"text\":\"akulaku\",\"currentValue\":\"akulaku\",\"left\":112,\"top\":56,\"right\":788,\"bottom\":152,\"click\":true,\"edit\":true,\"scroll\":false,\"check\":false},{\"id\":\"n3\",\"class\":\"View\",\"text\":\"Search for \\\"akulaku\\\"\",\"left\":0,\"top\":162,\"right\":900,\"bottom\":274,\"click\":true,\"edit\":false,\"scroll\":false,\"check\":false}]}";
+                } else {
+                    struct = "{\"package\":\"com.android.vending\",\"screenWidth\":900,\"screenHeight\":1600,\"nodes\":[{\"id\":\"n6\",\"class\":\"View\",\"text\":\"Akulaku: Loan & PayLater\",\"left\":48,\"top\":258,\"right\":900,\"bottom\":618,\"click\":true,\"edit\":false,\"scroll\":false,\"check\":false}]}";
+                }
+                return new JevUiDriver.Observation(true, false, "com.android.vending", "stage=" + st, struct, 99);
+            }
+            @Override public String act(String pkg, String nodeId, String action, String text) {
+                actions.add(action + ":" + nodeId + ":" + text);
+                psStage.incrementAndGet();
+                return "act_app ok=true";
+            }
+            @Override public String performBack() { return "act_app ok=true"; }
+            @Override public boolean isCancelled() { return false; }
+            @Override public void onProgress(String status) { }
+            @Override public boolean isSnapshotFresh(String pkg, int windowId) { return true; }
+            @Override public void waitForSettle(String pkg, String action, long actionTimeMs, long deadlineMs) { }
+        };
+        final AtomicInteger psJevSeq = new AtomicInteger(0);
+        String psOut = JevUiDriver.runLoop("com.android.vending", "Search akulaku on Play Store",
+                new JSONObject().put("query", "akulaku"), cfg, psBridge,
+                new JevUiDriver.HttpTransport() {
+                    @Override public JevUiDriver.HttpResponse post(String url, Map<String, String> headers, String jsonBody, int timeoutMs) {
+                        int k = psJevSeq.incrementAndGet();
+                        if (k == 1) {
+                            return new JevUiDriver.HttpResponse(200,
+                                    "{\"model\":\"jev-1.13-free\",\"answers\":{\"op\":{\"choice\":\"fill\",\"confidence\":0.91},\"target_fill\":{\"choice\":\"n1\",\"confidence\":0.90},\"done\":{\"noul\":0.01},\"stuck\":{\"noul\":0.01}}}");
+                        }
+                        if (k == 2) {
+                            return new JevUiDriver.HttpResponse(200,
+                                    "{\"model\":\"jev-1.13-free\",\"answers\":{\"op\":{\"choice\":\"click\",\"confidence\":0.37,\"probabilities\":{\"click\":0.37,\"submit\":0.20,\"back\":0.10,\"wait\":0.08,\"done\":0.15,\"blocked\":0.10}},\"target_click\":{\"choice\":\"n3\",\"confidence\":0.84,\"probabilities\":{\"n3\":0.84,\"n1\":0.16}},\"done\":{\"noul\":0.02},\"stuck\":{\"noul\":0.01}}}");
+                        }
+                        return new JevUiDriver.HttpResponse(200,
+                                "{\"model\":\"jev-1.13-free\",\"answers\":{\"done\":{\"noul\":0.93},\"stuck\":{\"noul\":0.01}}}");
+                    }
+                });
+        check(psOut.contains("status=done") && psOut.contains("steps=2")
+                        && actions.size() == 2 && "set_text:n1:akulaku".equals(actions.get(0)) && "click:n3:".equals(actions.get(1)),
+                "expected full Play Store autocomplete loop to complete via margin gate, got: " + psOut);
+
         System.out.println("[PASS] JevUiDriverTest");
     }
 }

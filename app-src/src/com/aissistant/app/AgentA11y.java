@@ -44,8 +44,13 @@ public class AgentA11y extends AccessibilityService {
     static volatile AgentA11y live;
     private static volatile boolean connectedOnce;
     private static volatile boolean cancelled;
+    private static final Object UI_EVENT_LOCK = new Object();
+    private static volatile long lastTargetUiEventMs = 0L;
 
-    static void cancel() { cancelled = true; }
+    static void cancel() {
+        cancelled = true;
+        synchronized (UI_EVENT_LOCK) { UI_EVENT_LOCK.notifyAll(); }
+    }
     static void resetCancel() { cancelled = false; }
     static boolean isCancelled() { return cancelled; }
 
@@ -71,7 +76,53 @@ public class AgentA11y extends AccessibilityService {
         super.onDestroy();
     }
 
-    @Override public void onAccessibilityEvent(AccessibilityEvent e) { /* no polling needed */ }
+    @Override public void onAccessibilityEvent(AccessibilityEvent e) {
+        if (e == null) return;
+        int type = e.getEventType();
+        if (type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                || type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+            CharSequence pkg = e.getPackageName();
+            if (pkg != null && !pkg.toString().equals(getPackageName())) {
+                synchronized (UI_EVENT_LOCK) {
+                    lastTargetUiEventMs = android.os.SystemClock.elapsedRealtime();
+                    UI_EVENT_LOCK.notifyAll();
+                }
+            }
+        }
+    }
+
+    static boolean isTargetWindowCurrent(String expectedPkg, int expectedWindowId) {
+        AgentA11y s = live;
+        if (s == null || cancelled) return false;
+        Target t = s.target(expectedPkg);
+        if (t == null) return false;
+        return expectedWindowId <= 0 || t.windowId == expectedWindowId;
+    }
+
+    static void waitForUiSettle(String expectedPkg, long sinceElapsedMs, long quietMs, long maxWaitMs) {
+        if (cancelled || maxWaitMs <= 0L) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        long deadline = now + maxWaitMs;
+        long noEventDeadline = now + Math.min(maxWaitMs, Math.max(quietMs, 150L));
+        synchronized (UI_EVENT_LOCK) {
+            while (!cancelled) {
+                long cur = android.os.SystemClock.elapsedRealtime();
+                if (cur >= deadline) break;
+                long lastEv = lastTargetUiEventMs;
+                if (lastEv >= sinceElapsedMs) {
+                    long settledAt = lastEv + quietMs;
+                    if (cur >= settledAt) break;
+                    long wait = Math.min(deadline - cur, settledAt - cur);
+                    try { UI_EVENT_LOCK.wait(Math.max(1L, wait)); } catch (InterruptedException ignored) { break; }
+                } else {
+                    if (cur >= noEventDeadline) break;
+                    long wait = Math.min(deadline - cur, noEventDeadline - cur);
+                    try { UI_EVENT_LOCK.wait(Math.max(1L, wait)); } catch (InterruptedException ignored) { break; }
+                }
+            }
+        }
+    }
 
     @Override public void onInterrupt() { }
 
@@ -117,14 +168,21 @@ public class AgentA11y extends AccessibilityService {
         final String packageName;
         final String rawObserveText;
         final String structuredJson;
+        final int windowId;
 
         ObservedSnapshot(boolean ok, boolean restricted, String packageName,
                          String rawObserveText, String structuredJson) {
+            this(ok, restricted, packageName, rawObserveText, structuredJson, -1);
+        }
+
+        ObservedSnapshot(boolean ok, boolean restricted, String packageName,
+                         String rawObserveText, String structuredJson, int windowId) {
             this.ok = ok;
             this.restricted = restricted;
             this.packageName = packageName == null ? "" : packageName;
             this.rawObserveText = rawObserveText == null ? "" : rawObserveText;
             this.structuredJson = structuredJson == null ? "{}" : structuredJson;
+            this.windowId = windowId;
         }
     }
 
@@ -236,6 +294,10 @@ public class AgentA11y extends AccessibilityService {
                     no.put("edit", c.edit);
                     no.put("scroll", c.scroll);
                     no.put("check", c.check);
+                    if (c.check) no.put("checked", c.checked);
+                    if (c.selected) no.put("selected", true);
+                    if (c.focused) no.put("focused", true);
+                    if (!c.editValue.isEmpty()) no.put("currentValue", c.editValue);
                     jsonNodes.put(no);
                 } catch (Throwable ignored) { }
             }
@@ -257,7 +319,7 @@ public class AgentA11y extends AccessibilityService {
                 rootJson.put("nodes", jsonNodes);
                 struct = rootJson.toString();
             } catch (Throwable ignored) { }
-            return new ObservedSnapshot(emittedCount > 0, false, target.packageName, b.toString(), struct);
+            return new ObservedSnapshot(emittedCount > 0, false, target.packageName, b.toString(), struct, target.windowId);
         } catch (Throwable t) {
             return new ObservedSnapshot(false, false, packageName, "observe_app failed: " + t, "{}");
         } finally {
@@ -817,6 +879,17 @@ public class AgentA11y extends AccessibilityService {
             boolean scroll = safe(n, "scroll");
             boolean focus = safe(n, "focus");
             boolean check = safe(n, "check");
+            boolean checked = check && safe(n, "checked");
+            boolean selected = safe(n, "selected");
+            boolean focused = safe(n, "focused");
+            String editValue = "";
+            if (edit) {
+                boolean hintOnly = false;
+                if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    try { hintOnly = n.isShowingHintText(); } catch (Throwable ignored) { }
+                }
+                if (!hintOnly) editValue = t;
+            }
 
             String descLabel = "";
             if ((click || edit) && t.isEmpty() && d.isEmpty()) {
@@ -828,7 +901,8 @@ public class AgentA11y extends AccessibilityService {
                     && !ownLabel.isEmpty()
                     && clickableAncestorLabel.toLowerCase(Locale.ENGLISH).contains(ownLabel.toLowerCase(Locale.ENGLISH));
             out.add(new CapturedNode(path, n, r, shortCls, t, d, id,
-                    click, longClick, edit, scroll, focus, check, descLabel, absorbed, out.size()));
+                    click, longClick, edit, scroll, focus, check, checked, selected, focused, editValue,
+                    descLabel, absorbed, out.size()));
             if (click || edit) {
                 String combined = !descLabel.isEmpty() ? descLabel
                         : (!t.isEmpty() && !d.isEmpty() && !t.equalsIgnoreCase(d) ? (t + " " + d) : ownLabel);
@@ -1005,6 +1079,9 @@ public class AgentA11y extends AccessibilityService {
             if ("scroll".equals(flag)) return n.isScrollable();
             if ("focus".equals(flag)) return n.isFocusable();
             if ("check".equals(flag)) return n.isCheckable();
+            if ("checked".equals(flag)) return n.isChecked();
+            if ("selected".equals(flag)) return n.isSelected();
+            if ("focused".equals(flag)) return n.isFocused();
         } catch (Throwable ignored) { }
         return false;
     }
@@ -1052,13 +1129,18 @@ public class AgentA11y extends AccessibilityService {
         final boolean scroll;
         final boolean focus;
         final boolean check;
+        final boolean checked;
+        final boolean selected;
+        final boolean focused;
+        final String editValue;
         final String descendantLabel;
         final boolean absorbedByClickableParent;
         final int order;
 
         CapturedNode(String path, AccessibilityNodeInfo node, Rect bounds, String cls, String text,
                 String desc, String viewId, boolean click, boolean longClick, boolean edit, boolean scroll,
-                boolean focus, boolean check, String descendantLabel, boolean absorbedByClickableParent, int order) {
+                boolean focus, boolean check, boolean checked, boolean selected, boolean focused, String editValue,
+                String descendantLabel, boolean absorbedByClickableParent, int order) {
             this.path = path == null ? "" : path;
             this.node = node;
             this.bounds = bounds;
@@ -1072,6 +1154,10 @@ public class AgentA11y extends AccessibilityService {
             this.scroll = scroll;
             this.focus = focus;
             this.check = check;
+            this.checked = checked;
+            this.selected = selected;
+            this.focused = focused;
+            this.editValue = editValue == null ? "" : editValue;
             this.descendantLabel = descendantLabel;
             this.absorbedByClickableParent = absorbedByClickableParent;
             this.order = order;
