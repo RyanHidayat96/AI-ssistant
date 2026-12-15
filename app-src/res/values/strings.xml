@@ -675,4 +675,20 @@
     <string name="drawer_new_conversation">New conversation</string>
     <string name="drawer_open_in_explorer">Open %1$s in file explorer</string>
     <string name="workspace_open_explorer_failed">Cannot open folder in file explorer (path copied): %1$s</string>
+    <string name="a11y_undo_turn">Undo turn</string>
+    <string name="chat_undo_stop_first">Stop the active session before undoing.</string>
+    <string name="chat_undo_title">Undo changes?</string>
+    <string name="chat_undo_summary_turns">Rewind %1$d turn(s) and restore the prompt to the input box.</string>
+    <string name="chat_undo_files_header">Files to revert (%1$d):</string>
+    <string name="chat_undo_file_restore">\u2022 Restore %1$s</string>
+    <string name="chat_undo_file_delete">\u2022 Delete new file %1$s</string>
+    <string name="chat_undo_files_more">\u2022 \u2026 and %1$d more file(s)</string>
+    <string name="chat_undo_shell_caveat">Note: Effects of direct shell/root commands cannot be automatically reverted.</string>
+    <string name="chat_undo_confirm_all">Undo</string>
+    <string name="chat_undo_confirm_files_only">Revert files only</string>
+    <string name="chat_undo_done_full">Undone (%1$d turn(s))</string>
+    <string name="chat_undo_done_full_files">Undone: %1$d file(s) reverted, %2$d turn(s) rewound</string>
+    <string name="chat_undo_done_files_only">Reverted %1$d file(s)</string>
+    <string name="chat_undo_partial_error">Undo finished with %1$d warning(s): %2$s</string>
+    <string name="chat_undo_nothing">Nothing to undo on this turn.</string>
 </resources>

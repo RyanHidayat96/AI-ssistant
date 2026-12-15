@@ -675,4 +675,20 @@
     <string name="drawer_new_conversation">Percakapan baru</string>
     <string name="drawer_open_in_explorer">Buka %1$s di file explorer</string>
     <string name="workspace_open_explorer_failed">Tidak bisa membuka folder di file explorer (path disalin): %1$s</string>
+    <string name="a11y_undo_turn">Batalkan giliran</string>
+    <string name="chat_undo_stop_first">Hentikan sesi aktif sebelum melakukan Undo.</string>
+    <string name="chat_undo_title">Batalkan perubahan?</string>
+    <string name="chat_undo_summary_turns">Mundurkan %1$d giliran dan kembalikan prompt ke kolom input.</string>
+    <string name="chat_undo_files_header">File yang akan dikembalikan (%1$d):</string>
+    <string name="chat_undo_file_restore">\u2022 Pulihkan %1$s</string>
+    <string name="chat_undo_file_delete">\u2022 Hapus file baru %1$s</string>
+    <string name="chat_undo_files_more">\u2022 \u2026 dan %1$d file lainnya</string>
+    <string name="chat_undo_shell_caveat">Catatan: Efek perintah shell/root langsung tidak otomatis dibatalkan.</string>
+    <string name="chat_undo_confirm_all">Undo</string>
+    <string name="chat_undo_confirm_files_only">Undo file saja</string>
+    <string name="chat_undo_done_full">Dibatalkan (%1$d giliran)</string>
+    <string name="chat_undo_done_full_files">Undo selesai: %1$d file dikembalikan, %2$d giliran dimundurkan</string>
+    <string name="chat_undo_done_files_only">%1$d file dikembalikan</string>
+    <string name="chat_undo_partial_error">Undo selesai dengan %1$d kendala: %2$s</string>
+    <string name="chat_undo_nothing">Tidak ada perubahan untuk dibatalkan pada giliran ini.</string>
 </resources>

@@ -308,7 +308,7 @@ pub fn write_file_direct(
         prior_bytes = fs::read(&target).ok();
     }
 
-    let snap_id = if snap_handle > 0 {
+    let snap_id = if snap_handle > 0 && (!existed || prior_bytes.is_some()) {
         snapshots::with_store_mut(snap_handle, |s| {
             s.capture_before_write(&norm_path, existed, prior_bytes.as_deref())
         })

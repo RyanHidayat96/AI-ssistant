@@ -116,6 +116,16 @@ public final class FileSnapshotStore {
                 "execution.fuzzy", "snapshotSize", nativeHandle);
     }
 
+    public synchronized JSONArray collectTurnBaseline() {
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "snapshotCollectTurnBaseline", nativeHandle);
+        try {
+            return new JSONArray(raw);
+        } catch (Throwable ignored) {
+            return new JSONArray();
+        }
+    }
+
     private static SnapshotEntry entryFromJson(JSONObject e) {
         String fp = e.optString("snapshotFilePath", "");
         File file = fp.isEmpty() ? null : new File(fp);

@@ -372,13 +372,15 @@ public class MainActivity extends Activity {
     /** Sticky collapse control for the expanded command group currently under the viewport. */
     private TextView groupChip;
 
-    /** custom right-edge scrollbar: draggable with the finger, like a real fast-scroll thumb */
-    private static final int SCROLLBAR_HIT_WIDTH = 48;
+    /** custom right-edge scrollbar: draggable with the finger, auto-fades when idle */
+    private static final int SCROLLBAR_HIT_WIDTH = 20;
     private static final int SCROLLBAR_MIN_HEIGHT = 64;
     private static final int SCROLLBAR_TRACK_INSET = 8;
+    private static final long SCROLLBAR_FADE_DELAY_MS = 1400L;
     private FrameLayout thumbHit;
     private View thumb;
     private boolean thumbHeld;
+    private Runnable thumbFadeRunnable;
     /** Quiet down arrow and update pill shown while the user reads older messages. */
     private TextView jumpChip;
     private TextView newMessagesChip;
@@ -2948,7 +2950,7 @@ public class MainActivity extends Activity {
         chatScroll.setFadingEdgeLength(dp(16));
         chatLog = new LinearLayout(this);
         chatLog.setOrientation(LinearLayout.VERTICAL);
-        chatLog.setPadding(dp(GUTTER), dp(4), dp(GUTTER), dp(8));
+        chatLog.setPadding(dp(GUTTER), dp(4), dp(24), dp(8));
         chatScroll.addView(chatLog, new ScrollView.LayoutParams(-1, -2));
         chatScroll.setOnScrollChangeListener(new View.OnScrollChangeListener() {
             @Override public void onScrollChange(View v, int sx, int sy, int ox, int oy) {
@@ -2993,9 +2995,9 @@ public class MainActivity extends Activity {
         thumbHit.setLayoutParams(thlp);
         thumbHit.setVisibility(View.GONE);
         thumb = new View(this);
-        thumb.setBackground(round(Color.argb(175, 255, 255, 255), Color.argb(175, 255, 255, 255), 8));
-        FrameLayout.LayoutParams tvp = new FrameLayout.LayoutParams(dp(8), -1, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        tvp.setMargins(0, 0, dp(10), 0);
+        thumb.setBackground(round(Color.argb(175, 255, 255, 255), Color.argb(175, 255, 255, 255), 4));
+        FrameLayout.LayoutParams tvp = new FrameLayout.LayoutParams(dp(4), -1, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        tvp.setMargins(0, 0, dp(4), 0);
         thumbHit.addView(thumb, tvp);
         chatScrollWrap.addView(thumbHit);
         installThumbDrag();
@@ -3364,7 +3366,7 @@ public class MainActivity extends Activity {
         if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
             RuntimeDiagnostics.duration("ui.render_transcript", System.currentTimeMillis() - t0);
         }
-        chatLog.post(new Runnable() { @Override public void run() { updateGroupChip(); updateThumb(); } });
+        chatLog.post(new Runnable() { @Override public void run() { updateGroupChip(); updateThumb(false); } });
         if (keepFocus && input != null) {
             input.post(new Runnable() {
                 @Override public void run() {
@@ -3414,7 +3416,7 @@ public class MainActivity extends Activity {
             jumpAnnounced = false;
             refreshJumpChip();
             scrollToBottom(false);
-            chatLog.post(new Runnable() { @Override public void run() { updateGroupChip(); updateThumb(); } });
+            chatLog.post(new Runnable() { @Override public void run() { updateGroupChip(); updateThumb(false); } });
             if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                 RuntimeDiagnostics.count("ui.incremental_append");
             }
@@ -3472,7 +3474,7 @@ public class MainActivity extends Activity {
                         int after = chatLog.getMeasuredHeight();
                         chatScroll.scrollTo(0, Math.max(0, savedScroll + (after - before)));
                     }
-                    updateThumb();
+                    updateThumb(false);
                 } finally {
                     loadingOlder = false;
                 }
@@ -4122,6 +4124,16 @@ public class MainActivity extends Activity {
             meta.addView(time, timeLp);
         }
         if (user && !busy) {
+            boolean canUndoTurn = false;
+            synchronized (lock) {
+                if (cur != null) canUndoTurn = ChatBranch.userTurnHasResponse(bubblesOf(cur), bubbleIndex);
+            }
+            if (canUndoTurn) {
+                meta.addView(bubbleActionSmall(R.drawable.ic_undo_20, MUTED, uiText(R.string.a11y_undo_turn),
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) { confirmUndoTurn(bubbleIndex); }
+                        }));
+            }
             meta.addView(bubbleActionSmall(R.drawable.ic_edit_20, MUTED, uiText(R.string.a11y_edit_message),
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { beginMessageEdit(bubbleIndex, text); }
@@ -4133,6 +4145,10 @@ public class MainActivity extends Activity {
                 }));
 
         if (!user && !busy) {
+            meta.addView(bubbleActionSmall(R.drawable.ic_undo_20, MUTED, uiText(R.string.a11y_undo_turn),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) { confirmUndoTurn(bubbleIndex); }
+                    }));
             final JSONObject bubbleObj = bubbleAtIndex(bubbleIndex);
             int totalVariants = ChatBranch.variantCount(bubbleObj);
             if (totalVariants > 1) {
@@ -4179,7 +4195,7 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(38));
         lp.gravity = user ? Gravity.END : Gravity.START;
-        lp.setMargins(user ? 0 : dp(2), 0, user ? dp(2) : 0, 0);
+        lp.setMargins(user ? 0 : dp(2), 0, user ? dp(12) : 0, 0);
         row.addView(meta, lp);
     }
 
@@ -4810,31 +4826,77 @@ public class MainActivity extends Activity {
         }
         chatAtBottom = atBottom;
         refreshJumpChip();
-        updateThumb();
+        updateThumb(true);
+    }
+
+    private void showThumbActive() {
+        if (thumbHit == null) return;
+        if (thumbFadeRunnable != null) ui.removeCallbacks(thumbFadeRunnable);
+        thumbHit.animate().cancel();
+        thumbHit.setAlpha(1f);
+        if (thumbHit.getVisibility() != View.VISIBLE) {
+            thumbHit.setVisibility(View.VISIBLE);
+        }
+        if (!thumbHeld) scheduleThumbFade();
+    }
+
+    private void scheduleThumbFade() {
+        if (thumbHit == null || thumbHeld) return;
+        if (thumbFadeRunnable == null) {
+            thumbFadeRunnable = new Runnable() {
+                @Override public void run() {
+                    if (thumbHit == null || thumbHeld) return;
+                    thumbHit.animate().alpha(0f).setDuration(220L).withEndAction(new Runnable() {
+                        @Override public void run() {
+                            if (thumbHit != null && !thumbHeld) {
+                                thumbHit.setVisibility(View.GONE);
+                                thumbHit.setAlpha(1f);
+                            }
+                        }
+                    }).start();
+                }
+            };
+        } else {
+            ui.removeCallbacks(thumbFadeRunnable);
+        }
+        ui.postDelayed(thumbFadeRunnable, SCROLLBAR_FADE_DELAY_MS);
     }
 
     /** drag the right-edge thumb to travel through a long transcript with the finger */
     private void installThumbDrag() {
         if (thumbHit == null) return;
+        final int touchSlop = android.view.ViewConfiguration.get(this).getScaledTouchSlop();
         thumbHit.setOnTouchListener(new View.OnTouchListener() {
             float startY;
             int startScroll;
+            boolean dragging;
             @Override public boolean onTouch(View v, MotionEvent e) {
                 if (chatScroll == null || chatLog == null) return false;
+                if (v.getVisibility() != View.VISIBLE && !thumbHeld) return false;
                 int viewH = chatScroll.getHeight();
                 int contentH = chatLog.getMeasuredHeight();
                 int maxScroll = Math.max(1, contentH - viewH);
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN:
-                        thumbHeld = true;
-                        android.view.ViewParent parent = v.getParent();
-                        if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
-                        android.util.Log.i("AIssistant", "thumb drag start");
                         startY = e.getRawY();
                         startScroll = chatScroll.getScrollY();
-                        if (thumb != null) thumb.setAlpha(1f);
+                        dragging = false;
+                        if (thumbFadeRunnable != null) ui.removeCallbacks(thumbFadeRunnable);
+                        thumbHit.animate().cancel();
+                        thumbHit.setAlpha(1f);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
+                        if (!dragging && Math.abs(e.getRawY() - startY) < touchSlop) {
+                            return true;
+                        }
+                        if (!dragging) {
+                            dragging = true;
+                            thumbHeld = true;
+                            android.view.ViewParent parent = v.getParent();
+                            if (parent != null) parent.requestDisallowInterceptTouchEvent(true);
+                            android.util.Log.i("AIssistant", "thumb drag start");
+                            if (thumb != null) thumb.setAlpha(1f);
+                        }
                         int travel = Math.max(1, viewH - thumbHit.getHeight()
                                 - dp(SCROLLBAR_TRACK_INSET * 2));
                         int sy = (int) (startScroll + (e.getRawY() - startY) * maxScroll / travel);
@@ -4843,11 +4905,14 @@ public class MainActivity extends Activity {
                     }
                     case MotionEvent.ACTION_UP:
                     case MotionEvent.ACTION_CANCEL:
+                        boolean wasDragging = dragging;
+                        dragging = false;
                         thumbHeld = false;
                         android.view.ViewParent parentEnd = v.getParent();
                         if (parentEnd != null) parentEnd.requestDisallowInterceptTouchEvent(false);
-                        if (thumb != null) thumb.setAlpha(0.62f);
-                        updateThumb();
+                        if (thumb != null) thumb.setAlpha(0.68f);
+                        updateThumb(wasDragging);
+                        scheduleThumbFade();
                         return true;
                 }
                 return false;
@@ -4857,11 +4922,25 @@ public class MainActivity extends Activity {
 
     /** size + place the thumb so it mirrors the visible slice of the transcript */
     private void updateThumb() {
+        updateThumb(false);
+    }
+
+    private void updateThumb(boolean reveal) {
         if (thumbHit == null || thumb == null || chatScroll == null || chatLog == null) return;
-        if (chatScreen == null || chatScreen.getVisibility() != View.VISIBLE) { thumbHit.setVisibility(View.GONE); return; }
+        if (chatScreen == null || chatScreen.getVisibility() != View.VISIBLE) {
+            if (thumbFadeRunnable != null) ui.removeCallbacks(thumbFadeRunnable);
+            thumbHit.animate().cancel();
+            thumbHit.setVisibility(View.GONE);
+            return;
+        }
         int viewH = chatScroll.getHeight();
         int contentH = chatLog.getMeasuredHeight();
-        if (viewH <= 0 || contentH <= viewH + dp(24)) { thumbHit.setVisibility(View.GONE); return; }
+        if (viewH <= 0 || contentH <= viewH + dp(24)) {
+            if (thumbFadeRunnable != null) ui.removeCallbacks(thumbFadeRunnable);
+            thumbHit.animate().cancel();
+            thumbHit.setVisibility(View.GONE);
+            return;
+        }
         int maxScroll = contentH - viewH;
         int trackH = Math.max(1, viewH - dp(SCROLLBAR_TRACK_INSET * 2));
         int h = Math.min(trackH, Math.max(dp(SCROLLBAR_MIN_HEIGHT),
@@ -4879,8 +4958,10 @@ public class MainActivity extends Activity {
         // Translation keeps the pressed view stable through scroll callbacks; relayout during a
         // drag can cancel touch delivery on several Android skins.
         thumbHit.setTranslationY(top - dp(SCROLLBAR_TRACK_INSET));
-        thumb.setAlpha(thumbHeld ? 1f : 0.62f);
-        thumbHit.setVisibility(View.VISIBLE);
+        thumb.setAlpha(thumbHeld ? 1f : 0.68f);
+        if (reveal || thumbHeld) {
+            showThumbActive();
+        }
     }
 
     /** New-message pill takes the arrow's exact place, never appearing beside it. */
@@ -6995,7 +7076,18 @@ public class MainActivity extends Activity {
                 return;
             }
         }
-        // Restore existing attachments before updating input text so empty-caption bubbles keep edit mode active.
+        restoreTurnToComposer(cleanTxt, parsedAtts);
+        editingBubbleIndex = bubbleIndex;
+        editingBubbleText = rawTxt;
+        editingSessionId = cur.optString("id", "");
+        input.setHint(uiText(R.string.chat_edit_hint));
+        refreshSendBtn();
+        showComposerKeyboard();
+        toast(uiText(R.string.chat_edit_ready));
+    }
+
+    /** Restore parsed prompt text and still-existing file attachments into the composer bar. */
+    private void restoreTurnToComposer(String cleanText, JSONArray parsedAtts) {
         synchronized (pendingAttachments) {
             pendingAttachments.clear();
             if (parsedAtts != null) {
@@ -7033,15 +7125,168 @@ public class MainActivity extends Activity {
             }
         }
         renderAttachBar();
-        editingBubbleIndex = bubbleIndex;
-        editingBubbleText = rawTxt;
-        editingSessionId = cur.optString("id", "");
-        input.setHint(uiText(R.string.chat_edit_hint));
-        input.setText(cleanTxt);
-        input.setSelection(input.length());
-        refreshSendBtn();
-        showComposerKeyboard();
-        toast(uiText(R.string.chat_edit_ready));
+        if (input != null) {
+            input.setText(cleanText == null ? "" : cleanText);
+            input.setSelection(input.length());
+        }
+    }
+
+    private void confirmUndoTurn(final int targetBubbleIndex) {
+        if (busy || stop) { toast(uiText(R.string.chat_undo_stop_first)); return; }
+        if (cur == null) return;
+        final JSONObject plan;
+        synchronized (lock) {
+            plan = ChatBranch.planUndo(bubblesOf(cur), targetBubbleIndex);
+        }
+        if (plan == null || !plan.optBoolean("ok", false)) {
+            toast(uiText(R.string.chat_undo_nothing));
+            return;
+        }
+        final int removedTurns = Math.max(1, plan.optInt("removedTurns", 1));
+        final JSONArray fileSnapshots = plan.optJSONArray("fileSnapshots");
+        final int fileCount = fileSnapshots == null ? 0 : fileSnapshots.length();
+        final boolean hadShell = plan.optBoolean("hadShellCommands", false);
+
+        StringBuilder msg = new StringBuilder();
+        msg.append(uiText(R.string.chat_undo_summary_turns, removedTurns));
+        if (fileCount > 0) {
+            msg.append("\n\n").append(uiText(R.string.chat_undo_files_header, fileCount));
+            int limit = Math.min(fileCount, 8);
+            for (int i = 0; i < limit; i++) {
+                JSONObject snap = fileSnapshots.optJSONObject(i);
+                if (snap == null) continue;
+                String p = snap.optString("normalizedPath", "");
+                String name = p.isEmpty() ? "?" : new java.io.File(p).getName();
+                if (name.isEmpty()) name = p;
+                boolean existedBefore = snap.optBoolean("existedBefore", false);
+                msg.append('\n').append(existedBefore
+                        ? uiText(R.string.chat_undo_file_restore, name)
+                        : uiText(R.string.chat_undo_file_delete, name));
+            }
+            if (fileCount > limit) {
+                msg.append('\n').append(uiText(R.string.chat_undo_files_more, fileCount - limit));
+            }
+        }
+        if (hadShell) {
+            msg.append("\n\n").append(uiText(R.string.chat_undo_shell_caveat));
+        }
+
+        AlertDialog.Builder b = new AlertDialog.Builder(this)
+                .setTitle(uiText(R.string.chat_undo_title))
+                .setMessage(msg.toString())
+                .setPositiveButton(uiText(R.string.chat_undo_confirm_all), new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface d, int w) {
+                        executeUndoTurn(plan, false);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null);
+        if (fileCount > 0) {
+            b.setNeutralButton(uiText(R.string.chat_undo_confirm_files_only), new android.content.DialogInterface.OnClickListener() {
+                @Override public void onClick(android.content.DialogInterface d, int w) {
+                    executeUndoTurn(plan, true);
+                }
+            });
+        }
+        b.show();
+    }
+
+    private void executeUndoTurn(final JSONObject plan, final boolean filesOnly) {
+        if (busy || cur == null || plan == null) return;
+        final String targetSessionId = cur.optString("id", "");
+        final int turnUserIndex = plan.optInt("turnUserIndex", -1);
+        final int removedTurns = Math.max(1, plan.optInt("removedTurns", 1));
+        final JSONArray fileSnapshots = plan.optJSONArray("fileSnapshots");
+
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final JSONObject restoreRes = (fileSnapshots != null && fileSnapshots.length() > 0)
+                        ? com.aissistant.app.execution.LocalFileTools.restoreBatchSnapshots(fileSnapshots, fileShellBridge)
+                        : new JSONObject();
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (cur == null || !targetSessionId.equals(cur.optString("id", "")) || busy) return;
+                        int reverted = restoreRes.optInt("restoredCount", 0) + restoreRes.optInt("deletedCount", 0);
+                        JSONArray errs = restoreRes.optJSONArray("errors");
+                        int errCount = errs == null ? 0 : errs.length();
+                        String firstErr = (errs != null && errs.length() > 0) ? errs.optString(0, "") : "";
+
+                        if (filesOnly) {
+                            synchronized (lock) {
+                                JSONArray updated = ChatBranch.clearUndoSnapshots(bubblesOf(cur), turnUserIndex);
+                                if (updated != null) {
+                                    try { cur.put("bubbles", updated); } catch (Throwable ignored) { }
+                                }
+                            }
+                            persist();
+                            renderTranscript();
+                            if (errCount > 0) toast(uiText(R.string.chat_undo_partial_error, errCount, firstErr));
+                            else toast(uiText(R.string.chat_undo_done_files_only, reverted));
+                            return;
+                        }
+
+                        JSONArray rewound;
+                        synchronized (lock) {
+                            rewound = ChatBranch.applyUndo(bubblesOf(cur), turnUserIndex);
+                            if (rewound == null) {
+                                toast(uiText(R.string.chat_undo_nothing));
+                                return;
+                            }
+                            try { cur.put("bubbles", rewound); } catch (Throwable ignored) { }
+                        }
+                        clearMessageEdit(false);
+                        messages.clear();
+                        pending.clear();
+                        runCoordinator.cancelQueuedComposerIntents(cur);
+                        allowInChat.clear();
+                        if (pendingBar != null) pendingBar.setVisibility(View.GONE);
+                        expandedGroups.clear();
+                        expandedRunActivity.clear();
+                        expandedActionRows.clear();
+                        runCoordinator.reset();
+                        renderFrom = Integer.MAX_VALUE;
+                        renderTo = Integer.MAX_VALUE;
+                        userLoadedOlder = false;
+                        chatAtBottom = true;
+                        jumpCount = 0;
+                        jumpTotal = 0;
+                        jumpAnnounced = false;
+                        try {
+                            taskMemory = new AgentMemory(getFilesDir(), cur.optString("id", "default"));
+                            taskMemory.clear();
+                        } catch (Throwable ignored) { }
+                        rebuildModelMessages();
+                        persist();
+                        seedOverlay();
+
+                        // Put the undone prompt + attachments back in the composer for quick revision.
+                        String rawPrompt = plan.optString("restoredPromptRaw", "");
+                        JSONArray rawAtts = plan.optJSONArray("restoredAttachments");
+                        String cleanPrompt = rawPrompt;
+                        JSONArray parsedAtts = rawAtts;
+                        try {
+                            JSONObject synthetic = new JSONObject();
+                            synthetic.put("text", rawPrompt);
+                            if (rawAtts != null) synthetic.put("attachments", rawAtts);
+                            JSONObject parsed = new JSONObject(AttachmentHelper.parseBubbleAttachments(synthetic.toString()));
+                            cleanPrompt = parsed.optString("displayText", rawPrompt);
+                            JSONArray pa = parsed.optJSONArray("attachments");
+                            if (pa != null && pa.length() > 0) parsedAtts = pa;
+                        } catch (Throwable ignored) { }
+                        restoreTurnToComposer(cleanPrompt, parsedAtts);
+                        refreshSendBtn();
+                        renderTranscript(true);
+                        performHaptic(chatLog, HapticFeedbackConstants.KEYBOARD_TAP);
+                        if (errCount > 0) {
+                            toast(uiText(R.string.chat_undo_partial_error, errCount, firstErr));
+                        } else if (reverted > 0) {
+                            toast(uiText(R.string.chat_undo_done_full_files, reverted, removedTurns));
+                        } else {
+                            toast(uiText(R.string.chat_undo_done_full, removedTurns));
+                        }
+                    }
+                });
+            }
+        }).start();
     }
 
     /**
@@ -7195,13 +7440,33 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
+    private JSONArray collectCurrentRunUndoSnapshots() {
+        com.aissistant.app.execution.FileSnapshotStore storeRef = snapshotStore;
+        return storeRef != null ? storeRef.collectTurnBaseline() : new JSONArray();
+    }
+
     /** Keep one durable terminal anchor while raw progress remains visible during active work. */
     private void finishTaskActivity(String outcome) {
+        final JSONArray undoSnaps = collectCurrentRunUndoSnapshots();
         RunActivityTracker.CompletedActivity completed;
         synchronized (lock) {
             completed = runCoordinator.finish(bubblesOf(cur), outcome != null ? outcome : TaskRun.OUTCOME_COMPLETED);
         }
-        if (completed == null || !activityUiEnabled()) return;
+        if (completed == null || !activityUiEnabled()) {
+            if (undoSnaps.length() > 0) {
+                synchronized (lock) {
+                    JSONArray bubbles = bubblesOf(cur);
+                    for (int i = bubbles.length() - 1; i >= 0; i--) {
+                        JSONObject b = bubbles.optJSONObject(i);
+                        if (b == null) continue;
+                        try { b.put("undo_snapshots", undoSnaps); } catch (Throwable ignored) { }
+                        break;
+                    }
+                }
+                persist();
+            }
+            return;
+        }
         if (store.releaseFlagEnabled(ReleaseRollout.ACTIVITY_UI)) {
             synchronized (lock) {
                 RunActivityShadow.compare(bubblesOf(cur), completed.from, completed.to, completed.counts);
@@ -7214,6 +7479,9 @@ public class MainActivity extends Activity {
                 JSONArray bubbles = bubblesOf(cur);
                 metadata = taskActivityMetadata(bubbles, completed.from, completed.to,
                         outcome == null ? "completed" : outcome, false);
+                if (undoSnaps.length() > 0) {
+                    metadata.put("undo_snapshots", undoSnaps);
+                }
                 int liveIndex = findLiveTaskActivityIndex(bubbles);
                 if (liveIndex >= 0) {
                     copyActivityMetadata(bubbles.optJSONObject(liveIndex), metadata);
@@ -8839,7 +9107,7 @@ public class MainActivity extends Activity {
             currentExecutionProfile = execProfile;
             currentRunModelObj = activeRunModel;
             doomLoopDetector.reset();
-            snapshotStore = new com.aissistant.app.execution.FileSnapshotStore(new java.io.File(sessionScratchDir()));
+            snapshotStore = new com.aissistant.app.execution.FileSnapshotStore(snapshotBaseDir());
             refreshCustomSkillRoots();
             initTeamworkForRun(execProfile);
             // The prompt must contain the cache selected by ensureWorkDir(), not an async snapshot
@@ -9803,6 +10071,14 @@ public class MainActivity extends Activity {
                 });
             }
         }
+    }
+
+    /** Always-writable app-private directory for turn rollback snapshots (never root-only tmp). */
+    private java.io.File snapshotBaseDir() {
+        String id = cur == null ? "" : cur.optString("id", "");
+        if (id.isEmpty()) id = "default";
+        String safe = id.replaceAll("[^A-Za-z0-9_.-]", "_");
+        return new java.io.File(new java.io.File(getFilesDir(), "agent-work"), safe);
     }
 
     /** Always-internal per-session scratch directory used for snapshots, .tools, and cleanup. */
@@ -11283,7 +11559,7 @@ public class MainActivity extends Activity {
     private com.aissistant.app.execution.FileSnapshotStore ensureSnapshotStore() {
         com.aissistant.app.execution.FileSnapshotStore current = snapshotStore;
         if (current == null) {
-            current = new com.aissistant.app.execution.FileSnapshotStore(new java.io.File(sessionScratchDir()));
+            current = new com.aissistant.app.execution.FileSnapshotStore(snapshotBaseDir());
             snapshotStore = current;
         }
         return current;

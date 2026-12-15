@@ -1,6 +1,7 @@
-use serde_json::json;
-use std::collections::{HashMap, VecDeque};
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -87,6 +88,7 @@ pub struct SnapshotRecord {
 pub struct SnapshotStoreState {
     snapshot_dir: PathBuf,
     entries: VecDeque<SnapshotRecord>,
+    turn_baselines: HashMap<String, SnapshotRecord>,
     seq: u32,
 }
 
@@ -100,8 +102,16 @@ impl SnapshotStoreState {
         Self {
             snapshot_dir: base.join(".snapshots"),
             entries: VecDeque::new(),
+            turn_baselines: HashMap::new(),
             seq: 0,
         }
+    }
+
+    fn is_pinned_baseline_file(&self, normalized_path: &str, candidate: &Path) -> bool {
+        self.turn_baselines
+            .get(normalized_path)
+            .and_then(|rec| rec.snapshot_file.as_ref())
+            .is_some_and(|p| p == candidate)
     }
 
     fn safe_base(normalized_path: &str) -> String {
@@ -156,17 +166,23 @@ impl SnapshotStoreState {
             None
         };
 
-        self.entries.push_back(SnapshotRecord {
+        let rec = SnapshotRecord {
             id: id.clone(),
             normalized_path: normalized_path.to_string(),
             existed_before,
             snapshot_file: snap_file,
             byte_count: bytes_len,
             timestamp_ms: now,
-        });
+        };
+        if !self.turn_baselines.contains_key(normalized_path) {
+            self.turn_baselines
+                .insert(normalized_path.to_string(), rec.clone());
+        }
+        self.entries.push_back(rec);
         while self.entries.len() > MAX_SNAPSHOTS {
             if let Some(evicted) = self.entries.pop_front()
                 && let Some(f) = evicted.snapshot_file
+                && !self.is_pinned_baseline_file(&evicted.normalized_path, &f)
             {
                 let _ = fs::remove_file(f);
             }
@@ -219,7 +235,14 @@ impl SnapshotStoreState {
         };
 
         let removed = self.entries.remove(pos).expect("valid index");
-        if let Some(ref f) = removed.snapshot_file {
+        if let Some(base) = self.turn_baselines.get(&removed.normalized_path)
+            && base.id == removed.id
+        {
+            self.turn_baselines.remove(&removed.normalized_path);
+        }
+        if let Some(ref f) = removed.snapshot_file
+            && !self.is_pinned_baseline_file(&removed.normalized_path, f)
+        {
             let _ = fs::remove_file(f);
         }
         PopOutcome::Hit(removed, prior_bytes)
@@ -341,6 +364,132 @@ pub fn size(handle: i64) -> i32 {
     t.map.get(&handle).map_or(0, |s| s.entries.len() as i32)
 }
 
+fn record_to_json(rec: &SnapshotRecord) -> Value {
+    json!({
+        "id": rec.id,
+        "normalizedPath": rec.normalized_path,
+        "existedBefore": rec.existed_before,
+        "snapshotFilePath": rec
+            .snapshot_file
+            .as_ref()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        "byteCount": rec.byte_count as i64,
+        "timestampMs": rec.timestamp_ms
+    })
+}
+
+pub fn collect_turn_baseline_json(handle: i64) -> String {
+    let t = table().lock().unwrap_or_else(|e| e.into_inner());
+    let mut recs: Vec<&SnapshotRecord> = t
+        .map
+        .get(&handle)
+        .map(|s| s.turn_baselines.values().collect())
+        .unwrap_or_default();
+    recs.sort_by(|a, b| a.timestamp_ms.cmp(&b.timestamp_ms).then_with(|| a.id.cmp(&b.id)));
+    let arr: Vec<Value> = recs.into_iter().map(record_to_json).collect();
+    Value::Array(arr).to_string()
+}
+
+pub fn restore_batch_json(snapshots_json: Option<String>) -> String {
+    let items: Vec<Value> = snapshots_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .and_then(|v| v.as_array().cloned())
+        .unwrap_or_default();
+
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut restored_files: Vec<String> = Vec::new();
+    let mut deleted_files: Vec<String> = Vec::new();
+    let mut needs_root: Vec<Value> = Vec::new();
+    let mut errors: Vec<String> = Vec::new();
+
+    for item in items {
+        let Some(obj) = item.as_object() else {
+            continue;
+        };
+        let path = obj
+            .get("normalizedPath")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if path.is_empty() || !seen.insert(path.clone()) {
+            continue;
+        }
+        let existed_before = obj
+            .get("existedBefore")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+        let snap_path = obj
+            .get("snapshotFilePath")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+
+        if !existed_before {
+            let target = Path::new(&path);
+            if !target.exists() {
+                continue;
+            }
+            match fs::remove_file(target) {
+                Ok(()) => deleted_files.push(path),
+                Err(err) if err.kind() == ErrorKind::PermissionDenied => {
+                    needs_root.push(json!({
+                        "normalizedPath": path,
+                        "existedBefore": false,
+                        "snapshotFilePath": ""
+                    }));
+                }
+                Err(err) => errors.push(format!("Delete failed for {path}: {err}")),
+            }
+            continue;
+        }
+
+        if snap_path.is_empty() {
+            errors.push(format!("Missing baseline snapshot path for {path}"));
+            continue;
+        }
+        let bytes = match fs::read(&snap_path) {
+            Ok(b) => b,
+            Err(err) => {
+                errors.push(format!("Baseline snapshot unreadable for {path}: {err}"));
+                continue;
+            }
+        };
+        let target = Path::new(&path);
+        if let Some(parent) = target.parent()
+            && !parent.as_os_str().is_empty()
+            && !parent.exists()
+        {
+            let _ = fs::create_dir_all(parent);
+        }
+        match fs::write(target, &bytes) {
+            Ok(()) => restored_files.push(path),
+            Err(err) if err.kind() == ErrorKind::PermissionDenied => {
+                needs_root.push(json!({
+                    "normalizedPath": path,
+                    "existedBefore": true,
+                    "snapshotFilePath": snap_path
+                }));
+            }
+            Err(err) => errors.push(format!("Restore failed for {path}: {err}")),
+        }
+    }
+
+    json!({
+        "ok": errors.is_empty(),
+        "restoredCount": restored_files.len(),
+        "deletedCount": deleted_files.len(),
+        "restoredFiles": restored_files,
+        "deletedFiles": deleted_files,
+        "needsRoot": needs_root,
+        "errors": errors
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,6 +519,62 @@ mod tests {
             b"before"
         );
         assert_eq!(size(h), 0);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turn_baseline_survives_eviction_and_batch_restore_handles_mixed_changes() {
+        let dir = std::env::temp_dir().join(format!("snap_batch_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let existing_file = dir.join("existing.txt");
+        let created_file = dir.join("created.txt");
+        fs::write(&existing_file, b"v0-original").unwrap();
+
+        let h = store_new(Some(dir.to_string_lossy().to_string()));
+        let existing_path = existing_file.to_string_lossy().to_string();
+        let created_path = created_file.to_string_lossy().to_string();
+
+        capture_b64(
+            h,
+            Some(existing_path.clone()),
+            true,
+            Some(base64_encode(b"v0-original")),
+        );
+        // Simulate > MAX_SNAPSHOTS edits so deque evicts earlier entries.
+        for i in 1..=(MAX_SNAPSHOTS + 4) {
+            let content = format!("v{i}");
+            capture_b64(
+                h,
+                Some(existing_path.clone()),
+                true,
+                Some(base64_encode(content.as_bytes())),
+            );
+        }
+        capture_b64(h, Some(created_path.clone()), false, None);
+        fs::write(&existing_file, b"v99-dirty").unwrap();
+        fs::write(&created_file, b"brand-new").unwrap();
+
+        let baseline_raw = collect_turn_baseline_json(h);
+        let baseline: Value = serde_json::from_str(&baseline_raw).unwrap();
+        let arr = baseline.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+
+        // Append a stale duplicate snapshot for existing_path to verify earliest-wins dedup.
+        let mut with_dup = arr.clone();
+        with_dup.push(json!({
+            "normalizedPath": existing_path,
+            "existedBefore": false,
+            "snapshotFilePath": ""
+        }));
+
+        let res_raw = restore_batch_json(Some(Value::Array(with_dup).to_string()));
+        let res: Value = serde_json::from_str(&res_raw).unwrap();
+        assert_eq!(res["ok"], true);
+        assert_eq!(res["restoredCount"], 1);
+        assert_eq!(res["deletedCount"], 1);
+        assert_eq!(fs::read(&existing_file).unwrap(), b"v0-original");
+        assert!(!created_file.exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

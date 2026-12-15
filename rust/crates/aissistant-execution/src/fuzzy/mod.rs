@@ -73,6 +73,14 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let h: i64 = crate::codec::arg(args, 0)?;
             Ok(Value::from(snapshots::size(h)))
         }
+        "snapshotCollectTurnBaseline" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            Ok(Value::String(snapshots::collect_turn_baseline_json(h)))
+        }
+        "snapshotRestoreBatch" => {
+            let snapshots_json: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(snapshots::restore_batch_json(snapshots_json)))
+        }
         "resolvePath" => {
             let raw: Option<String> = crate::codec::arg(args, 0)?;
             let wd: Option<String> = crate::codec::arg(args, 1)?;

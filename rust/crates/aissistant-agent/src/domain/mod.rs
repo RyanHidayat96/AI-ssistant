@@ -418,6 +418,34 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 branch::branch_fork_prefix(&bubbles, end_idx).to_string(),
             ))
         }
+        "branchUserTurnHasResponse" => {
+            let bubbles: String = crate::codec::arg(args, 0)?;
+            let user_idx: i32 = crate::codec::arg(args, 1)?;
+            Ok(Value::Bool(branch::branch_user_turn_has_response(
+                &bubbles, user_idx,
+            )))
+        }
+        "branchPlanUndo" => {
+            let bubbles: String = crate::codec::arg(args, 0)?;
+            let target_idx: i32 = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                branch::branch_plan_undo(&bubbles, target_idx).to_string(),
+            ))
+        }
+        "branchApplyUndo" => {
+            let bubbles: String = crate::codec::arg(args, 0)?;
+            let turn_user_idx: i32 = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                branch::branch_apply_undo(&bubbles, turn_user_idx).to_string(),
+            ))
+        }
+        "branchClearUndoSnapshots" => {
+            let bubbles: String = crate::codec::arg(args, 0)?;
+            let turn_user_idx: i32 = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                branch::branch_clear_undo_snapshots(&bubbles, turn_user_idx).to_string(),
+            ))
+        }
 
         _ => Err(format!("no function `{name}`")),
     }

@@ -1,11 +1,13 @@
 package com.aissistant.app.execution;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Base64;
 
 /**
@@ -64,10 +66,19 @@ public final class LocalFileTools {
         if ("illegal_arg".equals(status)) throw new IllegalArgumentException(res.optString("error", "invalid argument"));
         if ("needs_root".equals(status) && shell != null && shell.hasRoot()) {
             File target = new File(res.optString("resolvedPath", rawPath));
-            byte[] data = safeContent.getBytes(StandardCharsets.UTF_8);
-            writeViaRootShell(target, data, shell);
             String snapId = res.optString("snapId", "");
             boolean existed = res.optBoolean("existed", false);
+            if (existed && snapId.isEmpty() && snapshots != null) {
+                String b64Prior = shell.runShell("base64 " + shellQuote(target.getAbsolutePath()) + " 2>/dev/null", DEFAULT_SHELL_TIMEOUT_SEC);
+                if (b64Prior != null && !b64Prior.trim().isEmpty()) {
+                    try {
+                        byte[] priorBytes = Base64.getDecoder().decode(b64Prior.replaceAll("\\s+", ""));
+                        snapId = snapshots.captureBeforeWrite(target.getAbsolutePath(), true, priorBytes);
+                    } catch (Throwable ignored) { }
+                }
+            }
+            byte[] data = safeContent.getBytes(StandardCharsets.UTF_8);
+            writeViaRootShell(target, data, shell);
             int lines = safeContent.isEmpty() ? 0 : safeContent.split("\n", -1).length;
             String out = (existed ? "Overwrote " : "Created ") + target.getAbsolutePath()
                     + " (" + lines + " lines, " + data.length + " bytes)";
@@ -136,6 +147,76 @@ public final class LocalFileTools {
             return "Reverted " + path + " (" + prior.length + " bytes restored) [snapshot=" + snapId + "]";
         }
         throw new IOException(res.optString("error", "Failed to revert file"));
+    }
+
+    public static JSONObject restoreBatchSnapshots(JSONArray snapshots, ShellBridge shell) {
+        String raw = NativeCore.callString(
+                "execution.fuzzy", "snapshotRestoreBatch",
+                snapshots == null ? "[]" : snapshots.toString());
+        JSONObject res;
+        try {
+            res = new JSONObject(raw);
+        } catch (Throwable e) {
+            res = new JSONObject();
+            try {
+                res.put("ok", false);
+                res.put("restoredCount", 0);
+                res.put("deletedCount", 0);
+                res.put("errors", new JSONArray().put("Invalid snapshot restore response: " + e.getMessage()));
+            } catch (Throwable ignored) { }
+            return res;
+        }
+        JSONArray needsRoot = res.optJSONArray("needsRoot");
+        if (needsRoot == null || needsRoot.length() == 0) return res;
+
+        JSONArray restoredFiles = res.optJSONArray("restoredFiles");
+        if (restoredFiles == null) restoredFiles = new JSONArray();
+        JSONArray deletedFiles = res.optJSONArray("deletedFiles");
+        if (deletedFiles == null) deletedFiles = new JSONArray();
+        JSONArray errors = res.optJSONArray("errors");
+        if (errors == null) errors = new JSONArray();
+        int restoredCount = res.optInt("restoredCount", 0);
+        int deletedCount = res.optInt("deletedCount", 0);
+
+        for (int i = 0; i < needsRoot.length(); i++) {
+            JSONObject item = needsRoot.optJSONObject(i);
+            if (item == null) continue;
+            String path = item.optString("normalizedPath", "").trim();
+            if (path.isEmpty()) continue;
+            if (shell == null || !shell.hasRoot()) {
+                errors.put("Root required to restore " + path);
+                continue;
+            }
+            boolean existedBefore = item.optBoolean("existedBefore", false);
+            try {
+                if (!existedBefore) {
+                    shell.runShell("rm -f " + shellQuote(path), DEFAULT_SHELL_TIMEOUT_SEC);
+                    deletedFiles.put(path);
+                    deletedCount++;
+                } else {
+                    String snapPath = item.optString("snapshotFilePath", "").trim();
+                    if (snapPath.isEmpty()) {
+                        errors.put("Missing baseline snapshot path for " + path);
+                        continue;
+                    }
+                    byte[] prior = Files.readAllBytes(new File(snapPath).toPath());
+                    writeViaRootShell(new File(path), prior, shell);
+                    restoredFiles.put(path);
+                    restoredCount++;
+                }
+            } catch (Throwable e) {
+                errors.put("Root restore failed for " + path + ": " + e.getMessage());
+            }
+        }
+        try {
+            res.put("restoredCount", restoredCount);
+            res.put("deletedCount", deletedCount);
+            res.put("restoredFiles", restoredFiles);
+            res.put("deletedFiles", deletedFiles);
+            res.put("errors", errors);
+            res.put("ok", errors.length() == 0);
+        } catch (Throwable ignored) { }
+        return res;
     }
 
     public static String globFiles(String pattern, String searchPath, File workDir,

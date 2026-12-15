@@ -68,6 +68,48 @@ public final class ChatBranch {
         }
     }
 
+    public static boolean userTurnHasResponse(JSONArray bubbles, int userIndex) {
+        if (bubbles == null || userIndex < 0 || userIndex >= bubbles.length()) return false;
+        return NativeCore.callBoolean(
+                "agent.domain", "branchUserTurnHasResponse",
+                bubbles.toString(), userIndex);
+    }
+
+    public static JSONObject planUndo(JSONArray bubbles, int targetIndex) {
+        if (bubbles == null || targetIndex < 0) return null;
+        try {
+            return new JSONObject(NativeCore.callString(
+                    "agent.domain", "branchPlanUndo",
+                    bubbles.toString(), targetIndex));
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static JSONArray applyUndo(JSONArray bubbles, int turnUserIndex) {
+        if (bubbles == null || turnUserIndex < 0) return null;
+        try {
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "branchApplyUndo",
+                    bubbles.toString(), turnUserIndex));
+            return res.optBoolean("ok", false) ? res.optJSONArray("bubbles") : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    public static JSONArray clearUndoSnapshots(JSONArray bubbles, int turnUserIndex) {
+        if (bubbles == null || turnUserIndex < 0) return null;
+        try {
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "agent.domain", "branchClearUndoSnapshots",
+                    bubbles.toString(), turnUserIndex));
+            return res.optBoolean("ok", false) ? res.optJSONArray("bubbles") : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     private static boolean applyBubbleMutation(JSONObject target, JSONObject res) throws Exception {
         if (!res.optBoolean("ok", false)) return false;
         JSONObject updated = res.optJSONObject("bubble");

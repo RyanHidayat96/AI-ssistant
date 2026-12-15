@@ -1,4 +1,5 @@
 use serde_json::{Map, Value, json};
+use std::collections::HashSet;
 
 pub fn branch_before_edited_user(
     bubbles_json: &str,
@@ -209,4 +210,280 @@ pub fn branch_fork_prefix(bubbles_json: &str, inclusive_end_index: i32) -> Value
         .cloned()
         .collect();
     Value::Array(out)
+}
+
+fn turn_follow_up_role(role: &str) -> bool {
+    matches!(
+        role,
+        "assistant" | "run_activity" | "tool" | "note" | "agent_progress"
+    )
+}
+
+pub fn branch_user_turn_has_response(bubbles_json: &str, user_index: i32) -> bool {
+    let Ok(Value::Array(bubbles)) = serde_json::from_str::<Value>(bubbles_json) else {
+        return false;
+    };
+    if user_index < 0 || (user_index as usize) >= bubbles.len() {
+        return false;
+    }
+    let idx = user_index as usize;
+    let role = bubbles[idx]
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if role != "user" {
+        return false;
+    }
+    for bubble in bubbles.iter().skip(idx + 1) {
+        let next_role = bubble.get("role").and_then(Value::as_str).unwrap_or("");
+        if next_role == "user" {
+            break;
+        }
+        if turn_follow_up_role(next_role) {
+            return true;
+        }
+    }
+    false
+}
+
+fn bubble_used_shell(bubble: &Map<String, Value>) -> bool {
+    let role = bubble.get("role").and_then(Value::as_str).unwrap_or("");
+    if role == "tool" {
+        if bubble.get("tool").and_then(Value::as_str).unwrap_or("") == "run_shell" {
+            return true;
+        }
+        let txt = bubble.get("text").and_then(Value::as_str).unwrap_or("");
+        if txt.starts_with("$ ") || txt.starts_with("run_shell") {
+            return true;
+        }
+    }
+    if role == "run_activity" {
+        if bubble
+            .get("command_count")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            > 0
+            || bubble
+                .get("shell_count")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                > 0
+        {
+            return true;
+        }
+        if let Some(recent) = bubble.get("recent_tools").and_then(Value::as_array) {
+            for item in recent {
+                if item.get("tool").and_then(Value::as_str).unwrap_or("") == "run_shell" {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+pub fn branch_plan_undo(bubbles_json: &str, target_index: i32) -> Value {
+    let Ok(Value::Array(bubbles)) = serde_json::from_str::<Value>(bubbles_json) else {
+        return json!({ "ok": false, "error": "Invalid transcript." });
+    };
+    if target_index < 0 || (target_index as usize) >= bubbles.len() {
+        return json!({ "ok": false, "error": "Bubble index out of range." });
+    }
+    let target = target_index as usize;
+    let target_role = bubbles[target]
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+
+    let turn_user_idx = if target_role == "user" {
+        target
+    } else {
+        let mut found = None;
+        for i in (0..=target).rev() {
+            if bubbles[i].get("role").and_then(Value::as_str).unwrap_or("") == "user" {
+                found = Some(i);
+                break;
+            }
+        }
+        let Some(u) = found else {
+            return json!({ "ok": false, "error": "No user turn found to undo." });
+        };
+        u
+    };
+
+    if turn_user_idx + 1 >= bubbles.len() {
+        return json!({ "ok": false, "error": "Nothing to undo on this turn." });
+    }
+    let has_follow_up = bubbles[(turn_user_idx + 1)..]
+        .iter()
+        .any(|b| turn_follow_up_role(b.get("role").and_then(Value::as_str).unwrap_or("")));
+    if !has_follow_up {
+        return json!({ "ok": false, "error": "Nothing to undo on this turn." });
+    }
+
+    let mut removed_turns: usize = 0;
+    let mut seen_paths: HashSet<String> = HashSet::new();
+    let mut file_snapshots: Vec<Value> = Vec::new();
+    let mut had_shell_commands = false;
+
+    for bubble in &bubbles[turn_user_idx..] {
+        let Some(obj) = bubble.as_object() else {
+            continue;
+        };
+        if obj.get("role").and_then(Value::as_str).unwrap_or("") == "user" {
+            removed_turns += 1;
+        }
+        if !had_shell_commands && bubble_used_shell(obj) {
+            had_shell_commands = true;
+        }
+        if let Some(snaps) = obj.get("undo_snapshots").and_then(Value::as_array) {
+            for snap in snaps {
+                let path = snap
+                    .get("normalizedPath")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim();
+                if !path.is_empty() && seen_paths.insert(path.to_string()) {
+                    file_snapshots.push(snap.clone());
+                }
+            }
+        }
+    }
+
+    let user_obj = bubbles[turn_user_idx].as_object();
+    let restored_prompt = user_obj
+        .and_then(|o| o.get("text"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let restored_attachments = user_obj
+        .and_then(|o| o.get("attachments"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+
+    json!({
+        "ok": true,
+        "turnUserIndex": turn_user_idx as i32,
+        "removedTurns": removed_turns,
+        "removedBubbles": bubbles.len() - turn_user_idx,
+        "fileSnapshots": file_snapshots,
+        "hadShellCommands": had_shell_commands,
+        "restoredPromptRaw": restored_prompt,
+        "restoredAttachments": restored_attachments
+    })
+}
+
+pub fn branch_apply_undo(bubbles_json: &str, turn_user_index: i32) -> Value {
+    let Ok(Value::Array(bubbles)) = serde_json::from_str::<Value>(bubbles_json) else {
+        return json!({ "ok": false });
+    };
+    if turn_user_index < 0 || (turn_user_index as usize) >= bubbles.len() {
+        return json!({ "ok": false });
+    }
+    let idx = turn_user_index as usize;
+    if bubbles[idx].get("role").and_then(Value::as_str).unwrap_or("") != "user" {
+        return json!({ "ok": false });
+    }
+    let truncated: Vec<Value> = bubbles[..idx]
+        .iter()
+        .filter(|v| v.is_object())
+        .cloned()
+        .collect();
+    json!({
+        "ok": true,
+        "bubbles": truncated
+    })
+}
+
+pub fn branch_clear_undo_snapshots(bubbles_json: &str, turn_user_index: i32) -> Value {
+    let Ok(Value::Array(mut bubbles)) = serde_json::from_str::<Value>(bubbles_json) else {
+        return json!({ "ok": false });
+    };
+    if turn_user_index < 0 || (turn_user_index as usize) >= bubbles.len() {
+        return json!({ "ok": false });
+    }
+    let idx = turn_user_index as usize;
+    for bubble in bubbles[idx..].iter_mut() {
+        if let Some(obj) = bubble.as_object_mut() {
+            obj.remove("undo_snapshots");
+        }
+    }
+    json!({
+        "ok": true,
+        "bubbles": bubbles
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn undo_planner_works_from_user_and_assistant_and_handles_stopped_turns() {
+        let bubbles = json!([
+            { "role": "user", "text": "t0" },
+            { "role": "assistant", "text": "r0" },
+            {
+                "role": "user",
+                "text": "edit foo",
+                "attachments": [{ "path": "/sdcard/a.png", "name": "a.png", "isImage": true }]
+            },
+            {
+                "role": "run_activity",
+                "text": "",
+                "outcome": "stopped",
+                "recent_tools": [{ "tool": "run_shell" }],
+                "undo_snapshots": [
+                    { "normalizedPath": "/sdcard/foo.txt", "existedBefore": true, "snapshotFilePath": "/tmp/s1" }
+                ]
+            },
+            { "role": "user", "text": "follow up" },
+            {
+                "role": "assistant",
+                "text": "done",
+                "undo_snapshots": [
+                    { "normalizedPath": "/sdcard/foo.txt", "existedBefore": true, "snapshotFilePath": "/tmp/s2" },
+                    { "normalizedPath": "/sdcard/bar.txt", "existedBefore": false, "snapshotFilePath": "" }
+                ]
+            },
+            { "role": "user", "text": "unanswered trailing" }
+        ]);
+        let raw = bubbles.to_string();
+
+        assert!(branch_user_turn_has_response(&raw, 0));
+        assert!(branch_user_turn_has_response(&raw, 2)); // stopped turn without assistant
+        assert!(!branch_user_turn_has_response(&raw, 6)); // unanswered trailing user bubble
+
+        let from_user = branch_plan_undo(&raw, 4);
+        let from_assistant = branch_plan_undo(&raw, 5);
+        assert_eq!(from_user["ok"], true);
+        assert_eq!(from_user["turnUserIndex"], 4);
+        assert_eq!(from_assistant["turnUserIndex"], 4);
+        assert_eq!(from_assistant["removedTurns"], 2);
+        assert_eq!(from_assistant["restoredPromptRaw"], "follow up");
+        assert_eq!(from_assistant["hadShellCommands"], false);
+
+        // Undoing turn 2 spans both turn 2 and turn 4, keeping earliest snapshot /tmp/s1 for foo.txt
+        let multi = branch_plan_undo(&raw, 2);
+        assert_eq!(multi["ok"], true);
+        assert_eq!(multi["turnUserIndex"], 2);
+        assert_eq!(multi["removedTurns"], 3);
+        assert_eq!(multi["hadShellCommands"], true);
+        assert_eq!(multi["restoredAttachments"].as_array().unwrap().len(), 1);
+        let snaps = multi["fileSnapshots"].as_array().unwrap();
+        assert_eq!(snaps.len(), 2);
+        assert_eq!(snaps[0]["snapshotFilePath"], "/tmp/s1");
+        assert_eq!(snaps[1]["normalizedPath"], "/sdcard/bar.txt");
+
+        let cleared = branch_clear_undo_snapshots(&raw, 4);
+        assert_eq!(cleared["ok"], true);
+        let arr = cleared["bubbles"].as_array().unwrap();
+        assert!(arr[3].get("undo_snapshots").is_some());
+        assert!(arr[5].get("undo_snapshots").is_none());
+
+        let rewound = branch_apply_undo(&raw, 2);
+        assert_eq!(rewound["ok"], true);
+        assert_eq!(rewound["bubbles"].as_array().unwrap().len(), 2);
+    }
 }
