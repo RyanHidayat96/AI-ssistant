@@ -1200,10 +1200,6 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 out.as_deref().unwrap_or(""),
             )))
         }
-        "fridaClampDuration" => {
-            let d: i64 = crate::codec::arg(args, 0)?;
-            Ok(Value::Number(frida_clamp_duration(d).into()))
-        }
         "fridaParseProcesses" => {
             let out: Option<String> = crate::codec::arg(args, 0)?;
             let f: Option<String> = crate::codec::arg(args, 1)?;

@@ -1,100 +1,91 @@
 # AI-ssistant
 
-AI-ssistant is a chat-first Android assistant. It connects to an OpenAI-compatible provider, keeps
-chat state locally, and can execute user-requested device automation through root and Accessibility
-when those capabilities are enabled on the device.
+Android chat-first coding and device-operations agent built with a zero-AndroidX Java UI/OS layer and a Rust JNI core. Connects to any OpenAI-compatible cloud endpoint or runs local GGUF models on-device, with optional root and Accessibility automation when granted by the user.
+
+## Architecture
+
+The codebase splits platform/UI wiring in Java from deterministic runtime, execution, parsing, and security logic in Rust (`libaissistant_core.so`, dispatched through `com.aissistant.core.NativeCore`):
+
+```text
+app-src/src/com/aissistant/app/       Android UI, OS services, JNI facades, Media/Overlay/A11y bridges
+        |
+        v  (com.aissistant.core.NativeCore JNI boundary)
+rust/crates/
+  aissistant-core        cdylib/rlib JNI router and dispatch registry
+  aissistant-agent       tool schemas, prompts, teamwork board, branching, undo planner, skills
+  aissistant-runtime     policy gates, refusal rotation, fenced parser, context compactor, SSE parser
+  aissistant-execution   local file tools, fuzzy replacer, per-turn snapshots, root shell shaping
+  aissistant-platform    HTTP client helpers, provider retry/cooldown, hygiene, PBKDF2 lock, rollouts
+  aissistant-data        model/session repositories, search, exports, attachments, workspace binding
+  aissistant-ui          Markdown AST, syntax highlighting, drawer grouping, WCAG palettes
+  aissistant-rea         APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/WASM inspectors
+```
+
+All 7 domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` FFI code is isolated to `aissistant-core`.
 
 ## Requirements
 
-- Android 8.0+ device (minSdk 26). Root is optional for UI-only work and required for root-shell
-  operations. Developed against Android 16 (targetSdk 35).
-- JDK 17 or newer.
-- Android SDK build-tools 35.0.0 and platform android-35.
-- Gradle Wrapper 8.9 with Android Gradle Plugin 8.7.3.
+- **Android target:** Android 8.0+ (`minSdk 26`, `targetSdk 35`); root is optional for chat/coding and required for privileged shell operations.
+- **JDK:** 17 or newer.
+- **Android SDK:** `platforms;android-35` and `build-tools;35.0.0`.
+- **Rust toolchain (when modifying `rust/` or rebuilding `.so`):** stable Rust with `aarch64-linux-android` and `armv7-linux-androideabi` targets, Android NDK, and `cargo-ndk`.
 
-## Build
+Set `sdk.dir=...` in `local.properties` (for Gradle) or `ANDROID_HOME` / `AI_SSISTANT_SDK` (for `build.ps1`). Copy `keystore.properties.example` to `keystore.properties` for custom release signing. Both files are gitignored.
+
+## Build and Test
 
 ```powershell
-.\gradlew.bat :app:assembleDebug      # app\build\outputs\apk\debug\app-debug.apk
-.\gradlew.bat :app:assembleRelease    # app\build\outputs\apk\release\app-release.apk
+# 1. Rust format, lint, and unit/contract tests
+cargo fmt --all --check --manifest-path rust\Cargo.toml
+cargo clippy --workspace --all-targets --manifest-path rust\Cargo.toml -- -D warnings
+cargo test --workspace --manifest-path rust\Cargo.toml
 
-.\build.ps1                           # release\AI-ssistant-<version>.apk
-.\build.ps1 -Deploy                   # build then adb install -r
-.\build.ps1 -Deploy -Serial <serial>  # choose device explicitly
-.\build.ps1 -Sdk "C:\Android\Sdk"     # explicit SDK path
-.\tests\run-reliability.ps1            # desktop regression checks
+# 2. Build host native library and run JVM + JNI reliability suite
+cargo build --release --manifest-path rust\Cargo.toml -p aissistant-core
+powershell -ExecutionPolicy Bypass -File tests\run-reliability.ps1
+
+# 3. Cross-compile Android native libraries (arm64-v8a & armeabi-v7a)
+powershell -ExecutionPolicy Bypass -File rust\build-android-libs.ps1
+
+# 4. Build and optionally deploy signed APK -> release\AI-ssistant-v<ver>.apk
+powershell -ExecutionPolicy Bypass -File build.ps1
+powershell -ExecutionPolicy Bypass -File build.ps1 -Deploy
+powershell -ExecutionPolicy Bypass -File build.ps1 -Deploy -Serial <device-serial>
 ```
 
-Set SDK path in `local.properties` (`sdk.dir=...`). Copy `keystore.properties.example` to
-`keystore.properties` before creating a signed release. Both files are ignored by Git.
+Gradle builds are also supported directly (`app/build.gradle` maps `main` sources to `app-src/` and JNI libs to `rust/jniLibs/`):
 
-`app/build.gradle` maps Android's `main` source set to `app-src/`. This preserves the existing
-project layout without duplicating source files.
+```powershell
+.\gradlew.bat :app:assembleDebug
+.\gradlew.bat :app:assembleRelease
+```
 
-## Project layout
+## Project Layout
 
 ```text
-app/                                  Gradle module and build configuration
+app/                         Gradle application module wrapper
 app-src/
-  manifest/AndroidManifest.xml        app components and permissions
-  res/                                localized resources, icons, themes, service config
-  src/com/aissistant/app/
-    MainActivity.java                 Activity composition, navigation, and UI event wiring
-    AgentDocuments.java               packaged Markdown instruction loader and validator
-    AgentPrompt.java                  model prompt composer for stable assets plus run context
-    AgentSkills.java                  task-skill catalog parser and focused guide router
-    AiClient.java                     OpenAI-compatible streaming client and retry handling
-    RootShell.java                    persistent root-shell process, timeout, output cap
-    AgentA11y.java                    Accessibility bridge for target-app observation/actions
-    AgentBorder.java                  non-touchable target-app operation indicator
-    OverlayView.java / OverlayHub.java floating chat panel and application-scoped state
-    AgentService.java                 foreground service for an active run
-    RunGuard.java                     loop and duplicate-command guard
-    TaskRunPolicy.java                task phase and evidence-to-action policy
-    AgentMemory.java                  compact task memory
-    data/
-      Store.java                      SharedPreferences keys and primitive settings
-      ModelStore.java                 storage contract for provider/model configuration
-      ModelRepository.java            provider/model persistence, selection, migration
-      SessionLog.java                 append-only per-session journal and rolling backup
-      SessionStore.java               storage contract for chat-session metadata
-      SessionRepository.java          session loading, recovery, ordering, and persistence
-    security/
-      AppLock.java                    password hashing and verification only
-tests/
-  java/com/aissistant/app/            JVM reliability checks
-docs/                                 audits and engineering notes
-build.ps1 / build.cmd / deploy.cmd    Windows build and deployment entry points
+  assets/agent/              Bundled agent identity (CORE.md, SOUL.md, AGENTS.md) and skill catalog
+  manifest/                  AndroidManifest.xml (MainActivity, AgentService, AgentA11y, AttachmentContentProvider)
+  res/                       Vector icons, localized strings (en / in), palettes, XML service configs
+  src/com/aissistant/        Java activities, services, thin JNI facades, runtime adapters, renderers
+docs/                        ADRs and runtime architecture/runbook references
+rust/                        8-crate Cargo workspace and Android NDK build scripts
+tests/                       JVM + live JNI reliability and behavioral regression suites
+build.ps1 / build.cmd        Standalone aapt2 + javac + d8 APK build pipeline
+deploy.cmd                   Build, install, grant overlay/notification permissions, and launch helper
 ```
 
-## Runtime flow
+## Runtime Notes
 
-```text
-user prompt
-  |
-  +-- ModelRepository selects active model and fallback candidates
-  +-- AiClient receives model output and tool requests
-  +-- TaskRunPolicy and RunGuard constrain phases, repeats, timeouts, and evidence quality
-  +-- RootShell or AgentA11y performs user-requested device work
-  |
-  v
-persist evidence -> verify -> recover if needed -> reply
-```
+- **Workspace & Sessions:** Binding a folder scopes file tools to that project and groups conversations under that project in the drawer, resuming the latest active session when reopened.
+- **Attachments & Vision:** Composer supports up to 10 images/files per turn (`AttachmentContentProvider` serves `content://` URIs for external viewing); vision-enabled models receive downscaled base64 image parts while keeping text-only models strictly same-provider compliant during error/refusal rotation.
+- **Snapshot Undo:** File mutations (`write_file` / `edit_file`) record pre-turn baselines in app-private storage (`getFilesDir()/agent-work/<session>/.snapshots`), enabling per-turn file + conversation rewind (or file-only revert) on completed, stopped, or paused runs.
+- **Direct Shell Shortcut:** Prefixing an input with `$ <command>` runs the command directly through `RootShell` without invoking a model turn.
+- **Local GGUF Models:** Supports on-device GGUF inference (`llama.cpp` runtime) with device RAM-fit tiers alongside OpenAI-compatible cloud providers.
 
-`$ <command>` in input executes a root command directly, without a model request.
+## Data and Privacy
 
-## Agent instruction package
-
-Runtime prompt and skill content is bundled from `app-src/assets/agent/`: `SOUL.md` for identity,
-`AGENTS.md` for operating rules, and `skills/` for indexed focused guides. `AgentDocuments` validates
-these assets at startup; both Gradle and `build.ps1` package them. Root [`AGENTS.md`](AGENTS.md) is a
-contributor guide only and is never used as model context.
-
-## Data and privacy
-
-- Provider configuration, API keys, and chat metadata use private app storage.
-- SessionLog writes recoverable per-session JSONL under app-private files storage.
-- Attachments are stored in the app's private/external app-specific directory.
-- The selected model provider receives only the request payload assembled for that run.
-- Build outputs, local signing files, local SDK configuration, and `tmp-*` diagnostic captures are
-  ignored by Git.
+- Provider credentials, model settings, and session indexes stay in private `SharedPreferences`.
+- Per-session JSONL journals (`SessionLog`), workspace snapshots, and temporary scratch artifacts are written only under app-private storage or the user-selected workspace directory.
+- Requests are sent only to the provider configured for the active model; fallback rotation never forwards conversations across different providers.

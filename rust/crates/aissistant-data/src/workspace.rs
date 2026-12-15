@@ -187,10 +187,13 @@ fn session_recency_ms(session: &Map<String, Value>) -> i64 {
         .max(opened);
     if let Some(bubbles) = session.get("bubbles").and_then(Value::as_array) {
         for b in bubbles {
-            if let Some(bt) = b.as_object().and_then(|o| o.get("t")).and_then(Value::as_i64) {
-                if bt > best {
-                    best = bt;
-                }
+            if let Some(bt) = b
+                .as_object()
+                .and_then(|o| o.get("t"))
+                .and_then(Value::as_i64)
+                && bt > best
+            {
+                best = bt;
             }
         }
     }
@@ -492,7 +495,10 @@ mod tests {
         ])
         .to_string();
         assert_eq!(
-            find_latest_session_for_workspace(Some(&sessions), Some("/storage/emulated/0/Projects/App")),
+            find_latest_session_for_workspace(
+                Some(&sessions),
+                Some("/storage/emulated/0/Projects/App")
+            ),
             "s_latest"
         );
         assert_eq!(

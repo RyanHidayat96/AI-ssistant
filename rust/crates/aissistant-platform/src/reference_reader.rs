@@ -472,18 +472,6 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let v: Option<String> = crate::codec::arg(args, 0)?;
             Ok(Value::String(short_text(v.as_deref())))
         }
-        "stripHtml" => {
-            let v: Option<String> = crate::codec::arg(args, 0)?;
-            Ok(Value::String(strip_html(v.as_deref())))
-        }
-        "sanitizePageBody" => {
-            let raw: Option<String> = crate::codec::arg(args, 0)?;
-            let ct: Option<String> = crate::codec::arg(args, 1)?;
-            let trunc: bool = crate::codec::arg(args, 2)?;
-            Ok(Value::String(
-                sanitize_page_body(raw.as_deref().unwrap_or(""), ct.as_deref(), trunc).to_string(),
-            ))
-        }
         "buildReadEnvelope" => {
             let raw: Option<String> = crate::codec::arg(args, 0)?;
             let ts: i64 = crate::codec::arg(args, 1)?;

@@ -9,7 +9,6 @@ import android.graphics.PixelFormat;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.RuntimeShader;
-import android.graphics.Shader;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
 import android.os.Build;

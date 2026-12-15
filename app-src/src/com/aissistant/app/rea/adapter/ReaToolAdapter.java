@@ -11,7 +11,6 @@ import com.aissistant.app.rea.engine.ReaNetworkEngine;
 import com.aissistant.app.runtime.adapter.DeviceCapabilities;
 import com.aissistant.app.runtime.adapter.ToolAdapter;
 import com.aissistant.core.NativeCore;
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 

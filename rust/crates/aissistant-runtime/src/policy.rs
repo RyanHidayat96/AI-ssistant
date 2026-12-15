@@ -1273,7 +1273,8 @@ mod tests {
         );
         assert!(
             !looks_like_refusal(Some(
-                "Maaf, saya tidak bisa melihat gambar tersebut karena tidak ada gambar di konteks.".into()
+                "Maaf, saya tidak bisa melihat gambar tersebut karena tidak ada gambar di konteks."
+                    .into()
             ))
             .unwrap()
         );

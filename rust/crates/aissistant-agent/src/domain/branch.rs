@@ -382,7 +382,12 @@ pub fn branch_apply_undo(bubbles_json: &str, turn_user_index: i32) -> Value {
         return json!({ "ok": false });
     }
     let idx = turn_user_index as usize;
-    if bubbles[idx].get("role").and_then(Value::as_str).unwrap_or("") != "user" {
+    if bubbles[idx]
+        .get("role")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        != "user"
+    {
         return json!({ "ok": false });
     }
     let truncated: Vec<Value> = bubbles[..idx]

@@ -536,10 +536,6 @@ public class MainActivity extends Activity {
     private boolean refusalRotatedThisTurn;
     /** next request goes out with an assistant-turn prefill (refused action task) */
     private boolean prefillNext;
-    /** an explicit decline or an ethics/legality excuse is pushed even in INFORMATION mode */
-    private static boolean unambiguousRefusal(String text) {
-        return TaskRunPolicy.looksLikeRefusal(text);
-    }
     private volatile TaskRunPolicy taskPolicy = TaskRunPolicy.forTask("");
     /** Target UI baselines collected in this run; only UI-driven work requires one. */
     private final java.util.Set<String> observedTargetUi = new java.util.HashSet<String>();
@@ -4394,19 +4390,6 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    private ImageButton bubbleAction(int drawable, String label, View.OnClickListener listener) {
-        ImageButton b = new ImageButton(this);
-        b.setImageResource(drawable);
-        b.setImageTintList(ColorStateList.valueOf(MUTED));
-        b.setScaleType(ImageView.ScaleType.CENTER);
-        b.setPadding(dp(10), dp(10), dp(10), dp(10));
-        b.setBackground(ripple(Color.TRANSPARENT, 0, 20));
-        b.setOnClickListener(listener);
-        setButtonA11y(b, label);
-        b.setLayoutParams(new LinearLayout.LayoutParams(dp(48), dp(48)));
-        return b;
-    }
-
     private void copyMessage(String text) {
         performHaptic(root, HapticFeedbackConstants.KEYBOARD_TAP);
         try {
@@ -5654,10 +5637,6 @@ public class MainActivity extends Activity {
         return modelRepository.activeModelSupportsVision();
     }
 
-    private boolean isImageFile(String path) {
-        return AttachmentHelper.isImagePath(path);
-    }
-
     /** downscale the attachment and hand it to the model as a data URL (OpenAI image_url part) */
     private String imageDataUrl(String path) {
         try {
@@ -6272,11 +6251,6 @@ public class MainActivity extends Activity {
                 updateSubtitle();
             }
         });
-    }
-
-    /** the provider is connected once any byte or event has arrived in the current quiet stretch */
-    private static boolean modelConnected() {
-        return AiClient.modelResponded() && !AiClient.modelWaitExpired();
     }
 
     /** the busy bubble label. "Waiting for model" exists ONLY while a model request is pending and
@@ -8604,37 +8578,6 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** menu action: show what an anti-tamper SDK would see, then clean it up */
-    private void showHygiene() {
-        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
-        addBubble("user", uiText(R.string.hygiene_user_request));
-        worker = new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    final String rawScan = Hygiene.scan();
-                    final String report = Hygiene.renderScan(MainActivity.this, rawScan);
-                    final String verdict = Hygiene.verdict(MainActivity.this, rawScan);
-                    final String cleaned = Hygiene.describeClean(MainActivity.this, Hygiene.clean());
-                    ui.post(new Runnable() { @Override public void run() {
-                        addBubble("assistant", uiText(R.string.hygiene_report, report, verdict));
-                        addBubble("note", uiText(R.string.hygiene_cleaning, cleaned.replace("\n", " - ")));
-                        persist();
-                        renderTranscript();
-                    } });
-                } catch (Throwable t) {
-                    ui.post(new Runnable() { @Override public void run() {
-                        addBubble("note", uiText(R.string.hygiene_failed, t));
-                    } });
-                }
-            }
-        });
-        worker.setDaemon(true);
-        worker.start();
-    }
-
-
-    /** true when the local path finished the job (runs on the worker thread) */
-
     /** true when the task requests an evidence report instead of local repair */
     static boolean isDiagnosisReportTask(String txt) {
         return TaskRunPolicy.isDiagnosisReport(txt);
@@ -8642,134 +8585,6 @@ public class MainActivity extends Activity {
 
     private void resetTaskRunPolicy(String text) {
         taskPolicy = TaskRunPolicy.forTask(text);
-    }
-
-
-    /** app diagnostics are only a preflight when the user asked for a change/fix, not only a report */
-    private static boolean shouldContinueAfterLocalDiagnosis(String txt) {
-        return TaskRunPolicy.modeOf(txt) == TaskRunPolicy.Mode.REPAIR;
-    }
-
-    /** hand local preflight facts to the generic agent as observed evidence for the same user task */
-    private void appendPreflightEvidence(String evidence) {
-        try {
-            JSONObject m = new JSONObject();
-            m.put("role", "user");
-            m.put("content", "[LOCAL PREFLIGHT EVIDENCE for the current request. "
-                    + "Use it as observed device evidence. Do not repeat the same broad diagnostic; "
-                    + "continue with the narrowest next action and verify the user's requested outcome.]\n"
-                    + (evidence == null ? "" : evidence));
-            synchronized (messages) { messages.add(m); }
-        } catch (Throwable ignored) { }
-    }
-
-    /** close the run exactly like agentLoop's finally would, without touching the messages */
-    private void finishHybridRun() {
-        hygieneQuiet();
-        notifyRunFinished("");
-        finishTaskActivity("completed");
-        busy = false;
-        armAppLockWhenRunStopsOffscreen();
-        stop = false;
-        stepNow = 0;
-        persist();
-        stopAgentService();
-        ui.post(new Runnable() { @Override public void run() {
-            setBusyUi(false);
-            updateSubtitle();
-            renderTranscript();
-        } });
-    }
-
-    /** hand the failed local attempt to the generic agent so it does not repeat the same path */
-    private void appendFallbackHint(String txt, String error) {
-        try {
-            JSONObject m = new JSONObject();
-            m.put("role", "user");
-            m.put("content", "[jalur lokal (adapter app) sudah dicoba dan gagal: " + error
-                    + ". Do not repeat that route; use generic UI automation, or state the real blocker.]");
-            synchronized (messages) { messages.add(m); }
-        } catch (Throwable ignored) { }
-    }
-
-    /** an instruction, not small talk: worth one tiny planner round-trip */
-    private boolean plannerWorthIt(String txt) {
-        if (txt == null) return false;
-        String t = txt.trim();
-        if (t.length() < 4) return false;
-        if (t.startsWith("$") || t.startsWith("@")) return false;
-        if (t.contains("[attached file on device")) return false;
-        String low = t.toLowerCase(java.util.Locale.US);
-        String[] verbs = {"buka", "open", "jalankan", "run", "cek", "check", "cek", "lihat", "tampilkan",
-                "matikan", "nyalakan", "aktifkan", "nonaktifkan", "hidupkan", "atur", "ubah", "set",
-                "ganti", "install", "pasang", "hapus", "bersihkan", "clear", "ambil", "download",
-                "unduh", "kirim", "telepon", "panggil", "cari", "screenshot", "rekam", "restart",
-                "reboot", "stop", "kill", "tutup", "tambah", "sync", "scan", "backup", "pindah", "copy"};
-        for (String v : verbs) {
-            if (low.startsWith(v + " ") || low.equals(v)) return true;
-        }
-        String[] nouns = {"baterai", "battery", "wifi", "bluetooth", "data seluler", "storage", "penyimpanan",
-                "memori", "ram", "cpu", "layar", "volume", "brightness", "kecerahan", "notif", "file",
-                "folder", "direktori", "aplikasi", "app", "package", "proses", "log", "suhu", "uptime",
-                "ip", "ssid", "permission", "izin", "apk", "settings", "pengaturan"};
-        for (String n2 : nouns) {
-            if (low.contains(n2)) return true;
-        }
-        return false;
-    }
-
-    /** one small, cheap planner call: JSON only, low temperature, ~512 output tokens, no tools */
-
-    /** app name -> package, with the short names Android users actually type */
-
-    /** a short "Label=package" sample for the planner prompt - never the whole inventory */
-    private String installedSample() {
-        try {
-            android.content.pm.PackageManager pm = getPackageManager();
-            android.content.Intent main = new android.content.Intent(android.content.Intent.ACTION_MAIN)
-                    .addCategory(android.content.Intent.CATEGORY_LAUNCHER);
-            java.util.List<android.content.pm.ResolveInfo> list = pm.queryIntentActivities(main, 0);
-            StringBuilder b = new StringBuilder();
-            int n = 0;
-            for (android.content.pm.ResolveInfo ri : list) {
-                if (n++ >= 30) break;
-                b.append(pm.getApplicationLabel(ri.activityInfo.applicationInfo)).append("=")
-                 .append(ri.activityInfo.packageName).append("; ");
-            }
-            return b.toString();
-        } catch (Throwable t) { return ""; }
-    }
-
-    /** display name -> phone number, so WhatsApp/SMS can take the deep-link route */
-    private String contactNumber(String name) {
-        if (name == null || name.trim().isEmpty()) return null;
-        final String q = name.trim();
-        try {
-            if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS)
-                    != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                ui.post(new Runnable() { @Override public void run() {
-                    requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS}, 3);
-                } });
-                return null;                       // this run falls back to the UI adapter path
-            }
-            android.database.Cursor c = getContentResolver().query(
-                    android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[]{android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER,
-                                 android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME},
-                    android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " LIKE ?",
-                    new String[]{"%" + q + "%"}, null);
-            String best = null;
-            if (c != null) {
-                while (c.moveToNext()) {
-                    String num = c.getString(0);
-                    if (num != null && num.replaceAll("[^0-9]", "").length() >= 6) { best = num; break; }
-                }
-                c.close();
-            }
-            return best;
-        } catch (Throwable t) {
-            return null;
-        }
     }
 
     /** Read-only discoveries count as progress; command text cannot prove state changed. */
@@ -11730,16 +11545,6 @@ public class MainActivity extends Activity {
         refreshToolProbeNow();
     }
 
-    /** Keep plain capability questions lightweight; live facts are still collected for current-state questions. */
-    private boolean needsLiveDeviceFacts() {
-        if (taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION) return true;
-        String text = runTaskText == null ? "" : runTaskText.toLowerCase(Locale.US);
-        return text.contains("status") || text.contains("running") || text.contains("berjalan")
-                || text.contains("terhubung") || text.contains("connect") || text.contains("device")
-                || text.contains("hp ") || text.startsWith("hp") || text.contains("permission")
-                || text.contains("izin") || text.contains("model") || text.contains("provider");
-    }
-
     private AgentExecutionRouter.ExecutionProfile resolveExecutionProfile(
             JSONObject model, JSONObject provider, boolean hasAttach) {
         AgentExecutionRouter.ExecutionProfile profile = AgentExecutionRouter.resolve(
@@ -11952,19 +11757,6 @@ public class MainActivity extends Activity {
         return thinking >= 2 ? 2400 : 1600;
     }
     // ==================== helpers ====================
-
-    private Integer wholeNumber(EditText field, int min, int max, String label) {
-        String raw = field.getText().toString().trim();
-        try {
-            int value = Integer.parseInt(raw);
-            if (value < min || value > max) throw new NumberFormatException();
-            return value;
-        } catch (Throwable ignored) {
-            field.setError(label + " must be " + min + " to " + max);
-            field.requestFocus();
-            return null;
-        }
-    }
 
     private static String hostOf(String url) {
         try {
@@ -12481,11 +12273,6 @@ public class MainActivity extends Activity {
         if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         panel.addView(e);
         return e;
-    }
-
-    private void styleThinking(Button b, boolean on) {
-        b.setTextColor(FG);
-        b.setBackground(ripple(on ? ACCENT_BG : SURFACE, on ? ACCENT_BG : LINE, 12));
     }
 
     // ==================== models & providers screen ====================
@@ -13404,10 +13191,6 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {
             return "[]";
         }
-    }
-
-    private List<LocalModelCatalog.Entry> loadLocalCatalogEntries() {
-        return LocalModelCatalog.parse(loadLocalCatalogJson());
     }
 
     private static int colorWithAlpha(int color, int alpha) {

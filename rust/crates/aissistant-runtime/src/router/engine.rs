@@ -208,9 +208,11 @@ fn split_attached_paths(raw: &str) -> (Vec<String>, String) {
 
 fn is_image_attachment_path(path: &str) -> bool {
     let low = path.trim().to_lowercase();
-    [".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif"]
-        .iter()
-        .any(|ext| low.ends_with(ext))
+    [
+        ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif",
+    ]
+    .iter()
+    .any(|ext| low.ends_with(ext))
 }
 
 pub fn classify_intent_with_workspace(
@@ -222,9 +224,7 @@ pub fn classify_intent_with_workspace(
     let raw_full = user_text.as_deref().unwrap_or("").trim();
     let (attached_paths, stripped_caption) = split_attached_paths(raw_full);
     let effective_has_attachment = has_attachment || !attached_paths.is_empty();
-    let has_non_image_attachment = attached_paths
-        .iter()
-        .any(|p| !is_image_attachment_path(p));
+    let has_non_image_attachment = attached_paths.iter().any(|p| !is_image_attachment_path(p));
     let has_binary_attachment = attached_paths.iter().any(|p| {
         let pl = p.to_lowercase();
         pl.ends_with(".apk") || pl.ends_with(".dex") || pl.ends_with(".so")

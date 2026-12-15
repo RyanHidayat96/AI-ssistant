@@ -1,7 +1,10 @@
 @echo off
-rem AI-ssistant - build the APK (no Gradle needed)
+rem Build the APK (uses AI_SSISTANT_SDK, ANDROID_HOME, or auto-detected SDK in build.ps1).
 setlocal
 cd /d "%~dp0"
-rem Prefer an explicit user override; otherwise use same verified SDK as deploy.cmd.
-if not defined AI_SSISTANT_SDK set "AI_SSISTANT_SDK=C:\Users\exery\Documents\tools\Causentry\tools\sdk"
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" -Sdk "%AI_SSISTANT_SDK%" %*
+if not defined AI_SSISTANT_SDK if defined ANDROID_HOME set "AI_SSISTANT_SDK=%ANDROID_HOME%"
+if defined AI_SSISTANT_SDK (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" -Sdk "%AI_SSISTANT_SDK%" %*
+) else (
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" %*
+)

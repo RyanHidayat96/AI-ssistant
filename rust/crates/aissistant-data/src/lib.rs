@@ -2,9 +2,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod attachments;
 mod codec;
 pub mod domain;
-pub mod attachments;
 pub mod evidence;
 pub mod local_models;
 pub mod plan_step;

@@ -138,7 +138,6 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             crate::codec::arg(args, 1)?,
         )),
         "diagSnapshotJson" => crate::codec::to_json(diag_snapshot_json()),
-        "diagMetricJson" => crate::codec::to_json(diag_metric_json(crate::codec::arg(args, 0)?)),
         "diagResetForTests" => crate::codec::to_json(diag_reset_for_tests()),
         _ => Err(format!("no function `{name}`")),
     }

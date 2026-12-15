@@ -305,45 +305,45 @@ pub fn disassemble_method(
                 if m_name != target_method {
                     continue;
                 }
-            any_found = true;
-            let is_native = (flags & ACC_NATIVE) != 0;
-            if is_native {
-                any_native = true;
-            }
-            let sig = method_signature_of(dex, &h, method_idx);
-            matched_methods.push(json!({
-                "name": m_name,
-                "signature": sig,
-                "access": format!("0x{:x}", flags as u32),
-                "is_native": is_native,
-            }));
+                any_found = true;
+                let is_native = (flags & ACC_NATIVE) != 0;
+                if is_native {
+                    any_native = true;
+                }
+                let sig = method_signature_of(dex, &h, method_idx);
+                matched_methods.push(json!({
+                    "name": m_name,
+                    "signature": sig,
+                    "access": format!("0x{:x}", flags as u32),
+                    "is_native": is_native,
+                }));
 
-            all_bytecode.push_str(&format!(".method 0x{:x} {m_name}{sig}\n", flags as u32));
-            if code_off > 0 && code_off.saturating_add(16) <= dex.len() {
-                let regs = i32::from(read_u16(dex, code_off));
-                last_registers = regs;
-                let ins = read_u16(dex, code_off + 2);
-                let insns_size = read_nonneg_usize(dex, code_off + 12);
-                all_bytecode.push_str(&format!(
-                    "    .registers {regs} (ins={ins}, units={insns_size})\n"
-                ));
-                decode_code_item(
-                    dex,
-                    &h,
-                    code_off + 16,
-                    insns_size,
-                    &mut all_bytecode,
-                    &mut callees,
-                    &mut fields,
-                    &mut strings,
-                    MAX_METHOD_INSNS,
-                );
-            } else if is_native {
-                all_bytecode.push_str("    # ACC_NATIVE (implemented in JNI .so library)\n");
-            } else {
-                all_bytecode.push_str("    # no code_item (abstract/interface)\n");
-            }
-            all_bytecode.push_str(".end method\n\n");
+                all_bytecode.push_str(&format!(".method 0x{:x} {m_name}{sig}\n", flags as u32));
+                if code_off > 0 && code_off.saturating_add(16) <= dex.len() {
+                    let regs = i32::from(read_u16(dex, code_off));
+                    last_registers = regs;
+                    let ins = read_u16(dex, code_off + 2);
+                    let insns_size = read_nonneg_usize(dex, code_off + 12);
+                    all_bytecode.push_str(&format!(
+                        "    .registers {regs} (ins={ins}, units={insns_size})\n"
+                    ));
+                    decode_code_item(
+                        dex,
+                        &h,
+                        code_off + 16,
+                        insns_size,
+                        &mut all_bytecode,
+                        &mut callees,
+                        &mut fields,
+                        &mut strings,
+                        MAX_METHOD_INSNS,
+                    );
+                } else if is_native {
+                    all_bytecode.push_str("    # ACC_NATIVE (implemented in JNI .so library)\n");
+                } else {
+                    all_bytecode.push_str("    # no code_item (abstract/interface)\n");
+                }
+                all_bytecode.push_str(".end method\n\n");
             }
         }
 
@@ -1475,19 +1475,6 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let path: String = crate::codec::arg(args, 0)?;
             let cls: String = crate::codec::arg(args, 1)?;
             Ok(Value::String(find_class_dex_entry(&path, &cls)?))
-        }
-        "parseClassMembers" => {
-            let path: String = crate::codec::arg(args, 0)?;
-            let desc: String = crate::codec::arg(args, 1)?;
-            Ok(Value::String(
-                parse_class_members(&path, &desc)?.to_string(),
-            ))
-        }
-        "extractClassNames" => {
-            let path: String = crate::codec::arg(args, 0)?;
-            Ok(Value::String(
-                serde_json::to_string(&extract_class_names(&path)?).map_err(|e| e.to_string())?,
-            ))
         }
         "searchClasses" => {
             let path: String = crate::codec::arg(args, 0)?;

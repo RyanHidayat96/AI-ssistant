@@ -927,10 +927,6 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = extract_embedded_tool_call_tokens(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
-        "plainMessagesJson" => {
-            let raw: Option<String> = crate::codec::arg(args, 0)?;
-            Ok(Value::String(plain_messages_json(raw.as_deref())))
-        }
         "coalesceConsecutiveUserMessages" => {
             let raw: Option<String> = crate::codec::arg(args, 0)?;
             Ok(Value::String(coalesce_consecutive_user_messages(

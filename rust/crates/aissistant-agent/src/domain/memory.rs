@@ -523,8 +523,7 @@ pub fn memory_restore(bubbles_json: &str) -> Value {
         }
         if role == "user" {
             let mut full_user_text = text.to_string();
-            if !attachment_paths.is_empty()
-                && !full_user_text.contains("[attached file on device:")
+            if !attachment_paths.is_empty() && !full_user_text.contains("[attached file on device:")
             {
                 let headers: Vec<String> = attachment_paths
                     .iter()
@@ -861,6 +860,9 @@ mod tests {
             arr[0]["content"],
             "[attached file on device: /ext/a.jpg]\n[attached file on device: /ext/b.pdf]\n\njelaskan dua file ini"
         );
-        assert_eq!(arr[1]["content"], "[attached file on device: /ext/only.png]");
+        assert_eq!(
+            arr[1]["content"],
+            "[attached file on device: /ext/only.png]"
+        );
     }
 }

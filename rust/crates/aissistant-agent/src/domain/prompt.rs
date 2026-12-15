@@ -2,7 +2,9 @@ use super::memory::memory_excerpt;
 use serde_json::Value;
 
 fn is_custom_workspace_path(wd: &str) -> bool {
-    wd.starts_with('/') && !wd.contains("/agent-work") && !wd.starts_with("/data/local/tmp/ai-ssistant")
+    wd.starts_with('/')
+        && !wd.contains("/agent-work")
+        && !wd.starts_with("/data/local/tmp/ai-ssistant")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -378,7 +380,9 @@ mod tests {
             None,
             false,
         );
-        assert!(custom.contains("SESSION WORKSPACE: /storage/emulated/0/Download/Google_AI_Ultra_ID"));
+        assert!(
+            custom.contains("SESSION WORKSPACE: /storage/emulated/0/Download/Google_AI_Ultra_ID")
+        );
         assert!(custom.contains("ACTIVE PROJECT WORKSPACE:"));
 
         let scratch = prompt_build_with_caps(
@@ -393,7 +397,10 @@ mod tests {
             None,
             false,
         );
-        assert!(scratch.contains("SESSION WORKSPACE: /data/data/com.aissistant.app/files/agent-work/s1"));
+        assert!(
+            scratch
+                .contains("SESSION WORKSPACE: /data/data/com.aissistant.app/files/agent-work/s1")
+        );
         assert!(!scratch.contains("ACTIVE PROJECT WORKSPACE:"));
 
         let fenced_scratch = prompt_build_local_fenced_agent(

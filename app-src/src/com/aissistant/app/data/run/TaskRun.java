@@ -4,8 +4,6 @@ import com.aissistant.app.runtime.UntrustedDataBoundary;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-import java.util.Objects;
-
 /**
  * Immutable metadata representing a single task run lifecycle.
  */

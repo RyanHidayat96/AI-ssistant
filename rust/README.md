@@ -26,10 +26,9 @@ cargo fmt --all --manifest-path rust\Cargo.toml
 cargo clippy --workspace --all-targets --manifest-path rust\Cargo.toml -- -D warnings
 cargo test --workspace --manifest-path rust\Cargo.toml
 
-# Build host DLL and verify all Java + JNI bridges
+# Build host DLL and run JVM + JNI reliability suite
 cargo build --release --manifest-path rust\Cargo.toml -p aissistant-core
-$env:AI_SSISTANT_SDK = "C:\Android"
-powershell -ExecutionPolicy Bypass -File rust\verify-native-runtime.ps1
+powershell -ExecutionPolicy Bypass -File tests\run-reliability.ps1
 
 # Build Android .so libraries (arm64-v8a & armeabi-v7a)
 powershell -ExecutionPolicy Bypass -File rust\build-android-libs.ps1

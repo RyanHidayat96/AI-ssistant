@@ -66,7 +66,10 @@ pub fn calculate_char_count(messages_json: Option<String>) -> i64 {
     let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&raw) else {
         return 0;
     };
-    arr.iter().filter(|v| !v.is_null()).map(message_char_len).sum()
+    arr.iter()
+        .filter(|v| !v.is_null())
+        .map(message_char_len)
+        .sum()
 }
 
 pub fn prune_old_tool_outputs(
@@ -443,6 +446,9 @@ mod tests {
             }
         ]);
         let count = calculate_char_count(Some(msgs.to_string()));
-        assert!(count < 3000, "expected logical image weight < 3000, got {count}");
+        assert!(
+            count < 3000,
+            "expected logical image weight < 3000, got {count}"
+        );
     }
 }

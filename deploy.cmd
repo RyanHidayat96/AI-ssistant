@@ -1,39 +1,32 @@
 @echo off
-rem ============================================================
-rem  AI-ssistant - build + deploy otomatis ke HP
-rem  Klik dua kali file ini (atau jalankan: deploy.cmd)
-rem  Ubah SERIAL kalau HP-nya beda.
-rem ============================================================
+rem Build and deploy AI-ssistant to a connected Android device.
+rem Usage: deploy.cmd [serial] (or set AI_SSISTANT_SERIAL / AI_SSISTANT_SDK)
 setlocal
 cd /d "%~dp0"
-set "SDK=C:\Users\exery\Documents\tools\Causentry\tools\sdk"
-set "SERIAL=6a0706f0"
+if not defined AI_SSISTANT_SDK if defined ANDROID_HOME set "AI_SSISTANT_SDK=%ANDROID_HOME%"
+if "%~1" NEQ "" set "AI_SSISTANT_SERIAL=%~1"
 set "PKG=com.aissistant.app"
 
-echo === 1) cek HP terhubung ===
-adb -s %SERIAL% get-state >nul 2>&1
+if defined AI_SSISTANT_SERIAL (
+  set "ADB_TARGET=-s %AI_SSISTANT_SERIAL%"
+  set "DEPLOY_ARGS=-Serial %AI_SSISTANT_SERIAL%"
+) else (
+  set "ADB_TARGET="
+  set "DEPLOY_ARGS="
+)
+if defined AI_SSISTANT_SDK set "DEPLOY_ARGS=-Sdk "%AI_SSISTANT_SDK%" %DEPLOY_ARGS%"
+
+adb %ADB_TARGET% get-state >nul 2>&1
 if errorlevel 1 (
-  echo HP %SERIAL% TIDAK terdeteksi. Colok kabel USB / nyalakan USB debugging, lalu ulangi.
-  pause & exit /b 1
+  echo No target device detected over ADB. Check USB debugging and retry.
+  exit /b 1
 )
 
-echo === 2) build + install ===
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" -Sdk "%SDK%" -Deploy -Serial %SERIAL%
-if errorlevel 1 (
-  echo.
-  echo GAGAL: build atau install error. Baca pesan di atas ^(biasanya "error:" di file .java^).
-  pause & exit /b 1
-)
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0build.ps1" -Deploy %DEPLOY_ARGS%
+if errorlevel 1 exit /b 1
 
-echo === 3) izin + buka app ===
-adb -s %SERIAL% shell appops set %PKG% SYSTEM_ALERT_WINDOW allow >nul 2>&1
-adb -s %SERIAL% shell pm grant %PKG% android.permission.POST_NOTIFICATIONS >nul 2>&1
-adb -s %SERIAL% shell am force-stop %PKG%
-adb -s %SERIAL% shell am start -n %PKG%/.MainActivity >nul 2>&1
-
-echo === 4) versi terpasang ===
-adb -s %SERIAL% shell dumpsys package %PKG% | findstr versionName
-
-echo.
-echo SELESAI. App sudah dibuka di HP.
-pause
+adb %ADB_TARGET% shell appops set %PKG% SYSTEM_ALERT_WINDOW allow >nul 2>&1
+adb %ADB_TARGET% shell pm grant %PKG% android.permission.POST_NOTIFICATIONS >nul 2>&1
+adb %ADB_TARGET% shell am force-stop %PKG%
+adb %ADB_TARGET% shell am start -n %PKG%/.MainActivity >nul 2>&1
+adb %ADB_TARGET% shell dumpsys package %PKG% | findstr versionName

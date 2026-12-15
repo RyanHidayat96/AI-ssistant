@@ -1019,15 +1019,6 @@ pub fn format_thinking_duration(duration_ms: i64, active: bool) -> Result<String
 
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
-        "parseBlocksJson" => {
-            let out = parse_blocks_json(crate::codec::arg(args, 0)?)?;
-            serde_json::to_value(out).map_err(|e| e.to_string())
-        }
-        "highlightCodeJson" => {
-            let out =
-                highlight_code_json(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
-            serde_json::to_value(out).map_err(|e| e.to_string())
-        }
         "formatThinkingDuration" => {
             let out =
                 format_thinking_duration(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;

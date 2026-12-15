@@ -386,7 +386,11 @@ pub fn collect_turn_baseline_json(handle: i64) -> String {
         .get(&handle)
         .map(|s| s.turn_baselines.values().collect())
         .unwrap_or_default();
-    recs.sort_by(|a, b| a.timestamp_ms.cmp(&b.timestamp_ms).then_with(|| a.id.cmp(&b.id)));
+    recs.sort_by(|a, b| {
+        a.timestamp_ms
+            .cmp(&b.timestamp_ms)
+            .then_with(|| a.id.cmp(&b.id))
+    });
     let arr: Vec<Value> = recs.into_iter().map(record_to_json).collect();
     Value::Array(arr).to_string()
 }

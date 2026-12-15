@@ -114,10 +114,6 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let b: Option<String> = crate::codec::arg(args, 1)?;
             Ok(Value::String(policy::validate_spawn_args(n, b)))
         }
-        "isBenignReadOnlyShell" => {
-            let cmd: Option<String> = crate::codec::arg(args, 0)?;
-            Ok(Value::Bool(policy::is_benign_read_only_shell(cmd)))
-        }
         "checkTeammateToolGuard" => {
             let ro: bool = crate::codec::arg(args, 0)?;
             let role: Option<String> = crate::codec::arg(args, 1)?;

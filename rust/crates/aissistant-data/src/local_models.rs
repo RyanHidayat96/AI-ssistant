@@ -571,39 +571,79 @@ mod tests {
         let xiaomi_ram = 11_376_300i64 * 1024; // ~10.85 GiB (12 GB advertised)
         let free_disk = 35i64 * 1024 * 1024 * 1024;
         let qwen4b: Value = serde_json::from_str(
-            &assess_model_fit(xiaomi_ram, 2_500_000_000, free_disk, 2_707_514_784, 6, true, false)
-                .unwrap(),
+            &assess_model_fit(
+                xiaomi_ram,
+                2_500_000_000,
+                free_disk,
+                2_707_514_784,
+                6,
+                true,
+                false,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(qwen4b["tier"], "OPTIMAL");
         assert_eq!(qwen4b["storageOk"], true);
 
         let qwen9b: Value = serde_json::from_str(
-            &assess_model_fit(xiaomi_ram, 2_500_000_000, free_disk, 5_227_898_304, 12, true, false)
-                .unwrap(),
+            &assess_model_fit(
+                xiaomi_ram,
+                2_500_000_000,
+                free_disk,
+                5_227_898_304,
+                12,
+                true,
+                false,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(qwen9b["tier"], "BALANCED");
 
         let phone_4gb = 4i64 * 1024 * 1024 * 1024;
         let heavy_on_4gb: Value = serde_json::from_str(
-            &assess_model_fit(phone_4gb, 1_500_000_000, free_disk, 2_707_514_784, 6, true, false)
-                .unwrap(),
+            &assess_model_fit(
+                phone_4gb,
+                1_500_000_000,
+                free_disk,
+                2_707_514_784,
+                6,
+                true,
+                false,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(heavy_on_4gb["tier"], "UNSUPPORTED");
 
         let no_disk: Value = serde_json::from_str(
-            &assess_model_fit(xiaomi_ram, 2_500_000_000, 500_000_000, 2_707_514_784, 6, true, false)
-                .unwrap(),
+            &assess_model_fit(
+                xiaomi_ram,
+                2_500_000_000,
+                500_000_000,
+                2_707_514_784,
+                6,
+                true,
+                false,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(no_disk["tier"], "UNSUPPORTED");
         assert_eq!(no_disk["reasonCode"], "LOW_STORAGE");
 
         let non_arm64: Value = serde_json::from_str(
-            &assess_model_fit(xiaomi_ram, 2_500_000_000, free_disk, 1_708_582_400, 4, false, false)
-                .unwrap(),
+            &assess_model_fit(
+                xiaomi_ram,
+                2_500_000_000,
+                free_disk,
+                1_708_582_400,
+                4,
+                false,
+                false,
+            )
+            .unwrap(),
         )
         .unwrap();
         assert_eq!(non_arm64["tier"], "UNSUPPORTED");
@@ -615,8 +655,15 @@ mod tests {
           {"id":"qwen-9b","name":"Qwen 9B","filename":"q9.gguf","url":"https://e/q9.gguf","sizeBytes":5227898304,"minRamGb":12,"qualityScore":98}
         ]"#;
         let ranked: Value = serde_json::from_str(
-            &rank_catalog_for_device(Some(catalog_sample.into()), xiaomi_ram, 2_500_000_000, free_disk, true, None)
-                .unwrap(),
+            &rank_catalog_for_device(
+                Some(catalog_sample.into()),
+                xiaomi_ram,
+                2_500_000_000,
+                free_disk,
+                true,
+                None,
+            )
+            .unwrap(),
         )
         .unwrap();
         let arr = ranked.as_array().unwrap();

@@ -243,11 +243,7 @@ fn normalize_attachment_entry(
     })
 }
 
-fn push_unique_attachment(
-    out: &mut Vec<Value>,
-    seen: &mut HashSet<String>,
-    entry: Value,
-) {
+fn push_unique_attachment(out: &mut Vec<Value>, seen: &mut HashSet<String>, entry: Value) {
     let path = entry
         .get("path")
         .and_then(Value::as_str)
@@ -260,11 +256,7 @@ fn push_unique_attachment(
     out.push(entry);
 }
 
-fn collect_array_entries(
-    arr: &[Value],
-    out: &mut Vec<Value>,
-    seen: &mut HashSet<String>,
-) {
+fn collect_array_entries(arr: &[Value], out: &mut Vec<Value>, seen: &mut HashSet<String>) {
     for item in arr {
         let Some(obj) = item.as_object() else {
             continue;
@@ -276,7 +268,11 @@ fn collect_array_entries(
         let name = obj.get("name").and_then(Value::as_str);
         let size = obj.get("size").and_then(Value::as_i64);
         let mime = obj.get("mime").and_then(Value::as_str);
-        push_unique_attachment(out, seen, normalize_attachment_entry(path, name, size, mime));
+        push_unique_attachment(
+            out,
+            seen,
+            normalize_attachment_entry(path, name, size, mime),
+        );
     }
 }
 
@@ -533,7 +529,9 @@ mod tests {
     fn clean_title_and_provider_filename_validation() {
         assert_eq!(
             derive_clean_title(
-                Some("[attached file on device: /storage/1797319833337_shot.jpg]\n\nini gambar apa"),
+                Some(
+                    "[attached file on device: /storage/1797319833337_shot.jpg]\n\nini gambar apa"
+                ),
                 None,
                 40
             ),

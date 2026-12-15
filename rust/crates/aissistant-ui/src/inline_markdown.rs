@@ -462,7 +462,10 @@ fn strip_attachment_headers(raw: &str) -> String {
     out_lines.join("\n").trim().to_string()
 }
 
-fn clean_session_text_or_attachment(raw: &str, bubble: Option<&serde_json::Map<String, Value>>) -> String {
+fn clean_session_text_or_attachment(
+    raw: &str,
+    bubble: Option<&serde_json::Map<String, Value>>,
+) -> String {
     let cleaned = strip_attachment_headers(raw);
     if !cleaned.is_empty() {
         return cleaned;
@@ -618,10 +621,7 @@ pub fn parse_session_item_json(
                 .filter_map(Value::as_object)
                 .find(|row| row.get("role").and_then(Value::as_str) == Some("user"))
         }) {
-            let txt = first_user
-                .get("text")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let txt = first_user.get("text").and_then(Value::as_str).unwrap_or("");
             let derived = clean_session_text_or_attachment(txt, Some(first_user));
             if derived.is_empty() {
                 "New Chat".to_string()
@@ -755,8 +755,10 @@ pub fn group_drawer_sections_json(
     let items: Vec<DrawerSectionItemInput> =
         serde_json::from_str(&raw).map_err(|e| format!("invalid drawer items json: {e}"))?;
 
-    let mut project_buckets: std::collections::BTreeMap<String, (String, i64, Vec<DrawerSectionItemInput>)> =
-        std::collections::BTreeMap::new();
+    let mut project_buckets: std::collections::BTreeMap<
+        String,
+        (String, i64, Vec<DrawerSectionItemInput>),
+    > = std::collections::BTreeMap::new();
     let mut standalone: Vec<DrawerSectionItemInput> = Vec::new();
 
     for mut item in items {
@@ -1008,16 +1010,18 @@ mod tests {
             "bubbles": [{"role": "user", "text": "hi"}],
             "session_meta": {"workspace_path": "/sdcard/Projects/nextDanSpring"}
         });
-        let parsed: Value = serde_json::from_str(
-            &parse_session_item_json(Some(sess.to_string()), None).unwrap(),
-        )
-        .unwrap();
-        assert_eq!(parsed["workspacePath"], "/storage/emulated/0/Projects/nextDanSpring");
+        let parsed: Value =
+            serde_json::from_str(&parse_session_item_json(Some(sess.to_string()), None).unwrap())
+                .unwrap();
+        assert_eq!(
+            parsed["workspacePath"],
+            "/storage/emulated/0/Projects/nextDanSpring"
+        );
         assert_eq!(parsed["workspaceLabel"], "nextDanSpring");
 
         let now = 1_800_000_000_000i64;
         let items = json!([
-            {"index": 0, "updatedAtMs": now - 3600_000, "isActive": false, "isPinned": false, "status": "", "workspacePath": "/storage/emulated/0/nextDanSpring", "workspaceLabel": "nextDanSpring"},
+            {"index": 0, "updatedAtMs": now - 3_600_000, "isActive": false, "isPinned": false, "status": "", "workspacePath": "/storage/emulated/0/nextDanSpring", "workspaceLabel": "nextDanSpring"},
             {"index": 1, "updatedAtMs": now - 9 * ONE_DAY_MS, "isActive": false, "isPinned": false, "status": "", "workspacePath": "", "workspaceLabel": ""},
             {"index": 2, "updatedAtMs": now - 7 * ONE_DAY_MS, "isActive": false, "isPinned": true, "status": "", "workspacePath": "", "workspaceLabel": ""}
         ]);
@@ -1034,7 +1038,8 @@ mod tests {
         assert_eq!(conv[0]["ageLabel"], "7d");
         assert_eq!(conv[1]["ageLabel"], "9d");
 
-        let filt_in = r#"[{"index":0,"title":"Test App","preview":"","workspaceLabel":"nextDanSpring"}]"#;
+        let filt_in =
+            r#"[{"index":0,"title":"Test App","preview":"","workspaceLabel":"nextDanSpring"}]"#;
         assert_eq!(
             filter_sessions_json(Some(filt_in.to_string()), Some("danspring".to_string())).unwrap(),
             "[0]"
@@ -1054,10 +1059,9 @@ mod tests {
                 }
             ]
         });
-        let parsed: Value = serde_json::from_str(
-            &parse_session_item_json(Some(sess.to_string()), None).unwrap(),
-        )
-        .unwrap();
+        let parsed: Value =
+            serde_json::from_str(&parse_session_item_json(Some(sess.to_string()), None).unwrap())
+                .unwrap();
         assert_eq!(parsed["title"], "ini gambar apa");
         assert_eq!(parsed["previewSnippet"], "ini gambar apa");
 
