@@ -38,24 +38,70 @@ public final class LocalModelTest {
         String json = Files.readString(Path.of("app-src", "assets", "local_models_catalog.json"),
                 StandardCharsets.UTF_8);
         List<LocalModelCatalog.Entry> entries = LocalModelCatalog.parse(json);
-        check(entries.size() >= 4, "catalog contains curated uncensored GGUF entries");
+        check(entries.size() >= 9, "catalog contains all 9 curated uncensored GGUF entries");
         boolean sawGemma = false;
+        boolean sawQwen35_4b = false;
+        boolean sawQwen35_9b = false;
+        boolean sawQwen3_8b = false;
+        boolean sawSeaLion = false;
         for (LocalModelCatalog.Entry e : entries) {
-            check(!e.id.isEmpty() && e.filename.endsWith(".gguf") && e.url.startsWith("https://"),
+            check(!e.id.isEmpty() && e.filename.endsWith(".gguf") && e.url.startsWith("https://")
+                            && e.sizeBytes > 0L,
                     "catalog entry valid: " + e.id);
             check(e.uncensored, "catalog entry marks uncensored: " + e.id);
             if ("gemma-2-2b-abliterated".equals(e.id)) sawGemma = true;
+            if ("qwen35-4b-sompoa-heresy-v2".equals(e.id)) sawQwen35_4b = true;
+            if ("qwen35-9b-heretic-v2".equals(e.id)) sawQwen35_9b = true;
+            if ("qwen3-8b-heretic".equals(e.id)) sawQwen3_8b = true;
+            if ("qwen-sea-lion-v4-8b-decensored".equals(e.id)) sawSeaLion = true;
         }
-        check(sawGemma, "recommended Gemma 2 2B abliterated present");
+        check(sawGemma && sawQwen35_4b && sawQwen35_9b && sawQwen3_8b && sawSeaLion,
+                "all recommended uncensored Qwen3.5/Qwen3/SEA-LION/Gemma entries present");
 
         long fourGb = 4L * 1024L * 1024L * 1024L;
         long eightGb = 8L * 1024L * 1024L * 1024L;
+        long twelveGbXiaomi = 11_376_300L * 1024L;
+        long free35Gb = 35L * 1024L * 1024L * 1024L;
         check(LocalModelCatalog.assessRam(fourGb, 4) == LocalModelCatalog.RamVerdict.OK, "4GB device fits 4GB model");
         check(LocalModelCatalog.assessRam(fourGb, 8) == LocalModelCatalog.RamVerdict.INSUFFICIENT, "4GB device warns insufficient for 8GB model");
         check(LocalModelCatalog.assessRam(eightGb, 8) == LocalModelCatalog.RamVerdict.OK, "8GB device fits 8GB model");
         check(LocalModelCatalog.recommendedThreads(8) == 4, "8-core SoC uses 4 performance threads");
         check(LocalModelCatalog.recommendedCtxSize(eightGb) == 8192, "8GB RAM defaults to 8192 context");
         check(LocalModelCatalog.recommendedCtxSize(fourGb) == 2048, "4GB RAM defaults to 2048 context");
+
+        List<LocalModelCatalog.Entry> xiaomiRanked = LocalModelCatalog.rankForDevice(
+                json, twelveGbXiaomi, 2_500_000_000L, free35Gb, true, java.util.Collections.emptyList());
+        check(xiaomiRanked.size() == entries.size()
+                        && "qwen35-4b-sompoa-heresy-v2".equals(xiaomiRanked.get(0).id)
+                        && xiaomiRanked.get(0).fit != null
+                        && xiaomiRanked.get(0).fit.isTopPick
+                        && xiaomiRanked.get(0).fit.tier == LocalModelCatalog.FitTier.OPTIMAL,
+                "12GB Xiaomi profile selects Qwen3.5 4B SOMPOA Heresy v2 as OPTIMAL Top Pick");
+
+        boolean found9bBalanced = false;
+        int topPickCount = 0;
+        for (LocalModelCatalog.Entry e : xiaomiRanked) {
+            if (e.fit != null && e.fit.isTopPick) topPickCount++;
+            if ("qwen35-9b-heretic-v2".equals(e.id) && e.fit != null
+                    && e.fit.tier == LocalModelCatalog.FitTier.BALANCED) {
+                found9bBalanced = true;
+            }
+        }
+        check(topPickCount == 1 && found9bBalanced,
+                "12GB profile marks exactly 1 top pick and scores 9B IQ4_XS as BALANCED");
+
+        LocalModelCatalog.FitAssessment lowRam9b = LocalModelCatalog.assessModelFit(
+                fourGb, 1_500_000_000L, free35Gb, 5_227_898_304L, 12, true, false);
+        check(lowRam9b.tier == LocalModelCatalog.FitTier.UNSUPPORTED && "LOW_RAM".equals(lowRam9b.reasonCode),
+                "4GB phone classifies 9B as UNSUPPORTED LOW_RAM");
+        LocalModelCatalog.FitAssessment lowDisk = LocalModelCatalog.assessModelFit(
+                twelveGbXiaomi, 2_500_000_000L, 400_000_000L, 2_707_514_784L, 6, true, false);
+        check(lowDisk.tier == LocalModelCatalog.FitTier.UNSUPPORTED && "LOW_STORAGE".equals(lowDisk.reasonCode),
+                "low free storage flags LOW_STORAGE before download");
+        LocalModelCatalog.FitAssessment nonArm = LocalModelCatalog.assessModelFit(
+                twelveGbXiaomi, 2_500_000_000L, free35Gb, 1_708_582_400L, 4, false, false);
+        check(nonArm.tier == LocalModelCatalog.FitTier.UNSUPPORTED && "UNSUPPORTED_ABI".equals(nonArm.reasonCode),
+                "non-arm64 ABI flags UNSUPPORTED_ABI");
     }
 
     private static void testGgufValidationAndStorageChecks() throws Exception {

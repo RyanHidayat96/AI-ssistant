@@ -1,5 +1,69 @@
 [
   {
+    "id": "qwen35-4b-sompoa-heresy-v2",
+    "name": "Qwen3.5 4B SOMPOA Heresy v2 (Q4_K_M)",
+    "filename": "Qwen3.5-4B-SOMPOA-heresy-v2.Q4_K_M.gguf",
+    "url": "https://huggingface.co/mradermacher/Qwen3.5-4B-SOMPOA-heresy-v2-GGUF/resolve/main/Qwen3.5-4B-SOMPOA-heresy-v2.Q4_K_M.gguf",
+    "sizeBytes": 2707514784,
+    "minRamGb": 6,
+    "defaultCtx": 8192,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · 4B",
+    "recommended": true,
+    "qualityScore": 95,
+    "summary": "Best all-around uncensored 4B: fast, smart, low RAM",
+    "summaryId": "Model 4B uncensored terbaik: cepat, pintar, hemat RAM"
+  },
+  {
+    "id": "qwen35-9b-heretic-v2",
+    "name": "Qwen3.5 9B Heretic v2 (IQ4_XS)",
+    "filename": "Qwen3.5-9B-heretic-v2.IQ4_XS.gguf",
+    "url": "https://huggingface.co/mradermacher/Qwen3.5-9B-heretic-v2-GGUF/resolve/main/Qwen3.5-9B-heretic-v2.IQ4_XS.gguf",
+    "sizeBytes": 5227898304,
+    "minRamGb": 12,
+    "defaultCtx": 4096,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · 9B",
+    "recommended": false,
+    "qualityScore": 98,
+    "summary": "Deepest reasoning & coding that fits 12 GB Android",
+    "summaryId": "Penalaran & coding paling dalam untuk HP RAM 12 GB+"
+  },
+  {
+    "id": "qwen3-8b-heretic",
+    "name": "Qwen3 8B Heretic (Q4_K_M)",
+    "filename": "Qwen3-8B-heretic.Q4_K_M.gguf",
+    "url": "https://huggingface.co/mradermacher/Qwen3-8B-heretic-GGUF/resolve/main/Qwen3-8B-heretic.Q4_K_M.gguf",
+    "sizeBytes": 5027784480,
+    "minRamGb": 10,
+    "defaultCtx": 4096,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · 8B",
+    "recommended": false,
+    "qualityScore": 90,
+    "summary": "Strong 8B coding, reasoning, and native tool calling",
+    "summaryId": "Kuat untuk coding, penalaran, dan tool calling native"
+  },
+  {
+    "id": "qwen-sea-lion-v4-8b-decensored",
+    "name": "Qwen SEA-LION v4 8B Decensored (Q4_K_M)",
+    "filename": "Qwen-SEA-LION-v4-8B-VL-Magic_decensored.Q4_K_M.gguf",
+    "url": "https://huggingface.co/mradermacher/Qwen-SEA-LION-v4-8B-VL-Magic_decensored-GGUF/resolve/main/Qwen-SEA-LION-v4-8B-VL-Magic_decensored.Q4_K_M.gguf",
+    "sizeBytes": 5027785984,
+    "minRamGb": 10,
+    "defaultCtx": 4096,
+    "supportsTools": true,
+    "uncensored": true,
+    "badge": "UNCENSORED · ID/SEA",
+    "recommended": false,
+    "qualityScore": 88,
+    "summary": "Indonesian & Southeast Asian specialist 8B model",
+    "summaryId": "Spesialis Bahasa Indonesia & Asia Tenggara (8B)"
+  },
+  {
     "id": "gemma-2-2b-abliterated",
     "name": "Gemma 2 2B IT Abliterated (Q4_K_M)",
     "filename": "gemma-2-2b-it-abliterated-Q4_K_M.gguf",
@@ -10,7 +74,10 @@
     "supportsTools": false,
     "uncensored": true,
     "badge": "UNCENSORED · FASTEST",
-    "recommended": true
+    "recommended": true,
+    "qualityScore": 60,
+    "summary": "Ultra-light 2B chat model for 4 GB+ devices",
+    "summaryId": "Model chat super ringan 2B untuk HP RAM 4 GB+"
   },
   {
     "id": "dolphin-3-llama32-3b",
@@ -23,7 +90,10 @@
     "supportsTools": true,
     "uncensored": true,
     "badge": "UNCENSORED · BALANCED",
-    "recommended": false
+    "recommended": false,
+    "qualityScore": 70,
+    "summary": "Compact 3B general & tool-capable assistant",
+    "summaryId": "Asisten 3B ringkas yang mendukung tool calling"
   },
   {
     "id": "qwen3-4b-abliterated",
@@ -36,7 +106,10 @@
     "supportsTools": true,
     "uncensored": true,
     "badge": "UNCENSORED · THINK + TOOLS",
-    "recommended": false
+    "recommended": false,
+    "qualityScore": 82,
+    "summary": "Fast 4B thinking & native tool execution",
+    "summaryId": "Model 4B cepat dengan reasoning & tool calling"
   },
   {
     "id": "dolphin-29-llama3-8b",
@@ -49,7 +122,10 @@
     "supportsTools": true,
     "uncensored": true,
     "badge": "UNCENSORED · 8B",
-    "recommended": false
+    "recommended": false,
+    "qualityScore": 78,
+    "summary": "Classic uncensored Llama 3 8B with 8K context",
+    "summaryId": "Model Llama 3 8B uncensored klasik dengan konteks 8K"
   },
   {
     "id": "gemma-4-heretic",
@@ -62,6 +138,9 @@
     "supportsTools": true,
     "uncensored": true,
     "badge": "UNCENSORED · HERETIC",
-    "recommended": false
+    "recommended": false,
+    "qualityScore": 84,
+    "summary": "Gemma 4 E4B heretic with strong instruction following",
+    "summaryId": "Gemma 4 E4B heretic dengan akurasi instruksi tinggi"
   }
 ]

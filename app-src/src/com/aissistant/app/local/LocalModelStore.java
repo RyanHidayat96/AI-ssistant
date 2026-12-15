@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.StatFs;
 import android.provider.OpenableColumns;
 
@@ -78,6 +79,48 @@ public final class LocalModelStore {
         } catch (Throwable ignored) {
             return 0L;
         }
+    }
+
+    public static long deviceAvailableRamBytes(Context ctx) {
+        if (ctx == null) return 0L;
+        try {
+            ActivityManager am = (ActivityManager) ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if (am == null) return 0L;
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            return Math.max(0L, mi.availMem);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    public static String deviceProfileLabel() {
+        String brand = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.trim();
+        String model = Build.MODEL == null ? "" : Build.MODEL.trim();
+        String deviceName;
+        if (model.isEmpty()) {
+            deviceName = brand.isEmpty() ? "Android" : brand;
+        } else if (!brand.isEmpty() && !model.toLowerCase(java.util.Locale.US).startsWith(brand.toLowerCase(java.util.Locale.US))) {
+            deviceName = brand + " " + model;
+        } else {
+            deviceName = model;
+        }
+        String soc = "";
+        if (Build.VERSION.SDK_INT >= 31) {
+            String s = Build.SOC_MODEL;
+            if (s != null && !s.trim().isEmpty() && !Build.UNKNOWN.equalsIgnoreCase(s.trim())) {
+                soc = s.trim();
+            }
+        }
+        if (soc.isEmpty() && Build.HARDWARE != null && !Build.HARDWARE.trim().isEmpty()) {
+            soc = Build.HARDWARE.trim();
+        }
+        int cores = Math.max(1, Runtime.getRuntime().availableProcessors());
+        String abi = LocalLlmManager.isArm64Device() ? "arm64" : "unsupported-abi";
+        StringBuilder sb = new StringBuilder(deviceName);
+        if (!soc.isEmpty()) sb.append(" · ").append(soc);
+        sb.append(" · ").append(cores).append("-core ").append(abi);
+        return sb.toString();
     }
 
     public static String queryDisplayName(Context ctx, Uri uri) {

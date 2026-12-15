@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 pub const STORAGE_HEADROOM_BYTES: i64 = 256 * 1024 * 1024;
 const MIN_GGUF_BYTES: u64 = 24;
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 struct CatalogEntryJson {
     id: String,
@@ -25,17 +25,46 @@ struct CatalogEntryJson {
     uncensored: bool,
     badge: String,
     recommended: bool,
+    quality_score: i32,
+    summary: String,
+    summary_id: String,
 }
 
-pub fn parse_catalog(json_raw: Option<String>) -> Result<String, String> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FitAssessmentJson {
+    tier: String,
+    ram_ratio_pct: i32,
+    storage_ok: bool,
+    reason_code: String,
+    is_top_pick: bool,
+    optimal_max_bytes: i64,
+    safe_max_bytes: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RankedCatalogEntryJson {
+    #[serde(flatten)]
+    entry: CatalogEntryJson,
+    fit_tier: String,
+    ram_ratio_pct: i32,
+    storage_ok: bool,
+    reason_code: String,
+    is_top_pick: bool,
+    optimal_max_bytes: i64,
+    safe_max_bytes: i64,
+}
+
+fn parse_catalog_entries(json_raw: Option<&str>) -> Vec<CatalogEntryJson> {
     let Some(raw) = json_raw else {
-        return Ok("[]".to_string());
+        return Vec::new();
     };
     if raw.trim().is_empty() {
-        return Ok("[]".to_string());
+        return Vec::new();
     }
-    let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&raw) else {
-        return Ok("[]".to_string());
+    let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(raw) else {
+        return Vec::new();
     };
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
@@ -104,6 +133,24 @@ pub fn parse_catalog(json_raw: Option<String>) -> Result<String, String> {
             .get("recommended")
             .and_then(Value::as_bool)
             .unwrap_or(false);
+        let quality_score = obj
+            .get("qualityScore")
+            .and_then(Value::as_i64)
+            .and_then(|v| i32::try_from(v).ok())
+            .unwrap_or(if recommended { 75 } else { 50 })
+            .clamp(0, 100);
+        let summary = obj
+            .get("summary")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        let summary_id = obj
+            .get("summaryId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
         out.push(CatalogEntryJson {
             id,
             name,
@@ -116,9 +163,174 @@ pub fn parse_catalog(json_raw: Option<String>) -> Result<String, String> {
             uncensored,
             badge,
             recommended,
+            quality_score,
+            summary,
+            summary_id,
         });
     }
+    out
+}
+
+pub fn parse_catalog(json_raw: Option<String>) -> Result<String, String> {
+    let out = parse_catalog_entries(json_raw.as_deref());
     serde_json::to_string(&out).map_err(|e| e.to_string())
+}
+
+fn evaluate_fit(
+    total_ram_bytes: i64,
+    _avail_ram_bytes: i64,
+    free_storage_bytes: i64,
+    size_bytes: i64,
+    min_ram_gb: i32,
+    is_arm64: bool,
+    is_downloaded: bool,
+) -> FitAssessmentJson {
+    let storage_ok = is_downloaded
+        || free_storage_bytes <= 0 && size_bytes <= 0
+        || has_enough_space(free_storage_bytes, size_bytes).unwrap_or(false);
+    let ram_ratio_pct = if total_ram_bytes > 0 && size_bytes > 0 {
+        (((size_bytes as f64 / total_ram_bytes as f64) * 100.0).round() as i32).clamp(1, 999)
+    } else {
+        0
+    };
+    let optimal_max_bytes = if total_ram_bytes > 0 {
+        (total_ram_bytes as f64 * 0.38) as i64
+    } else {
+        0
+    };
+    let safe_max_bytes = if total_ram_bytes > 0 {
+        (total_ram_bytes as f64 * 0.50) as i64
+    } else {
+        0
+    };
+
+    let (tier, reason_code) = if !is_arm64 {
+        ("UNSUPPORTED", "UNSUPPORTED_ABI")
+    } else if !storage_ok {
+        ("UNSUPPORTED", "LOW_STORAGE")
+    } else if total_ram_bytes <= 0 {
+        ("BALANCED", "OK")
+    } else {
+        let total_gb = total_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
+        let ratio = if size_bytes > 0 {
+            size_bytes as f64 / total_ram_bytes as f64
+        } else {
+            0.0
+        };
+        let min_gb = f64::from(min_ram_gb.max(1));
+        if ratio > 0.62 || total_gb < min_gb * 0.80 {
+            ("UNSUPPORTED", "LOW_RAM")
+        } else if ratio > 0.50 || total_gb < min_gb * 0.90 {
+            ("HEAVY", "TIGHT_RAM")
+        } else if ratio > 0.38 || total_gb < min_gb {
+            ("BALANCED", "BALANCED_HEADROOM")
+        } else {
+            ("OPTIMAL", "OK")
+        }
+    };
+
+    FitAssessmentJson {
+        tier: tier.to_string(),
+        ram_ratio_pct,
+        storage_ok,
+        reason_code: reason_code.to_string(),
+        is_top_pick: false,
+        optimal_max_bytes,
+        safe_max_bytes,
+    }
+}
+
+pub fn assess_model_fit(
+    total_ram_bytes: i64,
+    avail_ram_bytes: i64,
+    free_storage_bytes: i64,
+    size_bytes: i64,
+    min_ram_gb: i32,
+    is_arm64: bool,
+    is_downloaded: bool,
+) -> Result<String, String> {
+    let fit = evaluate_fit(
+        total_ram_bytes,
+        avail_ram_bytes,
+        free_storage_bytes,
+        size_bytes,
+        min_ram_gb,
+        is_arm64,
+        is_downloaded,
+    );
+    serde_json::to_string(&fit).map_err(|e| e.to_string())
+}
+
+fn fit_tier_rank(tier: &str) -> i32 {
+    match tier {
+        "OPTIMAL" => 0,
+        "BALANCED" => 1,
+        "HEAVY" => 2,
+        _ => 3,
+    }
+}
+
+pub fn rank_catalog_for_device(
+    catalog_json: Option<String>,
+    total_ram_bytes: i64,
+    avail_ram_bytes: i64,
+    free_storage_bytes: i64,
+    is_arm64: bool,
+    downloaded_ids_json: Option<String>,
+) -> Result<String, String> {
+    let entries = parse_catalog_entries(catalog_json.as_deref());
+    let downloaded: Vec<String> = downloaded_ids_json
+        .as_deref()
+        .and_then(|raw| serde_json::from_str::<Vec<String>>(raw).ok())
+        .unwrap_or_default();
+
+    let mut ranked: Vec<RankedCatalogEntryJson> = entries
+        .into_iter()
+        .map(|entry| {
+            let is_dl = downloaded.iter().any(|id| id == &entry.id);
+            let fit = evaluate_fit(
+                total_ram_bytes,
+                avail_ram_bytes,
+                free_storage_bytes,
+                entry.size_bytes,
+                entry.min_ram_gb,
+                is_arm64,
+                is_dl,
+            );
+            RankedCatalogEntryJson {
+                entry,
+                fit_tier: fit.tier,
+                ram_ratio_pct: fit.ram_ratio_pct,
+                storage_ok: fit.storage_ok,
+                reason_code: fit.reason_code,
+                is_top_pick: false,
+                optimal_max_bytes: fit.optimal_max_bytes,
+                safe_max_bytes: fit.safe_max_bytes,
+            }
+        })
+        .collect();
+
+    ranked.sort_by(|a, b| {
+        fit_tier_rank(&a.fit_tier)
+            .cmp(&fit_tier_rank(&b.fit_tier))
+            .then_with(|| b.entry.quality_score.cmp(&a.entry.quality_score))
+            .then_with(|| b.entry.recommended.cmp(&a.entry.recommended))
+            .then_with(|| a.entry.size_bytes.cmp(&b.entry.size_bytes))
+    });
+
+    if let Some(best) = ranked
+        .iter_mut()
+        .find(|item| item.fit_tier == "OPTIMAL" && item.storage_ok)
+    {
+        best.is_top_pick = true;
+    } else if let Some(best) = ranked
+        .iter_mut()
+        .find(|item| item.fit_tier == "BALANCED" && item.storage_ok)
+    {
+        best.is_top_pick = true;
+    }
+
+    serde_json::to_string(&ranked).map_err(|e| e.to_string())
 }
 
 pub fn assess_ram(total_ram_bytes: i64, min_ram_gb: i32) -> Result<String, String> {
@@ -294,6 +506,23 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             crate::codec::arg(args, 0)?,
             crate::codec::arg(args, 1)?,
         )),
+        "assessModelFit" => crate::codec::to_json(assess_model_fit(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+            crate::codec::arg(args, 3)?,
+            crate::codec::arg(args, 4)?,
+            crate::codec::arg(args, 5)?,
+            crate::codec::arg(args, 6)?,
+        )),
+        "rankCatalogForDevice" => crate::codec::to_json(rank_catalog_for_device(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+            crate::codec::arg(args, 2)?,
+            crate::codec::arg(args, 3)?,
+            crate::codec::arg(args, 4)?,
+            crate::codec::arg(args, 5)?,
+        )),
         "recommendedThreads" => {
             crate::codec::to_json(recommended_threads(crate::codec::arg(args, 0)?))
         }
@@ -335,5 +564,69 @@ mod tests {
             sanitize_filename(Some("/tmp/My Model?.gguf".to_string()), 1).unwrap(),
             "My_Model_.gguf"
         );
+    }
+
+    #[test]
+    fn evaluates_fit_tiers_and_ranks_catalog_for_device() {
+        let xiaomi_ram = 11_376_300i64 * 1024; // ~10.85 GiB (12 GB advertised)
+        let free_disk = 35i64 * 1024 * 1024 * 1024;
+        let qwen4b: Value = serde_json::from_str(
+            &assess_model_fit(xiaomi_ram, 2_500_000_000, free_disk, 2_707_514_784, 6, true, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(qwen4b["tier"], "OPTIMAL");
+        assert_eq!(qwen4b["storageOk"], true);
+
+        let qwen9b: Value = serde_json::from_str(
+            &assess_model_fit(xiaomi_ram, 2_500_000_000, free_disk, 5_227_898_304, 12, true, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(qwen9b["tier"], "BALANCED");
+
+        let phone_4gb = 4i64 * 1024 * 1024 * 1024;
+        let heavy_on_4gb: Value = serde_json::from_str(
+            &assess_model_fit(phone_4gb, 1_500_000_000, free_disk, 2_707_514_784, 6, true, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(heavy_on_4gb["tier"], "UNSUPPORTED");
+
+        let no_disk: Value = serde_json::from_str(
+            &assess_model_fit(xiaomi_ram, 2_500_000_000, 500_000_000, 2_707_514_784, 6, true, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(no_disk["tier"], "UNSUPPORTED");
+        assert_eq!(no_disk["reasonCode"], "LOW_STORAGE");
+
+        let non_arm64: Value = serde_json::from_str(
+            &assess_model_fit(xiaomi_ram, 2_500_000_000, free_disk, 1_708_582_400, 4, false, false)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(non_arm64["tier"], "UNSUPPORTED");
+        assert_eq!(non_arm64["reasonCode"], "UNSUPPORTED_ABI");
+
+        let catalog_sample = r#"[
+          {"id":"gemma-2b","name":"Gemma 2B","filename":"g2.gguf","url":"https://e/g2.gguf","sizeBytes":1708582400,"minRamGb":4,"qualityScore":60},
+          {"id":"qwen-4b","name":"Qwen 4B","filename":"q4.gguf","url":"https://e/q4.gguf","sizeBytes":2707514784,"minRamGb":6,"qualityScore":95},
+          {"id":"qwen-9b","name":"Qwen 9B","filename":"q9.gguf","url":"https://e/q9.gguf","sizeBytes":5227898304,"minRamGb":12,"qualityScore":98}
+        ]"#;
+        let ranked: Value = serde_json::from_str(
+            &rank_catalog_for_device(Some(catalog_sample.into()), xiaomi_ram, 2_500_000_000, free_disk, true, None)
+                .unwrap(),
+        )
+        .unwrap();
+        let arr = ranked.as_array().unwrap();
+        assert_eq!(arr[0]["id"], "qwen-4b");
+        assert_eq!(arr[0]["fitTier"], "OPTIMAL");
+        assert_eq!(arr[0]["isTopPick"], true);
+        assert_eq!(arr[1]["id"], "gemma-2b");
+        assert_eq!(arr[1]["isTopPick"], false);
+        assert_eq!(arr[2]["id"], "qwen-9b");
+        assert_eq!(arr[2]["fitTier"], "BALANCED");
+        assert_eq!(arr[2]["isTopPick"], false);
     }
 }

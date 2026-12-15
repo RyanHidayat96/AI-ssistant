@@ -11937,7 +11937,8 @@ public class MainActivity extends Activity {
         long ram = LocalModelStore.deviceTotalRamBytes(this);
         long free = LocalModelStore.freeBytes(LocalModelStore.modelsDir(this));
         TextView hwTv = tv(12, MUTED, Typeface.NORMAL);
-        hwTv.setText(uiText(R.string.local_ram_summary, LocalModelCatalog.formatSizeGb(ram), LocalModelCatalog.formatSizeGb(free)));
+        hwTv.setText(LocalModelStore.deviceProfileLabel() + "\n"
+                + uiText(R.string.local_ram_summary, LocalModelCatalog.formatSizeGb(ram), LocalModelCatalog.formatSizeGb(free)));
         LinearLayout.LayoutParams hwLp = new LinearLayout.LayoutParams(-1, -2);
         hwLp.setMargins(0, dp(4), 0, 0);
         topBlock.addView(hwTv, hwLp);
@@ -11976,16 +11977,48 @@ public class MainActivity extends Activity {
         list.addView(card, cardLp);
     }
 
-    private List<LocalModelCatalog.Entry> loadLocalCatalogEntries() {
+    private String loadLocalCatalogJson() {
         try (java.io.InputStream in = getAssets().open("local_models_catalog.json")) {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
             byte[] buf = new byte[4096];
             int n;
             while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
-            return LocalModelCatalog.parse(new String(bos.toByteArray(), StandardCharsets.UTF_8));
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
         } catch (Throwable ignored) {
-            return Collections.emptyList();
+            return "[]";
         }
+    }
+
+    private List<LocalModelCatalog.Entry> loadLocalCatalogEntries() {
+        return LocalModelCatalog.parse(loadLocalCatalogJson());
+    }
+
+    private static int colorWithAlpha(int color, int alpha) {
+        return Color.argb(Math.max(0, Math.min(255, alpha)), Color.red(color), Color.green(color), Color.blue(color));
+    }
+
+    private TextView buildFitBadge(LocalModelCatalog.FitTier tier) {
+        int fgColor;
+        int strId;
+        if (tier == LocalModelCatalog.FitTier.OPTIMAL) {
+            fgColor = themePalette.ok;
+            strId = R.string.local_fit_optimal;
+        } else if (tier == LocalModelCatalog.FitTier.BALANCED) {
+            fgColor = themePalette.dark ? 0xFF38BDF8 : 0xFF0284C7;
+            strId = R.string.local_fit_balanced;
+        } else if (tier == LocalModelCatalog.FitTier.HEAVY) {
+            fgColor = themePalette.warn;
+            strId = R.string.local_fit_heavy;
+        } else {
+            fgColor = themePalette.danger;
+            strId = R.string.local_fit_unsupported;
+        }
+        TextView pill = tv(11, fgColor, Typeface.NORMAL);
+        pill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pill.setText(uiText(strId));
+        pill.setPadding(dp(9), dp(3), dp(9), dp(3));
+        pill.setBackground(round(colorWithAlpha(fgColor, 34), colorWithAlpha(fgColor, 115), 10));
+        return pill;
     }
 
     private void showLocalModelLibrary() {
@@ -11995,54 +12028,220 @@ public class MainActivity extends Activity {
         box.setPadding(dp(18), dp(10), dp(18), dp(10));
         sc.addView(box, new ScrollView.LayoutParams(-1, -2));
 
-        final long totalRam = LocalModelStore.deviceTotalRamBytes(this);
         final java.io.File modelsDir = LocalModelStore.modelsDir(this);
-        final List<LocalModelCatalog.Entry> catalog = loadLocalCatalogEntries();
+        final String catalogJson = loadLocalCatalogJson();
+        final List<LocalModelCatalog.Entry> rawCatalog = LocalModelCatalog.parse(catalogJson);
+        final int[] activeFilter = { 0 }; // 0=All, 1=Compatible, 2=Downloaded
 
         refreshLocalLibraryUi = new Runnable() {
             @Override public void run() {
                 if (isFinishing()) return;
                 box.removeAllViews();
-                TextView hw = tv(12, MUTED, Typeface.NORMAL);
-                hw.setText(uiText(R.string.local_ram_summary,
-                        LocalModelCatalog.formatSizeGb(totalRam),
-                        LocalModelCatalog.formatSizeGb(LocalModelStore.freeBytes(modelsDir))));
-                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-                hlp.setMargins(0, 0, 0, dp(10));
-                box.addView(hw, hlp);
 
+                final long totalRam = LocalModelStore.deviceTotalRamBytes(MainActivity.this);
+                final long availRam = LocalModelStore.deviceAvailableRamBytes(MainActivity.this);
+                final long freeStorage = LocalModelStore.freeBytes(modelsDir);
+                final boolean isArm64 = LocalLlmManager.isArm64Device();
+
+                java.util.List<String> downloadedIds = new java.util.ArrayList<>();
+                for (LocalModelCatalog.Entry rawEntry : rawCatalog) {
+                    java.io.File f = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(rawEntry.filename));
+                    if (f.isFile() && LocalModelStore.validateGgufHeader(f)) {
+                        downloadedIds.add(rawEntry.id);
+                    }
+                }
+                final List<LocalModelCatalog.Entry> catalog = LocalModelCatalog.rankForDevice(
+                        catalogJson, totalRam, availRam, freeStorage, isArm64, downloadedIds);
+
+                // Device hardware inspection summary card
+                LinearLayout hwCard = new LinearLayout(MainActivity.this);
+                hwCard.setOrientation(LinearLayout.VERTICAL);
+                hwCard.setBackground(round(themePalette.surfaceElevated, themePalette.border, 12));
+                hwCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+                LinearLayout hwTopRow = new LinearLayout(MainActivity.this);
+                hwTopRow.setOrientation(LinearLayout.HORIZONTAL);
+                hwTopRow.setGravity(Gravity.CENTER_VERTICAL);
+
+                TextView devTv = tv(13, FG, Typeface.NORMAL);
+                devTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                devTv.setText(LocalModelStore.deviceProfileLabel());
+                hwTopRow.addView(devTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                TextView recheckBtn = actionChip(uiText(R.string.local_hw_refresh_btn),
+                        uiText(R.string.local_hw_refresh_btn), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                    }
+                });
+                recheckBtn.setPadding(dp(10), 0, dp(10), 0);
+                hwTopRow.addView(recheckBtn, new LinearLayout.LayoutParams(-2, dp(28)));
+                hwCard.addView(hwTopRow);
+
+                TextView memTv = tv(11, MUTED, Typeface.NORMAL);
+                memTv.setText(uiText(R.string.local_hw_mem_line,
+                        LocalModelCatalog.formatSizeGb(totalRam),
+                        LocalModelCatalog.formatSizeGb(availRam),
+                        LocalModelCatalog.formatSizeGb(freeStorage)));
+                LinearLayout.LayoutParams memLp = new LinearLayout.LayoutParams(-1, -2);
+                memLp.setMargins(0, dp(4), 0, 0);
+                hwCard.addView(memTv, memLp);
+
+                long optMax = !catalog.isEmpty() && catalog.get(0).fit != null && catalog.get(0).fit.optimalMaxBytes > 0L
+                        ? catalog.get(0).fit.optimalMaxBytes : (long) (totalRam * 0.38);
+                long safeMax = !catalog.isEmpty() && catalog.get(0).fit != null && catalog.get(0).fit.safeMaxBytes > 0L
+                        ? catalog.get(0).fit.safeMaxBytes : (long) (totalRam * 0.50);
+                if (totalRam > 0L) {
+                    TextView budgetTv = tv(11, ACCENT, Typeface.NORMAL);
+                    budgetTv.setText(uiText(R.string.local_hw_budget_line,
+                            LocalModelCatalog.formatSizeGb(optMax),
+                            LocalModelCatalog.formatSizeGb(safeMax)));
+                    LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-1, -2);
+                    bLp.setMargins(0, dp(2), 0, 0);
+                    hwCard.addView(budgetTv, bLp);
+                }
+
+                LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+                hlp.setMargins(0, 0, 0, dp(8));
+                box.addView(hwCard, hlp);
+
+                // Filter chip strip
+                LinearLayout filterRow = new LinearLayout(MainActivity.this);
+                filterRow.setOrientation(LinearLayout.HORIZONTAL);
+                final int[] filterLabels = {
+                        R.string.local_filter_all,
+                        R.string.local_filter_compatible,
+                        R.string.local_filter_downloaded
+                };
+                for (int fi = 0; fi < filterLabels.length; fi++) {
+                    final int idx = fi;
+                    boolean selected = activeFilter[0] == idx;
+                    TextView fChip = tv(12, selected ? FG : MUTED, Typeface.NORMAL);
+                    fChip.setTypeface(Typeface.create(selected ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
+                    fChip.setText(uiText(filterLabels[fi]));
+                    fChip.setGravity(Gravity.CENTER);
+                    fChip.setPadding(dp(12), dp(5), dp(12), dp(5));
+                    fChip.setBackground(round(
+                            selected ? themePalette.accentBg : themePalette.surfaceCard,
+                            selected ? themePalette.accent : themePalette.border,
+                            16));
+                    fChip.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            activeFilter[0] = idx;
+                            if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
+                        }
+                    });
+                    LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-2, -2);
+                    flp.setMargins(0, 0, dp(8), 0);
+                    filterRow.addView(fChip, flp);
+                }
+                LinearLayout.LayoutParams frLp = new LinearLayout.LayoutParams(-1, -2);
+                frLp.setMargins(0, 0, 0, dp(10));
+                box.addView(filterRow, frLp);
+
+                boolean useIndonesian = Store.LANGUAGE_INDONESIAN.equals(store.languageMode())
+                        || (!Store.LANGUAGE_ENGLISH.equals(store.languageMode())
+                        && ("in".equalsIgnoreCase(Locale.getDefault().getLanguage())
+                        || "id".equalsIgnoreCase(Locale.getDefault().getLanguage())));
+
+                int shownCount = 0;
                 for (final LocalModelCatalog.Entry entry : catalog) {
                     final java.io.File targetFile = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(entry.filename));
                     final java.io.File partFile = new java.io.File(modelsDir, LocalModelStore.sanitizeFilename(entry.filename) + ".part");
                     final boolean downloaded = targetFile.isFile() && LocalModelStore.validateGgufHeader(targetFile);
                     final boolean downloading = LocalModelDownloader.isDownloading(entry.id);
                     final boolean partial = !downloaded && partFile.isFile() && partFile.length() > 0L;
+                    final LocalModelCatalog.FitAssessment fit = entry.fit != null
+                            ? entry.fit
+                            : LocalModelCatalog.assessModelFit(totalRam, availRam, freeStorage,
+                                    entry.sizeBytes, entry.minRamGb, isArm64, downloaded);
+
+                    if (activeFilter[0] == 1 && fit.tier != LocalModelCatalog.FitTier.OPTIMAL
+                            && fit.tier != LocalModelCatalog.FitTier.BALANCED) {
+                        continue;
+                    }
+                    if (activeFilter[0] == 2 && !downloaded && !downloading && !partial) {
+                        continue;
+                    }
+                    shownCount++;
 
                     LinearLayout card = new LinearLayout(MainActivity.this);
                     card.setOrientation(LinearLayout.VERTICAL);
-                    card.setBackground(round(themePalette.surfaceCard, themePalette.border, 14));
+                    int cardStroke = fit.isTopPick ? themePalette.accent : themePalette.border;
+                    card.setBackground(round(themePalette.surfaceCard, cardStroke, 14));
                     card.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+                    if (fit.isTopPick) {
+                        TextView topTag = tv(11, ACCENT, Typeface.NORMAL);
+                        topTag.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                        topTag.setText(uiText(R.string.local_fit_top_pick));
+                        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(-1, -2);
+                        tLp.setMargins(0, 0, 0, dp(3));
+                        card.addView(topTag, tLp);
+                    }
+
+                    LinearLayout titleRow = new LinearLayout(MainActivity.this);
+                    titleRow.setOrientation(LinearLayout.HORIZONTAL);
+                    titleRow.setGravity(Gravity.CENTER_VERTICAL);
 
                     TextView title = tv(14, FG, Typeface.NORMAL);
                     title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
                     title.setText(entry.name);
-                    card.addView(title);
+                    LinearLayout.LayoutParams titleLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                    titleLp.setMargins(0, 0, dp(8), 0);
+                    titleRow.addView(title, titleLp);
+                    titleRow.addView(buildFitBadge(fit.tier));
+                    card.addView(titleRow);
 
+                    String baseMeta = fit.ramRatioPct > 0
+                            ? uiText(R.string.local_catalog_meta_v2,
+                                    LocalModelCatalog.formatSizeGb(entry.sizeBytes),
+                                    entry.minRamGb,
+                                    fit.ramRatioPct)
+                            : uiText(R.string.local_catalog_meta,
+                                    LocalModelCatalog.formatSizeGb(entry.sizeBytes),
+                                    entry.minRamGb,
+                                    entry.badge);
+                    if (entry.supportsTools) {
+                        baseMeta = uiText(R.string.local_catalog_meta_tools, baseMeta);
+                    }
                     TextView meta = tv(12, MUTED, Typeface.NORMAL);
-                    meta.setText(uiText(R.string.local_catalog_meta,
-                            LocalModelCatalog.formatSizeGb(entry.sizeBytes),
-                            entry.minRamGb,
-                            entry.badge));
+                    meta.setText(baseMeta);
                     LinearLayout.LayoutParams mlP = new LinearLayout.LayoutParams(-1, -2);
-                    mlP.setMargins(0, dp(2), 0, 0);
+                    mlP.setMargins(0, dp(3), 0, 0);
                     card.addView(meta, mlP);
 
-                    LocalModelCatalog.RamVerdict verdict = LocalModelCatalog.assessRam(totalRam, entry.minRamGb);
-                    if (verdict != LocalModelCatalog.RamVerdict.OK) {
-                        TextView warn = tv(11, DANGER, Typeface.NORMAL);
-                        warn.setText(verdict == LocalModelCatalog.RamVerdict.INSUFFICIENT
-                                ? uiText(R.string.local_ram_insufficient, entry.minRamGb)
-                                : uiText(R.string.local_ram_tight, entry.minRamGb));
+                    String desc = useIndonesian && !entry.summaryId.isEmpty() ? entry.summaryId : entry.summary;
+                    if (!desc.isEmpty()) {
+                        TextView descTv = tv(12, FG, Typeface.NORMAL);
+                        descTv.setText(desc);
+                        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(-1, -2);
+                        dLp.setMargins(0, dp(4), 0, 0);
+                        card.addView(descTv, dLp);
+                    }
+
+                    String fitNote = null;
+                    int fitNoteColor = MUTED;
+                    if ("UNSUPPORTED_ABI".equals(fit.reasonCode)) {
+                        fitNote = uiText(R.string.local_fit_note_abi);
+                        fitNoteColor = DANGER;
+                    } else if ("LOW_STORAGE".equals(fit.reasonCode)) {
+                        fitNote = uiText(R.string.local_fit_note_low_storage,
+                                LocalModelCatalog.formatSizeGb(entry.sizeBytes + LocalModelStore.STORAGE_HEADROOM_BYTES));
+                        fitNoteColor = DANGER;
+                    } else if ("LOW_RAM".equals(fit.reasonCode)) {
+                        fitNote = uiText(R.string.local_fit_note_low_ram, fit.ramRatioPct, entry.minRamGb);
+                        fitNoteColor = DANGER;
+                    } else if (fit.tier == LocalModelCatalog.FitTier.HEAVY) {
+                        fitNote = uiText(R.string.local_fit_note_heavy, fit.ramRatioPct);
+                        fitNoteColor = WARN;
+                    } else if (fit.tier == LocalModelCatalog.FitTier.BALANCED) {
+                        fitNote = uiText(R.string.local_fit_note_balanced);
+                        fitNoteColor = themePalette.dark ? 0xFF38BDF8 : 0xFF0284C7;
+                    }
+                    if (fitNote != null && !fitNote.isEmpty()) {
+                        TextView warn = tv(11, fitNoteColor, Typeface.NORMAL);
+                        warn.setText(fitNote);
                         LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(-1, -2);
                         wlp.setMargins(0, dp(4), 0, 0);
                         card.addView(warn, wlp);
@@ -12119,7 +12318,29 @@ public class MainActivity extends Activity {
                     } else {
                         String dlLabel = partial ? uiText(R.string.local_resume_btn) : uiText(R.string.local_download_btn);
                         TextView dlBtn = actionChip(dlLabel, entry.name, new View.OnClickListener() {
-                            @Override public void onClick(View v) { startCatalogDownload(entry); }
+                            @Override public void onClick(View v) {
+                                if (!fit.storageOk) {
+                                    toast(uiText(R.string.local_fit_note_low_storage,
+                                            LocalModelCatalog.formatSizeGb(entry.sizeBytes + LocalModelStore.STORAGE_HEADROOM_BYTES)));
+                                    return;
+                                }
+                                if (fit.tier == LocalModelCatalog.FitTier.HEAVY
+                                        || fit.tier == LocalModelCatalog.FitTier.UNSUPPORTED) {
+                                    new AlertDialog.Builder(MainActivity.this)
+                                            .setTitle(uiText(R.string.local_heavy_confirm_title))
+                                            .setMessage(uiText(R.string.local_heavy_confirm_msg,
+                                                    entry.name, LocalModelCatalog.formatSizeGb(entry.sizeBytes)))
+                                            .setPositiveButton(uiText(R.string.local_heavy_confirm_go), new DialogInterface.OnClickListener() {
+                                                @Override public void onClick(DialogInterface d, int w) {
+                                                    startCatalogDownload(entry);
+                                                }
+                                            })
+                                            .setNegativeButton(uiText(R.string.common_cancel), null)
+                                            .show();
+                                    return;
+                                }
+                                startCatalogDownload(entry);
+                            }
                         });
                         dlBtn.setPadding(dp(14), 0, dp(14), 0);
                         btnRow.addView(dlBtn, localChipLayout());
@@ -12141,6 +12362,13 @@ public class MainActivity extends Activity {
                     LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
                     clp.setMargins(0, 0, 0, dp(8));
                     box.addView(card, clp);
+                }
+
+                if (shownCount == 0) {
+                    TextView emptyTv = tv(13, MUTED, Typeface.NORMAL);
+                    emptyTv.setText(uiText(R.string.local_filter_empty));
+                    emptyTv.setPadding(dp(4), dp(14), dp(4), dp(14));
+                    box.addView(emptyTv);
                 }
             }
         };
