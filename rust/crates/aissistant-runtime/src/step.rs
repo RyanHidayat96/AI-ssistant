@@ -655,9 +655,28 @@ pub fn step_record(
         .get_mut(&h)
         .ok_or_else(|| format!("invalid step handle: {h}"))?;
 
+    let is_live_post_act_check = ran
+        && !is_failed
+        && !effectful
+        && st.phase == Phase::Act
+        && detected == Phase::Inspect
+        && !matches!(
+            safe_name.as_str(),
+            "read_evidence"
+                | "list_evidence"
+                | "list_skills"
+                | "list_capabilities"
+                | "read_skill"
+                | "read_reference"
+                | "search_memory"
+                | "team_board_read"
+                | "team_wait"
+                | "delegate_explore"
+        );
+
     let mut next = if !ran {
         st.phase
-    } else if st.verified || st.phase == Phase::Verify {
+    } else if st.verified || st.phase == Phase::Verify || is_live_post_act_check {
         Phase::Verify
     } else if st.phase == Phase::Act
         && matches!(detected, Phase::Baseline | Phase::Inspect | Phase::Prepare)
@@ -741,9 +760,9 @@ pub fn step_record(
         } else {
             "Tool did not establish requested fact. Use this failure to choose one bounded alternative, not an unchanged retry."
         }
-    } else if detected == Phase::Act {
+    } else if next == Phase::Act {
         "This may have changed target state. Verify requested outcome before another state-changing action or a completion claim."
-    } else if detected == Phase::Verify {
+    } else if next == Phase::Verify {
         "Use this outcome to conclude only what it proves, or choose one evidence-backed next action."
     } else if matches!(detected, Phase::Baseline | Phase::Inspect) {
         if st.tool_step >= 8 && !st.acted {
@@ -972,6 +991,9 @@ mod tests {
         )
         .unwrap();
         assert_eq!(timed_scroll["changedPhase"], true);
+        let timed_note = timed_scroll["note"].as_str().unwrap_or("");
+        assert!(!timed_note.contains("Verify requested outcome"));
+        assert!(timed_note.contains("phase VERIFY"));
         let snap: Value = serde_json::from_str(&step_snapshot(h).unwrap()).unwrap();
         assert_eq!(snap["verified"], true);
         assert_eq!(snap["phase"], "VERIFY");
@@ -1009,5 +1031,49 @@ mod tests {
             step_state_summary(h).unwrap(),
             step_state_summary(h_restored).unwrap()
         );
+    }
+
+    #[test]
+    fn post_action_live_shell_inspect_verifies_while_read_evidence_does_not() {
+        let h = step_new(40, 8, 900_000, 1024, 95_000).unwrap();
+        step_begin_turn(h, 1, 1000).unwrap();
+
+        let _ = step_record(
+            h,
+            Some("run_shell".into()),
+            Some("rm -f java_vs_rust.md java_vs_rust.csv".into()),
+            Some("ok".into()),
+            2000,
+        )
+        .unwrap();
+        let after_rm: Value = serde_json::from_str(&step_snapshot(h).unwrap()).unwrap();
+        assert_eq!(after_rm["phase"], "ACT");
+        assert_eq!(after_rm["acted"], true);
+        assert_eq!(after_rm["verified"], false);
+
+        let _ = step_record(
+            h,
+            Some("read_evidence".into()),
+            Some("read_evidence".into()),
+            Some("old".into()),
+            3000,
+        )
+        .unwrap();
+        let after_ev: Value = serde_json::from_str(&step_snapshot(h).unwrap()).unwrap();
+        assert_eq!(after_ev["phase"], "ACT");
+        assert_eq!(after_ev["verified"], false);
+
+        let _ = step_record(
+            h,
+            Some("run_shell".into()),
+            Some("ls -la /tmp/ws | grep -i java_vs_rust".into()),
+            Some("matches=0".into()),
+            4000,
+        )
+        .unwrap();
+        let after_ls: Value = serde_json::from_str(&step_snapshot(h).unwrap()).unwrap();
+        assert_eq!(after_ls["phase"], "VERIFY");
+        assert_eq!(after_ls["verified"], true);
+        assert_eq!(after_ls["outcomeCheckRequired"], false);
     }
 }

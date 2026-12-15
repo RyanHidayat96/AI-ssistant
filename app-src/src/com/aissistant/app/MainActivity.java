@@ -8610,11 +8610,15 @@ public class MainActivity extends Activity {
                 String reviewBeforeFinal = !finalTurn && !hasToolCalls && cmds.isEmpty()
                         ? taskPolicy.reviewBeforeFinal() : "";
                 boolean awaitingCompletionReview = !reviewBeforeFinal.isEmpty();
+                boolean hasUncheckedEffect = taskSteps.acted()
+                        && taskSteps.outcomeCheckRequired()
+                        && !outcomeVerified
+                        && !taskSteps.verified();
                 boolean unverifiedActionConclusion = !finalTurn && !hasToolCalls && cmds.isEmpty()
                         && !awaitingCompletionReview
                         && execProfile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE
-                        && taskPolicy.mode() == TaskRunPolicy.Mode.REPAIR
-                        && !outcomeVerified && !taskSteps.verified();
+                        && hasUncheckedEffect
+                        && unverifiedConclusionPushes == 0;
                 LiveStreamBuffer.Result streamMeta = liveStreamBuffer.finish(System.currentTimeMillis());
                 if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview
                         && !unverifiedActionConclusion) {
@@ -8879,8 +8883,8 @@ public class MainActivity extends Activity {
                             } catch (Throwable ignored) { }
                             continue;
                         }
-                        // The bounded redirect failed. Do not expose stale prose or claim success;
-                        // keep durable activity visible under PAUSED for explicit resume/review.
+                    } else if (!finalTurn && visible.isEmpty() && !isRefusal && hasUncheckedEffect) {
+                        // Empty reply after an unchecked effect: pause instead of claiming success.
                         loopBroken = true;
                         reportOnly = true;
                         addBubble("note", uiText(R.string.runtime_no_executable_action));
@@ -9027,8 +9031,10 @@ public class MainActivity extends Activity {
                     else runCoordinator.completeComposerIntent(cur, activeRootIntentId);
                     activeRootIntentId = "";
                 }
-                boolean incompleteRepair = taskPolicy.mode() == TaskRunPolicy.Mode.REPAIR
-                        && !runCoordinator.steps().verified();
+                boolean incompleteRepair = runCoordinator.steps().acted()
+                        && runCoordinator.steps().outcomeCheckRequired()
+                        && !runCoordinator.steps().verified()
+                        && lastAssistantSaid.isEmpty();
                 String outcome = stop ? TaskRun.OUTCOME_STOPPED
                         : (runErrored || loopBroken || modelWaitExpired || incompleteRepair
                         ? TaskRun.OUTCOME_PAUSED : TaskRun.OUTCOME_COMPLETED);

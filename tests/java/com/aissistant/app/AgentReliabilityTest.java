@@ -559,6 +559,13 @@ public final class AgentReliabilityTest {
         check(!steps.recoveryMarkerRequired() && steps.phase() == TaskStepController.Phase.VERIFY,
                 "verification settles the recovery marker");
 
+        TaskStepController liveInspect = new TaskStepController();
+        liveInspect.beginTurn(1);
+        liveInspect.record("run_shell", "rm -f a.md", "ok");
+        liveInspect.record("run_shell", "ls -la /tmp | grep a.md", "matches=0");
+        check(liveInspect.phase() == TaskStepController.Phase.VERIFY && liveInspect.verified(),
+                "live read-only shell inspection after mutating action verifies outcome");
+
         TaskStepController redirected = new TaskStepController();
         redirected.beginTurn(1);
         redirected.record("run_shell", "mkdir -p work", "[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. No workspace artifact was created.]");
@@ -1320,12 +1327,13 @@ public final class AgentReliabilityTest {
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION")
                         && !main.contains("you produced no action for a task that is not finished"),
                 "text-only answers end after completion review; only an explicit refusal is pushed back");
-        check(main.contains("boolean unverifiedActionConclusion")
+        check(main.contains("boolean hasUncheckedEffect")
+                        && main.contains("boolean unverifiedActionConclusion")
                         && main.contains("unverifiedConclusionPushes")
                         && main.contains("Previous prose is not a final answer")
                         && main.contains("boolean incompleteRepair")
                         && main.contains("TaskRun.OUTCOME_PAUSED : TaskRun.OUTCOME_COMPLETED"),
-                "unverified repair prose cannot become a visible final answer or completed activity");
+                "unchecked effect triggers 1x nudge while non-mutating and substantive replies still reach user");
         check(!prompt.contains("Continue authorized work"),
                 "prompt carries no authorization wording");
         check(!AgentSkills.list().contains("authorized")
