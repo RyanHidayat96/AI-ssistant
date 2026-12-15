@@ -154,6 +154,16 @@ public final class LocalModelTest {
         } finally {
             server.stop(0);
         }
+        String mgr = Files.readString(Path.of("app-src/src/com/aissistant/app/local/LocalLlmManager.java"),
+                StandardCharsets.UTF_8);
+        String main = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"),
+                StandardCharsets.UTF_8);
+        check(mgr.contains("TRIM_MEMORY_COMPLETE") && !mgr.contains("TRIM_MEMORY_RUNNING_CRITICAL"),
+                "trim memory only unloads at TRIM_MEMORY_COMPLETE");
+        check(mgr.contains("beginRequest()") && mgr.contains("endRequest(")
+                        && main.contains("LocalLlmManager.get().beginRequest()")
+                        && main.contains("LocalLlmManager.get().endRequest("),
+                "active local requests guard llama-server from mid-inference trim unload");
     }
 
     private static final class MemModelStore implements ModelStore {

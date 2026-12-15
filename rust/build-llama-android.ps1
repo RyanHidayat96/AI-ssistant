@@ -2,7 +2,8 @@ param(
   [string]$Ndk = "C:\Android\ndk\28.2.13676358",
   [string]$Sdk = "C:\Android",
   [string]$LlamaRepo = "https://github.com/ggml-org/llama.cpp.git",
-  [string]$LlamaRef = ""
+  [string]$LlamaRef = "",
+  [switch]$SkipCleanCache
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,7 +44,13 @@ if (-not (Test-Path (Join-Path $SrcDir "CMakeLists.txt"))) {
   Write-Host "Using existing llama.cpp source at $SrcDir" -ForegroundColor Gray
 }
 
-Write-Host "Configuring llama-server (arm64-v8a, static, 16KB page aligned)..." -ForegroundColor Cyan
+Write-Host "Configuring llama-server (arm64-v8a, universal armv8-a baseline, static, 16KB page aligned)..." -ForegroundColor Cyan
+if (-not $SkipCleanCache) {
+  $CacheFile = Join-Path $BuildDir "CMakeCache.txt"
+  $CacheDir = Join-Path $BuildDir "CMakeFiles"
+  if (Test-Path $CacheFile) { Remove-Item -LiteralPath $CacheFile -Force }
+  if (Test-Path $CacheDir) { Remove-Item -LiteralPath $CacheDir -Recurse -Force }
+}
 $cmakeArgs = @(
   "-S", $SrcDir,
   "-B", $BuildDir,
@@ -66,8 +73,9 @@ $cmakeArgs = @(
   "-DGGML_OPENMP=OFF",
   "-DGGML_LLAMAFILE=OFF",
   "-DGGML_NATIVE=OFF",
-  "-DCMAKE_C_FLAGS=-march=armv8.2-a+dotprod+fp16",
-  "-DCMAKE_CXX_FLAGS=-march=armv8.2-a+dotprod+fp16",
+  "-DGGML_CPU_ARM_ARCH=armv8-a",
+  "-DCMAKE_C_FLAGS=-march=armv8-a",
+  "-DCMAKE_CXX_FLAGS=-march=armv8-a",
   "-DCMAKE_EXE_LINKER_FLAGS=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
 )
 & $Cmake @cmakeArgs

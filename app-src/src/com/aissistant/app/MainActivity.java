@@ -8249,71 +8249,83 @@ public class MainActivity extends Activity {
                             && execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NATIVE_JSON)
                             ? toolsForProfile(execProfile) : null;
                     final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
-                    if (isLocal) {
-                        setRunStatus(uiText(R.string.local_loading_model, modelLabel));
-                        int cfgCtx = requestModel.optInt("ctxSize", 0);
-                        if (cfgCtx <= 0) cfgCtx = defaultLocalCtxTokens();
-                        int cfgThreads = requestModel.optInt("threads", 0);
-                        if (cfgThreads <= 0) cfgThreads = store.localThreads() > 0
-                                ? store.localThreads() : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
-                        int cfgBatchThreads = Math.max(cfgThreads,
-                                LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
-                        LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
-                                requestModel.optString("localPath", ""),
-                                cfgCtx,
-                                cfgThreads,
-                                cfgBatchThreads,
-                                store.localApiServerExposed()
-                        );
-                        try {
-                            LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(MainActivity.this, localCfg, null);
-                            reqBaseUrl = ep.baseUrl;
-                            reqApiKey = ep.apiKey;
-                            if (reqModelName.isEmpty()) reqModelName = "local";
-                        } catch (Throwable loadErr) {
-                            reply = new AiClient.Reply();
-                            reply.error = loadErr.getMessage() == null ? loadErr.toString() : loadErr.getMessage();
-                            if ("stopped".equalsIgnoreCase(reply.error)) {
-                                stop = true;
-                                break;
+                    boolean localRequestHeld = false;
+                    boolean localLoadFailed = false;
+                    try {
+                        if (isLocal) {
+                            setRunStatus(uiText(R.string.local_loading_model, modelLabel));
+                            int cfgCtx = requestModel.optInt("ctxSize", 0);
+                            if (cfgCtx <= 0) cfgCtx = defaultLocalCtxTokens();
+                            int cfgThreads = requestModel.optInt("threads", 0);
+                            if (cfgThreads <= 0) cfgThreads = store.localThreads() > 0
+                                    ? store.localThreads() : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                            int cfgBatchThreads = Math.max(cfgThreads,
+                                    LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
+                            LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
+                                    requestModel.optString("localPath", ""),
+                                    cfgCtx,
+                                    cfgThreads,
+                                    cfgBatchThreads,
+                                    store.localApiServerExposed()
+                            );
+                            LocalLlmManager.get().beginRequest();
+                            localRequestHeld = true;
+                            try {
+                                LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(MainActivity.this, localCfg, null);
+                                reqBaseUrl = ep.baseUrl;
+                                reqApiKey = ep.apiKey;
+                                if (reqModelName.isEmpty()) reqModelName = "local";
+                            } catch (Throwable loadErr) {
+                                localLoadFailed = true;
+                                reply = new AiClient.Reply();
+                                reply.error = loadErr.getMessage() == null ? loadErr.toString() : loadErr.getMessage();
+                                if ("stopped".equalsIgnoreCase(reply.error)) {
+                                    stop = true;
+                                } else {
+                                    retainInterruptedStreamProgress();
+                                    streamReset();
+                                }
                             }
-                            retainInterruptedStreamProgress();
-                            streamReset();
-                            if (!fallbackModels || !shouldFallbackModel(reply)) break;
-                            JSONObject nextModel = nextFallbackModelAfter(modelId, fallbackProviderKey,
-                                    triedModelIds, rateLimitedProviders);
-                            if (nextModel == null) {
-                                addBubble("note", uiText(R.string.runtime_model_no_fallback));
-                                break;
-                            }
-                            addBubble("note", uiText(R.string.runtime_model_switching,
-                                    modelLabel, shortLabel(nextModel)));
-                            requestModel = nextModel;
-                            continue;
                         }
-                        if (stop) break;
+                        if (!localLoadFailed && !stop) {
+                            int baseMaxOut = modelOutputBudget(finalTurn, thinkNow);
+                            int effectiveThink = execProfile.effectiveThinking(thinkNow);
+                            double effectiveTemp = execProfile.effectiveTemperature(store.temperature() / 100.0);
+                            int effectiveMaxOut = isLocal
+                                    ? (finalTurn
+                                    ? baseMaxOut
+                                    : (execProfile.intent == AgentExecutionRouter.TurnIntent.CASUAL_CHAT
+                                    ? execProfile.maxOutputTokens
+                                    : Math.min(baseMaxOut, execProfile.maxOutputTokens)))
+                                    : 0;
+                            liveActiveToolLabel = "";
+                            liveThoughtPreview = "";
+                            updateLiveExecutionCardInPlace();
+                            AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
+                            beginStreamAttempt();
+                            reply = AiClient.complete(reqBaseUrl, reqApiKey,
+                                    reqModelName, msgs, reqTools,
+                                    effectiveTemp, effectiveThink, isLocal ? 180 : (fallbackModels ? 30 : 60),
+                                    effectiveMaxOut, streamCb, false, statusCb, usePrefill);
+                        }
+                    } finally {
+                        if (localRequestHeld) {
+                            LocalLlmManager.get().endRequest(store.localIdleUnloadMinutes() * 60_000L);
+                        }
                     }
-                    int baseMaxOut = modelOutputBudget(finalTurn, thinkNow);
-                    int effectiveThink = execProfile.effectiveThinking(thinkNow);
-                    double effectiveTemp = execProfile.effectiveTemperature(store.temperature() / 100.0);
-                    int effectiveMaxOut = isLocal
-                            ? (finalTurn
-                            ? baseMaxOut
-                            : (execProfile.intent == AgentExecutionRouter.TurnIntent.CASUAL_CHAT
-                            ? execProfile.maxOutputTokens
-                            : Math.min(baseMaxOut, execProfile.maxOutputTokens)))
-                            : 0;
-                    liveActiveToolLabel = "";
-                    liveThoughtPreview = "";
-                    updateLiveExecutionCardInPlace();
-                    AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
-                    beginStreamAttempt();
-                    reply = AiClient.complete(reqBaseUrl, reqApiKey,
-                            reqModelName, msgs, reqTools,
-                            effectiveTemp, effectiveThink, isLocal ? 180 : (fallbackModels ? 30 : 60),
-                            effectiveMaxOut, streamCb, false, statusCb, usePrefill);
-                    if (isLocal) {
-                        LocalLlmManager.get().touchActivity(store.localIdleUnloadMinutes() * 60_000L);
+                    if (stop) break;
+                    if (localLoadFailed) {
+                        if (!fallbackModels || !shouldFallbackModel(reply)) break;
+                        JSONObject nextModel = nextFallbackModelAfter(modelId, fallbackProviderKey,
+                                triedModelIds, rateLimitedProviders);
+                        if (nextModel == null) {
+                            addBubble("note", uiText(R.string.runtime_model_no_fallback));
+                            break;
+                        }
+                        addBubble("note", uiText(R.string.runtime_model_switching,
+                                modelLabel, shortLabel(nextModel)));
+                        requestModel = nextModel;
+                        continue;
                     }
                     if (reply.imagePartsStripped) {
                         addBubble("note", uiText(R.string.runtime_image_retry));

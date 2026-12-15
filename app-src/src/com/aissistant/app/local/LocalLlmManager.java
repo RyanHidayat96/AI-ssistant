@@ -94,6 +94,8 @@ public final class LocalLlmManager {
     private volatile boolean loadCancelled;
     private volatile double lastTokensPerSec;
     private ScheduledFuture<?> idleTask;
+    private int activeRequests;
+    private boolean pendingTrimUnload;
     private final ArrayDeque<String> stderrTail = new ArrayDeque<>(24);
 
     private LocalLlmManager() { }
@@ -220,6 +222,8 @@ public final class LocalLlmManager {
                 cmd.add("--repeat-penalty");
                 cmd.add("1.1");
                 cmd.add("--no-webui");
+                cmd.add("--log-colors");
+                cmd.add("off");
 
                 ProcessBuilder pb = new ProcessBuilder(cmd);
                 pb.redirectErrorStream(true);
@@ -254,6 +258,8 @@ public final class LocalLlmManager {
                                 port,
                                 cfg.exposeExternalApi
                         );
+                        android.util.Log.i("AIssistant", "local engine ready port=" + port
+                                + " ctx=" + cfg.ctxSize + " threads=" + cfg.threads);
                         return activeEndpoint;
                     }
                     try {
@@ -274,26 +280,88 @@ public final class LocalLlmManager {
         }
     }
 
-    public void touchActivity(final long idleMs) {
+    public void beginRequest() {
         synchronized (lock) {
+            activeRequests++;
+            pendingTrimUnload = false;
             cancelIdleLocked();
-            if (idleMs <= 0L || process == null || !process.isAlive()) return;
-            idleTask = scheduler.schedule(new Runnable() {
-                @Override public void run() {
-                    unload();
-                }
-            }, idleMs, TimeUnit.MILLISECONDS);
         }
     }
 
-    public void onTrimMemory(int level) {
-        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
-            unload();
+    public void endRequest(final long idleMs) {
+        final boolean triggerTrimUnload;
+        synchronized (lock) {
+            if (activeRequests > 0) activeRequests--;
+            triggerTrimUnload = activeRequests == 0 && pendingTrimUnload;
+            if (triggerTrimUnload) {
+                pendingTrimUnload = false;
+                cancelIdleLocked();
+            } else if (activeRequests == 0) {
+                touchActivityLocked(idleMs);
+            }
         }
+        if (triggerTrimUnload) {
+            android.util.Log.i("AIssistant", "executing deferred local engine trim unload");
+            scheduler.execute(new Runnable() {
+                @Override public void run() {
+                    unload();
+                }
+            });
+        }
+    }
+
+    public void touchActivity(final long idleMs) {
+        synchronized (lock) {
+            touchActivityLocked(idleMs);
+        }
+    }
+
+    private void touchActivityLocked(final long idleMs) {
+        cancelIdleLocked();
+        if (activeRequests > 0 || idleMs <= 0L || process == null || !process.isAlive()) return;
+        idleTask = scheduler.schedule(new Runnable() {
+            @Override public void run() {
+                synchronized (lock) {
+                    if (activeRequests > 0) return;
+                }
+                unload();
+            }
+        }, idleMs, TimeUnit.MILLISECONDS);
+    }
+
+    public void onTrimMemory(int level) {
+        if (level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE) return;
+        final boolean defer;
+        synchronized (lock) {
+            if (process == null && activeEndpoint == null) return;
+            if (activeRequests > 0) {
+                pendingTrimUnload = true;
+                defer = true;
+            } else {
+                defer = false;
+            }
+        }
+        if (defer) {
+            android.util.Log.i("AIssistant", "deferring local engine trim unload while request active level=" + level);
+            return;
+        }
+        android.util.Log.i("AIssistant", "unloading local engine on TRIM_MEMORY_COMPLETE level=" + level);
+        scheduler.execute(new Runnable() {
+            @Override public void run() {
+                synchronized (lock) {
+                    if (activeRequests > 0) {
+                        pendingTrimUnload = true;
+                        return;
+                    }
+                }
+                unload();
+            }
+        });
     }
 
     public void unload() {
         synchronized (lock) {
+            pendingTrimUnload = false;
             cancelIdleLocked();
             stopLocked();
             lastTokensPerSec = 0.0;
@@ -350,7 +418,7 @@ public final class LocalLlmManager {
                 if (sb.length() > 0) sb.append(" | ");
                 sb.append(s);
             }
-            String raw = sb.toString();
+            String raw = sb.toString().replaceAll("\\u001B\\[[;\\d]*m", "");
             return raw.length() > 260 ? raw.substring(raw.length() - 260) : raw;
         }
     }
