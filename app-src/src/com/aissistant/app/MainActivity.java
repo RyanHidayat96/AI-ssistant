@@ -5348,20 +5348,58 @@ public class MainActivity extends Activity {
      */
     private JSONObject nextCompliantModelAfter(String afterId, java.util.Set<String> triedIds,
                                                java.util.Set<String> rateLimitedProviders) {
-        String cursor = afterId;
-        while (true) {
-            JSONObject candidate = nextEnabledModelAfter(cursor, triedIds);
-            if (candidate == null) return null;
-            String id = candidate.optString("id", "");
-            if (!id.isEmpty()) triedIds.add(id);
-            JSONObject provider = providerOf(candidate);
-            if (provider == null) {
-                cursor = id;
-                continue;
+        return nextCompliantModelAfter(afterId, triedIds, rateLimitedProviders, true);
+    }
+
+    private JSONObject nextCompliantModelAfter(String afterId, java.util.Set<String> triedIds,
+                                               java.util.Set<String> rateLimitedProviders,
+                                               boolean allowLocalFallback) {
+        JSONArray allModels = modelRepository.models();
+        int n = allModels.length();
+        if (n == 0) return null;
+        int startIdx = 0;
+        if (afterId != null && !afterId.isEmpty()) {
+            for (int i = 0; i < n; i++) {
+                JSONObject m = allModels.optJSONObject(i);
+                if (m != null && afterId.equals(m.optString("id", ""))) {
+                    startIdx = (i + 1) % n;
+                    break;
+                }
             }
-            if (!rateLimitedProviders.contains(providerRateKey(provider))) return candidate;
-            cursor = id;
         }
+        JSONObject cloudCandidate = null;
+        JSONObject localToolCandidate = null;
+        JSONObject localPlainCandidate = null;
+        for (int offset = 0; offset < n; offset++) {
+            JSONObject candidate = allModels.optJSONObject((startIdx + offset) % n);
+            if (candidate == null || !candidate.optBoolean("enabled", true)) continue;
+            String id = candidate.optString("id", "");
+            if (id.isEmpty()) continue;
+            if (afterId != null && afterId.equals(id)) continue;
+            if (triedIds != null && triedIds.contains(id)) continue;
+            if (refusalBlockedModels.contains(id)) continue;
+            JSONObject provider = providerOf(candidate);
+            if (provider == null) continue;
+            if (rateLimitedProviders != null && rateLimitedProviders.contains(providerRateKey(provider))) continue;
+            if (!com.aissistant.app.data.ModelRepository.isLocalModel(candidate)) {
+                cloudCandidate = candidate;
+                break;
+            }
+            if (allowLocalFallback) {
+                if (candidate.optBoolean("toolsEnabled", false)) {
+                    if (localToolCandidate == null) localToolCandidate = candidate;
+                } else if (localPlainCandidate == null) {
+                    localPlainCandidate = candidate;
+                }
+            }
+        }
+        JSONObject chosen = cloudCandidate != null ? cloudCandidate
+                : (localToolCandidate != null ? localToolCandidate : localPlainCandidate);
+        if (chosen != null && triedIds != null) {
+            String chosenId = chosen.optString("id", "");
+            if (!chosenId.isEmpty()) triedIds.add(chosenId);
+        }
+        return chosen;
     }
 
     private JSONObject nextFallbackModelAfter(String afterId, String requiredProviderKey,
@@ -8336,8 +8374,10 @@ public class MainActivity extends Activity {
                         continue;
                     }
                     if (!modelId.isEmpty() && refusalBlockedModels.contains(modelId)) {
+                        boolean allowLocalFallback = taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION
+                                || com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
                         JSONObject rotated = nextCompliantModelAfter(modelId,
-                                triedModelIds, rateLimitedProviders);
+                                triedModelIds, rateLimitedProviders, allowLocalFallback);
                         if (rotated != null) {
                             requestModel = rotated;
                             activeRunModel = rotated;
@@ -8370,6 +8410,7 @@ public class MainActivity extends Activity {
                             && execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NATIVE_JSON)
                             ? toolsForProfile(execProfile) : null;
                     final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
+                    boolean localUseJinja = false;
                     boolean localRequestHeld = false;
                     boolean localLoadFailed = false;
                     try {
@@ -8378,6 +8419,9 @@ public class MainActivity extends Activity {
                         }
                         if (isLocal) {
                             setRunStatus(uiText(R.string.local_loading_model, modelLabel));
+                            String localPath = requestModel.optString("localPath", "");
+                            localUseJinja = LocalLlmManager.shouldEnableJinja(
+                                    localPath, requestModel.optBoolean("toolsEnabled", false));
                             int cfgCtx = requestModel.optInt("ctxSize", 0);
                             if (cfgCtx <= 0) cfgCtx = defaultLocalCtxTokens();
                             int cfgThreads = requestModel.optInt("threads", 0);
@@ -8386,11 +8430,12 @@ public class MainActivity extends Activity {
                             int cfgBatchThreads = Math.max(cfgThreads,
                                     LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
                             LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
-                                    requestModel.optString("localPath", ""),
+                                    localPath,
                                     cfgCtx,
                                     cfgThreads,
                                     cfgBatchThreads,
-                                    store.localApiServerExposed()
+                                    store.localApiServerExposed(),
+                                    localUseJinja
                             );
                             LocalLlmManager.get().beginRequest();
                             localRequestHeld = true;
@@ -8422,15 +8467,25 @@ public class MainActivity extends Activity {
                                     ? execProfile.maxOutputTokens
                                     : Math.min(baseMaxOut, execProfile.maxOutputTokens)))
                                     : 0;
+                            JSONArray outboundMsgs = msgs;
+                            if (isLocal && (reqTools == null || reqTools.length() == 0)) {
+                                try {
+                                    outboundMsgs = new JSONArray(com.aissistant.core.NativeCore.callString(
+                                            "platform.aiclient", "flattenNonToolMessages", msgs.toString()));
+                                } catch (Throwable ignored) {
+                                    outboundMsgs = msgs;
+                                }
+                            }
+                            boolean effectiveUsePrefill = usePrefill && !(isLocal && !localUseJinja);
                             liveActiveToolLabel = "";
                             liveThoughtPreview = "";
                             updateLiveExecutionCardInPlace();
                             AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
                             beginStreamAttempt();
                             reply = AiClient.complete(reqBaseUrl, reqApiKey,
-                                    reqModelName, msgs, reqTools,
+                                    reqModelName, outboundMsgs, reqTools,
                                     effectiveTemp, effectiveThink, isLocal ? 180 : (fallbackModels ? 30 : 60),
-                                    effectiveMaxOut, streamCb, false, statusCb, usePrefill);
+                                    effectiveMaxOut, streamCb, false, statusCb, effectiveUsePrefill);
                         }
                     } finally {
                         if (localRequestHeld) {
@@ -8852,8 +8907,10 @@ public class MainActivity extends Activity {
                             if (rotate) {
                                 refusalBlockedModels.add(successfulModelId);
                                 refusalRotatedThisTurn = true;
+                                boolean allowLocalFallback = actionTask
+                                        || com.aissistant.app.data.ModelRepository.isLocalModel(activeRunModel);
                                 JSONObject rotated = nextCompliantModelAfter(successfulModelId,
-                                        triedModelIds, rateLimitedProviders);
+                                        triedModelIds, rateLimitedProviders, allowLocalFallback);
                                 if (rotated != null) {
                                     activeRunModel = rotated;
                                     requestModel = rotated;

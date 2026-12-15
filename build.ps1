@@ -171,10 +171,19 @@ function Invoke-Keytool {
 }
 
 if (-not $Sdk) {
-  $Sdk = $env:AI_SSISTANT_SDK
-  if (-not $Sdk) {
-    $sibling = Join-Path (Split-Path -Parent $Root) "Causentry\tools\sdk"
-    if (Test-Path $sibling) { $Sdk = $sibling }
+  $candidates = @(
+    $env:AI_SSISTANT_SDK,
+    $env:ANDROID_HOME,
+    $env:ANDROID_SDK_ROOT,
+    (Join-Path (Split-Path -Parent $Root) "Causentry\tools\sdk"),
+    (Join-Path $env:LOCALAPPDATA "Android\Sdk")
+  )
+  foreach ($cand in $candidates) {
+    if ([string]::IsNullOrWhiteSpace($cand)) { continue }
+    if ((Test-Path (Join-Path $cand "build-tools\35.0.0\aapt2.exe")) -and (Test-Path (Join-Path $cand "platforms\android-35\android.jar"))) {
+      $Sdk = $cand
+      break
+    }
   }
   if (-not $Sdk) { $Sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk" }
 }

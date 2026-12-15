@@ -38,19 +38,27 @@ public final class LocalLlmManager {
         public final int threads;
         public final int batchThreads;
         public final boolean exposeExternalApi;
+        public final boolean useJinja;
 
         public Config(String modelPath, int ctxSize, int threads, boolean exposeExternalApi) {
             this(modelPath, ctxSize, threads,
                     Math.max(threads, LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors())),
-                    exposeExternalApi);
+                    exposeExternalApi, shouldEnableJinja(modelPath, true));
         }
 
         public Config(String modelPath, int ctxSize, int threads, int batchThreads, boolean exposeExternalApi) {
+            this(modelPath, ctxSize, threads, batchThreads, exposeExternalApi,
+                    shouldEnableJinja(modelPath, true));
+        }
+
+        public Config(String modelPath, int ctxSize, int threads, int batchThreads,
+                      boolean exposeExternalApi, boolean useJinja) {
             this.modelPath = modelPath == null ? "" : modelPath.trim();
             this.ctxSize = Math.max(1024, ctxSize);
             this.threads = Math.max(1, threads);
             this.batchThreads = Math.max(this.threads, batchThreads);
             this.exposeExternalApi = exposeExternalApi;
+            this.useJinja = useJinja;
         }
 
         boolean matches(Config other) {
@@ -59,8 +67,13 @@ public final class LocalLlmManager {
                     && ctxSize == other.ctxSize
                     && threads == other.threads
                     && batchThreads == other.batchThreads
-                    && exposeExternalApi == other.exposeExternalApi;
+                    && exposeExternalApi == other.exposeExternalApi
+                    && useJinja == other.useJinja;
         }
+    }
+
+    public static boolean shouldEnableJinja(String modelPath, boolean toolsEnabled) {
+        return LocalModelFiles.shouldEnableJinja(modelPath, toolsEnabled);
     }
 
     public static final class Endpoint {
@@ -214,9 +227,11 @@ public final class LocalLlmManager {
                 cmd.add("512");
                 cmd.add("--flash-attn");
                 cmd.add("auto");
-                cmd.add("--jinja");
-                cmd.add("--reasoning-format");
-                cmd.add("auto");
+                if (cfg.useJinja) {
+                    cmd.add("--jinja");
+                    cmd.add("--reasoning-format");
+                    cmd.add("auto");
+                }
                 cmd.add("--cache-reuse");
                 cmd.add("256");
                 cmd.add("--repeat-penalty");

@@ -246,6 +246,128 @@ pub fn coalesce_consecutive_user_messages(raw_json: Option<&str>) -> String {
     Value::Array(coalesce_messages_array(items)).to_string()
 }
 
+fn extract_message_text(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => {
+            let mut buf = String::new();
+            for p in parts {
+                if let Some(obj) = p.as_object()
+                    && obj.get("type").and_then(Value::as_str) == Some("text")
+                    && let Some(t) = obj.get("text").and_then(Value::as_str)
+                {
+                    if !buf.is_empty() && !t.is_empty() {
+                        buf.push('\n');
+                    }
+                    buf.push_str(t);
+                }
+            }
+            buf
+        }
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn coalesce_consecutive_same_role(items: Vec<Value>, target_role: &str) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(items.len());
+    let mut prev_match = false;
+    for item in items {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let role = map.get("role").and_then(Value::as_str).unwrap_or("");
+        let str_content = map.get("content").and_then(Value::as_str);
+        if role == target_role
+            && let Some(raw_content) = str_content
+            && prev_match
+            && let Some(Value::Object(prev_map)) = out.last_mut()
+            && let Some(prev_str) = prev_map.get("content").and_then(Value::as_str)
+        {
+            let mut merged = java_trim(prev_str).to_string();
+            let next = java_trim(raw_content);
+            if !merged.is_empty() && !next.is_empty() {
+                merged.push_str("\n\n");
+                merged.push_str(next);
+            } else if merged.is_empty() {
+                merged = next.to_string();
+            }
+            prev_map.insert("content".to_string(), Value::String(merged));
+            continue;
+        }
+        out.push(Value::Object(map.clone()));
+        prev_match = role == target_role && str_content.is_some();
+    }
+    out
+}
+
+fn flatten_non_tool_messages_array(items: Vec<Value>) -> Vec<Value> {
+    let mut flat = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let role = map.get("role").and_then(Value::as_str).unwrap_or("");
+        if role == "tool" {
+            let content = extract_message_text(map.get("content"));
+            let trimmed = java_trim(&content);
+            if !trimmed.is_empty() {
+                flat.push(json!({
+                    "role": "user",
+                    "content": format!("[Tool output]\n{trimmed}")
+                }));
+            }
+            continue;
+        }
+        let mut copy = Map::new();
+        for (k, v) in map {
+            if matches!(
+                k.as_str(),
+                "reasoning_content" | "reasoning" | "tool_calls" | "tool_call_id" | "name"
+            ) {
+                continue;
+            }
+            copy.insert(k.clone(), v.clone());
+        }
+        if role == "assistant" {
+            let content = extract_message_text(copy.get("content"));
+            if java_trim(&content).is_empty() {
+                continue;
+            }
+            copy.insert("content".to_string(), Value::String(content));
+        }
+        flat.push(Value::Object(copy));
+    }
+    let merged_users = coalesce_messages_array(flat);
+    let merged_both = coalesce_consecutive_same_role(merged_users, "assistant");
+    let mut out = Vec::with_capacity(merged_both.len());
+    let mut seen_non_system_user = false;
+    for msg in merged_both {
+        let role = msg.get("role").and_then(Value::as_str).unwrap_or("");
+        if role == "system" {
+            out.push(msg);
+        } else if role == "assistant" && !seen_non_system_user {
+            continue;
+        } else {
+            if role != "assistant" {
+                seen_non_system_user = true;
+            }
+            out.push(msg);
+        }
+    }
+    out
+}
+
+pub fn flatten_non_tool_messages(raw_json: Option<&str>) -> String {
+    let Some(raw) = raw_json else {
+        return "[]".to_string();
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    Value::Array(flatten_non_tool_messages_array(items)).to_string()
+}
+
 pub fn has_image_parts(raw_json: Option<&str>) -> bool {
     let Some(raw) = raw_json else {
         return false;
@@ -789,6 +911,10 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 raw.as_deref(),
             )))
         }
+        "flattenNonToolMessages" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(flatten_non_tool_messages(raw.as_deref())))
+        }
         "hasImageParts" => {
             let raw: Option<String> = crate::codec::arg(args, 0)?;
             Ok(Value::Bool(has_image_parts(raw.as_deref())))
@@ -870,5 +996,26 @@ mod tests {
         let done = sse_finish(h, true);
         assert!(done["ok"].as_bool().unwrap());
         assert_eq!(done["text"], "hi");
+
+        let flattened_raw = flatten_non_tool_messages(Some(
+            r#"[
+                {"role":"system","content":"You are helpful."},
+                {"role":"user","content":"lu bisa apa saja"},
+                {"role":"assistant","content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"list_capabilities","arguments":"{}"}}],"reasoning_content":"think"},
+                {"role":"tool","tool_call_id":"c1","content":"Capability catalog: 93 skills"},
+                {"role":"user","content":"pushback"}
+            ]"#,
+        ));
+        let flattened: Value = serde_json::from_str(&flattened_raw).unwrap();
+        let arr = flattened.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["role"], "system");
+        assert_eq!(arr[1]["role"], "user");
+        let user_text = arr[1]["content"].as_str().unwrap();
+        assert!(user_text.contains("lu bisa apa saja"));
+        assert!(user_text.contains("[Tool output]\nCapability catalog: 93 skills"));
+        assert!(user_text.contains("pushback"));
+        assert!(!flattened_raw.contains("tool_calls"));
+        assert!(!flattened_raw.contains("\"role\":\"tool\""));
     }
 }

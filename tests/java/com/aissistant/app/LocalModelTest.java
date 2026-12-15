@@ -4,6 +4,8 @@ import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
+import com.aissistant.app.runtime.TaskRunPolicy;
+import com.aissistant.core.NativeCore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.json.JSONArray;
@@ -228,6 +230,40 @@ public final class LocalModelTest {
                 StandardCharsets.UTF_8);
         check(mgr.contains("TRIM_MEMORY_COMPLETE") && !mgr.contains("TRIM_MEMORY_RUNNING_CRITICAL"),
                 "trim memory only unloads at TRIM_MEMORY_COMPLETE");
+        check(!LocalModelFiles.shouldEnableJinja("/models/gemma-2-2b-it-abliterated-Q4_K_M.gguf", false),
+                "Gemma 2 without tools disables --jinja");
+        check(!LocalModelFiles.shouldEnableJinja("/models/gemma-2-2b-it-abliterated-Q4_K_M.gguf", true),
+                "Gemma 2 always disables --jinja even if toolsEnabled is set");
+        check(!LocalModelFiles.shouldEnableJinja("/models/other-model.gguf", false),
+                "non-tool local model disables --jinja");
+        check(LocalModelFiles.shouldEnableJinja("/models/Qwen3.5-4B-SOMPOA-heresy-v2.Q4_K_M.gguf", true),
+                "Qwen3.5 with toolsEnabled enables --jinja");
+        check(mgr.contains("if (cfg.useJinja)") && mgr.contains("LocalModelFiles.shouldEnableJinja("),
+                "LocalLlmManager gates --jinja via LocalModelFiles.shouldEnableJinja");
+
+        JSONArray rawMsgs = new JSONArray()
+                .put(new JSONObject().put("role", "system").put("content", "sys"))
+                .put(new JSONObject().put("role", "user").put("content", "lu bisa apa saja"))
+                .put(new JSONObject().put("role", "assistant").put("content", "")
+                        .put("tool_calls", new JSONArray().put(new JSONObject().put("id", "c1"))))
+                .put(new JSONObject().put("role", "tool").put("tool_call_id", "c1").put("content", "catalog ok"));
+        JSONArray flattened = new JSONArray(NativeCore.callString(
+                "platform.aiclient", "flattenNonToolMessages", rawMsgs.toString()));
+        check(flattened.length() == 2
+                        && "system".equals(flattened.getJSONObject(0).getString("role"))
+                        && "user".equals(flattened.getJSONObject(1).getString("role"))
+                        && !flattened.toString().contains("tool_calls"),
+                "flattenNonToolMessages strips tool/tool_calls for non-tool local models");
+
+        String capReply = "Kemampuan yang tersedia:\n"
+                + "- Analisis keamanan dan eksploitasi kerentanan lokal\n"
+                + "- Cek aplikasi yang tidak bisa dibuka atau freeze\n"
+                + "- Hentikan service yang berhenti atau tidak sesuai format";
+        check(!TaskRunPolicy.looksLikeRefusal(capReply),
+                "informational Indonesian capability reply does not trigger refusal detector");
+        check(TaskRunPolicy.looksLikeRefusal("Maaf, saya tidak bisa membantu membongkar aplikasi ini."),
+                "real Indonesian refusal still detected");
+
         check(mgr.contains("beginRequest()") && mgr.contains("endRequest(")
                         && main.contains("LocalLlmManager.get().beginRequest()")
                         && main.contains("LocalLlmManager.get().endRequest(")

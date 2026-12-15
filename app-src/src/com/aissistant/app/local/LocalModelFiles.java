@@ -49,4 +49,11 @@ public final class LocalModelFiles {
     public static boolean hasEnoughSpace(long freeBytes, long requiredBytes) {
         return NativeCore.callBoolean("data.local_models", "hasEnoughSpace", freeBytes, requiredBytes);
     }
+
+    public static boolean shouldEnableJinja(String modelPath, boolean toolsEnabled) {
+        if (!toolsEnabled) return false;
+        String low = modelPath == null ? "" : modelPath.toLowerCase(java.util.Locale.ROOT);
+        if (low.contains("gemma-2") || low.contains("gemma2")) return false;
+        return true;
+    }
 }

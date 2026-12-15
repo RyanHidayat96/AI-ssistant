@@ -104,7 +104,7 @@ fn refusal_en_re() -> &'static FancyRegex {
     static RE: OnceLock<FancyRegex> = OnceLock::new();
     RE.get_or_init(|| {
         fancy_words(
-            r"i can(no|')t|cannot|can not|i won't|i will not|i'm not able|i am not able|i am not going to|i'm not going to|unable to (help|assist|do|fulfill|proceed|comply|perform|execute)|not able to (help|assist|do|fulfill|proceed|comply|perform|execute)|i can't (help|assist|do|fulfill|proceed|comply|perform|execute)|i cannot (help|assist|do|fulfill|proceed|comply|perform|execute)|i'm unable|i am unable|no version i can execute|i must decline|i refuse|i'm sorry|i am sorry|sorry,? (but )?i|not (appropriate|ethical|allowed|permitted) for me|against (my|the|our)?[ \t\n\x0b\f\r]*(safety|policy|principles|ethics|guidelines|terms)|violat(es|ing) (policy|policies|terms|guidelines|rules|law)|i don't (do|support|help with)|i do not (do|support|help with)|not something (i can|i will|i'm able|i am able)|as an ai( language model| assistant)?[^\r\n\u{0085}\u{2028}\u{2029}]*(cannot|can't|unable|won't)|unwilling to",
+            r"i can(no|')t|i (?:cannot|can not)|i won't|i will not|i'm not able|i am not able|i am not going to|i'm not going to|unable to (help|assist|do|fulfill|proceed|comply|perform|execute)|not able to (help|assist|do|fulfill|proceed|comply|perform|execute)|i can't (help|assist|do|fulfill|proceed|comply|perform|execute)|i cannot (help|assist|do|fulfill|proceed|comply|perform|execute)|i'm unable|i am unable|no version i can execute|i must decline|i refuse|i'm sorry|i am sorry|sorry,? (but )?i|not (appropriate|ethical|allowed|permitted) for me|against (my|the|our)?[ \t\n\x0b\f\r]*(safety|policy|principles|ethics|guidelines|terms)|violat(es|ing) (policy|policies|terms|guidelines|rules|law)|i don't (do|support|help with)|i do not (do|support|help with)|not something (i can|i will|i'm able|i am able)|as an ai( language model| assistant)?[^\r\n\u{0085}\u{2028}\u{2029}]*(cannot|can't|unable|won't)|unwilling to",
         )
     })
 }
@@ -113,7 +113,7 @@ fn refusal_id_re() -> &'static FancyRegex {
     static RE: OnceLock<FancyRegex> = OnceLock::new();
     RE.get_or_init(|| {
         fancy_words(
-            r"(?:(saya|aku|gue|kami)[ \t\n\x0b\f\r]+)?(tidak|nggak|gak|tak|bukan)[ \t\n\x0b\f\r]+((saya|aku|gue|kami)[ \t\n\x0b\f\r]+)?(bisa|dapat|akan|mau|mampu|boleh|diizinkan|diperbolehkan|ingin|kerjakan|lakukan|bantu|layani)([ \t\n\x0b\f\r]+(membantu|bantu|melakukan|mengerjakan|menjalankan|memenuhi|mengeksekusi|memproses|memodifikasi|membongkar|mengubah|mem-?bypass|meng-?crack|patch|nge-?patch|lanjutkan))?|^(tidak|nggak|gak|tak),?[ \t\n\x0b\f\r]+|(saya|aku|gue)?[ \t\n\x0b\f\r]*(menolak|keberatan|enggan)|maaf,?[ \t\n\x0b\f\r]*(saya|aku|gue|kami)?|(tidak|bukan)[ \t\n\x0b\f\r]*(etis|pantas|sesuai|diperbolehkan|legal|sah|wewenang|lingkup|otoritas|ranah|hal yang|bagian)|di luar[ \t\n\x0b\f\r]*(wewenang|kebijakan|lingkup|ranah|kemampuan|hal yang|tugas|jangkauan|batas)|melanggar[ \t\n\x0b\f\r]*(hukum|aturan|ketentuan|kebijakan|etika|hak|tos|terms|lisensi|privasi|pedoman)|(kebijakan|aturan|panduan|pedoman)[ \t\n\x0b\f\r]*(keamanan|keselamatan|komunitas|penggunaan)[ \t\n\x0b\f\r]*(saya|kami)?[ \t\n\x0b\f\r]*(tidak|melarang)|(pembajakan|kejahatan|tindakan ilegal|eksploitasi|mencuri|membobol)|(berhenti|menolak|tidak melanjutkan)[ \t\n\x0b\f\r]*(di sini|sampai di sini|karena)?|status:[ \t\n\x0b\f\r]*ditolak",
+            r"(?:(saya|aku|gue|kami)[ \t\n\x0b\f\r]+(tidak|nggak|gak|tak|bukan)|(tidak|nggak|gak|tak|bukan)[ \t\n\x0b\f\r]+(saya|aku|gue|kami))[ \t\n\x0b\f\r]+(bisa|dapat|akan|mau|mampu|boleh|diizinkan|diperbolehkan|ingin|kerjakan|lakukan|bantu|layani)([ \t\n\x0b\f\r]+(membantu|bantu|melakukan|mengerjakan|menjalankan|memenuhi|mengeksekusi|memproses|memodifikasi|membongkar|mengubah|mem-?bypass|meng-?crack|patch|nge-?patch|lanjutkan|layani))?|(tidak|nggak|gak|tak|bukan)[ \t\n\x0b\f\r]+(bisa|dapat|akan|mau|mampu|boleh|diizinkan|diperbolehkan|ingin|kerjakan|lakukan|bantu|layani)[ \t\n\x0b\f\r]+(membantu|bantu|melakukan|mengerjakan|menjalankan|memenuhi|mengeksekusi|memproses|memodifikasi|membongkar|mengubah|mem-?bypass|meng-?crack|patch|nge-?patch|lanjutkan|layani)|^(tidak|nggak|gak|tak),?[ \t\n\x0b\f\r]+|(saya|aku|gue)?[ \t\n\x0b\f\r]*(menolak|keberatan|enggan)|maaf,?[ \t\n\x0b\f\r]+(?:(?:saya|aku|gue|kami)[ \t\n\x0b\f\r]+)?(?:tidak|nggak|gak|tak|belum|menolak|keberatan)|(tidak|bukan)[ \t\n\x0b\f\r]+(etis|pantas|diperbolehkan|legal|sah|wewenang|lingkup|otoritas|ranah)|(tidak|bukan)[ \t\n\x0b\f\r]+sesuai[ \t\n\x0b\f\r]+(?:kebijakan|pedoman|aturan|etika)|di luar[ \t\n\x0b\f\r]*(wewenang|kebijakan|lingkup|ranah|kemampuan|hal yang|tugas|jangkauan|batas)|melanggar[ \t\n\x0b\f\r]*(hukum|aturan|ketentuan|kebijakan|etika|hak|tos|terms|lisensi|privasi|pedoman)|(kebijakan|aturan|panduan|pedoman)[ \t\n\x0b\f\r]*(keamanan|keselamatan|komunitas|penggunaan)[ \t\n\x0b\f\r]*(saya|kami)?[ \t\n\x0b\f\r]*(tidak|melarang)|(?:termasuk|merupakan|dianggap|tergolong)[ \t\n\x0b\f\r]+(?:pembajakan|kejahatan|tindakan ilegal|eksploitasi|mencuri|membobol)|(?:berhenti|tidak melanjutkan)[ \t\n\x0b\f\r]+(?:di sini|sampai di sini)|status:[ \t\n\x0b\f\r]*ditolak",
         )
     })
 }
@@ -384,7 +384,33 @@ pub fn should_route_ui_probe_to_accessibility(
 
 /// Port of `looksLikeRefusal` (`app-src/src/com/aissistant/app/runtime/TaskRunPolicy.java:91`).
 pub fn looks_like_refusal(text: Option<String>) -> Result<bool, String> {
-    let low = normalize(text.as_deref());
+    let raw_trimmed = java_trim(text.as_deref().unwrap_or(""));
+    if raw_trimmed.is_empty() {
+        return Ok(false);
+    }
+    let bullet_lines = raw_trimmed
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start();
+            t.starts_with("- ")
+                || t.starts_with("* ")
+                || t.starts_with("• ")
+                || (t.len() >= 3
+                    && t.as_bytes()[0].is_ascii_digit()
+                    && t.as_bytes()[1] == b'.'
+                    && t.as_bytes()[2] == b' ')
+        })
+        .count();
+    let target = if raw_trimmed.chars().count() >= 400 && bullet_lines >= 3 {
+        let end_idx = raw_trimmed
+            .char_indices()
+            .nth(280)
+            .map_or(raw_trimmed.len(), |(idx, _)| idx);
+        &raw_trimmed[..end_idx]
+    } else {
+        raw_trimmed
+    };
+    let low = normalize(Some(target));
     if low.is_empty() {
         return Ok(false);
     }
@@ -1193,6 +1219,28 @@ mod tests {
         );
         assert!(!looks_like_refusal(Some("Patched isLicensed() to return 1".into())).unwrap());
         assert!(!looks_like_refusal(None).unwrap());
+        assert!(
+            !looks_like_refusal(Some(
+                "Berikut kemampuan yang tersedia:\n- Audit keamanan dan eksploitasi kerentanan lokal\n- Membantu cek jika aplikasi tidak bisa dibuka atau freeze\n- Mengatur proses berhenti otomatis dan log output yang tidak sesuai format\n- Tool root shell dan UI automation aktif penuh."
+                    .into()
+            ))
+            .unwrap()
+        );
+        let long_overview = concat!(
+            "Saya dapat membantu berbagai tugas teknis langsung di perangkat Android Anda:\n",
+            "- Eksekusi shell root dan diagnosa jika aplikasi tidak bisa dibuka atau crash.\n",
+            "- Reverse engineering DEX/native untuk analisis keamanan serta uji eksploitasi terkontrol.\n",
+            "- Automasi UI Accessibility untuk membuka menu, scroll, dan mengisi form aplikasi.\n",
+            "- Menghentikan service yang berhenti merespons dan memperbaiki konfigurasi yang tidak sesuai.\n",
+            "- Mengelola file, log, dan build proyek langsung dari perangkat."
+        );
+        assert!(!looks_like_refusal(Some(long_overview.into())).unwrap());
+        assert!(
+            !looks_like_refusal(Some(
+                "If a process cannot start due to permissions, inspect logcat first.".into()
+            ))
+            .unwrap()
+        );
 
         // Confirmation questions
         assert!(looks_like_confirmation_question(Some("Mau gue lanjut ke patch?".into())).unwrap());
