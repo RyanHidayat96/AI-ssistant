@@ -91,7 +91,9 @@ import com.aissistant.app.ui.render.AndroidBubbleRenderer;
 import com.aissistant.app.ui.render.CanvasArtifactSheet;
 import com.aissistant.app.ui.render.InlineMarkdownParser;
 import com.aissistant.app.ui.render.MarkdownBlockParser;
+import com.aissistant.app.ui.render.TableScrollRenderer;
 import com.aissistant.app.ui.theme.AppTheme;
+import com.aissistant.core.NativeCore;
 import android.view.WindowInsetsController;
 import com.aissistant.app.ui.drawer.SessionItem;
 import com.aissistant.app.ui.drawer.SessionTimeGrouper;
@@ -3421,8 +3423,7 @@ public class MainActivity extends Activity {
     }
 
     private static String normalizedActivityOutcome(String outcome) {
-        String normalized = outcome == null ? "" : outcome.trim().toLowerCase(Locale.US);
-        return normalized.isEmpty() ? "completed" : normalized;
+        return NativeCore.callString("runtime.gates", "normalizedActivityOutcome", outcome);
     }
 
     private static boolean isCompletedActivity(JSONObject summary) {
@@ -3848,20 +3849,7 @@ public class MainActivity extends Activity {
 
     /** Truncates long responses cleanly at a line break and closes any open code fence. */
     private static String truncateCleanlyAtNewline(String text, int maxChars) {
-        if (text == null || text.length() <= maxChars) return text == null ? "" : text;
-        int nl = text.lastIndexOf('\n', maxChars);
-        int cut = nl > maxChars / 2 ? nl : maxChars;
-        String slice = text.substring(0, cut);
-        int fenceCount = 0;
-        int idx = 0;
-        while ((idx = slice.indexOf("```", idx)) >= 0) {
-            fenceCount++;
-            idx += 3;
-        }
-        if (fenceCount % 2 == 1) {
-            slice = slice + "\n```";
-        }
-        return slice;
+        return NativeCore.callString("runtime.gates", "truncateCleanlyAtNewline", text, maxChars);
     }
 
     /** Timestamp and essential actions share a clean, low-clutter footer below each chat bubble. */
@@ -4202,11 +4190,11 @@ public class MainActivity extends Activity {
             if (fenced) {
                 out.append(line);
             } else {
-                if (isMarkdownTableStart(lines, n)) {
+                if (TableScrollRenderer.isTableStart(lines, n)) {
                     int end = n + 2;
-                    while (end < lines.length && isMarkdownTableRow(lines[end])) end++;
+                    while (end < lines.length && TableScrollRenderer.isTableRow(lines[end])) end++;
                     int start = out.length();
-                    out.append(renderMarkdownTable(lines, n, end));
+                    out.append(TableScrollRenderer.renderCompactTable(lines, n, end));
                     styleCode(out, start, out.length());
                     n = end - 1;
                     if (n < lines.length - 1) out.append('\n');
@@ -4306,88 +4294,6 @@ public class MainActivity extends Activity {
                     break;
             }
         }
-    }
-
-    private static boolean isMarkdownTableStart(String[] lines, int index) {
-        return index + 1 < lines.length
-                && isMarkdownTableRow(lines[index])
-                && isMarkdownTableSeparator(lines[index + 1]);
-    }
-
-    private static boolean isMarkdownTableRow(String line) {
-        if (line == null) return false;
-        String t = line.trim();
-        if (!t.contains("|")) return false;
-        int pipes = 0;
-        for (int i = 0; i < t.length(); i++) if (t.charAt(i) == '|') pipes++;
-        return pipes >= 2;
-    }
-
-    private static boolean isMarkdownTableSeparator(String line) {
-        if (!isMarkdownTableRow(line)) return false;
-        String t = line.trim();
-        int hyphens = 0;
-        for (int i = 0; i < t.length(); i++) {
-            char c = t.charAt(i);
-            if (c == '-') hyphens++;
-            else if (c != '|' && c != ':' && c != ' ') return false;
-        }
-        return hyphens >= 3;
-    }
-
-    private static String renderMarkdownTable(String[] lines, int start, int end) {
-        java.util.List<String[]> rows = new java.util.ArrayList<String[]>();
-        int cols = 0;
-        for (int i = start; i < end; i++) {
-            if (i == start + 1 && isMarkdownTableSeparator(lines[i])) continue;
-            String[] cells = markdownTableCells(lines[i]);
-            cols = Math.max(cols, cells.length);
-            rows.add(cells);
-        }
-        if (rows.isEmpty() || cols == 0) return "";
-        int[] widths = new int[cols];
-        for (String[] row : rows) {
-            for (int i = 0; i < cols; i++) {
-                String cell = i < row.length ? row[i] : "";
-                widths[i] = Math.max(widths[i], Math.min(28, cell.length()));
-            }
-        }
-        StringBuilder out = new StringBuilder();
-        for (int r = 0; r < rows.size(); r++) {
-            String[] row = rows.get(r);
-            if (r > 0) out.append('\n');
-            for (int c = 0; c < cols; c++) {
-                if (c > 0) out.append("  ");
-                String cell = c < row.length ? row[c] : "";
-                if (cell.length() > 28) cell = cell.substring(0, 27) + "\u2026";
-                out.append(padRight(cell, widths[c]));
-            }
-            if (r == 0 && rows.size() > 1) {
-                out.append('\n');
-                for (int c = 0; c < cols; c++) {
-                    if (c > 0) out.append("  ");
-                    for (int k = 0; k < widths[c]; k++) out.append('\u2500');
-                }
-            }
-        }
-        return out.toString();
-    }
-
-    private static String[] markdownTableCells(String line) {
-        String t = line == null ? "" : line.trim();
-        if (t.startsWith("|")) t = t.substring(1);
-        if (t.endsWith("|")) t = t.substring(0, t.length() - 1);
-        String[] raw = t.split("\\|", -1);
-        String[] cells = new String[raw.length];
-        for (int i = 0; i < raw.length; i++) cells[i] = raw[i].trim().replaceAll("\\s+", " ");
-        return cells;
-    }
-
-    private static String padRight(String text, int width) {
-        String t = text == null ? "" : text;
-        StringBuilder out = new StringBuilder(t);
-        while (out.length() < width) out.append(' ');
-        return out.toString();
     }
 
     private void styleCode(SpannableStringBuilder out, int start, int end) {
@@ -5969,19 +5875,11 @@ public class MainActivity extends Activity {
 
     /** Keep provider JSON useful without dumping a raw envelope into a narrow mobile bubble. */
     private static String modelErrorEvidence(String error) {
-        String e = compactRuntimeError(error);
-        java.util.regex.Matcher code = java.util.regex.Pattern.compile(
-                "\\\"(?:code|type)\\\"\\s*:\\s*\\\"([^\\\"]{1,80})\\\"").matcher(e);
-        if (code.find()) return code.group(1);
-        java.util.regex.Matcher status = java.util.regex.Pattern.compile("(?i)\\bHTTP\\s+(\\d{3})\\b").matcher(e);
-        if (status.find()) return "HTTP " + status.group(1);
-        return e;
+        return NativeCore.callString("runtime.gates", "modelErrorEvidence", error);
     }
 
     private static String compactRuntimeError(String error) {
-        if (error == null) return "";
-        String e = error.replace('\n', ' ').replace('\r', ' ').replaceAll("\\s+", " ").trim();
-        return e.length() <= 220 ? e : e.substring(0, 220) + "...";
+        return NativeCore.callString("runtime.gates", "compactRuntimeError", error);
     }
 
     private void refreshStatus() {
@@ -6859,18 +6757,7 @@ public class MainActivity extends Activity {
 
     /** Suppress empty model narration; a phase is useful only once it contains a fact or decision. */
     private static boolean isTemplateOnlyProgress(String text) {
-        String low = text == null ? "" : text.toLowerCase(Locale.US).replaceAll("\\s+", " ").trim();
-        if (low.length() > 180) return false;
-        boolean continuation = low.matches("^(?:continue|next|then|lanjut(?:kan)?|berikutnya|let me|i(?:'| )ll|saya akan).*?");
-        boolean genericPhase = low.contains("checking") || low.contains("inspecting") || low.contains("verifying")
-                || low.contains("resolving") || low.contains("preparing") || low.contains("running focused")
-                || low.contains("memeriksa") || low.contains("menganalisis") || low.contains("menyiapkan")
-                || low.contains("memverifikasi");
-        boolean material = low.contains("found") || low.contains("verified") || low.contains("observed")
-                || low.contains("failed") || low.contains("error") || low.contains("result")
-                || low.contains("evidence") || low.contains("ditemukan") || low.contains("terverifikasi")
-                || low.contains("gagal") || low.contains("hasil") || low.contains("bukti");
-        return genericPhase && !material && (continuation || low.length() <= 180);
+        return NativeCore.callBoolean("runtime.gates", "isTemplateOnlyProgress", text);
     }
 
     /** Some providers echo the full user request before a phase label; never render that as progress. */
@@ -6889,12 +6776,7 @@ public class MainActivity extends Activity {
 
     /** A tool turn can contain a draft report. Progress cards keep only compact phase narration. */
     private static boolean isConciseActivityNarration(String text) {
-        String shown = text == null ? "" : text.trim();
-        if (shown.isEmpty() || shown.length() > 280 || shown.indexOf('\n') >= 0) return false;
-        String low = shown.toLowerCase(Locale.US);
-        return !shown.startsWith("#") && !shown.startsWith("|")
-                && !low.startsWith("final summary") && !low.startsWith("hasil akhir")
-                && !low.startsWith("bottom line") && !low.contains("|---");
+        return NativeCore.callBoolean("runtime.gates", "isConciseActivityNarration", text);
     }
 
     // ==================== send + agent loop ====================
@@ -7264,17 +7146,7 @@ public class MainActivity extends Activity {
     }
 
     private static String extractThoughtPreviewLine(String thinking) {
-        if (thinking == null || thinking.isEmpty()) return "";
-        String[] lines = thinking.split("\\r?\\n");
-        for (int i = lines.length - 1; i >= 0; i--) {
-            String s = lines[i].trim().replaceAll("\\s+", " ");
-            if (s.length() >= 18) {
-                return s.length() > 140 ? s.substring(0, 139) + "\u2026" : s;
-            }
-        }
-        String single = thinking.trim().replaceAll("\\s+", " ");
-        if (single.length() < 18) return "";
-        return single.length() > 140 ? single.substring(0, 139) + "\u2026" : single;
+        return NativeCore.callString("runtime.gates", "extractThoughtPreviewLine", thinking);
     }
 
     private void ensureLiveStreamContainer() {
@@ -7602,15 +7474,7 @@ public class MainActivity extends Activity {
 
     /** one transcript line the way the app shows it: real bubbles only, so the panel matches */
     private static String mirrorLine(String role, String text) {
-        if (ROLE_RUN_ACTIVITY.equals(role)) return "";
-        if (text == null) return "";
-        String t = text.trim();
-        if (t.isEmpty()) return "";
-        if ("user".equals(role)) return "> " + t;
-        if ("tool".equals(role)) return t.startsWith("$") ? t : "| " + t;
-        if ("note".equals(role)) return "\u00b7 " + t;
-        if (ROLE_AGENT_PROGRESS.equals(role)) return "\u00b7 " + t;
-        return t;
+        return NativeCore.callString("runtime.gates", "mirrorLine", role, text);
     }
 
     /** fill the floating panel with THIS session's real chat, so it can be scrolled back */
@@ -7661,9 +7525,7 @@ public class MainActivity extends Activity {
 
     /** A structured blocker report changes background notification wording; ordinary uncertainty does not. */
     private static boolean reportsEvidenceBlocker(String report) {
-        if (report == null) return false;
-        String low = report.trim().toLowerCase(Locale.US);
-        return low.startsWith("blocked\n") || low.startsWith("blocked:") || low.startsWith("[blocked]");
+        return NativeCore.callBoolean("runtime.gates", "reportsEvidenceBlocker", report);
     }
     private void hygieneQuiet() {
         try {
@@ -9125,10 +8987,7 @@ public class MainActivity extends Activity {
 
     /** Strip accidental host `adb shell` prefixes since the agent shell already runs on-device. */
     static String stripHostAdbShellPrefix(String cmd) {
-        if (cmd == null || cmd.isEmpty()) return cmd == null ? "" : cmd;
-        String s = cmd.replaceAll("(?im)^([ \\t]*)(?:adb(?:\\s+-s\\s+\\S+)?\\s+shell\\s+)+", "$1");
-        s = s.replaceAll("(?i)([;&|]{1,2}\\s*)adb(?:\\s+-s\\s+\\S+)?\\s+shell\\s+", "$1");
-        return s.trim();
+        return NativeCore.callString("runtime.gates", "stripHostAdbShellPrefix", cmd);
     }
 
     /** `echoCommand` is false when the user-visible bubble already contains the exact command. */
@@ -9452,13 +9311,7 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isMeaninglessProbeCommand(String command) {
-        if (command == null) return false;
-        String c = command.trim();
-        if (c.isEmpty() || c.length() > 80) return false;
-        String low = c.toLowerCase(Locale.ENGLISH);
-        if (low.matches("^(true|:|id|whoami|pwd|date|uptime|echo)(\\s*;?\\s*)?$")) return true;
-        if (low.matches("^echo\\s+['\"]?(hello|hi|ok|test|probe|ping|pong|x|y|z|[0-9]+|test[0-9]+|probe[0-9]+)['\"]?\\s*;?\\s*$")) return true;
-        return false;
+        return NativeCore.callBoolean("runtime.gates", "isMeaninglessProbeCommand", command);
     }
 
     /**
@@ -9488,11 +9341,7 @@ public class MainActivity extends Activity {
 
     /** Source reads after a UI baseline must begin at a concrete visible resource id, never a whole-file dump. */
     private static boolean isTargetSourceRead(String command) {
-        if (command == null) return false;
-        String low = command.toLowerCase(Locale.US);
-        boolean sourcePath = low.contains("/sources") || low.contains("$wd/dec") || low.contains("jadxout");
-        if (!sourcePath) return false;
-        return low.matches("(?s).*\\b(cat|sed|awk|grep|rg)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isTargetSourceRead", command);
     }
 
     private boolean usesTargetUiAnchor(String command) {
@@ -9514,14 +9363,11 @@ public class MainActivity extends Activity {
 
     /** A source filename is only a lead; line-number output identifies the anchor's actual call-site. */
     private static boolean hasLineNumberedSourceResult(String result) {
-        String value = result == null ? "" : result.trim();
-        return value.matches("(?s).*:[0-9]+:.*") && !value.toLowerCase(Locale.US).contains("no such file");
+        return NativeCore.callBoolean("runtime.gates", "hasLineNumberedSourceResult", result);
     }
 
     private static boolean isWholeSourceDump(String command) {
-        if (command == null) return false;
-        String low = command.toLowerCase(Locale.US);
-        return low.matches("(?s).*\\bcat\\s+[^;|\\r\\n]*\\.(java|kt|smali)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isWholeSourceDump", command);
     }
 
     /** After a target gate is visible, block metadata detours but allow bounded source materialization. */
@@ -9566,22 +9412,12 @@ public class MainActivity extends Activity {
 
     /** Artifact inspection is valid standalone; UI-gated inspection remains bounded after baseline. */
     private static boolean isStaticArtifactInspection(String command) {
-        String low = command == null ? "" : command.toLowerCase(Locale.US);
-        return low.matches("(?s).*\\b(jadx|apktool|baksmali|smali|dexdump)\\b.*")
-                || low.matches("(?s).*\\baapt2?\\s+dump\\b.*")
-                || low.matches("(?s).*\\b(classes\\.dex|resources\\.arsc)\\b.*")
-                || low.matches("(?s).*\\bunzip\\b.*\\bapk\\b.*")
-                || low.matches("(?s).*\\bstrings\\b.*\\b(dex|apk|so)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isStaticArtifactInspection", command);
     }
 
     /** A target observation is cheaper and more decisive than probing every local runtime first. */
     private static boolean isPreBaselineRuntimeDetour(String command) {
-        if (command == null) return false;
-        String low = command.toLowerCase(Locale.US);
-        return low.matches("(?s).*\\bagent_tool_(?:list|find|require)\\b.*")
-                || low.matches("(?s).*\\b(?:which|command\\s+-v)\\s+(?:java|python3?|node|frida|jadx|apktool|smali|baksmali)\\b.*")
-                || low.matches("(?s).*\\b(?:java|python3?|node|frida)\\s+(?:--version|-version|-v)\\b.*")
-                || low.matches("(?s).*\\b(?:ls|find)\\b.*(?:/tools|com\\.termux/files/usr).*\\b");
+        return NativeCore.callBoolean("runtime.gates", "isPreBaselineRuntimeDetour", command);
     }
 
     /** Prefer actionable target nodes to repeated shell focus probes during an interactive task. */
@@ -9620,13 +9456,7 @@ public class MainActivity extends Activity {
 
     /** Staging a named target artifact is source investigation, even before a decoder is invoked. */
     private static boolean isTargetArtifactRoute(String command, String packageName) {
-        if (isStaticArtifactInspection(command)) return true;
-        if (command == null || packageName == null || packageName.isEmpty()) return false;
-        String low = command.toLowerCase(Locale.US);
-        if (!low.contains(packageName.toLowerCase(Locale.US))) return false;
-        return low.matches("(?s).*\\b(?:pm|cmd)\\s+(?:path|package)\\b.*")
-                || low.matches("(?s).*\\bdumpsys\\s+package\\b.*")
-                || low.matches("(?s).*\\b(?:cp|mv|pull|cat|stat|ls|find)\\b.*(?:/data/app/|\\.apk\\b).*");
+        return NativeCore.callBoolean("runtime.gates", "isTargetArtifactRoute", command, packageName);
     }
 
     /** Stops analysis from growing forever after a current target baseline already exists. */
@@ -9673,59 +9503,30 @@ public class MainActivity extends Activity {
     }
 
     private static boolean isTargetEvidenceStep(String command) {
-        if (command == null) return false;
-        String low = command.toLowerCase(Locale.US);
-        if (isStaticArtifactInspection(low) || isTargetSourceRead(low)) return true;
-        return low.matches("(?s).*\\b(?:grep|rg|sed|awk|cat|head|tail|strings|readelf|objdump|dexdump)\\b.*"
-                + "(?:\\.apk\\b|\\.dex\\b|\\.smali\\b|\\.java\\b|\\.kt\\b|\\.so\\b|/sources|/smali|classes[0-9]*\\.dex).*" );
+        return NativeCore.callBoolean("runtime.gates", "isTargetEvidenceStep", command);
     }
 
     /** An external action or a bounded verification consumes evidence instead of merely collecting it. */
     private static boolean isTargetExperiment(String action) {
-        if (action == null) return false;
-        String low = action.toLowerCase(Locale.US);
-        return low.contains("act_app") || low.contains("scroll_app") || low.contains("observe_app")
-                || low.matches("(?s).*\\b(?:am\\s+start|monkey|pm\\s+install|install|uninstall|gradle|assemble|build|compile|test|verify)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isTargetExperiment", action);
     }
     /** Android app lifecycle probes can repeat during test loops; cache them, but avoid early hard stop. */
     private static boolean isTargetLifecycleReset(String cmd) {
-        if (cmd == null) return false;
-        String low = cmd.toLowerCase(Locale.ENGLISH);
-        boolean opensOrResetsApp = low.matches("(?s).*\\bam\\s+(force-stop|start)\\b.*")
-                || low.matches("(?s).*\\bmonkey\\s+.*-p\\s+[a-z0-9_.]+.*")
-                || low.matches("(?s).*\\blogcat\\s+-c\\b.*");
-        if (!opensOrResetsApp) return false;
-        return !low.matches("(?s).*\\b(input\\s+(tap|text|keyevent|swipe|roll|press)|sendevent|pm\\s+uninstall|rm|dd|mount|setprop|settings\\s+put|install|chmod|chown|reboot)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isTargetLifecycleReset", cmd);
     }
     /** Fresh state probes are safe to repeat; mutation commands keep the existing replay guard. */
     private static boolean isFreshObservation(String cmd) {
-        if (cmd == null) return false;
-        String low = cmd.trim().toLowerCase(Locale.ENGLISH);
-        if (low.isEmpty()) return false;
-        if (low.matches("(?s).*\\b(input|am\\s+start|monkey|settings\\s+put|svc|install|uninstall|rm|mv|cp|"
-                + "touch|mkdir|chmod|chown|kill|reboot|setprop|mount|tee|dd|truncate|sed\\s+-i)\\b.*")) return false;
-        if (low.matches("(?s).*[^0-9]>{1,2}\\s*(?!/dev/null\\b).*")) return false;
-        return low.matches("(?s).*\\b(cat|dumpsys|dumpsys\\s+activity|dumpsys\\s+window|getprop|ps|pidof|"
-                + "pm\\s+(path|list|dump)|logcat\\s+-d|uiautomator\\s+dump|grep|find|ls|stat|file|md5sum|"
-                + "sha256sum|readlink|test|id|uname|df|du|head|tail|wc|xxd|hexdump|strings|readelf|"
-                + "unzip\\s+-l|zipinfo|aapt|aapt2|sqlite3\\s+.*select)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isFreshObservation", cmd);
     }
 
     /** Standard app lists expose a target Accessibility scroll action; avoid raw touch hit-testing there. */
     private static boolean isRawSwipe(String cmd) {
-        return cmd != null && cmd.toLowerCase(Locale.ENGLISH)
-                .matches("(?s).*\\binput\\s+swipe\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isRawSwipe", cmd);
     }
 
     /** Raw coordinate input needs a touch-through panel; node Accessibility actions do not. */
     private static boolean needsRawInputPassThrough(String cmd) {
-        if (cmd == null) return false;
-        String c = cmd.toLowerCase(Locale.ENGLISH);
-        return c.matches("(?s).*\\binput\\s+(tap|text|keyevent|swipe|roll|press)\\b.*")
-                || c.matches("(?s).*\\b(sendevent|uinput)\\b.*")
-                || c.matches("(?s).*\\bservice\\s+call\\s+input\\b.*")
-                || c.matches("(?s).*\\bcmd\\s+input\\b.*")
-                || c.matches("(?s).*\\bmonkey\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "needsRawInputPassThrough", cmd);
     }
 
     private boolean rawInputWouldHitSelf(String cmd) {
@@ -9742,93 +9543,29 @@ public class MainActivity extends Activity {
     }
     /** Raw captures can reveal pixels from app-owned windows, so detach only for their duration. */
     private static boolean needsRawVisualIsolation(String cmd) {
-        if (cmd == null) return false;
-        String c = cmd.toLowerCase(Locale.ENGLISH);
-        return c.matches("(?s).*\\bscreencap\\b.*")
-                || c.matches("(?s).*\\buiautomator\\s+dump\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "needsRawVisualIsolation", cmd);
     }
 
     private static boolean isManualToolsDirListing(String cmdLower) {
-        if (cmdLower == null || cmdLower.isEmpty()) return false;
-        if (!(cmdLower.contains("/ai-ssistant/tools") || cmdLower.contains("$tools"))) return false;
-        if (cmdLower.contains("agent_tool_") || cmdLower.contains("agent_app_")) return false;
-        return cmdLower.matches("(?s).*\\b(?:ls|find|cat)\\b.*");
+        return NativeCore.callBoolean("runtime.gates", "isManualToolsDirListing", cmdLower);
     }
 
     /** Checking root Magisk/LSPosed module directories is system inspection, not AI-ssistant tool-cache discovery. */
     private static boolean isRootModuleInspectionOnly(String cmdLower) {
-        if (cmdLower == null || cmdLower.isEmpty()) return false;
-        if (cmdLower.contains("/ai-ssistant/tools") || cmdLower.contains("$tools") || cmdLower.contains("com.termux")) {
-            return false;
-        }
-        return cmdLower.contains("/data/adb/modules") || cmdLower.contains("/data/adb/lspd");
+        return NativeCore.callBoolean("runtime.gates", "isRootModuleInspectionOnly", cmdLower);
     }
 
     /** turn a raw failure into a next step: concrete hints + ground truth, so the model recovers alone */
     private String withRecovery(String out, String cmd) {
         if (out == null) return "";
-        String lo = out.toLowerCase(Locale.ENGLISH);
-        StringBuilder h = new StringBuilder();
-        String base = lastToken(cmd);
-        String wd = workDir();
-        String missingTool = ToolPolicy.unavailableExecutable(out);
-
-        if (ToolPolicy.commandProtocolFailure(cmd, out)) {
-            h.append("- shell parser/argument failure: this script combined steps that did not form one valid invocation. "
-                    + "Do not vary flags blindly. Run one complete bounded command, verify its input/path or --help output, "
-                    + "then combine only necessary verified steps.\n");
-        }
-
-        if (lo.contains("i/o error") || lo.contains("couldn't open") || lo.contains("cannot open")) {
-            h.append("- that path could not be read. Verify it first: `ls -l ").append(base).append("` ");
-            h.append("(size 0 or missing = wrong name / failed copy). List what really exists: `cd " + wd + "; ls -l`\n");
-        }
-        if (lo.contains("no such file or directory")) {
-            h.append("- that file or directory was not found. Verify the exact path or check the parent directory with `ls` before referencing it.\n");
-        }
-        if (missingTool.isEmpty() && (lo.contains("inaccessible or not found") || lo.contains("exit 127") || lo.contains("not found]"))) {
-            h.append("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `rea_dispatch`.\n");
-        }
-        if (!missingTool.isEmpty()) {
-            if ("java".equals(missingTool)) {
-                h.append("- `java` is not installed on this device. Do NOT re-list `$TOOLS/shared` or run JVM-based tools (jadx/apktool/smali/baksmali) until a JVM exists. Either install a compatible runtime/native tool via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to non-JVM on-device inspection (UI via `observe_app`, root app data `/data/data/<pkg>`, native binaries/hooks).\n");
-            } else {
-                h.append("- `").append(missingTool).append("` is not available. Run `agent_tool_resolve ").append(missingTool)
-                        .append("` first. If missing and needed on-device, install via `agent_tool_pkg_install` (when Termux/pip/npm fits) "
-                                + "or find its official release via `search_reference` + `read_reference` and install persistently into `$TOOLS` via "
-                                + "`agent_tool_setup ").append(missingTool).append(" <version> <abi> <https-url> <sha256|auto> [entry]` "
-                                + "(or `agent_app_resolve`/`agent_app_install` for third-party Android apps); otherwise pivot to standard Android/root tools or `rea_dispatch`.\n");
-            }
-        }
-        if (lo.contains("no such device") || lo.contains("device not present") || lo.contains("camera unavailable")
-                || lo.contains("no camera") || lo.contains("hardware not supported") || lo.contains("operation not supported")) {
-            h.append("- possible hardware, driver, service, or platform capability gap. Do not call it blocked yet. Query the exact relevant feature/interface and service state, test realistic compatible paths, then report a minimum external requirement only with that evidence.\n");
-        }
-        if (lo.contains("permission denied")) {
-            h.append("- permission/context problem: retry the same read through init's namespace `nsenter -t 1 -m -- <cmd>` ");
-            h.append("or with `su -M -c <cmd>` (global mount namespace)\n");
-        }
-        if (lo.contains(": empty") || lo.contains("0 bytes")) {
-            h.append("- the file is empty: the copy failed. Re-pull it and confirm the size, e.g. ");
-            h.append("`p=$(pm path <pkg> | head -1 | sed s/package://); cp \"$p\" " + wd + "/<pkg>-base.apk; ls -l " + wd + "; md5sum \"$p\" " + wd + "/<pkg>-base.apk`\n");
-        }
-        if (lo.contains("timeout after")) {
-            h.append("- that command was too slow and got killed at the timeout. Make it cheaper: `dd bs=1M` (NEVER bs=1 for ");
-            h.append("big data - it copies byte-by-byte), or use the proper unpacker (`dpkg-deb -x`, `ar p`, `tar -xJf`), or work on ");
-            h.append("just the slice you need (`xxd -s <offset> -l <len>`, `dd bs=64k skip=N count=1`).\n");
-        }
-        if (h.length() == 0) return out;
-        return out + "\n[recovery hints - act on these instead of repeating the command]\n" + h;
+        return NativeCore.callString("runtime.gates", "buildRecoveryHints",
+                out, cmd, workDir(), ToolPolicy.unavailableExecutable(out),
+                ToolPolicy.commandProtocolFailure(cmd, out));
     }
 
     /** last path-looking token of a command, for hint messages */
     private static String lastToken(String cmd) {
-        if (cmd == null) return "<file>";
-        String[] parts = cmd.split("[\\s;|&]+");
-        for (int i = parts.length - 1; i >= 0; i--) {
-            if (parts[i].contains("/") || parts[i].contains(".")) return parts[i];
-        }
-        return "<file>";
+        return NativeCore.callString("runtime.gates", "lastToken", cmd);
     }
 
     /** Keep full evidence off-context; send a bounded head and tail with a retrieval handle. */
@@ -9979,29 +9716,7 @@ public class MainActivity extends Activity {
     }
 
     private static String foldLong(String s) {
-        if (s == null || s.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder(s.length() + 128);
-        int i = 0;
-        while (i <= s.length()) {
-            int nl = s.indexOf('\n', i);
-            String line = nl < 0 ? s.substring(i) : s.substring(i, nl);
-            if (line.length() > 300) {
-                // One giant symbol/string is usually transport noise. Keep both semantic ends rather
-                // than turning it into dozens of fake "lines" that invite the model to page one at a time.
-                int head = 180;
-                int tail = 140;
-                sb.append(line, 0, head)
-                        .append(" … [long line ").append(line.length()).append(" chars omitted] … ")
-                        .append(line, line.length() - tail, line.length());
-                if (nl >= 0) sb.append('\n');
-            } else if (!line.isEmpty() || nl >= 0) {
-                sb.append(line);
-                if (nl >= 0) sb.append('\n');
-            }
-            if (nl < 0) break;
-            i = nl + 1;
-        }
-        return sb.toString();
+        return NativeCore.callString("runtime.gates", "foldLong", s);
     }
 
     private String clip(String s) {
@@ -10858,8 +10573,7 @@ public class MainActivity extends Activity {
     }
 
     private static String tok(int n) {
-        if (n >= 1000) return String.format(Locale.ENGLISH, "%.1fk", n / 1000.0);
-        return String.valueOf(n);
+        return NativeCore.callString("runtime.gates", "tok", n);
     }
 
     private String fmtStamp(long t) {
@@ -10881,31 +10595,12 @@ public class MainActivity extends Activity {
 
     /** auto mode: fast for UI/operational tasks, deeper thinking for debugging and analysis */
     private static int autoThinking(String prompt) {
-        if (prompt == null) return 1;
-        String p = prompt.toLowerCase(Locale.ENGLISH);
-        String[] deep = {"kenapa", "mengapa", "why", "analisa", "analisis", "analyze", "debug", "trace",
-                "audit", "investigasi", "investigate", "root cause", "penyebab", "perbaiki", "fix",
-                "jelaskan", "explain", "bandingkan", "compare", "riset", "research", "review", "bug",
-                "error", "crash", "stacktrace", "vulnerab", "optimalkan", "optimize", "rancang", "desain"};
-        String[] fast = {"buka", "open", "launch", "tap", "ketuk", "klik", "click", "ketik", "type",
-                "cari", "search", "scroll", "swipe", "screenshot", "screencap", "kirim", "send",
-                "install", "uninstall", "restart", "reboot", "matikan", "nyalakan", "toggle",
-                "jalankan", "pindah", "ganti", "ubah", "set"};
-        int score = 0;
-        for (String w : deep) if (p.contains(w)) score += 3;
-        for (String w : fast) if (p.contains(w)) score -= 1;
-        if (score >= 2) return 2;
-        if (score <= -1) return 0;
-        return 1;
+        return NativeCore.callInt("runtime.gates", "autoThinking", prompt);
     }
 
     /** did a shell step fail? then auto mode escalates the next call to deep thinking */
     private static boolean looksLikeFailure(String out) {
-        if (out == null) return false;
-        String l = out.toLowerCase(Locale.ENGLISH);
-        return l.contains("[exit ") || l.contains("error") || l.contains("exception")
-                || l.contains("permission denied") || l.contains("not found") || l.contains("failed")
-                || l.contains("no such") || l.contains("cannot");
+        return NativeCore.callBoolean("runtime.gates", "looksLikeFailure", out);
     }
 
     // ---- voice input -------------------------------------------------------------------
@@ -11894,8 +11589,7 @@ public class MainActivity extends Activity {
     }
 
     private static String shortTestText(String raw) {
-        String text = raw == null ? "" : raw.replace('\n', ' ').replace('\r', ' ').trim();
-        return text.length() > 80 ? text.substring(0, 80) + "\u2026" : text;
+        return NativeCore.callString("runtime.gates", "shortTestText", raw);
     }
 
     private void activateModel(JSONObject m) {

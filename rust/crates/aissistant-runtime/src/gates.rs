@@ -1,0 +1,891 @@
+//! Pure runtime gates, shell command safety filters, activity formatting, and recovery hints.
+
+use crate::codec::{arg, to_json};
+use fancy_regex::Regex as FancyRegex;
+use regex::Regex;
+use serde_json::Value;
+use std::sync::OnceLock;
+
+fn java_trim(s: &str) -> &str {
+    s.trim_matches(|c: char| c <= '\u{0020}')
+}
+
+fn ws_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"[ \t\n\x0B\x0C\r]+").expect("const"))
+}
+
+fn re_adb_lead() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?im)^([ \t]*)(?:adb(?:[ \t\n\x0B\x0C\r]+-s[ \t\n\x0B\x0C\r]+[^ \t\n\x0B\x0C\r]+)?[ \t\n\x0B\x0C\r]+shell[ \t\n\x0B\x0C\r]+)+")
+            .expect("const")
+    })
+}
+
+fn re_adb_chain() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)([;&|]{1,2}[ \t\n\x0B\x0C\r]*)adb(?:[ \t\n\x0B\x0C\r]+-s[ \t\n\x0B\x0C\r]+[^ \t\n\x0B\x0C\r]+)?[ \t\n\x0B\x0C\r]+shell[ \t\n\x0B\x0C\r]+")
+            .expect("const")
+    })
+}
+
+fn re_probe1() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"^(?:true|:|id|whoami|pwd|date|uptime|echo)(?:[ \t\n\x0B\x0C\r]*;?[ \t\n\x0B\x0C\r]*)?$",
+        )
+        .expect("const")
+    })
+}
+
+fn re_probe2() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#"^echo[ \t\n\x0B\x0C\r]+['"]?(?:hello|hi|ok|test|probe|ping|pong|x|y|z|[0-9]+|test[0-9]+|probe[0-9]+)['"]?[ \t\n\x0B\x0C\r]*;?[ \t\n\x0B\x0C\r]*$"#)
+            .expect("const")
+    })
+}
+
+fn re_src_read() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?s)(?-u:\b)(?:cat|sed|awk|grep|rg)(?-u:\b)").expect("const"))
+}
+
+fn re_line_num() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?s):[0-9]+:").expect("const"))
+}
+
+fn re_whole_dump() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)cat[ \t\n\x0B\x0C\r]+[^;|\r\n]*\.(?:java|kt|smali)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_static_art() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)(?:jadx|apktool|baksmali|smali|dexdump)(?-u:\b)|(?-u:\b)aapt2?[ \t\n\x0B\x0C\r]+dump(?-u:\b)|(?-u:\b)(?:classes\.dex|resources\.arsc)(?-u:\b)|(?-u:\b)unzip(?-u:\b).*(?-u:\b)apk(?-u:\b)|(?-u:\b)strings(?-u:\b).*(?-u:\b)(?:dex|apk|so)(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_pre_base() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)agent_tool_(?:list|find|require)(?-u:\b)|(?-u:\b)(?:which|command[ \t\n\x0B\x0C\r]+-v)[ \t\n\x0B\x0C\r]+(?:java|python3?|node|frida|jadx|apktool|smali|baksmali)(?-u:\b)|(?-u:\b)(?:java|python3?|node|frida)[ \t\n\x0B\x0C\r]+(?:--version|-version|-v)(?-u:\b)|(?-u:\b)(?:ls|find)(?-u:\b).*(?:/tools|com\.termux/files/usr).*(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_art_route() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)(?:pm|cmd)[ \t\n\x0B\x0C\r]+(?:path|package)(?-u:\b)|(?-u:\b)dumpsys[ \t\n\x0B\x0C\r]+package(?-u:\b)|(?-u:\b)(?:cp|mv|pull|cat|stat|ls|find)(?-u:\b).*(?:/data/app/|\.apk(?-u:\b)))")
+            .expect("const")
+    })
+}
+
+fn re_ev_step() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:grep|rg|sed|awk|cat|head|tail|strings|readelf|objdump|dexdump)(?-u:\b).*(?:\.apk(?-u:\b)|\.dex(?-u:\b)|\.smali(?-u:\b)|\.java(?-u:\b)|\.kt(?-u:\b)|\.so(?-u:\b)|/sources|/smali|classes[0-9]*\.dex)")
+            .expect("const")
+    })
+}
+
+fn re_exp() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:am[ \t\n\x0B\x0C\r]+start|monkey|pm[ \t\n\x0B\x0C\r]+install|install|uninstall|gradle|assemble|build|compile|test|verify)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_lcr_open() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)am[ \t\n\x0B\x0C\r]+(?:force-stop|start)(?-u:\b)|(?-u:\b)monkey[ \t\n\x0B\x0C\r]+.*-p[ \t\n\x0B\x0C\r]+[a-z0-9_.]|(?-u:\b)logcat[ \t\n\x0B\x0C\r]+-c(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_lcr_mut() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:input[ \t\n\x0B\x0C\r]+(?:tap|text|keyevent|swipe|roll|press)|sendevent|pm[ \t\n\x0B\x0C\r]+uninstall|rm|dd|mount|setprop|settings[ \t\n\x0B\x0C\r]+put|install|chmod|chown|reboot)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_fresh_deny() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:input|am[ \t\n\x0B\x0C\r]+start|monkey|settings[ \t\n\x0B\x0C\r]+put|svc|install|uninstall|rm|mv|cp|touch|mkdir|chmod|chown|kill|reboot|setprop|mount|tee|dd|truncate|sed[ \t\n\x0B\x0C\r]+-i)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_fresh_redir() -> &'static FancyRegex {
+    static RE: OnceLock<FancyRegex> = OnceLock::new();
+    RE.get_or_init(|| {
+        FancyRegex::new(r"(?s)[^0-9]>{1,2}[ \t\n\x0B\x0C\r]*(?!/dev/null(?![A-Za-z0-9_]))")
+            .expect("const")
+    })
+}
+
+fn re_fresh_ok() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)(?:cat|dumpsys|dumpsys[ \t\n\x0B\x0C\r]+activity|dumpsys[ \t\n\x0B\x0C\r]+window|getprop|ps|pidof|pm[ \t\n\x0B\x0C\r]+(?:path|list|dump)|logcat[ \t\n\x0B\x0C\r]+-d|uiautomator[ \t\n\x0B\x0C\r]+dump|grep|find|ls|stat|file|md5sum|sha256sum|readlink|test|id|uname|df|du|head|tail|wc|xxd|hexdump|strings|readelf|unzip[ \t\n\x0B\x0C\r]+-l|zipinfo|aapt|aapt2|sqlite3[ \t\n\x0B\x0C\r]+.*select)(?-u:\b)")
+            .expect("const")
+    })
+}
+
+fn re_raw_swipe() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?-u:\b)input[ \t\n\x0B\x0C\r]+swipe(?-u:\b)").expect("const")
+    })
+}
+
+fn re_raw_input() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?s)(?:(?-u:\b)input[ \t\n\x0B\x0C\r]+(?:tap|text|keyevent|swipe|roll|press)(?-u:\b)|(?-u:\b)(?:sendevent|uinput)(?-u:\b)|(?-u:\b)service[ \t\n\x0B\x0C\r]+call[ \t\n\x0B\x0C\r]+input(?-u:\b)|(?-u:\b)cmd[ \t\n\x0B\x0C\r]+input(?-u:\b)|(?-u:\b)monkey(?-u:\b))")
+            .expect("const")
+    })
+}
+
+fn re_raw_vis() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s)(?:(?-u:\b)screencap(?-u:\b)|(?-u:\b)uiautomator[ \t\n\x0B\x0C\r]+dump(?-u:\b))",
+        )
+        .expect("const")
+    })
+}
+
+fn re_tools_ls() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?s)(?-u:\b)(?:ls|find|cat)(?-u:\b)").expect("const"))
+}
+
+fn err_code_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r#""(?:code|type)"[ \t\n\x0B\x0C\r]*:[ \t\n\x0B\x0C\r]*"([^"]{1,80})""#)
+            .expect("const")
+    })
+}
+
+fn err_http_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i-u)\bHTTP[ \t\n\x0B\x0C\r]+(\d{3})\b").expect("const"))
+}
+
+fn safe_cut(s: &str, max_u16: usize) -> Option<String> {
+    let units: Vec<u16> = s.encode_utf16().collect();
+    if units.len() <= max_u16 {
+        return None;
+    }
+    let mut cut = max_u16;
+    if cut > 0 && (0xD800..=0xDBFF).contains(&units[cut - 1]) {
+        cut -= 1;
+    }
+    Some(String::from_utf16_lossy(&units[..cut]))
+}
+
+pub fn strip_host_adb_shell_prefix(cmd: Option<String>) -> Result<String, String> {
+    let Some(cmd) = cmd else {
+        return Ok(String::new());
+    };
+    if cmd.is_empty() {
+        return Ok(String::new());
+    }
+    let s1 = re_adb_lead().replace_all(&cmd, "$1");
+    let s2 = re_adb_chain().replace_all(&s1, "$1");
+    Ok(java_trim(&s2).to_string())
+}
+
+pub fn is_meaningless_probe_command(command: Option<String>) -> Result<bool, String> {
+    let Some(command) = command else {
+        return Ok(false);
+    };
+    let c = java_trim(&command);
+    if c.is_empty() || c.encode_utf16().count() > 80 {
+        return Ok(false);
+    }
+    let low = c.to_lowercase();
+    Ok(re_probe1().is_match(&low) || re_probe2().is_match(&low))
+}
+
+pub fn is_target_source_read(command: Option<String>) -> Result<bool, String> {
+    let Some(command) = command else {
+        return Ok(false);
+    };
+    let low = command.to_lowercase();
+    let source_path =
+        low.contains("/sources") || low.contains("$wd/dec") || low.contains("jadxout");
+    Ok(source_path && re_src_read().is_match(&low))
+}
+
+pub fn has_line_numbered_source_result(result: Option<String>) -> Result<bool, String> {
+    let val = java_trim(result.as_deref().unwrap_or(""));
+    Ok(re_line_num().is_match(val) && !val.to_lowercase().contains("no such file"))
+}
+
+pub fn is_whole_source_dump(command: Option<String>) -> Result<bool, String> {
+    let Some(command) = command else {
+        return Ok(false);
+    };
+    Ok(re_whole_dump().is_match(&command.to_lowercase()))
+}
+
+pub fn is_static_artifact_inspection(command: Option<String>) -> Result<bool, String> {
+    let low = command.as_deref().unwrap_or("").to_lowercase();
+    Ok(re_static_art().is_match(&low))
+}
+
+pub fn is_pre_baseline_runtime_detour(command: Option<String>) -> Result<bool, String> {
+    let Some(command) = command else {
+        return Ok(false);
+    };
+    Ok(re_pre_base().is_match(&command.to_lowercase()))
+}
+
+pub fn is_target_artifact_route(
+    command: Option<String>,
+    package_name: Option<String>,
+) -> Result<bool, String> {
+    if is_static_artifact_inspection(command.clone())? {
+        return Ok(true);
+    }
+    let Some(cmd) = command else {
+        return Ok(false);
+    };
+    let Some(pkg) = package_name else {
+        return Ok(false);
+    };
+    if pkg.is_empty() {
+        return Ok(false);
+    }
+    let low = cmd.to_lowercase();
+    Ok(low.contains(&pkg.to_lowercase()) && re_art_route().is_match(&low))
+}
+
+pub fn is_target_evidence_step(command: Option<String>) -> Result<bool, String> {
+    let Some(command) = command else {
+        return Ok(false);
+    };
+    let low = command.to_lowercase();
+    Ok(is_static_artifact_inspection(Some(low.clone()))?
+        || is_target_source_read(Some(low.clone()))?
+        || re_ev_step().is_match(&low))
+}
+
+pub fn is_target_experiment(action: Option<String>) -> Result<bool, String> {
+    let Some(action) = action else {
+        return Ok(false);
+    };
+    let low = action.to_lowercase();
+    Ok(low.contains("act_app")
+        || low.contains("scroll_app")
+        || low.contains("observe_app")
+        || re_exp().is_match(&low))
+}
+
+pub fn is_target_lifecycle_reset(cmd: Option<String>) -> Result<bool, String> {
+    let Some(cmd) = cmd else {
+        return Ok(false);
+    };
+    let low = cmd.to_lowercase();
+    Ok(re_lcr_open().is_match(&low) && !re_lcr_mut().is_match(&low))
+}
+
+pub fn is_fresh_observation(cmd: Option<String>) -> Result<bool, String> {
+    let Some(cmd) = cmd else {
+        return Ok(false);
+    };
+    let low = java_trim(&cmd).to_lowercase();
+    if low.is_empty() || re_fresh_deny().is_match(&low) {
+        return Ok(false);
+    }
+    if re_fresh_redir().is_match(&low).unwrap_or(false) {
+        return Ok(false);
+    }
+    Ok(re_fresh_ok().is_match(&low))
+}
+
+pub fn is_raw_swipe(cmd: Option<String>) -> Result<bool, String> {
+    let Some(cmd) = cmd else {
+        return Ok(false);
+    };
+    Ok(re_raw_swipe().is_match(&cmd.to_lowercase()))
+}
+
+pub fn needs_raw_input_pass_through(cmd: Option<String>) -> Result<bool, String> {
+    let Some(cmd) = cmd else {
+        return Ok(false);
+    };
+    Ok(re_raw_input().is_match(&cmd.to_lowercase()))
+}
+
+pub fn needs_raw_visual_isolation(cmd: Option<String>) -> Result<bool, String> {
+    let Some(cmd) = cmd else {
+        return Ok(false);
+    };
+    Ok(re_raw_vis().is_match(&cmd.to_lowercase()))
+}
+
+pub fn is_manual_tools_dir_listing(cmd_lower: Option<String>) -> Result<bool, String> {
+    let Some(cmd_lower) = cmd_lower else {
+        return Ok(false);
+    };
+    if cmd_lower.is_empty()
+        || !(cmd_lower.contains("/ai-ssistant/tools") || cmd_lower.contains("$tools"))
+        || cmd_lower.contains("agent_tool_")
+        || cmd_lower.contains("agent_app_")
+    {
+        return Ok(false);
+    }
+    Ok(re_tools_ls().is_match(&cmd_lower))
+}
+
+pub fn is_root_module_inspection_only(cmd_lower: Option<String>) -> Result<bool, String> {
+    let Some(cmd_lower) = cmd_lower else {
+        return Ok(false);
+    };
+    if cmd_lower.is_empty()
+        || cmd_lower.contains("/ai-ssistant/tools")
+        || cmd_lower.contains("$tools")
+        || cmd_lower.contains("com.termux")
+    {
+        return Ok(false);
+    }
+    Ok(cmd_lower.contains("/data/adb/modules") || cmd_lower.contains("/data/adb/lspd"))
+}
+
+pub fn last_token(cmd: Option<String>) -> Result<String, String> {
+    let Some(cmd) = cmd else {
+        return Ok("<file>".to_string());
+    };
+    for part in cmd
+        .split([' ', '\t', '\n', '\r', '\x0B', '\x0C', ';', '|', '&'])
+        .rev()
+    {
+        if !part.is_empty() && (part.contains('/') || part.contains('.')) {
+            return Ok(part.to_string());
+        }
+    }
+    Ok("<file>".to_string())
+}
+
+pub fn looks_like_failure(raw_output: Option<String>) -> Result<bool, String> {
+    let Some(raw_output) = raw_output else {
+        return Ok(false);
+    };
+    let l = raw_output.to_lowercase();
+    Ok(l.contains("[exit ")
+        || l.contains("error")
+        || l.contains("exception")
+        || l.contains("permission denied")
+        || l.contains("not found")
+        || l.contains("failed")
+        || l.contains("no such")
+        || l.contains("cannot"))
+}
+
+pub fn auto_thinking(prompt: Option<String>) -> Result<i64, String> {
+    let Some(prompt) = prompt else {
+        return Ok(1);
+    };
+    let p = prompt.to_lowercase();
+    const DEEP: &[&str] = &[
+        "kenapa",
+        "mengapa",
+        "why",
+        "analisa",
+        "analisis",
+        "analyze",
+        "debug",
+        "trace",
+        "audit",
+        "investigasi",
+        "investigate",
+        "root cause",
+        "penyebab",
+        "perbaiki",
+        "fix",
+        "jelaskan",
+        "explain",
+        "bandingkan",
+        "compare",
+        "riset",
+        "research",
+        "review",
+        "bug",
+        "error",
+        "crash",
+        "stacktrace",
+        "vulnerab",
+        "optimalkan",
+        "optimize",
+        "rancang",
+        "desain",
+    ];
+    const FAST: &[&str] = &[
+        "buka",
+        "open",
+        "launch",
+        "tap",
+        "ketuk",
+        "klik",
+        "click",
+        "ketik",
+        "type",
+        "cari",
+        "search",
+        "scroll",
+        "swipe",
+        "screenshot",
+        "screencap",
+        "kirim",
+        "send",
+        "install",
+        "uninstall",
+        "restart",
+        "reboot",
+        "matikan",
+        "nyalakan",
+        "toggle",
+        "jalankan",
+        "pindah",
+        "ganti",
+        "ubah",
+        "set",
+    ];
+    let mut score = 0i32;
+    for &w in DEEP {
+        if p.contains(w) {
+            score += 3;
+        }
+    }
+    for &w in FAST {
+        if p.contains(w) {
+            score -= 1;
+        }
+    }
+    Ok(if score >= 2 {
+        2
+    } else if score <= -1 {
+        0
+    } else {
+        1
+    })
+}
+
+pub fn normalized_activity_outcome(outcome: Option<String>) -> Result<String, String> {
+    let norm = java_trim(outcome.as_deref().unwrap_or("")).to_lowercase();
+    Ok(if norm.is_empty() {
+        "completed".to_string()
+    } else {
+        norm
+    })
+}
+
+pub fn truncate_cleanly_at_newline(text: Option<String>, max_chars: i64) -> Result<String, String> {
+    let Some(text) = text else {
+        return Ok(String::new());
+    };
+    let units: Vec<u16> = text.encode_utf16().collect();
+    if max_chars < 0 || units.len() <= max_chars as usize {
+        return Ok(text);
+    }
+    let max_u16 = max_chars as usize;
+    let nl = units[..=max_u16]
+        .iter()
+        .rposition(|&u| u == u16::from(b'\n'));
+    let mut cut = match nl {
+        Some(pos) if pos > max_u16 / 2 => pos,
+        _ => max_u16,
+    };
+    if cut > 0 && (0xD800..=0xDBFF).contains(&units[cut - 1]) {
+        cut -= 1;
+    }
+    let mut slice = String::from_utf16_lossy(&units[..cut]);
+    if slice.matches("```").count() % 2 == 1 {
+        slice.push_str("\n```");
+    }
+    Ok(slice)
+}
+
+pub fn compact_runtime_error(error: Option<String>) -> Result<String, String> {
+    let Some(error) = error else {
+        return Ok(String::new());
+    };
+    let flat = error.replace(['\n', '\r'], " ");
+    let collapsed = ws_re().replace_all(&flat, " ");
+    let e = java_trim(&collapsed);
+    if let Some(prefix) = safe_cut(e, 220) {
+        Ok(format!("{prefix}..."))
+    } else {
+        Ok(e.to_string())
+    }
+}
+
+pub fn model_error_evidence(error: Option<String>) -> Result<String, String> {
+    let e = compact_runtime_error(error)?;
+    if let Some(caps) = err_code_re().captures(&e)
+        && let Some(m) = caps.get(1)
+    {
+        return Ok(m.as_str().to_string());
+    }
+    if let Some(caps) = err_http_re().captures(&e)
+        && let Some(m) = caps.get(1)
+    {
+        return Ok(format!("HTTP {}", m.as_str()));
+    }
+    Ok(e)
+}
+
+pub fn is_template_only_progress(text: Option<String>) -> Result<bool, String> {
+    let lower = text.as_deref().unwrap_or("").to_lowercase();
+    let collapsed = ws_re().replace_all(&lower, " ");
+    let low = java_trim(&collapsed);
+    if low.encode_utf16().count() > 180 {
+        return Ok(false);
+    }
+    let generic = [
+        "checking",
+        "inspecting",
+        "verifying",
+        "resolving",
+        "preparing",
+        "running focused",
+        "memeriksa",
+        "menganalisis",
+        "menyiapkan",
+        "memverifikasi",
+    ]
+    .iter()
+    .any(|p| low.contains(p));
+    let material = [
+        "found",
+        "verified",
+        "observed",
+        "failed",
+        "error",
+        "result",
+        "evidence",
+        "ditemukan",
+        "terverifikasi",
+        "gagal",
+        "hasil",
+        "bukti",
+    ]
+    .iter()
+    .any(|p| low.contains(p));
+    Ok(generic && !material)
+}
+
+pub fn is_concise_activity_narration(text: Option<String>) -> Result<bool, String> {
+    let shown = java_trim(text.as_deref().unwrap_or(""));
+    if shown.is_empty() || shown.encode_utf16().count() > 280 || shown.contains('\n') {
+        return Ok(false);
+    }
+    let low = shown.to_lowercase();
+    Ok(!shown.starts_with('#')
+        && !shown.starts_with('|')
+        && !low.starts_with("final summary")
+        && !low.starts_with("hasil akhir")
+        && !low.starts_with("bottom line")
+        && !low.contains("|---"))
+}
+
+pub fn extract_thought_preview_line(thinking: Option<String>) -> Result<String, String> {
+    let Some(thinking) = thinking else {
+        return Ok(String::new());
+    };
+    if thinking.is_empty() {
+        return Ok(String::new());
+    }
+    let lines: Vec<&str> = thinking
+        .split('\n')
+        .map(|l| l.strip_suffix('\r').unwrap_or(l))
+        .collect();
+    for &line in lines.iter().rev() {
+        let collapsed = ws_re().replace_all(java_trim(line), " ");
+        let s = collapsed.as_ref();
+        if s.encode_utf16().count() >= 18 {
+            return Ok(match safe_cut(s, 139) {
+                Some(p) if s.encode_utf16().count() > 140 => format!("{p}\u{2026}"),
+                _ => s.to_string(),
+            });
+        }
+    }
+    let single_cow = ws_re().replace_all(java_trim(&thinking), " ");
+    let single = single_cow.as_ref();
+    if single.encode_utf16().count() < 18 {
+        return Ok(String::new());
+    }
+    Ok(match safe_cut(single, 139) {
+        Some(p) if single.encode_utf16().count() > 140 => format!("{p}\u{2026}"),
+        _ => single.to_string(),
+    })
+}
+
+pub fn mirror_line(role: Option<String>, text: Option<String>) -> Result<String, String> {
+    let role_s = role.as_deref().unwrap_or("");
+    if role_s == "run_activity" {
+        return Ok(String::new());
+    }
+    let Some(text) = text else {
+        return Ok(String::new());
+    };
+    let t = java_trim(&text);
+    if t.is_empty() {
+        return Ok(String::new());
+    }
+    Ok(match role_s {
+        "user" => format!("> {t}"),
+        "tool" => {
+            if t.starts_with('$') {
+                t.to_string()
+            } else {
+                format!("| {t}")
+            }
+        }
+        "note" | "agent_progress" => format!("\u{00b7} {t}"),
+        _ => t.to_string(),
+    })
+}
+
+pub fn reports_evidence_blocker(report: Option<String>) -> Result<bool, String> {
+    let Some(report) = report else {
+        return Ok(false);
+    };
+    let low = java_trim(&report).to_lowercase();
+    Ok(low.starts_with("blocked\n") || low.starts_with("blocked:") || low.starts_with("[blocked]"))
+}
+
+pub fn fold_long(s: Option<String>) -> Result<String, String> {
+    let Some(s) = s else {
+        return Ok(String::new());
+    };
+    if s.is_empty() {
+        return Ok(String::new());
+    }
+    let units: Vec<u16> = s.encode_utf16().collect();
+    let mut sb = String::with_capacity(s.len() + 128);
+    let mut i = 0usize;
+    let lf = u16::from(b'\n');
+    while i <= units.len() {
+        let nl_rel = units[i..].iter().position(|&u| u == lf);
+        let end = nl_rel.map(|r| i + r).unwrap_or(units.len());
+        let slice = &units[i..end];
+        if slice.len() > 300 {
+            let head = String::from_utf16_lossy(&slice[..180]);
+            let tail = String::from_utf16_lossy(&slice[slice.len() - 140..]);
+            sb.push_str(&head);
+            sb.push_str(&format!(
+                " \u{2026} [long line {} chars omitted] \u{2026} ",
+                slice.len()
+            ));
+            sb.push_str(&tail);
+            if nl_rel.is_some() {
+                sb.push('\n');
+            }
+        } else if !slice.is_empty() || nl_rel.is_some() {
+            sb.push_str(&String::from_utf16_lossy(slice));
+            if nl_rel.is_some() {
+                sb.push('\n');
+            }
+        }
+        if nl_rel.is_none() {
+            break;
+        }
+        i = end + 1;
+    }
+    Ok(sb)
+}
+
+pub fn tok(n: i64) -> Result<String, String> {
+    if n >= 1000 {
+        Ok(format!("{:.1}k", (n as f64) / 1000.0))
+    } else {
+        Ok(n.to_string())
+    }
+}
+
+pub fn short_test_text(raw: Option<String>) -> Result<String, String> {
+    let flat = raw.unwrap_or_default().replace(['\n', '\r'], " ");
+    let text = java_trim(&flat);
+    Ok(match safe_cut(text, 80) {
+        Some(p) => format!("{p}\u{2026}"),
+        None => text.to_string(),
+    })
+}
+
+pub fn build_recovery_hints(
+    out: Option<String>,
+    cmd: Option<String>,
+    wd: Option<String>,
+    missing_tool: Option<String>,
+    protocol_failure: bool,
+) -> Result<String, String> {
+    let Some(out_s) = out else {
+        return Ok(String::new());
+    };
+    let lo = out_s.to_lowercase();
+    let mut h = String::new();
+    let base = last_token(cmd)?;
+    let wd_s = wd.unwrap_or_default();
+    let missing = missing_tool.unwrap_or_default();
+
+    if protocol_failure {
+        h.push_str("- shell parser/argument failure: this script combined steps that did not form one valid invocation. Do not vary flags blindly. Run one complete bounded command, verify its input/path or --help output, then combine only necessary verified steps.\n");
+    }
+    if lo.contains("i/o error") || lo.contains("couldn't open") || lo.contains("cannot open") {
+        h.push_str(&format!(
+            "- that path could not be read. Verify it first: `ls -l {base}` (size 0 or missing = wrong name / failed copy). List what really exists: `cd {wd_s}; ls -l`\n"
+        ));
+    }
+    if lo.contains("no such file or directory") {
+        h.push_str("- that file or directory was not found. Verify the exact path or check the parent directory with `ls` before referencing it.\n");
+    }
+    if missing.is_empty()
+        && (lo.contains("inaccessible or not found")
+            || lo.contains("exit 127")
+            || lo.contains("not found]"))
+    {
+        h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `rea_dispatch`.\n");
+    }
+    if !missing.is_empty() {
+        if missing == "java" {
+            h.push_str("- `java` is not installed on this device. Do NOT re-list `$TOOLS/shared` or run JVM-based tools (jadx/apktool/smali/baksmali) until a JVM exists. Either install a compatible runtime/native tool via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to non-JVM on-device inspection (UI via `observe_app`, root app data `/data/data/<pkg>`, native binaries/hooks).\n");
+        } else {
+            h.push_str(&format!(
+                "- `{missing}` is not available. Run `agent_tool_resolve {missing}` first. If missing and needed on-device, install via `agent_tool_pkg_install` (when Termux/pip/npm fits) or find its official release via `search_reference` + `read_reference` and install persistently into `$TOOLS` via `agent_tool_setup {missing} <version> <abi> <https-url> <sha256|auto> [entry]` (or `agent_app_resolve`/`agent_app_install` for third-party Android apps); otherwise pivot to standard Android/root tools or `rea_dispatch`.\n"
+            ));
+        }
+    }
+    if lo.contains("no such device")
+        || lo.contains("device not present")
+        || lo.contains("camera unavailable")
+        || lo.contains("no camera")
+        || lo.contains("hardware not supported")
+        || lo.contains("operation not supported")
+    {
+        h.push_str("- possible hardware, driver, service, or platform capability gap. Do not call it blocked yet. Query the exact relevant feature/interface and service state, test realistic compatible paths, then report a minimum external requirement only with that evidence.\n");
+    }
+    if lo.contains("permission denied") {
+        h.push_str("- permission/context problem: retry the same read through init's namespace `nsenter -t 1 -m -- <cmd>` or with `su -M -c <cmd>` (global mount namespace)\n");
+    }
+    if lo.contains(": empty") || lo.contains("0 bytes") {
+        h.push_str(&format!(
+            "- the file is empty: the copy failed. Re-pull it and confirm the size, e.g. `p=$(pm path <pkg> | head -1 | sed s/package://); cp \"$p\" {wd_s}/<pkg>-base.apk; ls -l {wd_s}; md5sum \"$p\" {wd_s}/<pkg>-base.apk`\n"
+        ));
+    }
+    if lo.contains("timeout after") {
+        h.push_str("- that command was too slow and got killed at the timeout. Make it cheaper: `dd bs=1M` (NEVER bs=1 for big data - it copies byte-by-byte), or use the proper unpacker (`dpkg-deb -x`, `ar p`, `tar -xJf`), or work on just the slice you need (`xxd -s <offset> -l <len>`, `dd bs=64k skip=N count=1`).\n");
+    }
+    if h.is_empty() {
+        Ok(out_s)
+    } else {
+        Ok(format!(
+            "{out_s}\n[recovery hints - act on these instead of repeating the command]\n{h}"
+        ))
+    }
+}
+
+pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
+    match name {
+        "stripHostAdbShellPrefix" => to_json(strip_host_adb_shell_prefix(arg(args, 0)?)),
+        "isMeaninglessProbeCommand" => to_json(is_meaningless_probe_command(arg(args, 0)?)),
+        "isTargetSourceRead" => to_json(is_target_source_read(arg(args, 0)?)),
+        "hasLineNumberedSourceResult" => to_json(has_line_numbered_source_result(arg(args, 0)?)),
+        "isWholeSourceDump" => to_json(is_whole_source_dump(arg(args, 0)?)),
+        "isStaticArtifactInspection" => to_json(is_static_artifact_inspection(arg(args, 0)?)),
+        "isPreBaselineRuntimeDetour" => to_json(is_pre_baseline_runtime_detour(arg(args, 0)?)),
+        "isTargetArtifactRoute" => to_json(is_target_artifact_route(arg(args, 0)?, arg(args, 1)?)),
+        "isTargetEvidenceStep" => to_json(is_target_evidence_step(arg(args, 0)?)),
+        "isTargetExperiment" => to_json(is_target_experiment(arg(args, 0)?)),
+        "isTargetLifecycleReset" => to_json(is_target_lifecycle_reset(arg(args, 0)?)),
+        "isFreshObservation" => to_json(is_fresh_observation(arg(args, 0)?)),
+        "isRawSwipe" => to_json(is_raw_swipe(arg(args, 0)?)),
+        "needsRawInputPassThrough" => to_json(needs_raw_input_pass_through(arg(args, 0)?)),
+        "needsRawVisualIsolation" => to_json(needs_raw_visual_isolation(arg(args, 0)?)),
+        "isManualToolsDirListing" => to_json(is_manual_tools_dir_listing(arg(args, 0)?)),
+        "isRootModuleInspectionOnly" => to_json(is_root_module_inspection_only(arg(args, 0)?)),
+        "lastToken" => to_json(last_token(arg(args, 0)?)),
+        "looksLikeFailure" => to_json(looks_like_failure(arg(args, 0)?)),
+        "autoThinking" => to_json(auto_thinking(arg(args, 0)?)),
+        "normalizedActivityOutcome" => to_json(normalized_activity_outcome(arg(args, 0)?)),
+        "truncateCleanlyAtNewline" => {
+            to_json(truncate_cleanly_at_newline(arg(args, 0)?, arg(args, 1)?))
+        }
+        "compactRuntimeError" => to_json(compact_runtime_error(arg(args, 0)?)),
+        "modelErrorEvidence" => to_json(model_error_evidence(arg(args, 0)?)),
+        "isTemplateOnlyProgress" => to_json(is_template_only_progress(arg(args, 0)?)),
+        "isConciseActivityNarration" => to_json(is_concise_activity_narration(arg(args, 0)?)),
+        "extractThoughtPreviewLine" => to_json(extract_thought_preview_line(arg(args, 0)?)),
+        "mirrorLine" => to_json(mirror_line(arg(args, 0)?, arg(args, 1)?)),
+        "reportsEvidenceBlocker" => to_json(reports_evidence_blocker(arg(args, 0)?)),
+        "foldLong" => to_json(fold_long(arg(args, 0)?)),
+        "tok" => to_json(tok(arg(args, 0)?)),
+        "shortTestText" => to_json(short_test_text(arg(args, 0)?)),
+        "buildRecoveryHints" => to_json(build_recovery_hints(
+            arg(args, 0)?,
+            arg(args, 1)?,
+            arg(args, 2)?,
+            arg(args, 3)?,
+            arg(args, 4)?,
+        )),
+        _ => Err(format!("no function `{name}`")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gates_and_fresh_observation() {
+        assert!(is_fresh_observation(Some("ps -A >/dev/null".into())).unwrap());
+        assert!(!is_fresh_observation(Some("cat a >/tmp/b".into())).unwrap());
+        assert_eq!(
+            strip_host_adb_shell_prefix(Some("adb -s 127.0.0.1:7555 shell id".into())).unwrap(),
+            "id"
+        );
+        assert_eq!(auto_thinking(Some("debug crash".into())).unwrap(), 2);
+        assert_eq!(auto_thinking(Some("tap settings".into())).unwrap(), 0);
+    }
+
+    #[test]
+    fn formatting_and_recovery_hints() {
+        let tr = truncate_cleanly_at_newline(Some("```sh\nline1\nline2\nline3\n```".into()), 14)
+            .unwrap();
+        assert!(tr.ends_with("\n```"));
+        assert_eq!(
+            model_error_evidence(Some(r#"{"code":"rate_limit"}"#.into())).unwrap(),
+            "rate_limit"
+        );
+        let hinted = build_recovery_hints(
+            Some("Permission denied".into()),
+            Some("cat /data/local/tmp/x".into()),
+            Some("/data/local/tmp".into()),
+            Some(String::new()),
+            false,
+        )
+        .unwrap();
+        assert!(hinted.contains("[recovery hints"));
+        assert!(hinted.contains("nsenter -t 1"));
+    }
+}

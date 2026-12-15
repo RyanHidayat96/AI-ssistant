@@ -296,23 +296,20 @@ public final class AgentTeamCoordinator {
     }
 
     public synchronized String renderRosterSummary() {
-        StringBuilder sb = new StringBuilder();
-        sb.append("TEAM ROSTER:\n");
-        sb.append("- lead [running] -- coordinator\n");
-        for (TeammateHandle h : handles.values()) {
-            sb.append("- ").append(h.name).append(" (").append(h.role).append(") [")
-                    .append(h.state.name().toLowerCase(Locale.US))
-                    .append(", turns=").append(h.totalTurns).append('/').append(MAX_TOTAL_TURNS);
-            if (!h.taskId.isEmpty()) {
-                sb.append(", task=").append(h.taskId);
+        JSONArray arr = new JSONArray();
+        try {
+            for (TeammateHandle h : handles.values()) {
+                arr.put(new JSONObject()
+                        .put("name", h.name)
+                        .put("role", h.role)
+                        .put("state", h.state.name())
+                        .put("total_turns", h.totalTurns)
+                        .put("task_id", h.taskId)
+                        .put("pending_inbox", h.inbox.size()));
             }
-            int pending = h.inbox.size();
-            if (pending > 0) {
-                sb.append(", pending_inbox=").append(pending);
-            }
-            sb.append("]\n");
-        }
-        return sb.toString().trim();
+        } catch (Exception ignored) { }
+        return NativeCore.callString(
+                "agent.teamwork", "coordRenderRoster", arr.toString(), MAX_TOTAL_TURNS);
     }
 
     public String waitForTeammates(List<String> optionalNames, int timeoutSec) {
@@ -335,7 +332,7 @@ public final class AgentTeamCoordinator {
             return "No matching teammates found.\n" + renderRosterSummary() + "\n\n" + board.renderCompactSummary();
         }
         long deadlineMs = System.currentTimeMillis() + Math.max(5, Math.min(90, timeoutSec)) * 1000L;
-        StringBuilder out = new StringBuilder();
+        JSONArray entries = new JSONArray();
         for (TeammateHandle h : targets) {
             Future<String> fut = h.future;
             long remMs = Math.max(250L, deadlineMs - System.currentTimeMillis());
@@ -352,14 +349,18 @@ public final class AgentTeamCoordinator {
             } catch (ExecutionException ee) {
                 outcome = "[FAILED: " + (ee.getCause() != null ? ee.getCause().getMessage() : ee.getMessage()) + "]";
             }
-            out.append("=== Teammate ").append(h.name).append(" (").append(h.role)
-                    .append(", state=").append(h.state.name().toLowerCase(Locale.US))
-                    .append(", turns=").append(h.totalTurns).append(") ===\n")
-                    .append(outcome == null ? "(empty)" : outcome.trim()).append("\n\n");
+            try {
+                entries.put(new JSONObject()
+                        .put("name", h.name)
+                        .put("role", h.role)
+                        .put("state", h.state.name())
+                        .put("turns", h.totalTurns)
+                        .put("outcome", outcome));
+            } catch (Exception ignored) { }
         }
-        out.append(renderRosterSummary()).append("\n\n").append(board.renderCompactSummary());
-        String joined = out.toString().trim();
-        return joined.length() > 6000 ? joined.substring(0, 6000) + "\n...[truncated]" : joined;
+        return NativeCore.callString(
+                "agent.teamwork", "coordFormatWaitResult",
+                entries.toString(), renderRosterSummary(), board.renderCompactSummary());
     }
 
     public static final class TeammateSnapshot {
@@ -383,15 +384,9 @@ public final class AgentTeamCoordinator {
             this.state = state == null ? (done ? TeammateState.IDLE : TeammateState.WORKING) : state;
             this.turnsUsed = turnsUsed;
             this.pendingInbox = pendingInbox;
-            this.succeeded = done
-                    && this.state != TeammateState.FAILED
-                    && this.state != TeammateState.INTERRUPTED
-                    && !this.summary.startsWith("[TEAMMATE_MAX_TURNS:")
-                    && !this.summary.startsWith("[MODEL ERROR:")
-                    && !this.summary.startsWith("[CANCELLED]")
-                    && !this.summary.startsWith("[INTERRUPTED")
-                    && !this.summary.startsWith("[FAILED:")
-                    && !this.summary.startsWith("[STILL_RUNNING:");
+            this.succeeded = NativeCore.callBoolean(
+                    "agent.teamwork", "coordSnapshotSucceeded",
+                    done, this.state.name(), this.summary);
         }
     }
 
@@ -508,8 +503,8 @@ public final class AgentTeamCoordinator {
             }
 
             if (calls == null || calls.length() == 0) {
-                String ans = reply.text.trim();
-                if (ans.length() > 2400) ans = ans.substring(0, 2400) + "\n[truncated]";
+                JSONObject resObj = parseOutcome("completion", handle.name, handle.role, reply.text, batchTurns, handle.totalTurns);
+                String ans = resObj.optString("summary", "");
                 handle.state = TeammateState.IDLE;
                 if (!handle.taskId.isEmpty()) {
                     AgentTeamBoard.TeamTask currentTask = board.getTask(handle.taskId);
@@ -520,8 +515,7 @@ public final class AgentTeamCoordinator {
                     }
                 }
                 board.postMessage(handle.name, "coordinator", ans);
-                enqueueCoordinatorNotice("[COMPLETION: teammate " + handle.name + " (" + handle.role
-                        + ") idle -> " + snippet(ans, 220) + "]");
+                enqueueCoordinatorNotice(resObj.optString("notice", ""));
                 return ans;
             }
 
@@ -567,11 +561,29 @@ public final class AgentTeamCoordinator {
             return markInterrupted(handle);
         }
         handle.state = handle.totalTurns >= MAX_TOTAL_TURNS ? TeammateState.FAILED : TeammateState.IDLE;
-        String limitMsg = "[TEAMMATE_MAX_TURNS: reached " + batchTurns + " turns (total="
-                + handle.totalTurns + "/" + MAX_TOTAL_TURNS + "); review board or send team_message to continue]";
+        JSONObject limObj = parseOutcome("max_turns", handle.name, handle.role, "", batchTurns, handle.totalTurns);
+        String limitMsg = limObj.optString("summary", "");
         board.postMessage(handle.name, "coordinator", limitMsg);
-        enqueueCoordinatorNotice("[MAX_TURNS: teammate " + handle.name + " paused after " + handle.totalTurns + " turns]");
+        enqueueCoordinatorNotice(limObj.optString("notice", ""));
         return limitMsg;
+    }
+
+    private static JSONObject parseOutcome(String kind, String name, String role, String text,
+                                           int batchTurns, int totalTurns) {
+        try {
+            JSONObject spec = new JSONObject()
+                    .put("kind", kind)
+                    .put("name", name)
+                    .put("role", role)
+                    .put("text", text == null ? "" : text)
+                    .put("batch_turns", batchTurns)
+                    .put("total_turns", totalTurns)
+                    .put("max_total", MAX_TOTAL_TURNS);
+            return new JSONObject(NativeCore.callString(
+                    "agent.teamwork", "coordFormatTurnOutcome", spec.toString()));
+        } catch (Throwable ignored) {
+            return new JSONObject();
+        }
     }
 
     private boolean isTurnAborted(TeammateHandle handle) {
@@ -617,8 +629,7 @@ public final class AgentTeamCoordinator {
 
     private String executeTeammateTool(TeammateHandle handle, boolean readOnly,
                                        String toolName, JSONObject args) {
-        if ("spawn_teammate".equals(toolName) || "team_wait".equals(toolName)
-                || "team_interrupt".equals(toolName) || "delegate_explore".equals(toolName)) {
+        if (NativeCore.callBoolean("agent.teamwork", "coordIsRecursiveTool", toolName)) {
             return "[TEAM_GUARD: recursive '" + toolName + "' is disabled inside a teammate]";
         }
         if ("team_task_create".equals(toolName)) {
@@ -704,9 +715,7 @@ public final class AgentTeamCoordinator {
     }
 
     private static String snippet(String text, int maxLen) {
-        if (text == null) return "";
-        String clean = text.replace('\n', ' ').trim();
-        return clean.length() > maxLen ? clean.substring(0, maxLen) + "..." : clean;
+        return NativeCore.callString("agent.teamwork", "coordSnippet", text, maxLen);
     }
 
     private static String joinStrings(List<String> list, String sep) {

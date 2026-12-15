@@ -21,6 +21,11 @@ fn all_domain_modules_dispatch_live() {
         ("platform.hygiene", "cleanCmd", "[]"),
         ("platform.overlay_hub", "version", "[]"),
         (
+            "platform.reference_reader",
+            "shortText",
+            r#"["  hello   world  "]"#,
+        ),
+        (
             "platform.provider_retry",
             "classifyName",
             r#"[429,"rate limit"]"#,
@@ -135,6 +140,7 @@ fn all_domain_modules_dispatch_live() {
             "activityElapsedLabel",
             r#"[1000,66000,66000]"#,
         ),
+        ("runtime.gates", "autoThinking", r#"["debug crash"]"#),
         (
             "agent.domain",
             "toolsIdempotencyKey",

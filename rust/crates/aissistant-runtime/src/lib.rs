@@ -7,6 +7,7 @@ mod codec;
 pub mod command;
 pub mod diagnostics;
 pub mod fenced;
+pub mod gates;
 pub mod investigation;
 pub mod orchestrator;
 pub mod plan_card;
@@ -31,6 +32,7 @@ pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
         "presentation" => presentation::dispatch(fn_name, args),
         "router" => router::dispatch(fn_name, args),
         "orchestrator" => orchestrator::dispatch(fn_name, args),
+        "gates" => gates::dispatch(fn_name, args),
         _ => Err(format!("unknown runtime module: {module}")),
     })
 }

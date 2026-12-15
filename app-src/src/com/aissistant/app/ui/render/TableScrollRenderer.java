@@ -87,4 +87,25 @@ public final class TableScrollRenderer {
             return new TableModel(null, null, null);
         }
     }
+
+    public static boolean isTableRow(String line) {
+        return NativeCore.callBoolean("ui.table", "isMarkdownTableRow", line);
+    }
+
+    public static boolean isTableSeparator(String line) {
+        return NativeCore.callBoolean("ui.table", "isMarkdownTableSeparator", line);
+    }
+
+    public static boolean isTableStart(String[] lines, int index) {
+        return lines != null && index >= 0 && index + 1 < lines.length
+                && isTableRow(lines[index])
+                && isTableSeparator(lines[index + 1]);
+    }
+
+    public static String renderCompactTable(String[] lines, int start, int end) {
+        if (lines == null || start < 0 || end <= start || end > lines.length) return "";
+        JSONArray arr = new JSONArray();
+        for (int i = start; i < end; i++) arr.put(lines[i] == null ? "" : lines[i]);
+        return NativeCore.callString("ui.table", "renderCompactTable", arr.toString());
+    }
 }

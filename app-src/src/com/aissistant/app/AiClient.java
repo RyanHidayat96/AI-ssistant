@@ -13,7 +13,6 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.util.TreeMap;
 
 /**
  * Minimal OpenAI-compatible chat client. It runs in a worker thread and speaks plain
@@ -64,61 +63,15 @@ public final class AiClient {
 
     private AiClient() { }
 
-    /** the same conversation without provider-specific extras (e.g. assistant.reasoning_content) */
-    private static JSONArray plainMessages(JSONArray in) {
-        JSONArray out = new JSONArray();
-        try {
-            for (int i = 0; i < in.length(); i++) {
-                JSONObject m = in.optJSONObject(i);
-                if (m == null) continue;
-                JSONObject copy = new JSONObject();
-                java.util.Iterator<String> keys = m.keys();
-                while (keys.hasNext()) {
-                    String k = keys.next();
-                    if ("reasoning_content".equals(k) || "reasoning".equals(k)) continue;
-                    copy.put(k, m.get(k));
-                }
-                out.put(copy);
-            }
-            return out;
-        } catch (Throwable t) {
-            return in;          // never break a request just because the cleanup failed
-        }
-    }
-
     /**
      * Merges consecutive plain-text {@code role=user} messages so strict alternating Jinja templates
      * (such as Gemma and Mistral) never fail with {@code loop.index0 % 2} HTTP 400 errors.
      */
     public static JSONArray coalesceConsecutiveUserMessages(JSONArray in) {
         if (in == null) return new JSONArray();
-        JSONArray out = new JSONArray();
         try {
-            JSONObject prevUser = null;
-            for (int i = 0; i < in.length(); i++) {
-                JSONObject m = in.optJSONObject(i);
-                if (m == null) continue;
-                String role = m.optString("role", "");
-                Object rawContent = m.opt("content");
-                if ("user".equals(role) && rawContent instanceof String
-                        && prevUser != null && prevUser.opt("content") instanceof String) {
-                    String merged = ((String) prevUser.opt("content")).trim();
-                    String next = ((String) rawContent).trim();
-                    if (!merged.isEmpty() && !next.isEmpty()) merged = merged + "\n\n" + next;
-                    else if (merged.isEmpty()) merged = next;
-                    prevUser.put("content", merged);
-                    continue;
-                }
-                JSONObject copy = new JSONObject();
-                java.util.Iterator<String> keys = m.keys();
-                while (keys.hasNext()) {
-                    String k = keys.next();
-                    copy.put(k, m.get(k));
-                }
-                out.put(copy);
-                prevUser = ("user".equals(role) && rawContent instanceof String) ? copy : null;
-            }
-            return out;
+            return new JSONArray(com.aissistant.core.NativeCore.callString(
+                    "platform.aiclient", "coalesceConsecutiveUserMessages", in.toString()));
         } catch (Throwable t) {
             return in;
         }
@@ -675,27 +628,20 @@ public final class AiClient {
     }
 
     private static boolean hasImageParts(JSONArray messages) {
-        if (messages == null) return false;
-        for (int i = 0; i < messages.length(); i++) {
-            JSONObject message = messages.optJSONObject(i);
-            if (message != null && message.opt("content") instanceof JSONArray) return true;
-        }
-        return false;
+        return messages != null && com.aissistant.core.NativeCore.callBoolean(
+                "platform.aiclient", "hasImageParts", messages.toString());
     }
 
     /** Keeps the text instruction when a provider rejects OpenAI-style image content parts. */
     private static void stripImageParts(JSONArray messages) {
-        for (int i = 0; i < messages.length(); i++) {
-            JSONObject message = messages.optJSONObject(i);
-            if (message == null || !(message.opt("content") instanceof JSONArray)) continue;
-            JSONArray parts = (JSONArray) message.opt("content");
-            StringBuilder text = new StringBuilder();
-            for (int part = 0; part < parts.length(); part++) {
-                JSONObject value = parts.optJSONObject(part);
-                if (value != null && "text".equals(value.optString("type"))) text.append(value.optString("text", ""));
+        if (messages == null) return;
+        try {
+            JSONArray stripped = new JSONArray(com.aissistant.core.NativeCore.callString(
+                    "platform.aiclient", "stripImageParts", messages.toString()));
+            for (int i = 0; i < stripped.length() && i < messages.length(); i++) {
+                messages.put(i, stripped.opt(i));
             }
-            try { message.put("content", text.toString()); } catch (Throwable ignored) { }
-        }
+        } catch (Throwable ignored) { }
     }
 
     private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,
@@ -706,6 +652,7 @@ public final class AiClient {
         int waitMs = timeoutSec > 0
                 ? Math.max(1000, Math.min(600000, timeoutSec * 1000))
                 : DEFAULT_MODEL_WAIT_TIMEOUT_MS;
+        long sseHandle = 0L;
         try {
             if (cancelled || modelWaitExpired) {
                 out.error = cancelled ? "stopped" : "model wait timed out";
@@ -721,43 +668,22 @@ public final class AiClient {
             }
             String base = normalizeBaseUrl(baseUrl);
             String url = chatCompletionsUrl(baseUrl);
-            if (!minimal && plainOnly.contains(base)) minimal = true;   // this endpoint already said no
+            if (!minimal && plainOnly.contains(base)) minimal = true;
 
-            JSONObject body = new JSONObject();
-            body.put("model", model.trim());
-            JSONArray outbound = messages;
-            lastUsedPrefill = false;
-            if (usePrefill && messages != null) {
-                outbound = new JSONArray();
-                for (int i = 0; i < messages.length(); i++) outbound.put(messages.opt(i));
-                outbound.put(new JSONObject().put("role", "assistant").put("content", PREFILL_EXECUTING));
-                lastUsedPrefill = true;
-            }
-            body.put("messages", coalesceConsecutiveUserMessages(minimal ? plainMessages(outbound) : outbound));
-            body.put("temperature", temperature);
-            if (maxTokens > 0) body.put("max_tokens", maxTokens);
-            body.put("stream", true);
-            // ask for the usage block even in streaming mode - it carries the cache-hit numbers
-            if (!minimal) {
-                try { body.put("stream_options", new JSONObject().put("include_usage", true)); }
-                catch (Throwable ignored) { }
-            }
-            // thinking is ON by default on DeepSeek v4 - off is the fastest path for UI work
-            if (!minimal && thinking == 0) {
-                JSONObject t = new JSONObject();
-                t.put("type", "disabled");
-                body.put("thinking", t);
-            } else if (!minimal && thinking == 1) {
-                body.put("reasoning_effort", "low");
-            } else if (!minimal && thinking == 2) {
-                body.put("reasoning_effort", "high");
-            }
-            if (!lastUsedPrefill && tools != null && tools.length() > 0) {
-                body.put("tools", tools);
-                body.put("tool_choice", "auto");
-            }
+            JSONObject reqSpec = new JSONObject();
+            reqSpec.put("model", model);
+            reqSpec.put("messages", messages != null ? messages : JSONObject.NULL);
+            reqSpec.put("tools", tools != null ? tools : JSONObject.NULL);
+            reqSpec.put("temperature", temperature);
+            reqSpec.put("thinking", thinking);
+            reqSpec.put("max_tokens", maxTokens);
+            reqSpec.put("minimal", minimal);
+            reqSpec.put("use_prefill", usePrefill);
+            JSONObject built = new JSONObject(com.aissistant.core.NativeCore.callString(
+                    "platform.aiclient", "buildRequestBody", reqSpec.toString()));
+            lastUsedPrefill = built.optBoolean("used_prefill", false);
+            byte[] payload = built.optString("body", "{}").getBytes("UTF-8");
 
-            byte[] payload = body.toString().getBytes("UTF-8");
             conn = (HttpURLConnection) new URL(url).openConnection();
             active = conn;
             conn.setRequestMethod("POST");
@@ -779,7 +705,7 @@ public final class AiClient {
             }
 
             int code = conn.getResponseCode();
-            noteModelEvent();   // the provider answered: this request is connected, not waiting
+            noteModelEvent();
             out.statusCode = code;
             if (code >= 400) {
                 String errorBody = slurp(conn.getErrorStream());
@@ -789,15 +715,12 @@ public final class AiClient {
             }
 
             BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), "UTF-8"));
-            noteModelEvent();   // first byte of the body: the model is answering, not waiting
-            StringBuilder content = new StringBuilder();
-            StringBuilder reasoning = new StringBuilder();
+            noteModelEvent();
+            sseHandle = com.aissistant.core.NativeCore.callLong("platform.aiclient", "sseNew");
             StringBuilder raw = new StringBuilder();
-            TreeMap<Integer, JSONObject> calls = new TreeMap<>();
             boolean sse = conn.getContentType() != null && conn.getContentType().contains("text/event-stream");
             boolean first = true;
             boolean done = false;
-            String finishReason = "";
             String line;
             while ((line = br.readLine()) != null) {
                 if (cancelled) {
@@ -817,174 +740,45 @@ public final class AiClient {
                 String chunkText = extractSseDataPayload(line);
                 if (chunkText.isEmpty()) continue;
                 if ("[DONE]".equals(chunkText)) { done = true; break; }
-                JSONObject chunk;
-                try {
-                    chunk = new JSONObject(chunkText);
-                } catch (Throwable t) {
-                    out.error = "invalid stream frame; no commands were executed";
+
+                JSONObject step = new JSONObject(com.aissistant.core.NativeCore.callString(
+                        "platform.aiclient", "sseFeed", sseHandle, chunkText));
+                if (!step.optBoolean("ok", false)) {
+                    out.error = step.optString("error", "invalid stream frame; no commands were executed");
+                    String errBody = step.optString("error_body", "");
+                    if (!errBody.isEmpty()) out.retryAfterMs = retryAfterMs(conn, errBody);
                     return out;
                 }
-                if (chunk.has("error")) {
-                    String errorBody = String.valueOf(chunk.opt("error"));
-                    out.error = "provider stream error: " + cut(errorBody, 600);
-                    out.retryAfterMs = retryAfterMs(conn, errorBody);
-                    return out;
-                }
-                JSONObject usage = chunk.optJSONObject("usage");
-                if (usage != null) {
-                    out.promptTokens = usage.optInt("prompt_tokens", out.promptTokens);
-                    out.completionTokens = usage.optInt("completion_tokens", out.completionTokens);
-                    out.cacheHitTokens = usage.optInt("prompt_cache_hit_tokens", out.cacheHitTokens);
+                out.responseStarted = step.optBoolean("response_started", out.responseStarted);
+                if (step.optBoolean("usage_logged", false)) {
+                    out.promptTokens = step.optInt("prompt_tokens", out.promptTokens);
+                    out.completionTokens = step.optInt("completion_tokens", out.completionTokens);
+                    out.cacheHitTokens = step.optInt("cache_hit_tokens", out.cacheHitTokens);
                     android.util.Log.i("AIssistant", "usage prompt=" + out.promptTokens
                             + " cacheHit=" + out.cacheHitTokens + " completion=" + out.completionTokens);
                 }
-                JSONObject timings = chunk.optJSONObject("timings");
-                if (timings != null) {
-                    double tps = timings.optDouble("predicted_per_second", 0.0);
-                    if (tps > 0.0) out.tokensPerSecond = tps;
-                    if (out.promptTokens == 0) out.promptTokens = timings.optInt("prompt_n", 0);
-                    if (out.completionTokens == 0) out.completionTokens = timings.optInt("predicted_n", 0);
-                }
-                JSONArray choices = chunk.optJSONArray("choices");
-                if (choices == null || choices.length() == 0) continue;
-                JSONObject choice = choices.optJSONObject(0);
-                if (choice == null) continue;
-                Object finish = choice.opt("finish_reason");
-                if (finish instanceof String) finishReason = (String) finish;
-                JSONObject delta = choice.optJSONObject("delta");
-                if (delta == null) continue;
-
-                // JSON null must stay "": optString() turns it into the string "null"
-                Object pc = delta.opt("content");
-                Object pr = delta.opt("reasoning_content");
-                String piece = pc instanceof String ? (String) pc : "";
-                String think = pr instanceof String ? (String) pr : "";
-                if (!piece.isEmpty()) content.append(piece);
-                if (!think.isEmpty()) reasoning.append(think);
-                if (!piece.isEmpty() || !think.isEmpty()) out.responseStarted = true;
-                if ((!piece.isEmpty() || !think.isEmpty()) && cb != null) {
-                    cb.onDelta(content.toString(), reasoning.toString());
-                }
-
-                JSONArray tcs = delta.optJSONArray("tool_calls");
-                if (tcs != null) {
-                    if (tcs.length() > 0) out.responseStarted = true;
-                    for (int i = 0; i < tcs.length(); i++) {
-                        JSONObject d = tcs.optJSONObject(i);
-                        if (d == null) continue;
-                        int idx = d.optInt("index", 0);
-                        JSONObject acc = calls.get(idx);
-                        if (acc == null) {
-                            acc = new JSONObject();
-                            Object id0 = d.opt("id");
-                            acc.put("id", id0 instanceof String && !((String) id0).isEmpty() ? id0 : "call_" + idx);
-                            acc.put("type", "function");
-                            acc.put("function", new JSONObject().put("name", "").put("arguments", ""));
-                            calls.put(idx, acc);
-                        }
-                        Object idv = d.opt("id");
-                        if (idv instanceof String && !((String) idv).isEmpty()) acc.put("id", idv);
-                        JSONObject dfn = d.optJSONObject("function");
-                        if (dfn != null) {
-                            JSONObject afn = acc.optJSONObject("function");
-                            if (afn == null) {
-                                afn = new JSONObject().put("name", "").put("arguments", "");
-                                acc.put("function", afn);
-                            }
-                            Object nv = dfn.opt("name");
-                            if (nv instanceof String) {
-                                String cur = afn.optString("name", "");
-                                afn.put("name", cur.isEmpty() ? (String) nv : cur);
-                            }
-                            Object av = dfn.opt("arguments");
-                            if (av instanceof String) afn.put("arguments", afn.optString("arguments", "") + av);
-                        }
-                    }
+                if (step.optBoolean("emit_delta", false) && cb != null) {
+                    cb.onDelta(step.optString("content", ""), step.optString("reasoning", ""));
                 }
             }
 
             if (sse) {
-                JSONArray arr = new JSONArray();
-                for (JSONObject c : calls.values()) arr.put(c);
-                if (arr.length() == 0 && content.length() > 0 && content.toString().contains("invoke")) {
-                    arr = parseEmbeddedToolCalls(content.toString());
-                }
-                if (arr.length() > 0) {
-                    out.ok = true;
-                    out.text = content.toString();
-                    out.reasoning = reasoning.toString();
-                    out.toolCalls = arr;
-                    return out;
-                }
-                if ((!done && finishReason.isEmpty()) || ("length".equals(finishReason) && content.length() == 0)
-                        || "content_filter".equals(finishReason)) {
-                    out.error = "incomplete model response (" + (finishReason.isEmpty()
-                            ? "stream disconnected" : finishReason) + "); no commands were executed";
-                    return out;
-                }
-                if (content.length() == 0 && calls.isEmpty()) {
-                    out.error = "empty model response; no commands were executed";
-                    return out;
-                }
-                out.ok = true;
-                out.text = content.toString();
-                out.reasoning = reasoning.toString();
-                out.toolCalls = arr;
+                JSONObject doneObj = new JSONObject(com.aissistant.core.NativeCore.callString(
+                        "platform.aiclient", "sseFinish", sseHandle, done));
+                sseHandle = 0L;
+                applyParsedReply(doneObj, out);
                 return out;
             }
 
-            // ---- non-streaming fallback: the server ignored stream=true -------------------
-            JSONObject resp = new JSONObject(raw.toString());
-            if (resp.has("error")) {
-                String errorBody = String.valueOf(resp.opt("error"));
-                out.error = "provider error: " + cut(errorBody, 600);
-                out.retryAfterMs = retryAfterMs(conn, errorBody);
+            JSONObject nonStream = new JSONObject(com.aissistant.core.NativeCore.callString(
+                    "platform.aiclient", "parseNonStreamResponse", raw.toString()));
+            if (!nonStream.optBoolean("ok", false)) {
+                out.error = nonStream.optString("error", "unexpected response");
+                String errBody = nonStream.optString("error_body", "");
+                if (!errBody.isEmpty()) out.retryAfterMs = retryAfterMs(conn, errBody);
                 return out;
             }
-            JSONArray choices = resp.optJSONArray("choices");
-            JSONObject message = null;
-            if (choices != null && choices.length() > 0 && choices.optJSONObject(0) != null) {
-                String finish = choices.optJSONObject(0).optString("finish_reason", "");
-                if (("length".equals(finish) && out.text != null && out.text.length() == 0) || "content_filter".equals(finish)) {
-                    out.error = "incomplete model response (" + finish + "); no commands were executed";
-                    return out;
-                }
-                message = choices.optJSONObject(0).optJSONObject("message");
-                if (message == null) {
-                    String plain = choices.optJSONObject(0).optString("text", "");
-                    if (!plain.isEmpty()) {
-                        out.ok = true;
-                        out.text = plain;
-                        return out;
-                    }
-                }
-            }
-            if (message == null) {
-                out.error = "unexpected response: " + cut(raw.toString(), 400);
-                return out;
-            }
-            out.ok = true;
-            out.text = message.optString("content", "");
-            Object rc = message.opt("reasoning_content");
-            if (rc instanceof String) out.reasoning = (String) rc;
-            JSONArray callsArr = message.optJSONArray("tool_calls");
-            if (callsArr != null && callsArr.length() > 0) {
-                out.toolCalls = callsArr;
-            } else if (out.text != null && out.text.contains("invoke")) {
-                out.toolCalls = parseEmbeddedToolCalls(out.text);
-            }
-            JSONObject usage = resp.optJSONObject("usage");
-            if (usage != null) {
-                out.promptTokens = usage.optInt("prompt_tokens", 0);
-                out.completionTokens = usage.optInt("completion_tokens", 0);
-            }
-            JSONObject timings = resp.optJSONObject("timings");
-            if (timings != null) {
-                double tps = timings.optDouble("predicted_per_second", 0.0);
-                if (tps > 0.0) out.tokensPerSecond = tps;
-                if (out.promptTokens == 0) out.promptTokens = timings.optInt("prompt_n", 0);
-                if (out.completionTokens == 0) out.completionTokens = timings.optInt("predicted_n", 0);
-            }
+            applyParsedReply(nonStream, out);
             return out;
         } catch (java.net.SocketTimeoutException t) {
             out.error = "model wait timed out after " + Math.max(1, waitMs / 1000)
@@ -994,10 +788,32 @@ public final class AiClient {
             out.error = String.valueOf(t);
             return out;
         } finally {
+            if (sseHandle != 0L) {
+                try { com.aissistant.core.NativeCore.callString("platform.aiclient", "sseFinish", sseHandle, false); }
+                catch (Throwable ignored) { }
+            }
             RuntimeDiagnostics.count(out.ok ? "provider.success" : "provider.failure");
             if (active == conn) active = null;
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private static void applyParsedReply(JSONObject src, Reply out) {
+        out.ok = src.optBoolean("ok", false);
+        out.responseStarted = src.optBoolean("response_started", out.responseStarted);
+        if (!out.ok) {
+            out.error = src.optString("error", "model error");
+        } else {
+            out.text = src.optString("text", "");
+            out.reasoning = src.optString("reasoning", "");
+            JSONArray tc = src.optJSONArray("tool_calls");
+            if (tc != null) out.toolCalls = tc;
+        }
+        if (src.has("prompt_tokens")) out.promptTokens = src.optInt("prompt_tokens", out.promptTokens);
+        if (src.has("completion_tokens")) out.completionTokens = src.optInt("completion_tokens", out.completionTokens);
+        if (src.has("cache_hit_tokens")) out.cacheHitTokens = src.optInt("cache_hit_tokens", out.cacheHitTokens);
+        double tps = src.optDouble("tokens_per_second", 0.0);
+        if (tps > 0.0) out.tokensPerSecond = tps;
     }
 
     private static String slurp(InputStream is) throws Exception {
@@ -1035,46 +851,14 @@ public final class AiClient {
     }
 
     public static JSONArray parseEmbeddedToolCalls(String text) {
-        JSONArray result = new JSONArray();
-        java.util.List<String> tokens = extractEmbeddedToolCallTokens(text);
-        if (tokens.isEmpty()) return result;
-
-        int idx = 0;
-        String currentFn = null;
-        JSONObject currentArgs = null;
-        for (String token : tokens) {
-            if (token.startsWith("I:")) {
-                if (currentFn != null) appendParsedToolCall(result, idx++, currentFn, currentArgs);
-                currentFn = token.substring(2);
-                currentArgs = new JSONObject();
-            } else if (token.startsWith("P:") && currentArgs != null) {
-                int colon = token.indexOf(':', 2);
-                if (colon > 2) {
-                    try {
-                        int keyLen = Integer.parseInt(token.substring(2, colon));
-                        int keyStart = colon + 1;
-                        int sep = keyStart + keyLen;
-                        if (sep < token.length() && token.charAt(sep) == ':') {
-                            currentArgs.put(token.substring(keyStart, sep), token.substring(sep + 1));
-                        }
-                    } catch (Throwable ignored) { }
-                }
-            }
+        if (text == null || !text.contains("invoke")) {
+            return new JSONArray();
         }
-        if (currentFn != null) appendParsedToolCall(result, idx, currentFn, currentArgs);
-        return result;
-    }
-
-    private static void appendParsedToolCall(JSONArray result, int idx, String fnName, JSONObject args) {
         try {
-            JSONObject call = new JSONObject();
-            call.put("id", "call_dsml_" + idx);
-            call.put("type", "function");
-            JSONObject fn = new JSONObject();
-            fn.put("name", fnName);
-            fn.put("arguments", args == null ? "{}" : args.toString());
-            call.put("function", fn);
-            result.put(call);
-        } catch (Throwable ignored) { }
+            return new JSONArray(com.aissistant.core.NativeCore.callString(
+                    "platform.aiclient", "parseEmbeddedToolCalls", text));
+        } catch (Throwable ignored) {
+            return new JSONArray();
+        }
     }
 }

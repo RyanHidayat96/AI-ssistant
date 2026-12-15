@@ -8,6 +8,7 @@ mod codec;
 pub mod hygiene;
 pub mod overlay_hub;
 pub mod provider_retry;
+pub mod reference_reader;
 pub mod rollout;
 pub mod security;
 pub mod window_filter;
@@ -19,6 +20,7 @@ pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
         "hygiene" => hygiene::dispatch(fn_name, args),
         "overlay_hub" => overlay_hub::dispatch(fn_name, args),
         "provider_retry" => provider_retry::dispatch(fn_name, args),
+        "reference_reader" => reference_reader::dispatch(fn_name, args),
         "rollout" => rollout::dispatch(fn_name, args),
         "window_filter" => window_filter::dispatch(fn_name, args),
         "security" => security::dispatch(fn_name, args),

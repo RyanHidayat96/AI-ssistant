@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 pub mod board;
+pub mod coordinator;
 pub mod policy;
 pub mod prompts;
 
@@ -125,6 +126,65 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             Ok(Value::String(policy::check_teammate_tool_guard(
                 ro, role, tname, ajson,
             )))
+        }
+        "coordSnippet" => {
+            let text: Option<String> = crate::codec::arg(args, 0)?;
+            let max_len: i64 = crate::codec::arg(args, 1)?;
+            Ok(Value::String(coordinator::coord_snippet(
+                text.as_deref(),
+                max_len,
+            )))
+        }
+        "coordIsRecursiveTool" => {
+            let tool: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::Bool(coordinator::coord_is_recursive_tool(
+                tool.as_deref(),
+            )))
+        }
+        "coordSnapshotSucceeded" => {
+            let done: bool = crate::codec::arg(args, 0)?;
+            let st: Option<String> = crate::codec::arg(args, 1)?;
+            let sum: Option<String> = crate::codec::arg(args, 2)?;
+            Ok(Value::Bool(coordinator::coord_snapshot_succeeded(
+                done,
+                st.as_deref(),
+                sum.as_deref(),
+            )))
+        }
+        "coordRenderRoster" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            let max_turns: i64 = crate::codec::arg(args, 1)?;
+            let list: Vec<Value> = raw
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+                .unwrap_or_default();
+            Ok(Value::String(coordinator::coord_render_roster(
+                &list, max_turns,
+            )))
+        }
+        "coordFormatWaitResult" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            let roster: Option<String> = crate::codec::arg(args, 1)?;
+            let board_sum: Option<String> = crate::codec::arg(args, 2)?;
+            let list: Vec<Value> = raw
+                .as_deref()
+                .and_then(|s| serde_json::from_str::<Vec<Value>>(s).ok())
+                .unwrap_or_default();
+            Ok(Value::String(coordinator::coord_format_wait_result(
+                &list,
+                roster.as_deref().unwrap_or(""),
+                board_sum.as_deref().unwrap_or(""),
+            )))
+        }
+        "coordFormatTurnOutcome" => {
+            let spec_raw: Option<String> = crate::codec::arg(args, 0)?;
+            let spec: Value = spec_raw
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_default();
+            Ok(Value::String(
+                coordinator::coord_format_turn_outcome(&spec).to_string(),
+            ))
         }
         _ => Err(format!("no function `{name}`")),
     }

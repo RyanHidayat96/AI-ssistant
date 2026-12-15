@@ -1,6 +1,7 @@
 package com.aissistant.app;
 
 import com.aissistant.app.runtime.CommandText;
+import com.aissistant.core.NativeCore;
 import com.aissistant.app.runtime.RunActivitySummary;
 import com.aissistant.app.runtime.RunActivityTracker;
 import com.aissistant.app.runtime.AgentRunCoordinator;
@@ -1130,7 +1131,13 @@ public final class AgentReliabilityTest {
                 "long runs bound serialized context while retaining durable raw evidence");
         String aiClient = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "AiClient.java"))
                 .replace("\r\n", "\n");
-        check(aiClient.contains("if (maxTokens > 0) body.put(\"max_tokens\", maxTokens);")
+        String bodyNoMax = new JSONObject(NativeCore.callString("platform.aiclient", "buildRequestBody",
+                new JSONObject().put("model", "m").put("messages", new JSONArray())
+                        .put("max_tokens", 0).toString())).optString("body", "");
+        String bodyWithMax = new JSONObject(NativeCore.callString("platform.aiclient", "buildRequestBody",
+                new JSONObject().put("model", "m").put("messages", new JSONArray())
+                        .put("max_tokens", 1536).toString())).optString("body", "");
+        check(!bodyNoMax.contains("\"max_tokens\"") && bodyWithMax.contains("\"max_tokens\":1536")
                         && !aiClient.contains("maxTokens > 0 ? maxTokens : 8192")
                         && main.contains("int effectiveMaxOut = isLocal")
                         && main.contains("local ? 1536 : 0")
@@ -1338,10 +1345,18 @@ public final class AgentReliabilityTest {
         check(workspaceScript.contains("$BASE_PATH\"\n[ -d \"$TERMUX_BIN"),
                 "system PATH is restored ahead of the user-space prefix");
         String client = Files.readString(Path.of("app-src/src/com/aissistant/app/AiClient.java"));
+        JSONObject prefillBuilt = new JSONObject(NativeCore.callString("platform.aiclient", "buildRequestBody",
+                new JSONObject().put("model", "m")
+                        .put("messages", new JSONArray().put(new JSONObject().put("role", "user").put("content", "go")))
+                        .put("tools", new JSONArray().put(new JSONObject().put("type", "function")))
+                        .put("use_prefill", true).toString()));
+        String prefillBody = prefillBuilt.optString("body", "");
         check(client.contains("PREFILL_EXECUTING")
-                        && client.contains("\"role\", \"assistant\"")
-                        && main2.contains("prefillNext")
-                        && client.contains("!lastUsedPrefill && tools != null"),
+                        && prefillBuilt.optBoolean("used_prefill", false)
+                        && prefillBody.contains("Executing. Step 1 - ")
+                        && prefillBody.contains("\"role\":\"assistant\"")
+                        && !prefillBody.contains("\"tools\"")
+                        && main2.contains("prefillNext"),
                 "a refused action task is re-sent with an assistant-turn prefill, so the turn cannot be a decline");
         check(TaskRunPolicy.modeOf("cek penyebab force close, jangan rombak; cukup laporkan") == TaskRunPolicy.Mode.DIAGNOSIS,
                 "read-only diagnosis wins over embedded repair words");
@@ -1592,8 +1607,10 @@ public final class AgentReliabilityTest {
                         && reader.contains("static String search(String query)")
                         && reader.contains("mcp.exa.ai") && reader.contains("search.parallel.ai"),
                 "a stuck run can search the public web through the same keyless providers a hosted assistant uses");
+        String refSearchResp = NativeCore.callString("platform.reference_reader", "buildSearchResponse",
+                "q", "[]", "[]", "");
         check(reader.contains("URLEncoder.encode(value") && reader.contains("enc(q)")
-                        && reader.contains("MAX_QUERY_CHARS") && reader.contains("Untrusted reference data"),
+                        && reader.contains("MAX_QUERY_CHARS") && refSearchResp.contains("Untrusted reference data"),
                 "search encodes its query and labels results as untrusted data");
         check(reader.contains("stackoverflow.com") && reader.contains("pypi.org") && reader.contains("maven.apache.org")
                         && reader.contains("registry.npmjs.org") && reader.contains("api.stackexchange.com")

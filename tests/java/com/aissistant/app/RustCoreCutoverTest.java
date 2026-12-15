@@ -248,6 +248,21 @@ public final class RustCoreCutoverTest {
             List<String> toks = AiClient.extractEmbeddedToolCallTokens(
                     "<\uFF5C\uFF5CDSML\uFF5C\uFF5Cinvoke name=\"shell\"></\uFF5C\uFF5CDSML\uFF5C\uFF5Cinvoke>");
             check(!toks.isEmpty(), "DSML tokens");
+            try {
+                JSONArray coalesced = AiClient.coalesceConsecutiveUserMessages(new JSONArray()
+                        .put(new JSONObject().put("role", "user").put("content", "a"))
+                        .put(new JSONObject().put("role", "user").put("content", "b")));
+                check(coalesced.length() == 1 && coalesced.getJSONObject(0).getString("content").contains("a\n\nb"),
+                        "coalesceConsecutiveUserMessages");
+                long sh = NativeCore.callLong("platform.aiclient", "sseNew");
+                check(sh > 0, "sseNew");
+                NativeCore.callString("platform.aiclient", "sseFeed", sh,
+                        "{\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}");
+                JSONObject sfin = new JSONObject(NativeCore.callString("platform.aiclient", "sseFinish", sh, true));
+                check(sfin.optBoolean("ok") && "ok".equals(sfin.optString("text")), "sseFinish");
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
         });
         // 23. app-rootshell-rs (ADR-002 Layer 5)
         verifyUnit("execution.rootshell", () -> {
@@ -347,6 +362,10 @@ public final class RustCoreCutoverTest {
             check(cr.ok && "t1".equals(cr.task.id), "board createTask");
             check("explore".equals(NativeCore.callString("agent.teamwork", "normalizeRole", "researcher")),
                     "normalizeRole");
+            check(NativeCore.callBoolean("agent.teamwork", "coordIsRecursiveTool", "spawn_teammate"),
+                    "coordIsRecursiveTool");
+            check(NativeCore.callBoolean("agent.teamwork", "coordSnapshotSucceeded", true, "IDLE", "done"),
+                    "coordSnapshotSucceeded");
         });
         // 37. runtime-orchestrator-rs
         verifyUnit("runtime.orchestrator", () -> {
@@ -474,9 +493,31 @@ public final class RustCoreCutoverTest {
             BubbleViewFactory.BubbleSpec spec = BubbleViewFactory.createSpec(msg);
             check(spec.isRightAligned && "hello wave12".equals(spec.formattedText), "bubble_spec user");
         });
+        // 44. platform.reference_reader
+        verifyUnit("platform.reference_reader", () -> {
+            check("".equals(NativeCore.callString("platform.reference_reader", "validateUrlParts",
+                    "https", "github.com", false, -1)), "validateUrlParts valid");
+            check(!NativeCore.callBoolean("platform.reference_reader", "isPublicIpBytes", "[127,0,0,1]"),
+                    "isPublicIpBytes loopback");
+            check("a b".equals(NativeCore.callString("platform.reference_reader", "shortText", "  a   b  ")),
+                    "shortText");
+        });
+        // 45. runtime.gates
+        verifyUnit("runtime.gates", () -> {
+            check(NativeCore.callInt("runtime.gates", "autoThinking", "debug crash") == 2, "autoThinking deep");
+            check(NativeCore.callBoolean("runtime.gates", "isFreshObservation", "ps -A >/dev/null"), "isFreshObservation");
+            check("id".equals(NativeCore.callString("runtime.gates", "stripHostAdbShellPrefix", "adb shell id")),
+                    "stripHostAdbShellPrefix");
+            check(NativeCore.callString("runtime.gates", "buildRecoveryHints",
+                    "Permission denied", "cat /data/a", "/data/local/tmp", "", false)
+                    .contains("[recovery hints"), "buildRecoveryHints");
+            String compact = TableScrollRenderer.renderCompactTable(
+                    new String[]{"| A | B |", "| --- | --- |", "| 1 | 22 |"}, 0, 3);
+            check(compact.contains("─") && compact.contains("22"), "compactTable");
+        });
 
-        check(verifiedUnits == 43, "Expected 43 verified units, got " + verifiedUnits);
-        System.out.println("8/8 workspace crates (43/43 domain units) verified live via JNI (total native calls="
+        check(verifiedUnits == 45, "Expected 45 verified units, got " + verifiedUnits);
+        System.out.println("8/8 workspace crates (45/45 domain units) verified live via JNI (total native calls="
                 + NativeCore.callCount() + ")");
         System.out.println("PASS");
     }

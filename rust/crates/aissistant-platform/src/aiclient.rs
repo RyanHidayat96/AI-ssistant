@@ -1,9 +1,31 @@
-//! AI client request normalization and endpoint helpers.
+//! AI client request normalization, body compilation, SSE/JSON parsing, and endpoint helpers.
 
-use serde_json::Value;
+use serde_json::{Map, Value, json};
 
 use regex::Regex;
-use std::sync::OnceLock;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, Default)]
+struct SseState {
+    content: String,
+    reasoning: String,
+    finish_reason: String,
+    prompt_tokens: i64,
+    completion_tokens: i64,
+    cache_hit_tokens: i64,
+    tokens_per_second: f64,
+    response_started: bool,
+    calls: BTreeMap<i64, Value>,
+}
+
+static NEXT_SSE_HANDLE: AtomicI64 = AtomicI64::new(1);
+static SSE_STATES: OnceLock<Mutex<HashMap<i64, SseState>>> = OnceLock::new();
+
+fn sse_map() -> &'static Mutex<HashMap<i64, SseState>> {
+    SSE_STATES.get_or_init(|| Mutex::new(HashMap::new()))
+}
 
 const PREFILL_EXECUTING: &str = "Executing. Step 1 - ";
 
@@ -156,6 +178,573 @@ pub fn extract_embedded_tool_call_tokens(text: Option<String>) -> Result<Vec<Str
     Ok(tokens)
 }
 
+fn plain_messages_array(items: Vec<Value>) -> Vec<Value> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let mut copy = Map::new();
+        for (k, v) in map {
+            if k == "reasoning_content" || k == "reasoning" {
+                continue;
+            }
+            copy.insert(k.clone(), v.clone());
+        }
+        out.push(Value::Object(copy));
+    }
+    out
+}
+
+pub fn plain_messages_json(raw_json: Option<&str>) -> String {
+    let raw = raw_json.unwrap_or("");
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    Value::Array(plain_messages_array(items)).to_string()
+}
+
+fn coalesce_messages_array(items: Vec<Value>) -> Vec<Value> {
+    let mut out: Vec<Value> = Vec::with_capacity(items.len());
+    let mut prev_is_str_user = false;
+    for item in items {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let role = map.get("role").and_then(Value::as_str).unwrap_or("");
+        let str_content = map.get("content").and_then(Value::as_str);
+        if role == "user"
+            && let Some(raw_content) = str_content
+            && prev_is_str_user
+            && let Some(Value::Object(prev_map)) = out.last_mut()
+            && let Some(prev_str) = prev_map.get("content").and_then(Value::as_str)
+        {
+            let mut merged = java_trim(prev_str).to_string();
+            let next = java_trim(raw_content);
+            if !merged.is_empty() && !next.is_empty() {
+                merged.push_str("\n\n");
+                merged.push_str(next);
+            } else if merged.is_empty() {
+                merged = next.to_string();
+            }
+            prev_map.insert("content".to_string(), Value::String(merged));
+            continue;
+        }
+        out.push(Value::Object(map.clone()));
+        prev_is_str_user = role == "user" && str_content.is_some();
+    }
+    out
+}
+
+pub fn coalesce_consecutive_user_messages(raw_json: Option<&str>) -> String {
+    let Some(raw) = raw_json else {
+        return "[]".to_string();
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    Value::Array(coalesce_messages_array(items)).to_string()
+}
+
+pub fn has_image_parts(raw_json: Option<&str>) -> bool {
+    let Some(raw) = raw_json else {
+        return false;
+    };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    for item in items {
+        if let Some(map) = item.as_object()
+            && map.get("content").is_some_and(Value::is_array)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn strip_image_parts(raw_json: Option<&str>) -> String {
+    let raw = raw_json.unwrap_or("[]");
+    let Ok(Value::Array(mut items)) = serde_json::from_str::<Value>(raw) else {
+        return raw.to_string();
+    };
+    for item in &mut items {
+        let Some(map) = item.as_object_mut() else {
+            continue;
+        };
+        let Some(Value::Array(parts)) = map.get("content") else {
+            continue;
+        };
+        let mut text = String::new();
+        for part in parts {
+            if let Some(p_obj) = part.as_object()
+                && p_obj.get("type").and_then(Value::as_str) == Some("text")
+                && let Some(t) = p_obj.get("text").and_then(Value::as_str)
+            {
+                text.push_str(t);
+            }
+        }
+        map.insert("content".to_string(), Value::String(text));
+    }
+    Value::Array(items).to_string()
+}
+
+pub fn parse_embedded_tool_calls(text: Option<&str>) -> Value {
+    let tokens = extract_embedded_tool_call_tokens(text.map(str::to_string)).unwrap_or_default();
+    if tokens.is_empty() {
+        return Value::Array(Vec::new());
+    }
+    let mut result = Vec::new();
+    let mut idx = 0i64;
+    let mut current_fn: Option<String> = None;
+    let mut current_args = Map::new();
+
+    let push_call =
+        |out: &mut Vec<Value>, i: i64, fn_name: String, args_map: Map<String, Value>| {
+            out.push(json!({
+                "id": format!("call_dsml_{i}"),
+                "type": "function",
+                "function": {
+                    "name": fn_name,
+                    "arguments": Value::Object(args_map).to_string()
+                }
+            }));
+        };
+
+    for token in tokens {
+        if let Some(name) = token.strip_prefix("I:") {
+            if let Some(prev) = current_fn.take() {
+                push_call(&mut result, idx, prev, std::mem::take(&mut current_args));
+                idx += 1;
+            }
+            current_fn = Some(name.to_string());
+            current_args = Map::new();
+        } else if let Some(rest) = token.strip_prefix("P:")
+            && current_fn.is_some()
+            && let Some((len_str, after_len)) = rest.split_once(':')
+            && let Ok(key_len) = len_str.parse::<usize>()
+        {
+            let units: Vec<u16> = after_len.encode_utf16().collect();
+            if key_len < units.len() && units[key_len] == u16::from(b':') {
+                let key = String::from_utf16_lossy(&units[..key_len]);
+                let val = String::from_utf16_lossy(&units[key_len + 1..]);
+                current_args.insert(key, Value::String(val));
+            }
+        }
+    }
+    if let Some(last) = current_fn {
+        push_call(&mut result, idx, last, current_args);
+    }
+    Value::Array(result)
+}
+
+pub fn build_request_body(spec: &Value) -> Value {
+    let model = spec.get("model").and_then(Value::as_str).unwrap_or("");
+    let minimal = spec
+        .get("minimal")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let use_prefill = spec
+        .get("use_prefill")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let temperature = spec
+        .get("temperature")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let thinking = spec.get("thinking").and_then(Value::as_i64).unwrap_or(-1);
+    let max_tokens = spec.get("max_tokens").and_then(Value::as_i64).unwrap_or(0);
+
+    let mut used_prefill = false;
+    let raw_msgs = spec
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut outbound = raw_msgs;
+    if use_prefill && spec.get("messages").is_some_and(Value::is_array) {
+        outbound.push(json!({"role": "assistant", "content": PREFILL_EXECUTING}));
+        used_prefill = true;
+    }
+    let cleaned = if minimal {
+        plain_messages_array(outbound)
+    } else {
+        outbound
+    };
+    let final_msgs = coalesce_messages_array(cleaned);
+
+    let mut body = Map::new();
+    body.insert(
+        "model".to_string(),
+        Value::String(java_trim(model).to_string()),
+    );
+    body.insert("messages".to_string(), Value::Array(final_msgs));
+    body.insert("temperature".to_string(), json!(temperature));
+    if max_tokens > 0 {
+        body.insert("max_tokens".to_string(), json!(max_tokens));
+    }
+    body.insert("stream".to_string(), Value::Bool(true));
+    if !minimal {
+        body.insert("stream_options".to_string(), json!({"include_usage": true}));
+    }
+    if !minimal && thinking == 0 {
+        body.insert("thinking".to_string(), json!({"type": "disabled"}));
+    } else if !minimal && thinking == 1 {
+        body.insert(
+            "reasoning_effort".to_string(),
+            Value::String("low".to_string()),
+        );
+    } else if !minimal && thinking == 2 {
+        body.insert(
+            "reasoning_effort".to_string(),
+            Value::String("high".to_string()),
+        );
+    }
+    if !used_prefill
+        && let Some(tools) = spec.get("tools").and_then(Value::as_array)
+        && !tools.is_empty()
+    {
+        body.insert("tools".to_string(), Value::Array(tools.clone()));
+        body.insert("tool_choice".to_string(), Value::String("auto".to_string()));
+    }
+
+    json!({
+        "body": Value::Object(body).to_string(),
+        "used_prefill": used_prefill
+    })
+}
+
+pub fn sse_new() -> i64 {
+    let h = NEXT_SSE_HANDLE.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut g) = sse_map().lock() {
+        g.insert(h, SseState::default());
+    }
+    h
+}
+
+pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
+    let Ok(chunk) = serde_json::from_str::<Value>(chunk_text) else {
+        return json!({"ok": false, "error": "invalid stream frame; no commands were executed"});
+    };
+    if let Some(err_val) = chunk.get("error") {
+        let error_body = match err_val {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let cut_err = cut_text(Some(error_body.clone()), 600).unwrap_or_default();
+        return json!({
+            "ok": false,
+            "error": format!("provider stream error: {cut_err}"),
+            "error_body": error_body
+        });
+    }
+
+    let Ok(mut g) = sse_map().lock() else {
+        return json!({"ok": false, "error": "sse state lock error"});
+    };
+    let st = g.entry(handle).or_default();
+
+    let mut usage_logged = false;
+    if let Some(usage) = chunk.get("usage").and_then(Value::as_object) {
+        st.prompt_tokens = usage
+            .get("prompt_tokens")
+            .and_then(Value::as_i64)
+            .unwrap_or(st.prompt_tokens);
+        st.completion_tokens = usage
+            .get("completion_tokens")
+            .and_then(Value::as_i64)
+            .unwrap_or(st.completion_tokens);
+        st.cache_hit_tokens = usage
+            .get("prompt_cache_hit_tokens")
+            .and_then(Value::as_i64)
+            .unwrap_or(st.cache_hit_tokens);
+        usage_logged = true;
+    }
+    if let Some(timings) = chunk.get("timings").and_then(Value::as_object) {
+        if let Some(tps) = timings
+            .get("predicted_per_second")
+            .and_then(Value::as_f64)
+            .filter(|&v| v > 0.0)
+        {
+            st.tokens_per_second = tps;
+        }
+        if st.prompt_tokens == 0 {
+            st.prompt_tokens = timings.get("prompt_n").and_then(Value::as_i64).unwrap_or(0);
+        }
+        if st.completion_tokens == 0 {
+            st.completion_tokens = timings
+                .get("predicted_n")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+        }
+    }
+
+    let mut emit_delta = false;
+    if let Some(choices) = chunk.get("choices").and_then(Value::as_array)
+        && let Some(choice) = choices.first().and_then(Value::as_object)
+    {
+        if let Some(fr) = choice.get("finish_reason").and_then(Value::as_str) {
+            st.finish_reason = fr.to_string();
+        }
+        if let Some(delta) = choice.get("delta").and_then(Value::as_object) {
+            let piece = delta.get("content").and_then(Value::as_str).unwrap_or("");
+            let think = delta
+                .get("reasoning_content")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !piece.is_empty() {
+                st.content.push_str(piece);
+            }
+            if !think.is_empty() {
+                st.reasoning.push_str(think);
+            }
+            if !piece.is_empty() || !think.is_empty() {
+                st.response_started = true;
+                emit_delta = true;
+            }
+            if let Some(tcs) = delta.get("tool_calls").and_then(Value::as_array) {
+                if !tcs.is_empty() {
+                    st.response_started = true;
+                }
+                for d in tcs {
+                    let Some(d_obj) = d.as_object() else {
+                        continue;
+                    };
+                    let idx = d_obj.get("index").and_then(Value::as_i64).unwrap_or(0);
+                    let id0 = d_obj.get("id").and_then(Value::as_str).unwrap_or("");
+                    let acc = st.calls.entry(idx).or_insert_with(|| {
+                        json!({
+                            "id": if id0.is_empty() { format!("call_{idx}") } else { id0.to_string() },
+                            "type": "function",
+                            "function": {"name": "", "arguments": ""}
+                        })
+                    });
+                    if !id0.is_empty()
+                        && let Some(acc_obj) = acc.as_object_mut()
+                    {
+                        acc_obj.insert("id".to_string(), Value::String(id0.to_string()));
+                    }
+                    if let Some(dfn) = d_obj.get("function").and_then(Value::as_object)
+                        && let Some(acc_obj) = acc.as_object_mut()
+                    {
+                        let afn_val = acc_obj
+                            .entry("function")
+                            .or_insert_with(|| json!({"name": "", "arguments": ""}));
+                        if let Some(afn) = afn_val.as_object_mut() {
+                            if let Some(nv) = dfn.get("name").and_then(Value::as_str) {
+                                let cur = afn.get("name").and_then(Value::as_str).unwrap_or("");
+                                if cur.is_empty() {
+                                    afn.insert("name".to_string(), Value::String(nv.to_string()));
+                                }
+                            }
+                            if let Some(av) = dfn.get("arguments").and_then(Value::as_str) {
+                                let cur =
+                                    afn.get("arguments").and_then(Value::as_str).unwrap_or("");
+                                afn.insert(
+                                    "arguments".to_string(),
+                                    Value::String(format!("{cur}{av}")),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    json!({
+        "ok": true,
+        "response_started": st.response_started,
+        "emit_delta": emit_delta,
+        "content": if emit_delta { st.content.clone() } else { String::new() },
+        "reasoning": if emit_delta { st.reasoning.clone() } else { String::new() },
+        "usage_logged": usage_logged,
+        "prompt_tokens": st.prompt_tokens,
+        "completion_tokens": st.completion_tokens,
+        "cache_hit_tokens": st.cache_hit_tokens,
+        "tokens_per_second": st.tokens_per_second
+    })
+}
+
+pub fn sse_finish(handle: i64, done: bool) -> Value {
+    let st = sse_map()
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(&handle))
+        .unwrap_or_default();
+
+    let mut arr: Vec<Value> = st.calls.values().cloned().collect();
+    if arr.is_empty()
+        && st.content.contains("invoke")
+        && let Value::Array(parsed) = parse_embedded_tool_calls(Some(&st.content))
+    {
+        arr = parsed;
+    }
+
+    if !arr.is_empty() {
+        return json!({
+            "ok": true,
+            "response_started": st.response_started,
+            "text": st.content,
+            "reasoning": st.reasoning,
+            "tool_calls": arr,
+            "prompt_tokens": st.prompt_tokens,
+            "completion_tokens": st.completion_tokens,
+            "cache_hit_tokens": st.cache_hit_tokens,
+            "tokens_per_second": st.tokens_per_second
+        });
+    }
+    if (!done && st.finish_reason.is_empty())
+        || (st.finish_reason == "length" && st.content.is_empty())
+        || st.finish_reason == "content_filter"
+    {
+        let reason = if st.finish_reason.is_empty() {
+            "stream disconnected"
+        } else {
+            &st.finish_reason
+        };
+        return json!({
+            "ok": false,
+            "response_started": st.response_started,
+            "error": format!("incomplete model response ({reason}); no commands were executed"),
+            "prompt_tokens": st.prompt_tokens,
+            "completion_tokens": st.completion_tokens,
+            "cache_hit_tokens": st.cache_hit_tokens,
+            "tokens_per_second": st.tokens_per_second
+        });
+    }
+    if st.content.is_empty() && st.calls.is_empty() {
+        return json!({
+            "ok": false,
+            "response_started": st.response_started,
+            "error": "empty model response; no commands were executed",
+            "prompt_tokens": st.prompt_tokens,
+            "completion_tokens": st.completion_tokens,
+            "cache_hit_tokens": st.cache_hit_tokens,
+            "tokens_per_second": st.tokens_per_second
+        });
+    }
+    json!({
+        "ok": true,
+        "response_started": st.response_started,
+        "text": st.content,
+        "reasoning": st.reasoning,
+        "tool_calls": arr,
+        "prompt_tokens": st.prompt_tokens,
+        "completion_tokens": st.completion_tokens,
+        "cache_hit_tokens": st.cache_hit_tokens,
+        "tokens_per_second": st.tokens_per_second
+    })
+}
+
+pub fn parse_non_stream_response(raw_text: &str) -> Value {
+    let Ok(resp) = serde_json::from_str::<Value>(raw_text) else {
+        let snippet = cut_text(Some(raw_text.to_string()), 400).unwrap_or_default();
+        return json!({"ok": false, "error": format!("unexpected response: {snippet}")});
+    };
+    if let Some(err_val) = resp.get("error") {
+        let error_body = match err_val {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        let cut_err = cut_text(Some(error_body.clone()), 600).unwrap_or_default();
+        return json!({
+            "ok": false,
+            "error": format!("provider error: {cut_err}"),
+            "error_body": error_body
+        });
+    }
+
+    let mut message: Option<&Value> = None;
+    if let Some(choices) = resp.get("choices").and_then(Value::as_array)
+        && let Some(c0) = choices.first()
+    {
+        let finish = c0
+            .get("finish_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if finish == "content_filter" {
+            return json!({"ok": false, "error": format!("incomplete model response ({finish}); no commands were executed")});
+        }
+        message = c0.get("message").filter(|v| v.is_object());
+        if message.is_none()
+            && let Some(plain) = c0.get("text").and_then(Value::as_str)
+            && !plain.is_empty()
+        {
+            return json!({"ok": true, "text": plain});
+        }
+    }
+
+    let Some(msg) = message else {
+        let snippet = cut_text(Some(raw_text.to_string()), 400).unwrap_or_default();
+        return json!({"ok": false, "error": format!("unexpected response: {snippet}")});
+    };
+
+    let text = msg
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let reasoning = msg
+        .get("reasoning_content")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let calls_arr = if let Some(tc) = msg
+        .get("tool_calls")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+    {
+        Value::Array(tc.clone())
+    } else if text.contains("invoke") {
+        parse_embedded_tool_calls(Some(&text))
+    } else {
+        Value::Null
+    };
+
+    let mut prompt_tokens = 0i64;
+    let mut completion_tokens = 0i64;
+    let mut tokens_per_second = 0.0f64;
+    if let Some(usage) = resp.get("usage").and_then(Value::as_object) {
+        prompt_tokens = usage
+            .get("prompt_tokens")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        completion_tokens = usage
+            .get("completion_tokens")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+    }
+    if let Some(timings) = resp.get("timings").and_then(Value::as_object) {
+        if let Some(tps) = timings
+            .get("predicted_per_second")
+            .and_then(Value::as_f64)
+            .filter(|&v| v > 0.0)
+        {
+            tokens_per_second = tps;
+        }
+        if prompt_tokens == 0 {
+            prompt_tokens = timings.get("prompt_n").and_then(Value::as_i64).unwrap_or(0);
+        }
+        if completion_tokens == 0 {
+            completion_tokens = timings
+                .get("predicted_n")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+        }
+    }
+
+    json!({
+        "ok": true,
+        "text": text,
+        "reasoning": reasoning,
+        "tool_calls": calls_arr,
+        "prompt_tokens": prompt_tokens,
+        "completion_tokens": completion_tokens,
+        "tokens_per_second": tokens_per_second
+    })
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "prefillExecutingText" => {
@@ -190,6 +779,57 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = extract_embedded_tool_call_tokens(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "plainMessagesJson" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(plain_messages_json(raw.as_deref())))
+        }
+        "coalesceConsecutiveUserMessages" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(coalesce_consecutive_user_messages(
+                raw.as_deref(),
+            )))
+        }
+        "hasImageParts" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::Bool(has_image_parts(raw.as_deref())))
+        }
+        "stripImageParts" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(strip_image_parts(raw.as_deref())))
+        }
+        "parseEmbeddedToolCalls" => {
+            let txt: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(
+                parse_embedded_tool_calls(txt.as_deref()).to_string(),
+            ))
+        }
+        "buildRequestBody" => {
+            let spec_raw: Option<String> = crate::codec::arg(args, 0)?;
+            let spec: Value = spec_raw
+                .as_deref()
+                .and_then(|s| serde_json::from_str(s).ok())
+                .unwrap_or_else(|| json!({}));
+            Ok(Value::String(build_request_body(&spec).to_string()))
+        }
+        "sseNew" => Ok(Value::Number(sse_new().into())),
+        "sseFeed" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            let chunk: Option<String> = crate::codec::arg(args, 1)?;
+            Ok(Value::String(
+                sse_feed(h, chunk.as_deref().unwrap_or("")).to_string(),
+            ))
+        }
+        "sseFinish" => {
+            let h: i64 = crate::codec::arg(args, 0)?;
+            let done: bool = crate::codec::arg(args, 1)?;
+            Ok(Value::String(sse_finish(h, done).to_string()))
+        }
+        "parseNonStreamResponse" => {
+            let raw: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(
+                parse_non_stream_response(raw.as_deref().unwrap_or("")).to_string(),
+            ))
+        }
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -210,5 +850,25 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(tokens, vec!["I:run_shell", "P:7:command:id"]);
+
+        let calls = parse_embedded_tool_calls(Some(
+            "<｜｜DSML｜｜ invoke name=\"SHELL\"><｜｜DSML｜｜ parameter name=\"command\">id</｜｜DSML｜｜ parameter></｜｜DSML｜｜ invoke>",
+        ));
+        assert_eq!(calls[0]["function"]["name"], "run_shell");
+
+        let merged = coalesce_consecutive_user_messages(Some(
+            r#"[{"role":"user","content":"one"},{"role":"user","content":"two"}]"#,
+        ));
+        assert!(merged.contains("one\\n\\ntwo"));
+
+        let h = sse_new();
+        let f = sse_feed(
+            h,
+            r#"{"choices":[{"delta":{"content":"hi"}}],"usage":{"prompt_tokens":3,"completion_tokens":1}}"#,
+        );
+        assert!(f["emit_delta"].as_bool().unwrap());
+        let done = sse_finish(h, true);
+        assert!(done["ok"].as_bool().unwrap());
+        assert_eq!(done["text"], "hi");
     }
 }
