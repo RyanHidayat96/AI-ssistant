@@ -9,6 +9,9 @@ import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -44,6 +47,7 @@ public class AgentA11y extends AccessibilityService {
 
     static void cancel() { cancelled = true; }
     static void resetCancel() { cancelled = false; }
+    static boolean isCancelled() { return cancelled; }
 
     @Override public void onServiceConnected() {
         synchronized (LOCK) {
@@ -107,11 +111,38 @@ public class AgentA11y extends AccessibilityService {
         return null;
     }
 
+    static final class ObservedSnapshot {
+        final boolean ok;
+        final boolean restricted;
+        final String packageName;
+        final String rawObserveText;
+        final String structuredJson;
+
+        ObservedSnapshot(boolean ok, boolean restricted, String packageName,
+                         String rawObserveText, String structuredJson) {
+            this.ok = ok;
+            this.restricted = restricted;
+            this.packageName = packageName == null ? "" : packageName;
+            this.rawObserveText = rawObserveText == null ? "" : rawObserveText;
+            this.structuredJson = structuredJson == null ? "{}" : structuredJson;
+        }
+    }
+
     static String observe(String packageName) {
-        if (cancelled) return "[observe_app stopped: cancelled]";
+        return observeForJev(packageName).rawObserveText;
+    }
+
+    static ObservedSnapshot observeForJev(String packageName) {
+        if (cancelled) {
+            return new ObservedSnapshot(false, false, packageName, "[observe_app stopped: cancelled]", "{}");
+        }
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
-        if (s == null) return unavailable();
-        if (cancelled) return "[observe_app stopped: cancelled]";
+        if (s == null) {
+            return new ObservedSnapshot(false, false, packageName, unavailable(), "{}");
+        }
+        if (cancelled) {
+            return new ObservedSnapshot(false, false, packageName, "[observe_app stopped: cancelled]", "{}");
+        }
         boolean borderActive = false;
         try {
             if (!empty(packageName)) borderActive = AgentBorder.beginObservingOperation(s, "Observing screen");
@@ -126,11 +157,12 @@ public class AgentA11y extends AccessibilityService {
                     if (Boolean.TRUE.equals(RootShell.state()) && !empty(packageName)) {
                         String winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
                         if (winOut != null && winOut.contains(packageName)) {
-                            return "TARGET WINDOW foreground_confirmed=true package=" + packageName
+                            String txt = "TARGET WINDOW foreground_confirmed=true package=" + packageName
                                     + " accessibility_tree=restricted\n"
                                     + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
                                     + "Do NOT repeat observe_app; proceed directly with scroll_app (node=\"auto\") "
                                     + "or shell input actions, or report the final result if done.";
+                            return new ObservedSnapshot(false, true, packageName, txt, "{}");
                         }
                     }
                     int winCount = 0;
@@ -143,12 +175,13 @@ public class AgentA11y extends AccessibilityService {
                     } catch (Throwable ignored) { }
                     android.util.Log.w("AIssistant", "observe_app window not visible req=" + packageName
                             + " winCount=" + winCount + " activePkg=" + activePkg);
-                    return "[target app Accessibility window not visible: "
+                    String txt = "[target app Accessibility window not visible: "
                             + (empty(packageName) ? "foreground app" : packageName)
                             + ". Launch/wait was attempted but no target application window appeared within "
                             + (OBSERVE_LAUNCH_WAIT_MS / 1000L)
                             + "s. If shell focus shows the package, wait briefly and call observe_app once more; "
                             + "if it keeps disappearing, switch to the static (jadx/apktool) or hook (frida) route.]";
+                    return new ObservedSnapshot(false, false, packageName, txt, "{}");
                 }
             }
             long token = System.currentTimeMillis();
@@ -180,12 +213,31 @@ public class AgentA11y extends AccessibilityService {
                     return Integer.compare(a.order, d.order);
                 }
             });
+            JSONArray jsonNodes = new JSONArray();
             int emittedCount = 0;
             for (CapturedNode c : emitted) {
                 if (b.length() > 60000 || emittedCount >= MAX_NODES) break;
                 String id = "n" + emittedCount++;
                 refs.put(id, new NodeRef(target.packageName, c.path, c.node));
                 b.append(id).append(' ').append(describeCompact(c)).append('\n');
+                try {
+                    JSONObject no = new JSONObject();
+                    no.put("id", id);
+                    no.put("class", c.cls);
+                    no.put("text", !c.text.isEmpty() ? c.text : c.descendantLabel);
+                    no.put("desc", c.desc);
+                    no.put("viewId", c.viewId);
+                    no.put("left", c.bounds.left);
+                    no.put("top", c.bounds.top);
+                    no.put("right", c.bounds.right);
+                    no.put("bottom", c.bounds.bottom);
+                    no.put("click", c.click);
+                    no.put("longClick", c.longClick);
+                    no.put("edit", c.edit);
+                    no.put("scroll", c.scroll);
+                    no.put("check", c.check);
+                    jsonNodes.put(no);
+                } catch (Throwable ignored) { }
             }
             if (emittedCount == 0) {
                 b.append("(no useful target nodes; canvas/game UI may need shell fallback)\n");
@@ -195,12 +247,36 @@ public class AgentA11y extends AccessibilityService {
                 lastPackage = target.packageName;
                 lastNodes = refs;
             }
-            return b.toString();
+            String struct = "{}";
+            try {
+                android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+                JSONObject rootJson = new JSONObject();
+                rootJson.put("package", target.packageName);
+                rootJson.put("screenWidth", dm != null ? dm.widthPixels : 1080);
+                rootJson.put("screenHeight", dm != null ? dm.heightPixels : 2400);
+                rootJson.put("nodes", jsonNodes);
+                struct = rootJson.toString();
+            } catch (Throwable ignored) { }
+            return new ObservedSnapshot(emittedCount > 0, false, target.packageName, b.toString(), struct);
         } catch (Throwable t) {
-            return "observe_app failed: " + t;
+            return new ObservedSnapshot(false, false, packageName, "observe_app failed: " + t, "{}");
         } finally {
             if (borderActive) AgentBorder.endOperation();
         }
+    }
+
+    static String performBack() {
+        if (cancelled) return "[act_app stopped: cancelled]";
+        AgentA11y s = awaitLive(CONNECT_WAIT_MS);
+        if (s == null) return unavailable();
+        if (cancelled) return "[act_app stopped: cancelled]";
+        AgentBorder.pulseAccessibilityOperation(s, "Back\u2026");
+        boolean ok = false;
+        try { ok = s.performGlobalAction(GLOBAL_ACTION_BACK); } catch (Throwable ignored) { }
+        String pkg;
+        synchronized (LOCK) { pkg = lastPackage; }
+        if (ok) clearSnapshot(pkg);
+        return "act_app package=" + pkg + " action=back ok=" + ok;
     }
 
     static String act(String packageName, String nodeId, String action, String text) {

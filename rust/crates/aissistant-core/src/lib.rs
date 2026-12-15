@@ -7,7 +7,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const CRATE_COUNT: usize = 8;
-pub const MODULE_COUNT: usize = 53;
+pub const MODULE_COUNT: usize = 54;
 
 static CALL_COUNT: AtomicU64 = AtomicU64::new(0);
 

@@ -116,6 +116,7 @@ public final class AgentReliabilityTest {
         OpenCodeIntelligenceTest.run();
         QuickAgentEvalTest.run();
         AgentTeamworkTest.run();
+        JevUiDriverTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -338,7 +339,8 @@ public final class AgentReliabilityTest {
 
     private static void testToolValidation() throws Exception {
         JSONArray tools = AgentTools.definitions();
-        check(tools.length() == 30, "all registered tools exposed");
+        check(tools.length() == 31, "all registered tools exposed");
+        check(tools.toString().contains("drive_app_fast"), "drive_app_fast registered in tool catalog");
         check(tools.toString().contains("read_file") && tools.toString().contains("edit_file")
                 && tools.toString().contains("delegate_explore")
                 && tools.toString().contains("spawn_teammate")

@@ -643,4 +643,20 @@
     <string name="chat_undo_done_files_only">Reverted %1$d file(s)</string>
     <string name="chat_undo_partial_error">Undo finished with %1$d warning(s): %2$s</string>
     <string name="chat_undo_nothing">Nothing to undo on this turn.</string>
+    <string name="settings_section_jev">FAST UI ACCELERATOR (JEV / TYPESAFE)</string>
+    <string name="settings_jev_enable">Enable Fast UI Accelerator</string>
+    <string name="settings_jev_help">Speeds up multi-step app clicks and form fills using a Jev / System One model. When disabled or incomplete, UI tasks run with the normal step-by-step agent loop.</string>
+    <string name="settings_jev_presets_label">Quick presets:</string>
+    <string name="settings_jev_base_url_label">Jev Base URL</string>
+    <string name="settings_jev_base_url_hint">https://opencode.ai/inference/systemone</string>
+    <string name="settings_jev_model_label">Jev Model</string>
+    <string name="settings_jev_model_hint">jev-1.13-free</string>
+    <string name="settings_jev_api_key_label">Jev API Key</string>
+    <string name="settings_jev_api_key_hint">Stored encrypted in Android Keystore</string>
+    <string name="settings_jev_test">TEST</string>
+    <string name="settings_jev_testing">Testing…</string>
+    <string name="settings_jev_test_ok">OK · %1$s · %2$d ms</string>
+    <string name="settings_jev_test_failed">Failed: %1$s</string>
+    <string name="settings_jev_test_missing">Fill Base URL, Model, and API Key first.</string>
+    <string name="chat_progress_fast_ui">Running fast UI steps</string>
 </resources>

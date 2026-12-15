@@ -19,28 +19,36 @@ public final class AgentTools {
                 "agent.domain", "toolsDefinitions", ReferenceReader.HOSTS));
     }
 
-    static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+    public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
                                     boolean includeUi, boolean includeRea) throws Exception {
         return definitionsFor(subset, includeUi, includeRea,
-                AgentExecutionRouter.AgentMode.BUILD, true, false);
+                AgentExecutionRouter.AgentMode.BUILD, true, false, false);
     }
 
-    static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+    public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
                                     boolean includeUi, boolean includeRea,
                                     AgentExecutionRouter.AgentMode agentMode,
                                     boolean allowSubagent) throws Exception {
-        return definitionsFor(subset, includeUi, includeRea, agentMode, allowSubagent, false);
+        return definitionsFor(subset, includeUi, includeRea, agentMode, allowSubagent, false, false);
     }
 
-    static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+    public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
                                     boolean includeUi, boolean includeRea,
                                     AgentExecutionRouter.AgentMode agentMode,
                                     boolean allowSubagent, boolean enableTeamwork) throws Exception {
+        return definitionsFor(subset, includeUi, includeRea, agentMode, allowSubagent, enableTeamwork, false);
+    }
+
+    public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
+                                    boolean includeUi, boolean includeRea,
+                                    AgentExecutionRouter.AgentMode agentMode,
+                                    boolean allowSubagent, boolean enableTeamwork,
+                                    boolean enableJev) throws Exception {
         String sub = subset == null ? "" : subset.name();
         String mode = agentMode == null ? "BUILD" : agentMode.name();
         return new JSONArray(NativeCore.callString(
                 "agent.domain", "toolsDefinitionsFor",
-                ReferenceReader.HOSTS, sub, includeUi, includeRea, mode, allowSubagent, enableTeamwork));
+                ReferenceReader.HOSTS, sub, includeUi, includeRea, mode, allowSubagent, enableTeamwork, enableJev));
     }
 
     public static JSONArray definitionsForTeammate(String role,

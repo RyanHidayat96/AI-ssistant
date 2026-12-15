@@ -2399,6 +2399,151 @@ public class MainActivity extends Activity {
         agCardLp.setMargins(0, 0, 0, dp(18));
         panel.addView(agentCard, agCardLp);
 
+        // 3b. Fast UI Accelerator (Jev / TypeSafe System One) Card
+        LinearLayout.LayoutParams jevHeaderLp = new LinearLayout.LayoutParams(-1, -2);
+        jevHeaderLp.setMargins(dp(4), 0, 0, dp(6));
+        panel.addView(sectionLabel(uiText(R.string.settings_section_jev)), jevHeaderLp);
+
+        LinearLayout jevCard = settingsCard();
+        final Switch jevSwitch = new Switch(this);
+        jevSwitch.setChecked(store.jevEnabled());
+        jevCard.addView(settingToggleRow(uiText(R.string.settings_jev_enable),
+                uiText(R.string.settings_jev_help),
+                store.jevEnabled(),
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
+                        jevSwitch.setChecked(checked);
+                        store.setJevEnabled(checked);
+                    }
+                }));
+        jevCard.addView(cardDivider());
+
+        LinearLayout jevFields = new LinearLayout(this);
+        jevFields.setOrientation(LinearLayout.VERTICAL);
+        jevFields.setPadding(dp(16), dp(10), dp(16), dp(14));
+
+        LinearLayout presetRow = new LinearLayout(this);
+        presetRow.setOrientation(LinearLayout.HORIZONTAL);
+        presetRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView presetLabel = tv(11, MUTED, Typeface.BOLD);
+        presetLabel.setText(uiText(R.string.settings_jev_presets_label));
+        LinearLayout.LayoutParams plLblLp = new LinearLayout.LayoutParams(-2, -2);
+        plLblLp.setMargins(0, 0, dp(8), 0);
+        presetRow.addView(presetLabel, plLblLp);
+
+        final EditText[] jevInputs = new EditText[3]; // [0]=url, [1]=model, [2]=key
+        String[][] jevPresets = {
+                { "OpenCode", Store.JEV_PRESET_OPENCODE_URL, Store.JEV_PRESET_OPENCODE_MODEL },
+                { "TypeSafe", Store.JEV_PRESET_TYPESAFE_URL, Store.JEV_PRESET_TYPESAFE_MODEL },
+                { "Vercel GW", Store.JEV_PRESET_GATEWAY_URL, Store.JEV_PRESET_GATEWAY_MODEL }
+        };
+        for (final String[] pr : jevPresets) {
+            TextView chip = tv(11, ACCENT, Typeface.BOLD);
+            chip.setText(pr[0]);
+            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
+            chip.setBackground(ripple(TOOL_BG, LINE, 10));
+            chip.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (jevInputs[0] != null) jevInputs[0].setText(pr[1]);
+                    if (jevInputs[1] != null) jevInputs[1].setText(pr[2]);
+                }
+            });
+            LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(-2, -2);
+            chLp.setMargins(0, 0, dp(6), 0);
+            presetRow.addView(chip, chLp);
+        }
+        LinearLayout.LayoutParams prRowLp = new LinearLayout.LayoutParams(-1, -2);
+        prRowLp.setMargins(0, 0, 0, dp(6));
+        jevFields.addView(presetRow, prRowLp);
+
+        final EditText jevUrl = softField(jevFields, uiText(R.string.settings_jev_base_url_label),
+                store.jevBaseUrl(), uiText(R.string.settings_jev_base_url_hint), false);
+        jevUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        jevInputs[0] = jevUrl;
+
+        final EditText jevModel = softField(jevFields, uiText(R.string.settings_jev_model_label),
+                store.jevModel(), uiText(R.string.settings_jev_model_hint), false);
+        jevInputs[1] = jevModel;
+
+        final EditText jevKey = softField(jevFields, uiText(R.string.settings_jev_api_key_label),
+                store.jevApiKey(), uiText(R.string.settings_jev_api_key_hint), true);
+        jevInputs[2] = jevKey;
+
+        jevUrl.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                store.setJevBaseUrl(s == null ? "" : s.toString());
+            }
+        });
+        jevModel.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                store.setJevModel(s == null ? "" : s.toString());
+            }
+        });
+        jevKey.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable s) {
+                store.setJevApiKey(s == null ? "" : s.toString());
+            }
+        });
+
+        LinearLayout jevTestRow = new LinearLayout(this);
+        jevTestRow.setOrientation(LinearLayout.HORIZONTAL);
+        jevTestRow.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView jevTestBtn = actionChip(uiText(R.string.settings_jev_test), uiText(R.string.settings_jev_test), null);
+        final TextView jevTestStatus = tv(11, MUTED, Typeface.NORMAL);
+        jevTestStatus.setSingleLine(false);
+        jevTestBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String u = jevUrl.getText() == null ? "" : jevUrl.getText().toString().trim();
+                final String m = jevModel.getText() == null ? "" : jevModel.getText().toString().trim();
+                final String k = jevKey.getText() == null ? "" : jevKey.getText().toString().trim();
+                if (u.isEmpty() || m.isEmpty() || k.isEmpty()) {
+                    jevTestStatus.setTextColor(themePalette.danger);
+                    jevTestStatus.setText(uiText(R.string.settings_jev_test_missing));
+                    return;
+                }
+                jevTestBtn.setEnabled(false);
+                jevTestStatus.setTextColor(MUTED);
+                jevTestStatus.setText(uiText(R.string.settings_jev_testing));
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final com.aissistant.app.execution.JevUiDriver.TestResult tr =
+                                com.aissistant.app.execution.JevUiDriver.testConnection(
+                                        new com.aissistant.app.execution.JevUiDriver.Config(u, m, k), null);
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                jevTestBtn.setEnabled(true);
+                                if (tr.ok) {
+                                    jevTestStatus.setTextColor(themePalette.ok);
+                                    jevTestStatus.setText(uiText(R.string.settings_jev_test_ok, tr.servedModel, tr.latencyMs));
+                                } else {
+                                    jevTestStatus.setTextColor(themePalette.danger);
+                                    jevTestStatus.setText(uiText(R.string.settings_jev_test_failed, tr.error));
+                                }
+                            }
+                        });
+                    }
+                }).start();
+            }
+        });
+        LinearLayout.LayoutParams jtBtnLp = new LinearLayout.LayoutParams(-2, dp(36));
+        jtBtnLp.setMargins(0, 0, dp(10), 0);
+        jevTestRow.addView(jevTestBtn, jtBtnLp);
+        jevTestRow.addView(jevTestStatus, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams jtrLp = new LinearLayout.LayoutParams(-1, -2);
+        jtrLp.setMargins(0, dp(10), 0, 0);
+        jevFields.addView(jevTestRow, jtrLp);
+
+        jevCard.addView(jevFields);
+        LinearLayout.LayoutParams jevCardLp = new LinearLayout.LayoutParams(-1, -2);
+        jevCardLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(jevCard, jevCardLp);
+
         // 4. Personalization Card
         LinearLayout.LayoutParams persHeaderLp = new LinearLayout.LayoutParams(-1, -2);
         persHeaderLp.setMargins(dp(4), 0, 0, dp(6));
@@ -7661,6 +7806,7 @@ public class MainActivity extends Activity {
         // Generated status must not repeat the user's full prompt as if it were an agent reply.
         if ("observe_app".equals(name)) return uiText(R.string.chat_progress_observe_target);
         if ("act_app".equals(name) || "scroll_app".equals(name)) return uiText(R.string.chat_progress_operate_target);
+        if ("drive_app_fast".equals(name)) return uiText(R.string.chat_progress_fast_ui);
         if ("read_reference".equals(name)) return uiText(R.string.chat_progress_reference);
         if ("search_reference".equals(name)) return uiText(R.string.chat_progress_search);
         if ("read_skill".equals(name) || "list_skills".equals(name)) return uiText(R.string.chat_progress_guidance);
@@ -8709,6 +8855,7 @@ public class MainActivity extends Activity {
         if (modeProfile != null && modeProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
             boolean blockedMutation = "edit_file".equals(name) || "write_file".equals(name)
                     || "revert_file".equals(name) || "act_app".equals(name) || "scroll_app".equals(name)
+                    || "drive_app_fast".equals(name)
                     || (("run_shell".equals(name) || "rea_dispatch".equals(name))
                     && TaskStepController.mayHaveSideEffect(name, requestedAction));
             if (blockedMutation) {
@@ -8794,6 +8941,49 @@ public class MainActivity extends Activity {
             if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE)
                     && result.contains(" steps=") && !result.contains(" steps=0 ")) {
                 updateTargetOperationLease(requestedPkg, result, "scroll:" + args.optString("direction", ""));
+            }
+            return result;
+        }
+        if ("drive_app_fast".equals(name)) {
+            if (store == null || !store.isJevReady()) {
+                return "[drive_app_fast unavailable: Fast UI Accelerator is disabled or missing Base URL / Model / API Key in Settings. Use observe_app, act_app, and scroll_app instead.]";
+            }
+            final String requestedPkg = args.optString("package", "").trim();
+            final String goal = args.optString("goal", "").trim();
+            final JSONObject valuesObj = args.optJSONObject("values");
+            final int maxSteps = args.optInt("max_steps", 12);
+            com.aissistant.app.execution.JevUiDriver.Config cfg =
+                    new com.aissistant.app.execution.JevUiDriver.Config(
+                            store.jevBaseUrl(), store.jevModel(), store.jevApiKey(),
+                            maxSteps, 45_000L, 12_000);
+            com.aissistant.app.execution.JevUiDriver.UiBridge bridge =
+                    new com.aissistant.app.execution.JevUiDriver.UiBridge() {
+                        @Override public com.aissistant.app.execution.JevUiDriver.Observation observe(String pkg) {
+                            AgentA11y.ObservedSnapshot s = AgentA11y.observeForJev(pkg);
+                            return new com.aissistant.app.execution.JevUiDriver.Observation(
+                                    s.ok, s.restricted, s.packageName, s.rawObserveText, s.structuredJson);
+                        }
+                        @Override public String act(String pkg, String nodeId, String action, String text) {
+                            return AgentA11y.act(pkg, nodeId, action, text);
+                        }
+                        @Override public String performBack() {
+                            return AgentA11y.performBack();
+                        }
+                        @Override public boolean isCancelled() {
+                            return stop || AgentA11y.isCancelled();
+                        }
+                        @Override public void onProgress(String status) {
+                            setRunStatus(status);
+                        }
+                    };
+            String result = com.aissistant.app.execution.JevUiDriver.runLoop(
+                    requestedPkg, goal, valuesObj, cfg, bridge, null);
+            String pkgKey = packageKey(requestedPkg);
+            if (!pkgKey.isEmpty() && result.contains("status=done")) {
+                observedTargetUi.add(pkgKey);
+            }
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains("steps=")) {
+                updateTargetOperationLease(requestedPkg, result, "drive_app_fast");
             }
             return result;
         }
@@ -11142,9 +11332,10 @@ public class MainActivity extends Activity {
     private JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
         if (profile == null) return tools();
         boolean teamOn = store != null && store.agentTeamworkEnabled();
+        boolean jevOn = store != null && store.isJevReady();
         try {
             return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools,
-                    profile.includeReaTools, profile.agentMode, true, teamOn);
+                    profile.includeReaTools, profile.agentMode, true, teamOn, jevOn);
         } catch (Exception error) {
             throw new IllegalStateException("Tool registry invalid", error);
         }

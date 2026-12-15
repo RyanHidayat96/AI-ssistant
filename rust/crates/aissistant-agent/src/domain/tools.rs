@@ -121,6 +121,25 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
             }
         }
     }));
+    // drive_app_fast
+    list.push(json!({
+        "type": "function",
+        "function": {
+            "name": "drive_app_fast",
+            "description": "Fast multi-step UI navigation/clicking/form-filling loop on a target Android app using the configured Jev System One accelerator (~0.4s/step). Prefer this over repeated observe_app + act_app turns for multi-step UI flows (menus, searches, toggles, known-value forms). Stops and returns the latest Accessibility snapshot on done, sensitive actions (login/payment/delete), low confidence, or non-accessibility screens so you can verify or continue with observe_app/act_app/scroll_app.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "package": { "type": "string", "description": "Target Android package name (e.g. com.android.settings)." },
+                    "goal": { "type": "string", "description": "Concrete multi-step UI goal for this fast loop (e.g. Open Apps > Storage > Clear cache)." },
+                    "values": { "type": "object", "description": "Optional key->value map of known text values to enter into fields." },
+                    "max_steps": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Maximum UI steps before returning (default 12)." }
+                },
+                "required": ["goal"],
+                "additionalProperties": false
+            }
+        }
+    }));
     // list_skills
     list.push(json!({
         "type": "function",
@@ -450,15 +469,24 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
     Value::Array(list)
 }
 
-pub fn tools_definitions_for(
-    reference_hosts: &str,
-    subset: &str,
-    include_ui: bool,
-    include_rea: bool,
-    agent_mode: &str,
-    allow_subagent: bool,
-    enable_teamwork: bool,
-) -> Value {
+pub struct ToolScope<'a> {
+    pub subset: &'a str,
+    pub include_ui: bool,
+    pub include_rea: bool,
+    pub agent_mode: &'a str,
+    pub allow_subagent: bool,
+    pub enable_teamwork: bool,
+    pub enable_jev: bool,
+}
+
+pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Value {
+    let subset = scope.subset;
+    let include_ui = scope.include_ui;
+    let include_rea = scope.include_rea;
+    let agent_mode = scope.agent_mode;
+    let allow_subagent = scope.allow_subagent;
+    let enable_teamwork = scope.enable_teamwork;
+    let enable_jev = scope.enable_jev;
     if subset.is_empty() || subset == "NONE" {
         return Value::Array(Vec::new());
     }
@@ -494,6 +522,9 @@ pub fn tools_definitions_for(
             ]);
             if include_ui {
                 allow.extend(["observe_app", "act_app", "scroll_app"]);
+                if enable_jev {
+                    allow.insert("drive_app_fast");
+                }
             }
             if include_rea {
                 allow.insert("rea_dispatch");
@@ -543,6 +574,9 @@ pub fn tools_definitions_for(
             ]);
             if include_ui {
                 allow.extend(["observe_app", "act_app", "scroll_app"]);
+                if enable_jev {
+                    allow.insert("drive_app_fast");
+                }
             }
             if include_rea {
                 allow.insert("rea_dispatch");
@@ -591,6 +625,7 @@ pub fn tools_definitions_for(
                 "revert_file",
                 "act_app",
                 "scroll_app",
+                "drive_app_fast",
             ] {
                 allow.remove(blocked);
             }
@@ -602,7 +637,22 @@ pub fn tools_definitions_for(
 
     let all = tools_definitions(reference_hosts);
     if unrestricted {
-        return all;
+        if enable_jev && include_ui && agent_mode != "PLAN_READONLY" {
+            return all;
+        }
+        let Value::Array(items) = all else {
+            return Value::Array(Vec::new());
+        };
+        let filtered: Vec<Value> = items
+            .into_iter()
+            .filter(|item| {
+                item.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(Value::as_str)
+                    != Some("drive_app_fast")
+            })
+            .collect();
+        return Value::Array(filtered);
     }
     filter_defs(all, &allow)
 }
@@ -810,7 +860,7 @@ pub fn tools_effect_class(tool_name: Option<&str>, action: Option<&str>) -> Stri
                 "READ_ONLY".into()
             }
         }
-        "act_app" | "scroll_app" => "SYSTEM_MUTATION".into(),
+        "act_app" | "scroll_app" | "drive_app_fast" => "SYSTEM_MUTATION".into(),
         "read_reference" | "search_reference" => "NETWORK_EGRESS".into(),
         "save_checkpoint" | "save_learning" | "update_plan" | "edit_file" | "write_file"
         | "revert_file" | "team_task_create" | "team_task_update" | "team_message"
@@ -832,6 +882,10 @@ pub fn tools_contract_for(tool_name: Option<&str>, action: Option<&str>) -> Valu
         timeout_ms = 45_000;
         remediation =
             "Check command arguments, workspace path, and tool availability before retrying.";
+    } else if name == "drive_app_fast" {
+        source = "android-accessibility-jev";
+        timeout_ms = 60_000;
+        remediation = "Inspect the returned trace and snapshot, then continue with observe_app/act_app/scroll_app.";
     } else if matches!(name, "observe_app" | "act_app" | "scroll_app") {
         source = "android-accessibility";
         timeout_ms = 15_000;

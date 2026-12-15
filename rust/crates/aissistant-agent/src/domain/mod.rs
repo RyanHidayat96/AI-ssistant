@@ -26,15 +26,19 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let mode: Option<String> = crate::codec::arg(args, 4)?;
             let subagent: bool = crate::codec::arg(args, 5)?;
             let teamwork: bool = crate::codec::arg(args, 6)?;
+            let jev = args.get(7).and_then(Value::as_bool).unwrap_or(false);
             Ok(Value::String(
                 tools::tools_definitions_for(
                     &hosts,
-                    subset.as_deref().unwrap_or(""),
-                    ui,
-                    rea,
-                    mode.as_deref().unwrap_or("BUILD"),
-                    subagent,
-                    teamwork,
+                    &tools::ToolScope {
+                        subset: subset.as_deref().unwrap_or(""),
+                        include_ui: ui,
+                        include_rea: rea,
+                        agent_mode: mode.as_deref().unwrap_or("BUILD"),
+                        allow_subagent: subagent,
+                        enable_teamwork: teamwork,
+                        enable_jev: jev,
+                    },
                 )
                 .to_string(),
             ))

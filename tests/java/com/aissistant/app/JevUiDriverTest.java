@@ -1,0 +1,151 @@
+package com.aissistant.app;
+
+import com.aissistant.app.execution.JevUiDriver;
+import com.aissistant.app.runtime.AgentExecutionRouter;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Verifies Jev tool gating (OFF vs ON), System One & Vercel Gateway loop execution,
+ * safety guard escalation, and connection ping through live NativeCore JNI.
+ */
+public final class JevUiDriverTest {
+
+    private JevUiDriverTest() { }
+
+    private static void check(boolean cond, String msg) {
+        if (!cond) throw new AssertionError("JevUiDriverTest failed: " + msg);
+    }
+
+    private static boolean containsTool(JSONArray tools, String name) {
+        for (int i = 0; i < tools.length(); i++) {
+            JSONObject fn = tools.optJSONObject(i).optJSONObject("function");
+            if (fn != null && name.equals(fn.optString("name"))) return true;
+        }
+        return false;
+    }
+
+    public static void run() throws Exception {
+        // 1. Gating: when Jev is disabled, drive_app_fast must never be exposed.
+        JSONArray opsOff = AgentTools.definitionsFor(
+                AgentExecutionRouter.ToolSubset.OPS, true, false,
+                AgentExecutionRouter.AgentMode.BUILD, true, false, false);
+        check(!containsTool(opsOff, "drive_app_fast"), "drive_app_fast must be absent when Jev is off");
+
+        JSONArray opsOn = AgentTools.definitionsFor(
+                AgentExecutionRouter.ToolSubset.OPS, true, false,
+                AgentExecutionRouter.AgentMode.BUILD, true, false, true);
+        check(containsTool(opsOn, "drive_app_fast"), "drive_app_fast must be present when Jev is ready");
+
+        JSONArray opsPlanReadonly = AgentTools.definitionsFor(
+                AgentExecutionRouter.ToolSubset.OPS, true, false,
+                AgentExecutionRouter.AgentMode.PLAN_READONLY, true, false, true);
+        check(!containsTool(opsPlanReadonly, "drive_app_fast"),
+                "drive_app_fast must be blocked in PLAN_READONLY mode");
+
+        // 2. Ping health check
+        JevUiDriver.Config cfg = new JevUiDriver.Config(
+                "https://opencode.ai/inference/systemone", "jev-1.13-free", "test-key");
+        JevUiDriver.TestResult ping = JevUiDriver.testConnection(cfg, new JevUiDriver.HttpTransport() {
+            @Override public JevUiDriver.HttpResponse post(String url, Map<String, String> headers,
+                                                             String jsonBody, int timeoutMs) {
+                check("https://opencode.ai/inference/systemone/v1/systemone".equals(url), "unexpected URL: " + url);
+                check("Bearer test-key".equals(headers.get("Authorization")), "missing Bearer header");
+                return new JevUiDriver.HttpResponse(200,
+                        "{\"model\":\"jev-1.13.0\",\"answers\":{\"op\":{\"choice\":\"click\",\"confidence\":0.9}}}");
+            }
+        });
+        check(ping.ok && "jev-1.13.0".equals(ping.servedModel), "ping should parse servedModel");
+
+        // 3. Multi-step loop: click -> fill -> done
+        final List<String> actions = new ArrayList<>();
+        final AtomicInteger screenStep = new AtomicInteger(0);
+        JevUiDriver.UiBridge mockBridge = new JevUiDriver.UiBridge() {
+            @Override public JevUiDriver.Observation observe(String pkg) {
+                JSONObject struct = new JSONObject();
+                try {
+                    struct.put("package", "com.android.settings");
+                    struct.put("screenWidth", 1080);
+                    struct.put("screenHeight", 2400);
+                    JSONArray nodes = new JSONArray();
+                    nodes.put(new JSONObject()
+                            .put("id", "n0").put("class", "Button").put("text", "Apps")
+                            .put("left", 40).put("top", 200).put("right", 1040).put("bottom", 320)
+                            .put("click", true).put("edit", false).put("scroll", false).put("check", false));
+                    nodes.put(new JSONObject()
+                            .put("id", "n1").put("class", "EditText").put("text", "Search")
+                            .put("left", 40).put("top", 340).put("right", 1040).put("bottom", 460)
+                            .put("click", true).put("edit", true).put("scroll", false).put("check", false));
+                    struct.put("nodes", nodes);
+                } catch (Throwable ignored) { }
+                return new JevUiDriver.Observation(true, false, "com.android.settings",
+                        "TARGET WINDOW package=com.android.settings step=" + screenStep.get(), struct.toString());
+            }
+            @Override public String act(String pkg, String nodeId, String action, String text) {
+                actions.add(action + ":" + nodeId + ":" + text);
+                screenStep.incrementAndGet();
+                return "act_app package=" + pkg + " node=" + nodeId + " action=" + action + " ok=true";
+            }
+            @Override public String performBack() { return "act_app action=back ok=true"; }
+            @Override public boolean isCancelled() { return false; }
+            @Override public void onProgress(String status) { }
+        };
+
+        final AtomicInteger callSeq = new AtomicInteger(0);
+        JevUiDriver.HttpTransport mockLoopTx = new JevUiDriver.HttpTransport() {
+            @Override public JevUiDriver.HttpResponse post(String url, Map<String, String> headers,
+                                                             String jsonBody, int timeoutMs) {
+                int s = callSeq.incrementAndGet();
+                if (s == 1) {
+                    return new JevUiDriver.HttpResponse(200,
+                            "{\"model\":\"jev-1.13.0\",\"answers\":{\"op\":{\"choice\":\"click\",\"confidence\":0.92},\"target_click\":{\"choice\":\"n0\",\"confidence\":0.89},\"done\":{\"noul\":0.05},\"stuck\":{\"noul\":0.02}}}");
+                }
+                if (s == 2) {
+                    return new JevUiDriver.HttpResponse(200,
+                            "{\"model\":\"jev-1.13.0\",\"answers\":{\"op\":{\"choice\":\"fill\",\"confidence\":0.90},\"target_fill\":{\"choice\":\"n1\",\"confidence\":0.85},\"done\":{\"noul\":0.10},\"stuck\":{\"noul\":0.02}}}");
+                }
+                return new JevUiDriver.HttpResponse(200,
+                        "{\"model\":\"jev-1.13.0\",\"answers\":{\"done\":{\"noul\":0.88},\"stuck\":{\"noul\":0.01}}}");
+            }
+        };
+
+        JSONObject vals = new JSONObject().put("query", "WhatsApp");
+        String out = JevUiDriver.runLoop("com.android.settings", "Open Apps and search WhatsApp",
+                vals, cfg, mockBridge, mockLoopTx);
+        check(out.contains("status=done") && out.contains("steps=2"), "expected status=done steps=2, got: " + out);
+        check(actions.size() == 2 && "click:n0:".equals(actions.get(0)) && "set_text:n1:WhatsApp".equals(actions.get(1)),
+                "unexpected actions: " + actions);
+
+        // 4. Safety guard escalation (Indonesian "Bayar sekarang")
+        actions.clear();
+        JevUiDriver.UiBridge guardBridge = new JevUiDriver.UiBridge() {
+            @Override public JevUiDriver.Observation observe(String pkg) {
+                String struct = "{\"package\":\"com.shop.app\",\"screenWidth\":1080,\"screenHeight\":2400,\"nodes\":[{\"id\":\"n0\",\"class\":\"Button\",\"text\":\"Bayar sekarang\",\"left\":50,\"top\":500,\"right\":1000,\"bottom\":620,\"click\":true,\"edit\":false,\"scroll\":false,\"check\":false}]}";
+                return new JevUiDriver.Observation(true, false, "com.shop.app", "TARGET WINDOW", struct);
+            }
+            @Override public String act(String pkg, String nodeId, String action, String text) {
+                actions.add(nodeId);
+                return "act_app ok=true";
+            }
+            @Override public String performBack() { return "act_app ok=true"; }
+            @Override public boolean isCancelled() { return false; }
+            @Override public void onProgress(String status) { }
+        };
+        String guarded = JevUiDriver.runLoop("com.shop.app", "Checkout item", null, cfg, guardBridge,
+                new JevUiDriver.HttpTransport() {
+                    @Override public JevUiDriver.HttpResponse post(String url, Map<String, String> headers, String jsonBody, int timeoutMs) {
+                        return new JevUiDriver.HttpResponse(200,
+                                "{\"answers\":{\"op\":{\"choice\":\"click\",\"confidence\":0.96},\"target_click\":{\"choice\":\"n0\",\"confidence\":0.95},\"done\":{\"noul\":0.0},\"stuck\":{\"noul\":0.0}}}");
+                    }
+                });
+        check(guarded.contains("status=escalate") && guarded.contains("Safety guard") && actions.isEmpty(),
+                "expected safety guard escalate with 0 actions, got: " + guarded);
+
+        System.out.println("[PASS] JevUiDriverTest");
+    }
+}

@@ -467,7 +467,7 @@ public final class AgentTeamworkTest {
     }
 
     private static void testToolGatingParserAndStepController() throws Exception {
-        check(AgentTools.definitions().length() == 30, "all 30 tools registered (23 + 7 teamwork)");
+        check(AgentTools.definitions().length() == 31, "all 31 tools registered (23 + 7 teamwork + 1 jev)");
 
         JSONArray codingOff = AgentTools.definitionsFor(
                 AgentExecutionRouter.ToolSubset.CODING, false, false,

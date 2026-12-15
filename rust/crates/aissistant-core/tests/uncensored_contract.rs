@@ -149,6 +149,11 @@ fn all_domain_modules_dispatch_live() {
             r#"["run_shell","id"]"#,
         ),
         ("agent.capability", "capDevice", r#"[true,true]"#),
+        (
+            "agent.jev",
+            "jevResolveEndpoint",
+            r#"["https://opencode.ai/inference/systemone","jev-1.13-free"]"#,
+        ),
         ("agent.teamwork", "normalizeRole", r#"["researcher"]"#),
     ];
     assert_eq!(cases.len(), MODULE_COUNT);

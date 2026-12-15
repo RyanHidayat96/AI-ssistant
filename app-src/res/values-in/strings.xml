@@ -643,4 +643,20 @@
     <string name="chat_undo_done_files_only">%1$d file dikembalikan</string>
     <string name="chat_undo_partial_error">Undo selesai dengan %1$d kendala: %2$s</string>
     <string name="chat_undo_nothing">Tidak ada perubahan untuk dibatalkan pada giliran ini.</string>
+    <string name="settings_section_jev">AKSELERATOR UI CEPAT (JEV / TYPESAFE)</string>
+    <string name="settings_jev_enable">Aktifkan Akselerator UI Cepat</string>
+    <string name="settings_jev_help">Mempercepat klik menu dan isi form bertahap di app lain memakai model Jev / System One. Jika dimatikan atau belum lengkap, tugas UI berjalan normal seperti biasa.</string>
+    <string name="settings_jev_presets_label">Preset cepat:</string>
+    <string name="settings_jev_base_url_label">Jev Base URL</string>
+    <string name="settings_jev_base_url_hint">https://opencode.ai/inference/systemone</string>
+    <string name="settings_jev_model_label">Model Jev</string>
+    <string name="settings_jev_model_hint">jev-1.13-free</string>
+    <string name="settings_jev_api_key_label">Jev API Key</string>
+    <string name="settings_jev_api_key_hint">Tersimpan terenkripsi di Android Keystore</string>
+    <string name="settings_jev_test">TES</string>
+    <string name="settings_jev_testing">Menguji…</string>
+    <string name="settings_jev_test_ok">OK · %1$s · %2$d ms</string>
+    <string name="settings_jev_test_failed">Gagal: %1$s</string>
+    <string name="settings_jev_test_missing">Isi Base URL, Model, dan API Key terlebih dahulu.</string>
+    <string name="chat_progress_fast_ui">Menjalankan navigasi UI cepat</string>
 </resources>
