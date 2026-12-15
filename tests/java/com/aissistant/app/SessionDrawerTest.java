@@ -31,6 +31,7 @@ public final class SessionDrawerTest {
         testTimeBucketCategorization();
         testChronologicalGrouping();
         testSessionSearchFiltering();
+        testAntigravityProjectAndConversationSections();
         System.out.println("SessionDrawerTest: PASS");
     }
 
@@ -106,5 +107,49 @@ public final class SessionDrawerTest {
 
         List<SessionItem> emptyFilter = SessionTimeGrouper.filterSessions(all, "");
         check(emptyFilter.size() == 3, "Empty query returns all sessions");
+    }
+
+    private static void testAntigravityProjectAndConversationSections() {
+        long now = Instant.parse("2026-12-15T12:00:00Z").toEpochMilli();
+        JSONObject projRaw = new JSONObject();
+        try {
+            projRaw.put("id", "p1")
+                    .put("title", "Test and Fix Application")
+                    .put("updated", now - 3600_000L)
+                    .put("bubbles", new JSONArray().put(new JSONObject().put("role", "user").put("text", "test")))
+                    .put("session_meta", new JSONObject().put("workspace_path", "/sdcard/nextDanSpring"));
+        } catch (Exception ignored) { }
+        SessionItem projItem = SessionItem.fromJson(projRaw, "");
+        check("/storage/emulated/0/nextDanSpring".equals(projItem.workspacePath()),
+                "SessionItem normalizes workspacePath");
+        check("nextDanSpring".equals(projItem.workspaceLabel()),
+                "SessionItem derives workspaceLabel");
+
+        SessionItem convRecent = new SessionItem("c1", "Android Adb Virus Check",
+                now - 1800_000L, "", "", 2, false, false, "", "", "", "");
+        SessionItem conv7d = new SessionItem("c2", "Pindah Microsoft Authenticator",
+                now - 7 * SessionTimeGrouper.ONE_DAY_MS, "", "", 2, false, false, "", "", "", "");
+
+        SessionTimeGrouper.DrawerSections sections = SessionTimeGrouper.groupDrawerSections(
+                Arrays.asList(projItem, convRecent, conv7d), now);
+        check(sections.projects.size() == 1 && "nextDanSpring".equals(sections.projects.get(0).workspaceLabel),
+                "Projects grouped by workspace");
+        check(sections.projects.get(0).rows.get(0).showDot,
+                "Recent project session shows dot");
+        check(sections.conversations.size() == 2,
+                "Standalone conversations separated cleanly");
+        check(sections.conversations.get(0).showDot && "7d".equals(sections.conversations.get(1).ageLabel),
+                "Standalone conversations show dot (<24h) or compact age (7d)");
+
+        List<SessionItem> wsFiltered = SessionTimeGrouper.filterSessions(
+                Arrays.asList(projItem, convRecent), "danspring");
+        check(wsFiltered.size() == 1 && "p1".equals(wsFiltered.get(0).id()),
+                "Search matches project workspace label");
+
+        check("primary:Download/Google_AI_Ultra_ID".equals(
+                        com.aissistant.app.data.WorkspaceRegistry.toSafDocumentId("/sdcard/Download/Google_AI_Ultra_ID")),
+                "toSafDocumentId translates /sdcard folder to primary: doc ID");
+        check("".equals(com.aissistant.app.data.WorkspaceRegistry.toSafDocumentId("/data/local/tmp/test")),
+                "toSafDocumentId returns empty for private non-storage paths");
     }
 }

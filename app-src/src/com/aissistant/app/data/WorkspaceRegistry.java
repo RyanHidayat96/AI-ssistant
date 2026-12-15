@@ -20,6 +20,10 @@ public final class WorkspaceRegistry {
         return NativeCore.callString("data.workspace", "resolveSafTreeDocumentId", docId);
     }
 
+    public static String toSafDocumentId(String rawPath) {
+        return NativeCore.callString("data.workspace", "toSafDocumentId", rawPath);
+    }
+
     public static String displayName(String rawPath) {
         return NativeCore.callString("data.workspace", "displayName", rawPath);
     }

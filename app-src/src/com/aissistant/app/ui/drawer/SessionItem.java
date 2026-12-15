@@ -19,15 +19,24 @@ public final class SessionItem {
     private final boolean isPinned;
     private final String status;
     private final String tags;
+    private final String workspacePath;
+    private final String workspaceLabel;
 
     public SessionItem(String id, String title, long updatedAtMs, String modelLabel,
                        String previewSnippet, int bubbleCount, boolean isActive) {
-        this(id, title, updatedAtMs, modelLabel, previewSnippet, bubbleCount, isActive, false, "", "");
+        this(id, title, updatedAtMs, modelLabel, previewSnippet, bubbleCount, isActive, false, "", "", "", "");
     }
 
     public SessionItem(String id, String title, long updatedAtMs, String modelLabel,
                        String previewSnippet, int bubbleCount, boolean isActive,
                        boolean isPinned, String status, String tags) {
+        this(id, title, updatedAtMs, modelLabel, previewSnippet, bubbleCount, isActive, isPinned, status, tags, "", "");
+    }
+
+    public SessionItem(String id, String title, long updatedAtMs, String modelLabel,
+                       String previewSnippet, int bubbleCount, boolean isActive,
+                       boolean isPinned, String status, String tags,
+                       String workspacePath, String workspaceLabel) {
         this.id = id == null || id.trim().isEmpty() ? "sess_" + System.currentTimeMillis() : id.trim();
         this.title = title == null || title.trim().isEmpty() ? "New Chat" : title.trim();
         this.updatedAtMs = updatedAtMs > 0 ? updatedAtMs : System.currentTimeMillis();
@@ -38,6 +47,8 @@ public final class SessionItem {
         this.isPinned = isPinned;
         this.status = status == null ? "" : status.trim();
         this.tags = tags == null ? "" : tags.trim();
+        this.workspacePath = workspacePath == null ? "" : workspacePath.trim();
+        this.workspaceLabel = workspaceLabel == null ? "" : workspaceLabel.trim();
     }
 
     public String id() { return id; }
@@ -50,6 +61,8 @@ public final class SessionItem {
     public boolean isPinned() { return isPinned; }
     public String status() { return status; }
     public String tags() { return tags; }
+    public String workspacePath() { return workspacePath; }
+    public String workspaceLabel() { return workspaceLabel; }
 
     public JSONObject toJson() {
         JSONObject o = new JSONObject();
@@ -64,6 +77,8 @@ public final class SessionItem {
             o.put("is_pinned", isPinned);
             o.put("status", status);
             o.put("tags", tags);
+            o.put("workspace_path", workspacePath);
+            o.put("workspace_label", workspaceLabel);
         } catch (JSONException ignored) { }
         return o;
     }
@@ -85,7 +100,9 @@ public final class SessionItem {
                     d.optBoolean("isActive", false),
                     d.optBoolean("isPinned", false),
                     d.optString("status", ""),
-                    d.optString("tags", "")
+                    d.optString("tags", ""),
+                    d.optString("workspacePath", ""),
+                    d.optString("workspaceLabel", "")
             );
         } catch (Throwable ignored) {
             return new SessionItem("", "New Chat", 0L, "", "", 0, false);

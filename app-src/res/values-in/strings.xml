@@ -658,4 +658,11 @@
     <string name="workspace_all_files_msg">Aktifkan Akses Semua File agar AI-ssistant bisa baca dan edit file langsung di %1$s tanpa root.</string>
     <string name="workspace_all_files_open">Buka Pengaturan</string>
     <string name="workspace_recent_header">Folder terakhir</string>
+    <string name="drawer_projects">Proyek</string>
+    <string name="drawer_conversations">Percakapan</string>
+    <string name="drawer_open_project">Buka folder proyek</string>
+    <string name="drawer_new_project_chat">Percakapan baru di %1$s</string>
+    <string name="drawer_new_conversation">Percakapan baru</string>
+    <string name="drawer_open_in_explorer">Buka %1$s di file explorer</string>
+    <string name="workspace_open_explorer_failed">Tidak bisa membuka folder di file explorer (path disalin): %1$s</string>
 </resources>

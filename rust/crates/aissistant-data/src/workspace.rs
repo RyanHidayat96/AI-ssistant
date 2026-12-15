@@ -93,6 +93,34 @@ pub fn resolve_saf_tree_document_id(doc_id: Option<&str>) -> String {
     String::new()
 }
 
+/// Converts a canonical external-storage workspace path back into an Android SAF document ID
+/// (e.g. `/storage/emulated/0/Download/Demo` -> `primary:Download/Demo`), or `""` for non-shared paths.
+pub fn to_saf_document_id(raw_path: Option<&str>) -> String {
+    let norm = normalize_path(raw_path);
+    if norm.is_empty() {
+        return String::new();
+    }
+    if norm == "/storage/emulated/0" {
+        return "primary:".to_string();
+    }
+    if let Some(rel) = norm.strip_prefix("/storage/emulated/0/") {
+        return format!("primary:{rel}");
+    }
+    if let Some(rest) = norm.strip_prefix("/storage/") {
+        let mut parts = rest.splitn(2, '/');
+        let vol = parts.next().unwrap_or("");
+        let rel = parts.next().unwrap_or("");
+        if !vol.is_empty() && vol != "emulated" && vol != "self" {
+            return if rel.is_empty() {
+                format!("{vol}:")
+            } else {
+                format!("{vol}:{rel}")
+            };
+        }
+    }
+    String::new()
+}
+
 /// Human-friendly folder label derived from a canonical workspace path.
 pub fn display_name(raw_path: Option<&str>) -> String {
     let norm = normalize_path(raw_path);
@@ -311,6 +339,10 @@ pub(crate) fn dispatch(fn_name: &str, args: &[Value]) -> Result<Value, String> {
             let raw: Option<String> = super::codec::arg(args, 0)?;
             Ok(Value::String(resolve_saf_tree_document_id(raw.as_deref())))
         }
+        "toSafDocumentId" => {
+            let raw: Option<String> = super::codec::arg(args, 0)?;
+            Ok(Value::String(to_saf_document_id(raw.as_deref())))
+        }
         "displayName" => {
             let raw: Option<String> = super::codec::arg(args, 0)?;
             Ok(Value::String(display_name(raw.as_deref())))
@@ -393,6 +425,16 @@ mod tests {
             "Internal Storage"
         );
         assert_eq!(display_name(Some("/sdcard/MyProject/")), "MyProject");
+        assert_eq!(
+            to_saf_document_id(Some("/sdcard/Download/Google_AI_Ultra_ID/")),
+            "primary:Download/Google_AI_Ultra_ID"
+        );
+        assert_eq!(to_saf_document_id(Some("/storage/emulated/0")), "primary:");
+        assert_eq!(
+            to_saf_document_id(Some("/storage/1A2B-3C4D/Work")),
+            "1A2B-3C4D:Work"
+        );
+        assert_eq!(to_saf_document_id(Some("/data/local/tmp/x")), "");
     }
 
     #[test]

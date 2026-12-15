@@ -93,6 +93,103 @@ public final class SessionTimeGrouper {
         return Collections.unmodifiableMap(result);
     }
 
+    public static final class DrawerRow {
+        public final SessionItem item;
+        public final boolean showDot;
+        public final String ageLabel;
+
+        public DrawerRow(SessionItem item, boolean showDot, String ageLabel) {
+            this.item = item;
+            this.showDot = showDot;
+            this.ageLabel = ageLabel == null ? "" : ageLabel;
+        }
+    }
+
+    public static final class ProjectGroup {
+        public final String workspacePath;
+        public final String workspaceLabel;
+        public final List<DrawerRow> rows;
+
+        public ProjectGroup(String workspacePath, String workspaceLabel, List<DrawerRow> rows) {
+            this.workspacePath = workspacePath == null ? "" : workspacePath;
+            this.workspaceLabel = workspaceLabel == null ? "" : workspaceLabel;
+            this.rows = rows == null ? Collections.emptyList() : Collections.unmodifiableList(rows);
+        }
+    }
+
+    public static final class DrawerSections {
+        public final List<ProjectGroup> projects;
+        public final List<DrawerRow> conversations;
+
+        public DrawerSections(List<ProjectGroup> projects, List<DrawerRow> conversations) {
+            this.projects = projects == null ? Collections.emptyList() : Collections.unmodifiableList(projects);
+            this.conversations = conversations == null ? Collections.emptyList() : Collections.unmodifiableList(conversations);
+        }
+
+        public boolean isEmpty() {
+            return projects.isEmpty() && conversations.isEmpty();
+        }
+    }
+
+    public static DrawerSections groupDrawerSections(List<SessionItem> items, long referenceNowMs) {
+        if (items == null || items.isEmpty()) {
+            return new DrawerSections(Collections.emptyList(), Collections.emptyList());
+        }
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < items.size(); i++) {
+            SessionItem item = items.get(i);
+            if (item == null) continue;
+            JSONObject desc = new JSONObject();
+            try {
+                desc.put("index", i);
+                desc.put("updatedAtMs", item.updatedAtMs());
+                desc.put("isActive", item.isActive());
+                desc.put("isPinned", item.isPinned());
+                desc.put("status", item.status());
+                desc.put("workspacePath", item.workspacePath());
+                desc.put("workspaceLabel", item.workspaceLabel());
+                arr.put(desc);
+            } catch (Throwable ignored) { }
+        }
+        String raw = NativeCore.callString(
+                "ui.inline_markdown", "groupDrawerSections", arr.toString(), referenceNowMs);
+        List<ProjectGroup> projects = new ArrayList<>();
+        List<DrawerRow> conversations = new ArrayList<>();
+        try {
+            JSONObject obj = new JSONObject(raw);
+            JSONArray projArr = obj.optJSONArray("projects");
+            if (projArr != null) {
+                for (int i = 0; i < projArr.length(); i++) {
+                    JSONObject p = projArr.optJSONObject(i);
+                    if (p == null) continue;
+                    String wsPath = p.optString("workspacePath", "");
+                    String wsLabel = p.optString("workspaceLabel", "");
+                    List<DrawerRow> rows = parseRows(p.optJSONArray("items"), items);
+                    projects.add(new ProjectGroup(wsPath, wsLabel, rows));
+                }
+            }
+            conversations.addAll(parseRows(obj.optJSONArray("conversations"), items));
+        } catch (Throwable ignored) { }
+        return new DrawerSections(projects, conversations);
+    }
+
+    private static List<DrawerRow> parseRows(JSONArray arr, List<SessionItem> items) {
+        List<DrawerRow> out = new ArrayList<>();
+        if (arr == null) return out;
+        for (int i = 0; i < arr.length(); i++) {
+            JSONObject r = arr.optJSONObject(i);
+            if (r == null) continue;
+            int idx = r.optInt("index", -1);
+            if (idx >= 0 && idx < items.size() && items.get(idx) != null) {
+                out.add(new DrawerRow(
+                        items.get(idx),
+                        r.optBoolean("showDot", false),
+                        r.optString("ageLabel", "")));
+            }
+        }
+        return out;
+    }
+
     public static List<SessionItem> filterSessions(List<SessionItem> items, String query) {
         if (items == null || items.isEmpty()) return Collections.emptyList();
         if (query == null || query.trim().isEmpty()) return Collections.unmodifiableList(items);
@@ -106,6 +203,8 @@ public final class SessionTimeGrouper {
                 desc.put("index", i);
                 desc.put("title", item.title());
                 desc.put("preview", item.previewSnippet());
+                desc.put("workspaceLabel", item.workspaceLabel());
+                desc.put("workspacePath", item.workspacePath());
                 arr.put(desc);
             } catch (Throwable ignored) { }
         }

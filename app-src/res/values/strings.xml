@@ -658,4 +658,11 @@
     <string name="workspace_all_files_msg">Allow All Files Access so AI-ssistant can read and edit files directly inside %1$s without root.</string>
     <string name="workspace_all_files_open">Open Settings</string>
     <string name="workspace_recent_header">Recent folders</string>
+    <string name="drawer_projects">Projects</string>
+    <string name="drawer_conversations">Conversations</string>
+    <string name="drawer_open_project">Open project folder</string>
+    <string name="drawer_new_project_chat">New conversation in %1$s</string>
+    <string name="drawer_new_conversation">New conversation</string>
+    <string name="drawer_open_in_explorer">Open %1$s in file explorer</string>
+    <string name="workspace_open_explorer_failed">Cannot open folder in file explorer (path copied): %1$s</string>
 </resources>

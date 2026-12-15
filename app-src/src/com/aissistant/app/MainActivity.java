@@ -217,6 +217,7 @@ public class MainActivity extends Activity {
     private boolean temporaryChat;
     /** Session navigation remains layered over chat; it must never replace an active transcript. */
     private PopupWindow sessionDrawer;
+    private final java.util.HashSet<String> collapsedDrawerProjects = new java.util.HashSet<>();
     /** Current root state appears inside the overflow menu, keeping chat header compact. */
     private String rootStatus = "";
     private EditText input;
@@ -1337,31 +1338,6 @@ public class MainActivity extends Activity {
         slp.setMargins(dp(14), dp(2), dp(14), dp(8));
         panel.addView(searchPill, slp);
 
-        LinearLayout wsRow = new LinearLayout(this);
-        wsRow.setOrientation(LinearLayout.HORIZONTAL);
-        wsRow.setGravity(Gravity.CENTER_VERTICAL);
-        wsRow.setPadding(dp(12), dp(11), dp(10), dp(11));
-        wsRow.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 12));
-        TextView wsTitle = tv(13, FG, Typeface.NORMAL);
-        wsTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        wsTitle.setSingleLine(true);
-        wsTitle.setEllipsize(TextUtils.TruncateAt.END);
-        wsTitle.setText(uiText(R.string.workspace_open_folder));
-        wsRow.addView(wsTitle, new LinearLayout.LayoutParams(0, -2, 1f));
-        ImageView wsChev = new ImageView(this);
-        wsChev.setImageResource(R.drawable.ic_chevron_right_20);
-        wsChev.setImageTintList(ColorStateList.valueOf(MUTED));
-        wsRow.addView(wsChev, new LinearLayout.LayoutParams(dp(18), dp(18)));
-        wsRow.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) {
-                if (sessionDrawer != null) sessionDrawer.dismiss();
-                showWorkspaceFolderDialog();
-            }
-        });
-        LinearLayout.LayoutParams wsCardLp = new LinearLayout.LayoutParams(-1, -2);
-        wsCardLp.setMargins(dp(14), 0, dp(14), dp(10));
-        panel.addView(wsRow, wsCardLp);
-
         View topDiv = new View(this);
         topDiv.setBackgroundColor(themePalette.divider);
         panel.addView(topDiv, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
@@ -1451,7 +1427,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    private void renderSessionDrawerRows(LinearLayout list, String query) {
+    private void renderSessionDrawerRows(final LinearLayout list, final String query) {
         list.removeAllViews();
         ArrayList<SessionItem> items = new ArrayList<>();
         // Queue rollout changes only composer dispatch. Session history must remain visible
@@ -1461,19 +1437,30 @@ public class MainActivity extends Activity {
             if (session == null || bubblesOf(session).length() == 0) continue;
             items.add(SessionItem.fromJson(session, cur == null ? "" : cur.optString("id", "")));
         }
-        Collections.sort(items, new Comparator<SessionItem>() {
-            @Override public int compare(SessionItem a, SessionItem b) {
-                if (a.isPinned() != b.isPinned()) return a.isPinned() ? -1 : 1;
-                return Long.compare(b.updatedAtMs(), a.updatedAtMs());
-            }
-        });
         boolean scoped = query != null && query.trim().contains(":");
         java.util.HashSet<String> scopedIds = new java.util.HashSet<>();
         if (scoped) for (SessionSearch.Match match : SessionSearch.find(sessions, query)) scopedIds.add(match.sessionId);
         List<SessionItem> filtered = scoped ? new ArrayList<SessionItem>() : SessionTimeGrouper.filterSessions(items, query);
         if (scoped) for (SessionItem item : items) if (scopedIds.contains(item.id())) filtered.add(item);
-        java.util.Map<String, List<SessionItem>> groups = SessionTimeGrouper.groupByTime(filtered, System.currentTimeMillis());
-        if (groups.isEmpty()) {
+
+        SessionTimeGrouper.DrawerSections sections =
+                SessionTimeGrouper.groupDrawerSections(filtered, System.currentTimeMillis());
+
+        ArrayList<SessionTimeGrouper.ProjectGroup> projects = new ArrayList<>(sections.projects);
+        String activeWs = activeWorkspacePath();
+        boolean hasQuery = !TextUtils.isEmpty(query == null ? "" : query.trim());
+        if (!hasQuery && !activeWs.isEmpty()) {
+            boolean foundActiveWs = false;
+            for (SessionTimeGrouper.ProjectGroup pg : projects) {
+                if (activeWs.equals(pg.workspacePath)) { foundActiveWs = true; break; }
+            }
+            if (!foundActiveWs) {
+                projects.add(0, new SessionTimeGrouper.ProjectGroup(
+                        activeWs, WorkspaceRegistry.displayName(activeWs), Collections.<SessionTimeGrouper.DrawerRow>emptyList()));
+            }
+        }
+
+        if (hasQuery && projects.isEmpty() && sections.conversations.isEmpty()) {
             LinearLayout emptyWrap = new LinearLayout(this);
             emptyWrap.setOrientation(LinearLayout.VERTICAL);
             emptyWrap.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -1490,7 +1477,7 @@ public class MainActivity extends Activity {
 
             TextView empty = tv(14, MUTED, Typeface.NORMAL);
             empty.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            empty.setText(TextUtils.isEmpty(query) ? uiText(R.string.history_empty) : uiText(R.string.history_empty_filter));
+            empty.setText(uiText(R.string.history_empty_filter));
             empty.setGravity(Gravity.CENTER);
             LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
             elp.setMargins(0, dp(12), 0, 0);
@@ -1498,18 +1485,153 @@ public class MainActivity extends Activity {
             list.addView(emptyWrap);
             return;
         }
-        for (java.util.Map.Entry<String, List<SessionItem>> group : groups.entrySet()) {
-            TextView label = tv(11, MUTED, Typeface.NORMAL);
-            label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            label.setLetterSpacing(0.05f);
-            label.setText(group.getKey().toUpperCase(java.util.Locale.US));
-            label.setPadding(dp(10), dp(14), dp(8), dp(6));
-            list.addView(label);
-            for (SessionItem item : group.getValue()) {
-                JSONObject session = findSession(item.id());
-                if (session != null) list.addView(drawerSessionRow(session, item));
+
+        if (!hasQuery || !projects.isEmpty()) {
+            list.addView(drawerSectionHeader(
+                    uiText(R.string.drawer_projects),
+                    uiText(R.string.drawer_open_project),
+                    false,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            if (sessionDrawer != null) sessionDrawer.dismiss();
+                            showWorkspaceFolderDialog();
+                        }
+                    }));
+            if (projects.isEmpty()) {
+                LinearLayout openRow = new LinearLayout(this);
+                openRow.setOrientation(LinearLayout.HORIZONTAL);
+                openRow.setGravity(Gravity.CENTER_VERTICAL);
+                openRow.setPadding(dp(10), dp(9), dp(10), dp(9));
+                openRow.setBackground(ripple(Color.TRANSPARENT, 0, 8));
+                ImageView folderIc = new ImageView(this);
+                folderIc.setImageResource(R.drawable.ic_folder_20);
+                folderIc.setImageTintList(ColorStateList.valueOf(MUTED));
+                LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(16), dp(16));
+                flp.setMargins(0, 0, dp(10), 0);
+                openRow.addView(folderIc, flp);
+                TextView openTv = tv(13, MUTED, Typeface.NORMAL);
+                openTv.setText(uiText(R.string.workspace_open_folder));
+                openRow.addView(openTv, new LinearLayout.LayoutParams(0, -2, 1f));
+                openRow.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        if (sessionDrawer != null) sessionDrawer.dismiss();
+                        showWorkspaceFolderDialog();
+                    }
+                });
+                list.addView(openRow);
+            } else {
+                for (final SessionTimeGrouper.ProjectGroup pg : projects) {
+                    boolean collapsed = !hasQuery && collapsedDrawerProjects.contains(pg.workspacePath);
+                    list.addView(drawerProjectHeaderRow(pg, collapsed, new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            if (collapsedDrawerProjects.contains(pg.workspacePath)) {
+                                collapsedDrawerProjects.remove(pg.workspacePath);
+                            } else {
+                                collapsedDrawerProjects.add(pg.workspacePath);
+                            }
+                            renderSessionDrawerRows(list, query);
+                        }
+                    }));
+                    if (!collapsed) {
+                        for (SessionTimeGrouper.DrawerRow rowMeta : pg.rows) {
+                            JSONObject session = findSession(rowMeta.item.id());
+                            if (session != null) list.addView(drawerConversationRow(session, rowMeta, true));
+                        }
+                    }
+                }
             }
         }
+
+        if (!hasQuery || !sections.conversations.isEmpty()) {
+            list.addView(drawerSectionHeader(
+                    uiText(R.string.drawer_conversations),
+                    uiText(R.string.drawer_new_conversation),
+                    !hasQuery || !projects.isEmpty(),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) {
+                            if (sessionDrawer != null) sessionDrawer.dismiss();
+                            newStandaloneChat();
+                        }
+                    }));
+            if (sections.conversations.isEmpty()) {
+                TextView emptyConv = tv(13, MUTED, Typeface.NORMAL);
+                emptyConv.setText(uiText(R.string.history_empty));
+                emptyConv.setPadding(dp(10), dp(6), dp(10), dp(10));
+                list.addView(emptyConv);
+            } else {
+                for (SessionTimeGrouper.DrawerRow rowMeta : sections.conversations) {
+                    JSONObject session = findSession(rowMeta.item.id());
+                    if (session != null) list.addView(drawerConversationRow(session, rowMeta, false));
+                }
+            }
+        }
+    }
+
+    private View drawerSectionHeader(String titleText, String addDesc, boolean topGap,
+                                     View.OnClickListener onAddClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), topGap ? dp(14) : dp(6), dp(4), dp(4));
+
+        TextView label = tv(12, MUTED, Typeface.NORMAL);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setText(titleText);
+        label.setSingleLine(true);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageButton addBtn = bubbleActionSmall(R.drawable.ic_add_24, MUTED, addDesc, onAddClick);
+        row.addView(addBtn, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        return row;
+    }
+
+    private View drawerProjectHeaderRow(final SessionTimeGrouper.ProjectGroup pg, boolean collapsed,
+                                          View.OnClickListener onToggleCollapse) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(6), dp(4), dp(6));
+        row.setBackground(ripple(Color.TRANSPARENT, 0, 8));
+
+        ImageView folderIc = new ImageView(this);
+        folderIc.setImageResource(R.drawable.ic_folder_20);
+        folderIc.setImageTintList(ColorStateList.valueOf(MUTED));
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(16), dp(16));
+        flp.setMargins(0, 0, dp(8), 0);
+        row.addView(folderIc, flp);
+
+        TextView label = tv(13, MUTED, Typeface.NORMAL);
+        label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        label.setText(pg.workspaceLabel);
+        label.setSingleLine(true);
+        label.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(label, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageButton openExplorerBtn = bubbleActionSmall(
+                R.drawable.ic_open_in_new_20, MUTED,
+                uiText(R.string.drawer_open_in_explorer, pg.workspaceLabel),
+                new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        if (sessionDrawer != null) sessionDrawer.dismiss();
+                        openFolderInExplorer(pg.workspacePath);
+                    }
+                });
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(dp(26), dp(26));
+        elp.setMargins(0, 0, dp(2), 0);
+        row.addView(openExplorerBtn, elp);
+
+        ImageButton addChatBtn = bubbleActionSmall(
+                R.drawable.ic_add_24, MUTED,
+                uiText(R.string.drawer_new_project_chat, pg.workspaceLabel),
+                new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        if (sessionDrawer != null) sessionDrawer.dismiss();
+                        newChatInWorkspace(pg.workspacePath, pg.workspaceLabel);
+                    }
+                });
+        row.addView(addChatBtn, new LinearLayout.LayoutParams(dp(26), dp(26)));
+        row.setOnClickListener(onToggleCollapse);
+        return row;
     }
 
     private JSONObject findSession(String id) {
@@ -1520,69 +1642,68 @@ public class MainActivity extends Activity {
         return null;
     }
 
-    private View drawerSessionRow(final JSONObject session, SessionItem item) {
+    private View drawerConversationRow(final JSONObject session, SessionTimeGrouper.DrawerRow rowMeta,
+                                       boolean indented) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         boolean active = cur != null && session.optString("id", "").equals(cur.optString("id", ""));
         row.setBackground(active
-                ? ripple(themePalette.surfaceCard, themePalette.border, 12)
-                : ripple(Color.TRANSPARENT, 0, 12));
-        row.setPadding(dp(12), dp(10), dp(4), dp(10));
+                ? ripple(themePalette.surfaceCard, themePalette.border, 8)
+                : ripple(Color.TRANSPARENT, 0, 8));
+        row.setPadding(indented ? dp(28) : dp(10), dp(9), dp(4), dp(9));
 
-        LinearLayout info = new LinearLayout(this);
-        info.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout titleRow = new LinearLayout(this);
-        titleRow.setOrientation(LinearLayout.HORIZONTAL);
-        titleRow.setGravity(Gravity.CENTER_VERTICAL);
-        if (item != null && item.isPinned()) {
+        if (rowMeta != null && rowMeta.item.isPinned()) {
             View pinDot = new View(this);
             pinDot.setBackground(round(ACCENT, Color.TRANSPARENT, 3));
-            LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(dp(6), dp(6));
+            LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(dp(5), dp(5));
             pdLp.setMargins(0, 0, dp(6), 0);
-            titleRow.addView(pinDot, pdLp);
+            row.addView(pinDot, pdLp);
         }
+
         TextView name = tv(14, FG, Typeface.NORMAL);
         name.setTypeface(Typeface.create(active ? "sans-serif-medium" : "sans-serif", Typeface.NORMAL));
         name.setSingleLine(true);
         name.setEllipsize(TextUtils.TruncateAt.END);
         name.setText(titleOf(session));
-        titleRow.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
-        info.addView(titleRow);
+        row.addView(name, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        TextView preview = tv(12, MUTED, Typeface.NORMAL);
-        preview.setSingleLine(true);
-        preview.setEllipsize(TextUtils.TruncateAt.END);
-        String wsLbl = SessionMetadata.workspaceLabel(session);
-        String status = item == null ? SessionMetadata.status(session) : item.status();
-        StringBuilder pSb = new StringBuilder();
-        if (!wsLbl.isEmpty()) pSb.append(wsLbl);
-        if (!status.isEmpty()) {
-            if (pSb.length() > 0) pSb.append(" \u00b7 ");
-            pSb.append(status);
+        if (rowMeta != null && rowMeta.showDot) {
+            View statusDot = new View(this);
+            statusDot.setBackground(round(ACCENT, Color.TRANSPARENT, 4));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+            dlp.setMargins(dp(8), 0, dp(4), 0);
+            row.addView(statusDot, dlp);
+        } else if (rowMeta != null && !rowMeta.ageLabel.isEmpty()) {
+            TextView ageTv = tv(12, MUTED, Typeface.NORMAL);
+            ageTv.setText(rowMeta.ageLabel);
+            ageTv.setSingleLine(true);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(-2, -2);
+            alp.setMargins(dp(8), 0, dp(4), 0);
+            row.addView(ageTv, alp);
         }
-        String pTxt = previewOf(session);
-        if (pSb.length() > 0) pSb.append(" \u00b7 ").append(pTxt); else pSb.append(pTxt);
-        preview.setText(pSb.toString());
-        LinearLayout.LayoutParams previewLp = new LinearLayout.LayoutParams(-1, -2);
-        previewLp.setMargins(0, dp(2), 0, 0);
-        info.addView(preview, previewLp);
-        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1f));
 
         ImageButton actions = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
                 new View.OnClickListener() {
                     @Override public void onClick(View view) { showSessionActions(view, session); }
                 });
-        row.addView(actions, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        actions.setAlpha(0.6f);
+        row.addView(actions, new LinearLayout.LayoutParams(dp(28), dp(28)));
+
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 if (sessionDrawer != null) sessionDrawer.dismiss();
                 openSession(session.optString("id", ""));
             }
         });
+        row.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View view) {
+                showSessionActions(view, session);
+                return true;
+            }
+        });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, 0, 0, dp(2));
+        lp.setMargins(0, dp(1), 0, dp(1));
         row.setLayoutParams(lp);
         return row;
     }
@@ -6248,6 +6369,52 @@ public class MainActivity extends Activity {
         newChatInternal(true);
     }
 
+    private void newStandaloneChat() {
+        newChatInWorkspace("", "");
+    }
+
+    private void newChatInWorkspace(String rawWsPath, String rawWsLabel) {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        regeneratingBubbleIndex = -1;
+        String canonical = WorkspaceRegistry.normalizePath(rawWsPath);
+        String effectiveLabel = canonical.isEmpty() ? ""
+                : (rawWsLabel != null && !rawWsLabel.trim().isEmpty()
+                        ? rawWsLabel.trim() : WorkspaceRegistry.displayName(canonical));
+        try {
+            if (!temporaryChat && cur != null && bubblesOf(cur).length() == 0) {
+                synchronized (lock) {
+                    SessionMetadata.setWorkspace(cur, canonical, effectiveLabel);
+                    sessionRepository.save(sessions);
+                }
+                refreshTopBarChips();
+                updateSubtitle();
+                showChat();
+                return;
+            }
+        } catch (Throwable ignored) { }
+        persist();
+        temporaryChat = false;
+        cloudAgentPromptWarm = false;
+        synchronized (lock) {
+            cur = newSessionObj();
+            if (!canonical.isEmpty()) {
+                SessionMetadata.setWorkspace(cur, canonical, effectiveLabel);
+            }
+            sessions.put(cur);
+            sessionRepository.activate(cur);
+            sessionRepository.save(sessions);
+        }
+        refreshTopBarChips();
+        updateSubtitle();
+        messages.clear();
+        clearMessageEdit();
+        pending.clear();
+        allowInChat.clear();
+        if (pendingBar != null) pendingBar.setVisibility(View.GONE);
+        if (input != null) input.setText("");
+        showChat();
+    }
+
     private void newChatInternal(boolean inheritWorkspace) {
         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
         regeneratingBubbleIndex = -1;
@@ -6353,6 +6520,39 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton(uiText(R.string.common_cancel), null)
                 .show();
+    }
+
+    private void openFolderInExplorer(String rawPath) {
+        String path = WorkspaceRegistry.normalizePath(rawPath);
+        if (path.isEmpty()) return;
+        String docId = WorkspaceRegistry.toSafDocumentId(path);
+        if (!docId.isEmpty()) {
+            android.net.Uri docUri = android.provider.DocumentsContract.buildDocumentUri(
+                    "com.android.externalstorage.documents", docId);
+            try {
+                Intent viewDoc = new Intent(Intent.ACTION_VIEW);
+                viewDoc.setDataAndType(docUri, android.provider.DocumentsContract.Document.MIME_TYPE_DIR);
+                viewDoc.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, docUri);
+                viewDoc.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(viewDoc);
+                return;
+            } catch (Throwable ignored) { }
+            try {
+                Intent browseTree = new Intent(Intent.ACTION_VIEW, docUri);
+                browseTree.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(browseTree);
+                return;
+            } catch (Throwable ignored) { }
+        }
+        try {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
+                        uiText(R.string.app_name), path));
+            }
+        } catch (Throwable ignored) { }
+        toast(uiText(R.string.workspace_open_explorer_failed, path));
     }
 
     private void promptManualWorkspacePath() {

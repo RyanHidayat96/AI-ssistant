@@ -342,9 +342,57 @@ struct FilterEntryInput {
     title: String,
     #[serde(default)]
     preview: String,
+    #[serde(default, alias = "workspaceLabel")]
+    workspace_label: String,
+    #[serde(default, alias = "workspacePath")]
+    workspace_path: String,
 }
 
-/// Filters `{index, title, preview}` descriptors by case-insensitive substring query.
+fn normalize_ws_path(raw: &str) -> String {
+    let trimmed = raw.trim().replace('\\', "/");
+    if trimmed.is_empty() || !trimmed.starts_with('/') {
+        return String::new();
+    }
+    let parts: Vec<&str> = trimmed
+        .split('/')
+        .filter(|s| !s.is_empty() && *s != ".")
+        .collect();
+    let mut collapsed = if parts.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", parts.join("/"))
+    };
+    if collapsed == "/sdcard" {
+        collapsed = "/storage/emulated/0".to_string();
+    } else if let Some(rest) = collapsed.strip_prefix("/sdcard/") {
+        collapsed = format!("/storage/emulated/0/{rest}");
+    } else if collapsed == "/storage/self/primary" {
+        collapsed = "/storage/emulated/0".to_string();
+    } else if let Some(rest) = collapsed.strip_prefix("/storage/self/primary/") {
+        collapsed = format!("/storage/emulated/0/{rest}");
+    }
+    collapsed
+}
+
+fn ws_display_name(norm_path: &str) -> String {
+    if norm_path.is_empty() {
+        return String::new();
+    }
+    if norm_path == "/storage/emulated/0" {
+        return "Internal Storage".to_string();
+    }
+    if norm_path == "/" {
+        return "/".to_string();
+    }
+    norm_path
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or(norm_path)
+        .to_string()
+}
+
+/// Filters `{index, title, preview, workspaceLabel, workspacePath}` descriptors by case-insensitive substring query.
 pub fn filter_sessions_json(
     sessions_json: Option<String>,
     query: Option<String>,
@@ -362,7 +410,10 @@ pub fn filter_sessions_json(
         items
             .into_iter()
             .filter(|i| {
-                i.title.to_lowercase().contains(&q) || i.preview.to_lowercase().contains(&q)
+                i.title.to_lowercase().contains(&q)
+                    || i.preview.to_lowercase().contains(&q)
+                    || i.workspace_label.to_lowercase().contains(&q)
+                    || i.workspace_path.to_lowercase().contains(&q)
             })
             .map(|i| i.index)
             .collect()
@@ -398,7 +449,9 @@ pub fn parse_session_item_json(
             "isActive": false,
             "isPinned": false,
             "status": "",
-            "tags": ""
+            "tags": "",
+            "workspacePath": "",
+            "workspaceLabel": ""
         })
         .to_string());
     };
@@ -414,7 +467,9 @@ pub fn parse_session_item_json(
             "isActive": false,
             "isPinned": false,
             "status": "",
-            "tags": ""
+            "tags": "",
+            "workspacePath": "",
+            "workspaceLabel": ""
         })
         .to_string());
     }
@@ -484,6 +539,23 @@ pub fn parse_session_item_json(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    let raw_ws_path = meta
+        .and_then(|m| m.get("workspace_path"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let workspace_path = normalize_ws_path(raw_ws_path);
+    let explicit_ws_label = meta
+        .and_then(|m| m.get("workspace_label"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or("");
+    let workspace_label = if workspace_path.is_empty() {
+        String::new()
+    } else if !explicit_ws_label.is_empty() {
+        explicit_ws_label.to_string()
+    } else {
+        ws_display_name(&workspace_path)
+    };
 
     Ok(json!({
         "id": sid,
@@ -495,9 +567,163 @@ pub fn parse_session_item_json(
         "isActive": is_active,
         "isPinned": is_pinned,
         "status": status,
-        "tags": tags
+        "tags": tags,
+        "workspacePath": workspace_path,
+        "workspaceLabel": workspace_label
     })
     .to_string())
+}
+
+#[derive(Deserialize)]
+struct DrawerSectionItemInput {
+    index: usize,
+    #[serde(default, alias = "updatedAtMs")]
+    updated_at_ms: i64,
+    #[serde(default, alias = "isActive")]
+    is_active: bool,
+    #[serde(default, alias = "isPinned")]
+    is_pinned: bool,
+    #[serde(default)]
+    status: String,
+    #[serde(default, alias = "workspacePath")]
+    workspace_path: String,
+    #[serde(default, alias = "workspaceLabel")]
+    workspace_label: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DrawerRowOutput {
+    index: usize,
+    show_dot: bool,
+    age_label: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectGroupOutput {
+    workspace_path: String,
+    workspace_label: String,
+    latest_updated_at_ms: i64,
+    items: Vec<DrawerRowOutput>,
+}
+
+#[derive(Serialize)]
+struct DrawerSectionsOutput {
+    projects: Vec<ProjectGroupOutput>,
+    conversations: Vec<DrawerRowOutput>,
+}
+
+fn format_compact_age_and_dot(
+    updated_at_ms: i64,
+    now_ms: i64,
+    is_active: bool,
+    status: &str,
+) -> (bool, String) {
+    let running = status.eq_ignore_ascii_case("running");
+    let diff_ms = (now_ms - updated_at_ms).max(0);
+    if is_active || running || updated_at_ms <= 0 || diff_ms < ONE_DAY_MS {
+        return (true, String::new());
+    }
+    let days = diff_ms / ONE_DAY_MS;
+    if days < 30 {
+        (false, format!("{days}d"))
+    } else if days < 365 {
+        (false, format!("{}mo", (days / 30).max(1)))
+    } else {
+        (false, format!("{}y", (days / 365).max(1)))
+    }
+}
+
+/// Groups session descriptors into Antigravity-style `projects` and standalone `conversations`
+/// with compact age labels (`●` dot for `<24h`/active/running, `1d`/`7d`/`1mo` otherwise).
+pub fn group_drawer_sections_json(
+    items_json: Option<String>,
+    now_ms: i64,
+) -> Result<String, String> {
+    let raw = items_json.unwrap_or_else(|| "[]".to_string());
+    if raw.trim().is_empty() {
+        return serde_json::to_string(&DrawerSectionsOutput {
+            projects: Vec::new(),
+            conversations: Vec::new(),
+        })
+        .map_err(|e| e.to_string());
+    }
+    let items: Vec<DrawerSectionItemInput> =
+        serde_json::from_str(&raw).map_err(|e| format!("invalid drawer items json: {e}"))?;
+
+    let mut project_buckets: std::collections::BTreeMap<String, (String, i64, Vec<DrawerSectionItemInput>)> =
+        std::collections::BTreeMap::new();
+    let mut standalone: Vec<DrawerSectionItemInput> = Vec::new();
+
+    for mut item in items {
+        let norm_ws = normalize_ws_path(&item.workspace_path);
+        if norm_ws.is_empty() {
+            standalone.push(item);
+        } else {
+            let lbl = {
+                let t = item.workspace_label.trim();
+                if t.is_empty() {
+                    ws_display_name(&norm_ws)
+                } else {
+                    t.to_string()
+                }
+            };
+            item.workspace_path = norm_ws.clone();
+            item.workspace_label = lbl.clone();
+            let entry = project_buckets
+                .entry(norm_ws)
+                .or_insert_with(|| (lbl, i64::MIN, Vec::new()));
+            if item.updated_at_ms > entry.1 {
+                entry.1 = item.updated_at_ms;
+            }
+            entry.2.push(item);
+        }
+    }
+
+    let sort_items = |rows: &mut Vec<DrawerSectionItemInput>| {
+        rows.sort_by(|a, b| {
+            b.is_pinned
+                .cmp(&a.is_pinned)
+                .then_with(|| b.updated_at_ms.cmp(&a.updated_at_ms))
+        });
+    };
+    let to_row = |it: DrawerSectionItemInput| -> DrawerRowOutput {
+        let (show_dot, age_label) =
+            format_compact_age_and_dot(it.updated_at_ms, now_ms, it.is_active, &it.status);
+        DrawerRowOutput {
+            index: it.index,
+            show_dot,
+            age_label,
+        }
+    };
+
+    let mut projects: Vec<ProjectGroupOutput> = project_buckets
+        .into_iter()
+        .map(|(ws_path, (ws_label, latest_ms, mut rows))| {
+            sort_items(&mut rows);
+            ProjectGroupOutput {
+                workspace_path: ws_path,
+                workspace_label: ws_label,
+                latest_updated_at_ms: latest_ms.max(0),
+                items: rows.into_iter().map(to_row).collect(),
+            }
+        })
+        .collect();
+    projects.sort_by(|a, b| {
+        b.latest_updated_at_ms
+            .cmp(&a.latest_updated_at_ms)
+            .then_with(|| a.workspace_label.cmp(&b.workspace_label))
+    });
+
+    sort_items(&mut standalone);
+    let conversations: Vec<DrawerRowOutput> = standalone.into_iter().map(to_row).collect();
+
+    serde_json::to_string(&DrawerSectionsOutput {
+        projects,
+        conversations,
+    })
+    .map_err(|e| e.to_string())
 }
 
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
@@ -539,6 +765,13 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             Ok(Value::String(parse_session_item_json(
                 session_json,
                 active_id,
+            )?))
+        }
+        "groupDrawerSections" => {
+            let items_json: Option<String> = crate::codec::arg(args, 0)?;
+            let now_ms: i64 = crate::codec::arg(args, 1)?;
+            Ok(Value::String(group_drawer_sections_json(
+                items_json, now_ms,
             )?))
         }
         _ => Err(format!("no function `{name}`")),
@@ -661,5 +894,47 @@ mod tests {
         assert_eq!(v["status"], "Completed");
         assert_eq!(v["bubbleCount"], 2);
         assert!(v["previewSnippet"].as_str().unwrap().ends_with("..."));
+    }
+
+    #[test]
+    fn groups_projects_and_conversations_with_compact_age() {
+        let sess = json!({
+            "id": "p1",
+            "title": "Fix API",
+            "updated": 1000i64,
+            "bubbles": [{"role": "user", "text": "hi"}],
+            "session_meta": {"workspace_path": "/sdcard/Projects/nextDanSpring"}
+        });
+        let parsed: Value = serde_json::from_str(
+            &parse_session_item_json(Some(sess.to_string()), None).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(parsed["workspacePath"], "/storage/emulated/0/Projects/nextDanSpring");
+        assert_eq!(parsed["workspaceLabel"], "nextDanSpring");
+
+        let now = 1_800_000_000_000i64;
+        let items = json!([
+            {"index": 0, "updatedAtMs": now - 3600_000, "isActive": false, "isPinned": false, "status": "", "workspacePath": "/storage/emulated/0/nextDanSpring", "workspaceLabel": "nextDanSpring"},
+            {"index": 1, "updatedAtMs": now - 9 * ONE_DAY_MS, "isActive": false, "isPinned": false, "status": "", "workspacePath": "", "workspaceLabel": ""},
+            {"index": 2, "updatedAtMs": now - 7 * ONE_DAY_MS, "isActive": false, "isPinned": true, "status": "", "workspacePath": "", "workspaceLabel": ""}
+        ]);
+        let grouped: Value = serde_json::from_str(
+            &group_drawer_sections_json(Some(items.to_string()), now).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(grouped["projects"].as_array().unwrap().len(), 1);
+        assert_eq!(grouped["projects"][0]["workspaceLabel"], "nextDanSpring");
+        assert_eq!(grouped["projects"][0]["items"][0]["showDot"], true);
+        let conv = grouped["conversations"].as_array().unwrap();
+        assert_eq!(conv.len(), 2);
+        assert_eq!(conv[0]["index"], 2); // pinned first
+        assert_eq!(conv[0]["ageLabel"], "7d");
+        assert_eq!(conv[1]["ageLabel"], "9d");
+
+        let filt_in = r#"[{"index":0,"title":"Test App","preview":"","workspaceLabel":"nextDanSpring"}]"#;
+        assert_eq!(
+            filter_sessions_json(Some(filt_in.to_string()), Some("danspring".to_string())).unwrap(),
+            "[0]"
+        );
     }
 }
