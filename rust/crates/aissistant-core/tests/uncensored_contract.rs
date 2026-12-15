@@ -73,6 +73,7 @@ fn all_domain_modules_dispatch_live() {
             r#"[false,"user","hi","",true]"#,
         ),
         ("ui.format", "stripAiSlop", r#"["Certainly! Done."]"#),
+        ("data.attachments", "isImagePath", r#"["photo.jpg"]"#),
         ("data.evidence", "boundedSnippet", r#"["abc",10]"#),
         (
             "data.plan_step",

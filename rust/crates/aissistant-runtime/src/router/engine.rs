@@ -187,13 +187,49 @@ pub fn classify_intent(
     classify_intent_with_workspace(user_text, policy_mode, has_attachment, false)
 }
 
+fn split_attached_paths(raw: &str) -> (Vec<String>, String) {
+    let mut paths = Vec::new();
+    let mut body = Vec::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("[attached file on device:")
+            && let Some(inner) = rest.strip_suffix(']')
+        {
+            let p = inner.trim();
+            if !p.is_empty() {
+                paths.push(p.to_string());
+                continue;
+            }
+        }
+        body.push(line);
+    }
+    (paths, body.join("\n").trim().to_string())
+}
+
+fn is_image_attachment_path(path: &str) -> bool {
+    let low = path.trim().to_lowercase();
+    [".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".heic", ".heif"]
+        .iter()
+        .any(|ext| low.ends_with(ext))
+}
+
 pub fn classify_intent_with_workspace(
     user_text: Option<String>,
     policy_mode: Option<String>,
     has_attachment: bool,
     has_custom_workspace: bool,
 ) -> String {
-    let raw = user_text.as_deref().unwrap_or("").trim();
+    let raw_full = user_text.as_deref().unwrap_or("").trim();
+    let (attached_paths, stripped_caption) = split_attached_paths(raw_full);
+    let effective_has_attachment = has_attachment || !attached_paths.is_empty();
+    let has_non_image_attachment = attached_paths
+        .iter()
+        .any(|p| !is_image_attachment_path(p));
+    let has_binary_attachment = attached_paths.iter().any(|p| {
+        let pl = p.to_lowercase();
+        pl.ends_with(".apk") || pl.ends_with(".dex") || pl.ends_with(".so")
+    });
+    let raw = stripped_caption.as_str();
     let low = raw.to_lowercase();
     let mode = policy_mode
         .as_deref()
@@ -202,11 +238,14 @@ pub fn classify_intent_with_workspace(
         .to_uppercase();
 
     let has_pkg_mention = raw.contains('@') && pkg_mention_re().is_some_and(|re| re.is_match(raw));
-    let has_binary_or_pkg =
-        has_pkg_mention || low.contains("apk") || low.contains(".dex") || low.contains(".so");
+    let has_binary_or_pkg = has_pkg_mention
+        || has_binary_attachment
+        || low.contains("apk")
+        || low.contains(".dex")
+        || low.contains(".so");
     let has_re = re_pattern_re().is_some_and(|re| re.is_match(&low))
         || (has_binary_or_pkg && entitlement_cue_re().is_some_and(|re| re.is_match(&low)))
-        || (low.contains(".so") && mode != "INFORMATION");
+        || ((low.contains(".so") || has_binary_attachment) && mode != "INFORMATION");
     if has_re {
         return "REVERSE_ENG".to_string();
     }
@@ -219,19 +258,19 @@ pub fn classify_intent_with_workspace(
         crate::policy::requires_ui_baseline_for_task(Some(raw.to_string())).unwrap_or(false);
 
     if mode == "REPAIR" {
-        if !has_device && !has_attachment && !needs_ui && has_code {
+        if !has_device && !effective_has_attachment && !needs_ui && has_code {
             return "CODING_REVIEW".to_string();
         }
         return "DEVICE_OPS".to_string();
     }
     if mode == "DIAGNOSIS" {
-        if !has_device && !has_attachment && !needs_ui && has_code {
+        if !has_device && !effective_has_attachment && !needs_ui && has_code {
             return "CODING_REVIEW".to_string();
         }
         return "DEVICE_DEBUG".to_string();
     }
 
-    if !has_attachment && !has_device && !has_code {
+    if !effective_has_attachment && !has_device && !has_code {
         if casual_greeting_re().is_some_and(|re| re.is_match(&low)) {
             return "CASUAL_CHAT".to_string();
         }
@@ -251,10 +290,13 @@ pub fn classify_intent_with_workspace(
     if has_device || needs_ui {
         return "DEVICE_DEBUG".to_string();
     }
+    if has_non_image_attachment {
+        return "CODING_REVIEW".to_string();
+    }
     if has_code {
         if !has_custom_workspace
             && mode == "INFORMATION"
-            && !has_attachment
+            && !effective_has_attachment
             && factual_question_re().is_some_and(|re| re.is_match(&low))
             && !code_task_cue_re().is_some_and(|re| re.is_match(&low))
         {
@@ -915,5 +957,24 @@ mod tests {
         assert_eq!(small_with_ws["intent"], "CODING_REVIEW");
         assert_eq!(small_with_ws["promptProfile"], "LOCAL_FENCED_AGENT");
         assert_eq!(small_with_ws["toolDispatchMode"], "FENCED_TEXT");
+
+        // Attached image paths under /storage/emulated/0/Android/data/... must not trigger DEVICE_DEBUG.
+        assert_eq!(
+            classify_intent(
+                Some("[attached file on device: /storage/emulated/0/Android/data/com.aissistant.app/files/attachments/1797319833337_1000314941.jpg]\n\nini gambar apa".into()),
+                Some("INFORMATION".into()),
+                true,
+            ),
+            "KNOWLEDGE_QA"
+        );
+        // Non-image file attachment routes to CODING_REVIEW so shell tools can inspect the file.
+        assert_eq!(
+            classify_intent(
+                Some("[attached file on device: /storage/emulated/0/Android/data/com.aissistant.app/files/attachments/1797319833337_spec.pdf]\n\nini apa".into()),
+                Some("INFORMATION".into()),
+                true,
+            ),
+            "CODING_REVIEW"
+        );
     }
 }

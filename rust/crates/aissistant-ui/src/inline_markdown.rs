@@ -432,6 +432,80 @@ fn cap_preview_chars(text: &str, max_chars: usize) -> String {
     }
 }
 
+fn strip_attachment_headers(raw: &str) -> String {
+    let mut s = raw.trim().to_string();
+    loop {
+        let trimmed = s.trim_start();
+        if let Some(after_prefix) = trimmed.strip_prefix("[attached file on device:") {
+            if let Some(close_idx) = after_prefix.find(']') {
+                s = after_prefix[close_idx + 1..].to_string();
+                continue;
+            }
+            // Truncated legacy title like "[attached file on device: /storage/emula…"
+            return String::new();
+        }
+        break;
+    }
+    let mut out_lines = Vec::new();
+    let mut skipping_leading = true;
+    for line in s.lines() {
+        let lt = line.trim();
+        if lt.starts_with("[attached file on device:") && lt.ends_with(']') {
+            continue;
+        }
+        if skipping_leading && lt.is_empty() {
+            continue;
+        }
+        skipping_leading = false;
+        out_lines.push(line);
+    }
+    out_lines.join("\n").trim().to_string()
+}
+
+fn clean_session_text_or_attachment(raw: &str, bubble: Option<&serde_json::Map<String, Value>>) -> String {
+    let cleaned = strip_attachment_headers(raw);
+    if !cleaned.is_empty() {
+        return cleaned;
+    }
+    if let Some(b) = bubble {
+        if let Some(arr) = b.get("attachments").and_then(Value::as_array)
+            && let Some(first) = arr.first()
+        {
+            let name = first
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .or_else(|| {
+                    first
+                        .get("path")
+                        .and_then(Value::as_str)
+                        .and_then(|p| p.rsplit(['/', '\\']).next())
+                        .map(ToString::to_string)
+                });
+            if let Some(n) = name {
+                return if arr.len() > 1 {
+                    format!("{n} +{}", arr.len() - 1)
+                } else {
+                    n
+                };
+            }
+        }
+        if let Some(name) = b
+            .get("turn_snapshot")
+            .and_then(Value::as_object)
+            .and_then(|s| s.get("attachment_name"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return name.to_string();
+        }
+    }
+    String::new()
+}
+
 /// Normalizes a session JSON object string into `SessionItem` display fields.
 pub fn parse_session_item_json(
     session_json: Option<String>,
@@ -488,8 +562,15 @@ pub fn parse_session_item_json(
 
     let preview_snippet = bubbles
         .and_then(|arr| arr.last())
-        .and_then(|last| last.get("text").and_then(Value::as_str))
-        .map(|text| cap_preview_chars(text, 80))
+        .and_then(|last| {
+            let text = last.get("text").and_then(Value::as_str).unwrap_or("");
+            let cleaned = clean_session_text_or_attachment(text, last.as_object());
+            if cleaned.is_empty() {
+                None
+            } else {
+                Some(cap_preview_chars(&cleaned, 80))
+            }
+        })
         .unwrap_or_default();
 
     let meta = obj.get("session_meta").and_then(Value::as_object);
@@ -524,11 +605,33 @@ pub fn parse_session_item_json(
         String::new()
     };
 
-    let title = obj
+    let raw_title = obj
         .get("title")
         .and_then(Value::as_str)
-        .unwrap_or("New Chat")
-        .to_string();
+        .unwrap_or("New Chat");
+    let title = {
+        let cleaned = strip_attachment_headers(raw_title);
+        if !cleaned.is_empty() {
+            cleaned
+        } else if let Some(first_user) = bubbles.and_then(|arr| {
+            arr.iter()
+                .filter_map(Value::as_object)
+                .find(|row| row.get("role").and_then(Value::as_str) == Some("user"))
+        }) {
+            let txt = first_user
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let derived = clean_session_text_or_attachment(txt, Some(first_user));
+            if derived.is_empty() {
+                "New Chat".to_string()
+            } else {
+                cap_preview_chars(&derived, 40)
+            }
+        } else {
+            "New Chat".to_string()
+        }
+    };
     let updated_at_ms = obj
         .get("updated")
         .and_then(Value::as_i64)
@@ -936,5 +1039,43 @@ mod tests {
             filter_sessions_json(Some(filt_in.to_string()), Some("danspring".to_string())).unwrap(),
             "[0]"
         );
+    }
+
+    #[test]
+    fn cleans_attachment_prefix_from_session_title_and_preview() {
+        let sess = json!({
+            "id": "att_1",
+            "title": "[attached file on device: /storage/emulated/0/1797319833337_shot.jpg] ini gambar apa",
+            "updated": 1700000000i64,
+            "bubbles": [
+                {
+                    "role": "user",
+                    "text": "[attached file on device: /storage/emulated/0/1797319833337_shot.jpg]\n\nini gambar apa"
+                }
+            ]
+        });
+        let parsed: Value = serde_json::from_str(
+            &parse_session_item_json(Some(sess.to_string()), None).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(parsed["title"], "ini gambar apa");
+        assert_eq!(parsed["previewSnippet"], "ini gambar apa");
+
+        let truncated_sess = json!({
+            "id": "att_2",
+            "title": "[attached file on device: /storage/emula…",
+            "updated": 1700000000i64,
+            "bubbles": [
+                {
+                    "role": "user",
+                    "text": "[attached file on device: /storage/emulated/0/1797319833337_shot.jpg]\n\nini gambar apa"
+                }
+            ]
+        });
+        let parsed2: Value = serde_json::from_str(
+            &parse_session_item_json(Some(truncated_sess.to_string()), None).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(parsed2["title"], "ini gambar apa");
     }
 }

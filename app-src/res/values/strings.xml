@@ -236,11 +236,21 @@
     <string name="attachment_no_picker">No file picker: %1$s</string>
     <string name="attachment_copying">Copying attachment…</string>
     <string name="attachment_attached">Attached · %1$s</string>
+    <string name="attachment_count_attached">Attached %1$d item(s)</string>
+    <string name="attachment_limit_reached">Maximum %1$d attachments per message</string>
     <string name="attachment_failed">Attach failed: %1$s</string>
     <string name="a11y_remove_attachment">Remove attachment %1$s</string>
     <string name="attachment_stored_local">Stored on this device until you select provider and send a message.</string>
     <string name="attachment_image_send">Image contents will be sent to %1$s when you send.</string>
-    <string name="attachment_path_send">Only this file path will be sent to %1$s when you send.</string>    <string name="toast_busy_stop">Still working — stop it first</string>
+    <string name="attachment_path_send">Only this file path will be sent to %1$s when you send.</string>
+    <string name="attachment_image_send_multi">%1$d image(s) will be sent to %2$s when you send.</string>
+    <string name="attachment_path_send_multi">%1$d file path(s) will be sent to %2$s when you send.</string>
+    <string name="attachment_mixed_send_multi">%1$d image(s) + %2$d file(s) ready for %3$s.</string>
+    <string name="attachment_open_with">Open with</string>
+    <string name="attachment_open_external">Open with…</string>
+    <string name="attachment_no_app">No app found to open %1$s</string>
+    <string name="attachment_file_missing">Attachment file not found on device</string>
+    <string name="toast_busy_stop">Still working — stop it first</string>
     <string name="toast_root_testing">Stop current task before testing root</string>
     <string name="toast_command_after_dollar">Type a command after $</string>
     <string name="toast_send_failed">Send failed: %1$s</string>

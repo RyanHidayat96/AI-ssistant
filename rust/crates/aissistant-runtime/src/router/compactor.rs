@@ -37,6 +37,28 @@ fn take_utf16_prefix(value: &str, max_units: usize) -> String {
     value[..byte_end].to_string()
 }
 
+fn message_char_len(msg: &Value) -> i64 {
+    if msg.is_null() {
+        return 0;
+    }
+    let Some(obj) = msg.as_object() else {
+        return msg.to_string().encode_utf16().count() as i64;
+    };
+    let Some(Value::Array(parts)) = obj.get("content") else {
+        return msg.to_string().encode_utf16().count() as i64;
+    };
+    let mut total: i64 = 32;
+    for part in parts {
+        if part.get("type").and_then(Value::as_str) == Some("image_url") {
+            // Logical context weight for one inline image (avoid counting raw ~100KB base64).
+            total += 1200;
+        } else {
+            total += part.to_string().encode_utf16().count() as i64;
+        }
+    }
+    total
+}
+
 pub fn calculate_char_count(messages_json: Option<String>) -> i64 {
     let Some(raw) = messages_json else {
         return 0;
@@ -44,10 +66,7 @@ pub fn calculate_char_count(messages_json: Option<String>) -> i64 {
     let Ok(Value::Array(arr)) = serde_json::from_str::<Value>(&raw) else {
         return 0;
     };
-    arr.iter()
-        .filter(|v| !v.is_null())
-        .map(|v| v.to_string().encode_utf16().count() as i64)
-        .sum()
+    arr.iter().filter(|v| !v.is_null()).map(message_char_len).sum()
 }
 
 pub fn prune_old_tool_outputs(
@@ -408,5 +427,22 @@ mod tests {
         assert_eq!(comp_val["compacted"], true);
         assert_eq!(comp_val["firstUserIndex"], 2);
         assert_eq!(comp_val["suffixIndices"], json!([3, 4]));
+    }
+
+    #[test]
+    fn base64_image_url_uses_logical_char_weight() {
+        let huge_b64 = "A".repeat(120_000);
+        let msgs = json!([
+            {"role": "system", "content": "sys"},
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "ini gambar apa"},
+                    {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{huge_b64}"), "detail": "auto"}}
+                ]
+            }
+        ]);
+        let count = calculate_char_count(Some(msgs.to_string()));
+        assert!(count < 3000, "expected logical image weight < 3000, got {count}");
     }
 }

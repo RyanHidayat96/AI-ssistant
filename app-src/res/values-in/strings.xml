@@ -236,11 +236,21 @@
     <string name="attachment_no_picker">Tidak ada pemilih file: %1$s</string>
     <string name="attachment_copying">Menyalin lampiran…</string>
     <string name="attachment_attached">Terlampir · %1$s</string>
+    <string name="attachment_count_attached">%1$d lampiran ditambahkan</string>
+    <string name="attachment_limit_reached">Maksimal %1$d lampiran per pesan</string>
     <string name="attachment_failed">Lampiran gagal: %1$s</string>
     <string name="a11y_remove_attachment">Hapus lampiran %1$s</string>
     <string name="attachment_stored_local">Tersimpan di perangkat sampai Anda memilih provider dan mengirim pesan.</string>
     <string name="attachment_image_send">Isi gambar akan dikirim ke %1$s saat Anda mengirim pesan.</string>
-    <string name="attachment_path_send">Hanya path file ini dikirim ke %1$s saat Anda mengirim pesan.</string>    <string name="toast_busy_stop">Masih bekerja — hentikan dulu</string>
+    <string name="attachment_path_send">Hanya path file ini dikirim ke %1$s saat Anda mengirim pesan.</string>
+    <string name="attachment_image_send_multi">%1$d gambar akan dikirim ke %2$s saat Anda mengirim pesan.</string>
+    <string name="attachment_path_send_multi">%1$d path file akan dikirim ke %2$s saat Anda mengirim pesan.</string>
+    <string name="attachment_mixed_send_multi">%1$d gambar + %2$d file siap dikirim ke %3$s.</string>
+    <string name="attachment_open_with">Buka dengan</string>
+    <string name="attachment_open_external">Buka dengan…</string>
+    <string name="attachment_no_app">Tidak ada aplikasi untuk membuka %1$s</string>
+    <string name="attachment_file_missing">File lampiran tidak ditemukan di perangkat</string>
+    <string name="toast_busy_stop">Masih bekerja — hentikan dulu</string>
     <string name="toast_root_testing">Hentikan tugas berjalan sebelum mengetes root</string>
     <string name="toast_command_after_dollar">Ketik perintah setelah $</string>
     <string name="toast_send_failed">Gagal kirim: %1$s</string>

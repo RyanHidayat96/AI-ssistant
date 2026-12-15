@@ -53,6 +53,7 @@ import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.aissistant.app.data.AttachmentHelper;
 import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.data.SessionLog;
@@ -284,8 +285,11 @@ public class MainActivity extends Activity {
             java.util.Collections.synchronizedList(new java.util.ArrayList<ToolPresentation.Entry>());
     private final java.util.Set<String> expandedActionRows = new java.util.HashSet<>();
     private static final ThreadLocal<Boolean> IN_TEAMMATE_EXEC = new ThreadLocal<>();
-    private String pendingPath = null;
-    private String pendingName = null;
+    private static final int MAX_ATTACHMENTS = 10;
+    private static final int MAX_INLINE_VISION_IMAGES = 6;
+    private final java.util.List<JSONObject> pendingAttachments = new java.util.ArrayList<>();
+    private volatile boolean activeRunHasAttachments = false;
+    private volatile boolean activeRunHasImages = false;
     private boolean pickerOpen = false;
 
     /** AUTO toggle next to the input: when on, every permission gate is approved automatically */
@@ -2625,10 +2629,9 @@ public class MainActivity extends Activity {
             java.io.File external = getExternalFilesDir(null);
             if (external != null) deleteTree(new java.io.File(external, "attachments"));
             deleteTree(new java.io.File(getFilesDir(), "attachments"));
-            pendingPath = null;
-            pendingName = null;
+            synchronized (pendingAttachments) { pendingAttachments.clear(); }
             ui.post(new Runnable() {
-                @Override public void run() { if (attachBar != null) attachBar.removeAllViews(); }
+                @Override public void run() { renderAttachBar(); refreshSendBtn(); }
             });
             appendCleaned(cleaned, labels[4]);
         }
@@ -4014,12 +4017,24 @@ public class MainActivity extends Activity {
             String reasoningText = srcBubble == null ? "" : srcBubble.optString("reasoning", "");
             String bubbleModel = srcBubble == null ? "" : srcBubble.optString("model", "");
             long thinkingMs = srcBubble == null ? 0L : srcBubble.optLong("thinking_ms", 0L);
+            String displayShown = shown;
+            JSONArray parsedAttachments = null;
+            if (user && srcBubble != null) {
+                try {
+                    JSONObject parsedAtt = new JSONObject(AttachmentHelper.parseBubbleAttachments(srcBubble.toString()));
+                    displayShown = parsedAtt.optString("displayText", shown);
+                    parsedAttachments = parsedAtt.optJSONArray("attachments");
+                } catch (Throwable ignored) { }
+            }
             JSONObject uiMeta = new JSONObject();
             try {
                 if (thinkingMs > 0L) uiMeta.put("thinking_ms", thinkingMs);
+                if (parsedAttachments != null && parsedAttachments.length() > 0) {
+                    uiMeta.put("attachments", parsedAttachments);
+                }
             } catch (Throwable ignored) { }
             UiMessageItem item = new UiMessageItem("bubble_" + bubbleIndex, user
-                    ? UiMessageItem.ROLE_USER : UiMessageItem.ROLE_ASSISTANT, shown, t,
+                    ? UiMessageItem.ROLE_USER : UiMessageItem.ROLE_ASSISTANT, user ? displayShown : shown, t,
                     false, bubbleModel, reasoningText, uiMeta);
             View bubble = AndroidBubbleRenderer.create(this, item, themePalette,
                     new AndroidBubbleRenderer.TextFormatter() {
@@ -4035,7 +4050,13 @@ public class MainActivity extends Activity {
                     },
                     new AndroidBubbleRenderer.RunShellHandler() {
                         @Override public void runShell(String command) { runCodeCardShell(command); }
-                    });
+                    },
+                    user ? new AndroidBubbleRenderer.AttachmentHandler() {
+                        @Override public void onOpenImage(String path, String name) { openAttachmentImage(path, name); }
+                        @Override public void onOpenFile(String path, String name, String mimeType) {
+                            openAttachmentFile(path, name, mimeType);
+                        }
+                    } : null);
             LinearLayout.LayoutParams bubbleLp = new LinearLayout.LayoutParams(user ? -2 : -1, -2);
             row.addView(bubble, bubbleLp);
             if (isLongResponse) {
@@ -4057,7 +4078,17 @@ public class MainActivity extends Activity {
 
         String stamp = fmtStamp(t);
         if (!note && !tool && !progress) {
-            addBubbleMeta(row, user, stamp, text, bubbleIndex);
+            String actionText = text;
+            if (user) {
+                try {
+                    JSONObject sb = bubbleAtIndex(bubbleIndex);
+                    if (sb != null) {
+                        actionText = new JSONObject(AttachmentHelper.parseBubbleAttachments(sb.toString()))
+                                .optString("displayText", text);
+                    }
+                } catch (Throwable ignored) { }
+            }
+            addBubbleMeta(row, user, stamp, actionText, bubbleIndex);
         } else if (!stamp.isEmpty() && !note) {
             TextView s = tv(11, STAMP, Typeface.NORMAL);
             s.setText(stamp);
@@ -5541,9 +5572,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean isImageFile(String path) {
-        String p = path == null ? "" : path.toLowerCase(Locale.ENGLISH);
-        return p.endsWith(".jpg") || p.endsWith(".jpeg") || p.endsWith(".png") || p.endsWith(".webp")
-                || p.endsWith(".gif") || p.endsWith(".bmp") || p.endsWith(".heic") || p.endsWith(".heif");
+        return AttachmentHelper.isImagePath(path);
     }
 
     /** downscale the attachment and hand it to the model as a data URL (OpenAI image_url part) */
@@ -6380,9 +6409,9 @@ public class MainActivity extends Activity {
         for (int i = b.length() - 1; i >= 0; i--) {
             JSONObject o = b.optJSONObject(i);
             if (o == null) continue;
-            String t = o.optString("text", "").replace("\n", " ").trim();
-            if (t.isEmpty()) continue;
-            return t.length() > 80 ? t.substring(0, 80) + "\u2026" : t;
+            String attJson = o.optJSONArray("attachments") != null ? o.optJSONArray("attachments").toString() : "[]";
+            String clean = AttachmentHelper.deriveCleanTitle(o.optString("text", ""), attJson, 80);
+            if (!clean.isEmpty()) return clean;
         }
         return uiText(R.string.history_empty_preview);
     }
@@ -6900,15 +6929,18 @@ public class MainActivity extends Activity {
 
     private String autoTitle(JSONObject s) {
         String t = s.optString("title", "");
-        if (!t.isEmpty() && !NEW_CHAT_TITLE.equals(t)) return t;
+        if (!t.isEmpty() && !NEW_CHAT_TITLE.equals(t)) {
+            String cleanedTitle = AttachmentHelper.deriveCleanTitle(t, "[]", 40);
+            if (!cleanedTitle.isEmpty()) return cleanedTitle;
+        }
         JSONArray b = bubblesOf(s);
         for (int i = 0; i < b.length(); i++) {
             JSONObject o = b.optJSONObject(i);
             if (o == null) continue;
             if (!"user".equals(o.optString("role"))) continue;
-            String txt = o.optString("text", "").replace("\n", " ").trim();
-            if (txt.isEmpty()) continue;
-            return txt.length() > 40 ? txt.substring(0, 40) + "\u2026" : txt;
+            String attJson = o.optJSONArray("attachments") != null ? o.optJSONArray("attachments").toString() : "[]";
+            String clean = AttachmentHelper.deriveCleanTitle(o.optString("text", ""), attJson, 40);
+            if (!clean.isEmpty()) return clean;
         }
         return NEW_CHAT_TITLE;
     }
@@ -6936,8 +6968,17 @@ public class MainActivity extends Activity {
             JSONArray bubbles = bubblesOf(cur);
             JSONObject bubble = bubbleIndex >= 0 && bubbleIndex < bubbles.length()
                     ? bubbles.optJSONObject(bubbleIndex) : null;
-            if (bubble == null || !"user".equals(bubble.optString("role"))
-                    || !TextUtils.equals(text, bubble.optString("text", ""))) {
+            if (bubble == null || !"user".equals(bubble.optString("role"))) {
+                toast(uiText(R.string.chat_edit_changed));
+                return;
+            }
+            String rawTxt = bubble.optString("text", "");
+            String cleanTxt = rawTxt;
+            try {
+                cleanTxt = new JSONObject(AttachmentHelper.parseBubbleAttachments(bubble.toString()))
+                        .optString("displayText", rawTxt);
+            } catch (Throwable ignored) { }
+            if (!TextUtils.equals(text, rawTxt) && !TextUtils.equals(text, cleanTxt)) {
                 toast(uiText(R.string.chat_edit_changed));
                 return;
             }
@@ -7448,7 +7489,9 @@ public class MainActivity extends Activity {
 
     private void onSend() {
         String text = input.getText().toString().trim();
-        if (text.isEmpty()) return;
+        boolean hasAttach;
+        synchronized (pendingAttachments) { hasAttach = !pendingAttachments.isEmpty(); }
+        if (text.isEmpty() && !hasAttach) return;
         if (!applyMessageEditBranch()) return;
         input.setText("");
         send(text);
@@ -7456,16 +7499,47 @@ public class MainActivity extends Activity {
 
     /** Submit durable intent before optimistic bubble. Same client ID can never create two user rows. */
     private ComposerIntent enqueueComposerIntent(String type, String payload) {
+        return enqueueComposerIntent(type, payload, new JSONArray());
+    }
+
+    private ComposerIntent enqueueComposerIntent(String type, String payload, JSONArray attachments) {
         if (cur == null) return null;
+        JSONArray skillsPayload = AgentSkills.selectedSkillIdsForTask(
+                buildSkillHintText(payload, attachments));
         JSONObject snapshot = TurnSnapshot.capture(activeModelObj(), store == null ? 0 : store.thinking(),
-                AgentSkills.selectedSkillIdsForTask(payload), pendingPath, pendingName, targetMention(payload));
+                skillsPayload, attachments, targetMention(payload));
         ComposerIntent intent = ComposerIntent.create(type, payload, snapshot);
         if (!runCoordinator.enqueueComposerIntent(cur, intent)) return null;
         sessionRepository.save(sessions);
         return intent;
     }
 
+    private static String buildSkillHintText(String taskText, JSONArray attachments) {
+        String base = taskText == null ? "" : taskText;
+        boolean hasImg = false;
+        if (attachments != null) {
+            for (int i = 0; i < attachments.length(); i++) {
+                JSONObject a = attachments.optJSONObject(i);
+                if (a != null && a.optBoolean("isImage", AttachmentHelper.isImagePath(a.optString("path", "")))) {
+                    hasImg = true;
+                    break;
+                }
+            }
+        }
+        if (hasImg) {
+            String low = base.toLowerCase(Locale.US);
+            if (!low.contains("gambar") && !low.contains("image") && !low.contains("foto") && !low.contains("screenshot")) {
+                return "gambar " + base;
+            }
+        }
+        return base;
+    }
+
     private boolean addIntentUserBubble(ComposerIntent intent, String text) {
+        return addIntentUserBubble(intent, text, null);
+    }
+
+    private boolean addIntentUserBubble(ComposerIntent intent, String text, JSONArray attachments) {
         if (intent == null) return false;
         synchronized (lock) {
             JSONArray rows = bubblesOf(cur);
@@ -7479,6 +7553,9 @@ public class MainActivity extends Activity {
             metadata.put("client_message_id", intent.clientMessageId());
             metadata.put("intent_id", intent.intentId());
             metadata.put("turn_snapshot", intent.turnSnapshot());
+            if (attachments != null && attachments.length() > 0) {
+                metadata.put("attachments", attachments);
+            }
         } catch (Throwable ignored) { }
         addBubble("user", text, metadata);
         return true;
@@ -7650,9 +7727,12 @@ public class MainActivity extends Activity {
     private void refreshSendBtn() {
         if (sendBtn == null) return;
         boolean hasText = input != null && input.getText().toString().trim().length() > 0;
-        boolean showResume = busy && !hasText && AiClient.retryWaitActive()
+        boolean hasAttach;
+        synchronized (pendingAttachments) { hasAttach = !pendingAttachments.isEmpty(); }
+        boolean canSend = hasText || hasAttach;
+        boolean showResume = busy && !canSend && AiClient.retryWaitActive()
                 && AiClient.retryWaitIsRateLimited();
-        boolean showStop = busy && !hasText && !showResume;
+        boolean showStop = busy && !canSend && !showResume;
         if (showResume) {
             sendBtn.setImageResource(R.drawable.ic_resume_24);
             sendBtn.setImageTintList(ColorStateList.valueOf(ON_ACCENT));
@@ -7663,13 +7743,13 @@ public class MainActivity extends Activity {
             sendBtn.setBackground(circle(DANGER));
         } else {
             sendBtn.setImageResource(R.drawable.ic_arrow_upward_24);
-            sendBtn.setImageTintList(ColorStateList.valueOf(hasText ? FG : MUTED));
-            sendBtn.setBackground(circle(hasText ? ACCENT_BG : LINE));
+            sendBtn.setImageTintList(ColorStateList.valueOf(canSend ? FG : MUTED));
+            sendBtn.setBackground(circle(canSend ? ACCENT_BG : LINE));
         }
         if (stopBtn != null) {
-            stopBtn.setVisibility(busy && (hasText || showResume) ? View.VISIBLE : View.GONE);
+            stopBtn.setVisibility(busy && (canSend || showResume) ? View.VISIBLE : View.GONE);
         }
-        sendBtn.setAlpha(showResume || showStop || hasText ? 1f : 0.78f);
+        sendBtn.setAlpha(showResume || showStop || canSend ? 1f : 0.78f);
         setButtonA11y(sendBtn, showResume ? uiText(R.string.a11y_resume_rate_limited_run)
                 : (showStop ? uiText(R.string.a11y_stop_run) : uiText(R.string.a11y_send_message)));
     }
@@ -7934,9 +8014,19 @@ public class MainActivity extends Activity {
             runManualCompaction(focus);
             return;
         }
+        final JSONArray turnAttachments = new JSONArray();
+        synchronized (pendingAttachments) {
+            for (JSONObject att : pendingAttachments) {
+                if (att != null) turnAttachments.put(att);
+            }
+        }
+        String cleanCaption = text == null ? "" : text.trim();
+        String modelText = turnAttachments.length() > 0
+                ? AttachmentHelper.buildModelText(turnAttachments.toString(), cleanCaption)
+                : cleanCaption;
         if (!hasActiveModel()) {
-            ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, text);
-            if (intent == null || !addIntentUserBubble(intent, text)) return;
+            ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, modelText, turnAttachments);
+            if (intent == null || !addIntentUserBubble(intent, cleanCaption, turnAttachments)) return;
             runCoordinator.dispatchComposerIntent(cur, intent.intentId());
             runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
             runCoordinator.completeComposerIntent(cur, intent.intentId());
@@ -7944,29 +8034,43 @@ public class MainActivity extends Activity {
             sessionRepository.save(sessions);
             return;
         }
-        String attach = pendingPath;
-        String dataUrl = null;
-        if (attach != null) {
-            if (isImageFile(attach) && activeModelVision()) dataUrl = imageDataUrl(attach);
-            text = "[attached file on device: " + attach + "]\n\n" + text;
+        final java.util.List<String> dataUrls = new java.util.ArrayList<>();
+        boolean hasAnyImages = false;
+        if (turnAttachments.length() > 0) {
+            boolean visionSupported = activeModelVision();
+            for (int i = 0; i < turnAttachments.length(); i++) {
+                JSONObject att = turnAttachments.optJSONObject(i);
+                if (att == null) continue;
+                String p = att.optString("path", "");
+                boolean isImg = att.optBoolean("isImage", AttachmentHelper.isImagePath(p));
+                if (isImg) {
+                    hasAnyImages = true;
+                    if (visionSupported && dataUrls.size() < MAX_INLINE_VISION_IMAGES) {
+                        String du = imageDataUrl(p);
+                        if (du != null) dataUrls.add(du);
+                    }
+                }
+            }
         }
-        ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, text);
-        if (intent == null || !addIntentUserBubble(intent, text)) return;
-        if (attach != null) {
-            pendingPath = null;
-            pendingName = null;
-            if (attachBar != null) attachBar.setVisibility(View.GONE);
+        ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, modelText, turnAttachments);
+        if (intent == null || !addIntentUserBubble(intent, cleanCaption, turnAttachments)) return;
+        if (turnAttachments.length() > 0) {
+            synchronized (pendingAttachments) { pendingAttachments.clear(); }
+            renderAttachBar();
+            refreshSendBtn();
         }
-        boolean continuation = (TaskRunPolicy.isContinuation(text) || TaskRunPolicy.isShortFollowup(text))
+        activeRunHasAttachments = turnAttachments.length() > 0;
+        activeRunHasImages = hasAnyImages;
+        boolean continuation = (TaskRunPolicy.isContinuation(modelText) || TaskRunPolicy.isShortFollowup(modelText))
                 && runTaskText != null && !runTaskText.isEmpty();
         if (!continuation) {
             clearRuntimeStateForNewTask();
-            runTaskText = text;
+            runTaskText = modelText;
         } else {
-            runTaskText = TaskRunPolicy.followup(runTaskText, text);
+            runTaskText = TaskRunPolicy.followup(runTaskText, modelText);
         }
-        lastPrompt = text;
-        fastPathText = text;
+        lastPrompt = modelText;
+        fastPathText = modelText;
         beginTaskActivity();
         if (runCoordinator.dispatchComposerIntent(cur, intent.intentId()) == null) {
             runCoordinator.cancelComposerIntent(cur, intent.intentId());
@@ -7976,21 +8080,24 @@ public class MainActivity extends Activity {
         try {
             JSONObject um = new JSONObject();
             um.put("role", "user");
-            if (dataUrl != null) {
+            if (!dataUrls.isEmpty()) {
                 JSONArray parts = new JSONArray();
                 JSONObject pt = new JSONObject();
                 pt.put("type", "text");
-                pt.put("text", text);
+                pt.put("text", modelText);
                 parts.put(pt);
-                JSONObject pi = new JSONObject();
-                JSONObject iu = new JSONObject();
-                iu.put("url", dataUrl);
-                pi.put("type", "image_url");
-                pi.put("image_url", iu);
-                parts.put(pi);
+                for (String du : dataUrls) {
+                    JSONObject pi = new JSONObject();
+                    JSONObject iu = new JSONObject();
+                    iu.put("url", du);
+                    iu.put("detail", "auto");
+                    pi.put("type", "image_url");
+                    pi.put("image_url", iu);
+                    parts.put(pi);
+                }
                 um.put("content", parts);
             } else {
-                um.put("content", text);
+                um.put("content", modelText);
             }
             synchronized (messages) { messages.add(um); }
             runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
@@ -8673,8 +8780,10 @@ public class MainActivity extends Activity {
         boolean runErrored = false;
         try {
             taskMemory = new AgentMemory(getFilesDir(), cur == null ? "default" : cur.optString("id", "default"));
+            attachRecentUserImagesIfSupported();
             JSONObject activeRunModel = activeModelObj();
-            boolean hasAttach = pendingPath != null && !pendingPath.isEmpty();
+            boolean hasAttach = activeRunHasAttachments
+                    || (runTaskText != null && runTaskText.contains("[attached file on device:"));
             AgentExecutionRouter.ExecutionProfile execProfile = resolveExecutionProfile(
                     activeRunModel, providerOf(activeRunModel), hasAttach);
             currentExecutionProfile = execProfile;
@@ -11296,10 +11405,58 @@ public class MainActivity extends Activity {
         return explicitPlanMode ? profile.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY) : profile;
     }
 
+    private void attachRecentUserImagesIfSupported() {
+        if (!activeModelVision() || cur == null) return;
+        try {
+            JSONArray bubbles = bubblesOf(cur);
+            JSONObject lastUserBubble = null;
+            for (int i = bubbles.length() - 1; i >= 0; i--) {
+                JSONObject b = bubbles.optJSONObject(i);
+                if (b != null && "user".equals(b.optString("role"))) {
+                    lastUserBubble = b;
+                    break;
+                }
+            }
+            if (lastUserBubble == null) return;
+            JSONObject parsed = new JSONObject(AttachmentHelper.parseBubbleAttachments(lastUserBubble.toString()));
+            JSONArray atts = parsed.optJSONArray("attachments");
+            if (atts == null || atts.length() == 0) return;
+            java.util.List<String> dataUrls = new java.util.ArrayList<>();
+            for (int i = 0; i < atts.length() && dataUrls.size() < MAX_INLINE_VISION_IMAGES; i++) {
+                JSONObject att = atts.optJSONObject(i);
+                if (att == null || !att.optBoolean("isImage", false)) continue;
+                String p = att.optString("path", "");
+                if (!p.isEmpty() && new java.io.File(p).isFile()) {
+                    String du = imageDataUrl(p);
+                    if (du != null) dataUrls.add(du);
+                }
+            }
+            if (dataUrls.isEmpty()) return;
+            synchronized (messages) {
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    JSONObject m = messages.get(i);
+                    if (m != null && "user".equals(m.optString("role")) && m.opt("content") instanceof String) {
+                        String txt = m.optString("content", "");
+                        JSONArray parts = new JSONArray();
+                        parts.put(new JSONObject().put("type", "text").put("text", txt));
+                        for (String du : dataUrls) {
+                            parts.put(new JSONObject().put("type", "image_url")
+                                    .put("image_url", new JSONObject().put("url", du).put("detail", "auto")));
+                        }
+                        m.put("content", parts);
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
     private String systemPrompt() {
         JSONObject active = activeModelObj();
+        boolean hasPend;
+        synchronized (pendingAttachments) { hasPend = !pendingAttachments.isEmpty(); }
         AgentExecutionRouter.ExecutionProfile profile = resolveExecutionProfile(
-                active, providerOf(active), pendingPath != null && !pendingPath.isEmpty());
+                active, providerOf(active), activeRunHasAttachments || hasPend);
         return systemPrompt(profile);
     }
 
@@ -11407,7 +11564,14 @@ public class MainActivity extends Activity {
             if (liveFacts && rememberedDeviceFacts != null && !rememberedDeviceFacts.isEmpty()) {
                 facts += "\n" + rememberedDeviceFacts;
             }
-            String selectedSkills = profile.needsSkills ? AgentSkills.contextForTask(runTaskText) : "";
+            String skillInput = activeRunHasImages ? buildSkillHintText(runTaskText, null) : runTaskText;
+            if (activeRunHasImages && skillInput != null && !skillInput.toLowerCase(Locale.US).contains("gambar")
+                    && !skillInput.toLowerCase(Locale.US).contains("image")) {
+                skillInput = "gambar " + skillInput;
+            }
+            String selectedSkills = !profile.needsSkills ? "" : (activeRunHasImages
+                    ? AgentSkills.contextForTask(skillInput)
+                    : AgentSkills.contextForTask(runTaskText));
             String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
             if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_AGENT) {
                 prompt = AgentPrompt.buildLocal(workDir(), liveFacts ? store.toolProbe() : "", facts,
@@ -13622,8 +13786,18 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_ATTACH && res == RESULT_OK && data != null && data.getData() != null) {
-            saveAttachment(data.getData());
+        if (req == REQ_ATTACH && res == RESULT_OK && data != null) {
+            java.util.List<android.net.Uri> uris = new java.util.ArrayList<>();
+            android.content.ClipData clip = data.getClipData();
+            if (clip != null && clip.getItemCount() > 0) {
+                for (int idx = 0; idx < clip.getItemCount(); idx++) {
+                    android.content.ClipData.Item it = clip.getItemAt(idx);
+                    if (it != null && it.getUri() != null) uris.add(it.getUri());
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            if (!uris.isEmpty()) saveAttachments(uris);
         } else if (req == REQ_EXPORT_SESSION) {
             String snapshot = pendingSessionExport;
             pendingSessionExport = null;
@@ -13656,6 +13830,7 @@ public class MainActivity extends Activity {
                     @Override public void onClick(DialogInterface d, int w) {
                         Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                         i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                         i.setType(w == 0 ? "image/*" : "*/*");
                         try {
                             startActivityForResult(i, REQ_ATTACH);
@@ -13668,48 +13843,96 @@ public class MainActivity extends Activity {
                 .show();
     }
 
-    /** copy the picked file into the app's external files dir so the root shell can read it */
-    private void saveAttachment(final android.net.Uri uri) {
+    /** Copy picked files into the app's attachments dir so the agent and AttachmentContentProvider can read them. */
+    private void saveAttachments(final java.util.List<android.net.Uri> uris) {
+        if (uris == null || uris.isEmpty()) return;
+        int currentCount;
+        synchronized (pendingAttachments) { currentCount = pendingAttachments.size(); }
+        if (currentCount >= MAX_ATTACHMENTS) {
+            toast(uiText(R.string.attachment_limit_reached, MAX_ATTACHMENTS));
+            return;
+        }
         toast(uiText(R.string.attachment_copying));
         new Thread(new Runnable() {
             @Override public void run() {
+                final java.util.List<JSONObject> added = new java.util.ArrayList<>();
+                boolean hitLimit = false;
                 try {
                     android.content.ContentResolver cr = getContentResolver();
-                    String name = "attachment.bin";
-                    long size = -1;
-                    android.database.Cursor c = cr.query(uri, null, null, null, null);
-                    if (c != null) {
-                        try {
-                            if (c.moveToFirst()) {
-                                int ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                                int si = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
-                                if (ni >= 0 && c.getString(ni) != null) name = c.getString(ni);
-                                if (si >= 0) size = c.getLong(si);
-                            }
-                        } finally { c.close(); }
-                    }
-                    name = name.replaceAll("[^A-Za-z0-9._-]", "_");
                     java.io.File base = getExternalFilesDir(null);
                     if (base == null) base = getFilesDir();
                     java.io.File dir = new java.io.File(base, "attachments");
                     dir.mkdirs();
-                    java.io.File out = new java.io.File(dir, System.currentTimeMillis() + "_" + name);
-                    java.io.InputStream in = cr.openInputStream(uri);
-                    java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
-                    byte[] buf = new byte[65536];
-                    int n;
-                    while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
-                    fos.close();
-                    in.close();
-                    final String path = out.getAbsolutePath();
-                    final String fname = name;
-                    final String label = fname + (size > 0 ? "  \u00b7  " + (size / 1024) + " KB" : "");
+                    int existingCount;
+                    synchronized (pendingAttachments) { existingCount = pendingAttachments.size(); }
+                    int remaining = Math.max(0, MAX_ATTACHMENTS - existingCount);
+                    if (uris.size() > remaining) hitLimit = true;
+                    int toCopy = Math.min(remaining, uris.size());
+                    long stamp = System.currentTimeMillis();
+                    for (int idx = 0; idx < toCopy; idx++) {
+                        android.net.Uri uri = uris.get(idx);
+                        if (uri == null) continue;
+                        String name = "attachment.bin";
+                        long size = -1L;
+                        android.database.Cursor c = cr.query(uri, null, null, null, null);
+                        if (c != null) {
+                            try {
+                                if (c.moveToFirst()) {
+                                    int ni = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                                    int si = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                                    if (ni >= 0 && c.getString(ni) != null) name = c.getString(ni);
+                                    if (si >= 0) size = c.getLong(si);
+                                }
+                            } finally { c.close(); }
+                        }
+                        String safeName = name.replaceAll("[^A-Za-z0-9._-]", "_");
+                        if (safeName.isEmpty()) safeName = "attachment.bin";
+                        java.io.File out = new java.io.File(dir, stamp + "_" + idx + "_" + safeName);
+                        java.io.InputStream in = cr.openInputStream(uri);
+                        if (in == null) continue;
+                        java.io.FileOutputStream fos = new java.io.FileOutputStream(out);
+                        try {
+                            byte[] buf = new byte[65536];
+                            int n;
+                            while ((n = in.read(buf)) > 0) fos.write(buf, 0, n);
+                        } finally {
+                            try { fos.close(); } catch (Throwable ignored) { }
+                            try { in.close(); } catch (Throwable ignored) { }
+                        }
+                        if (size <= 0L) size = out.length();
+                        String path = out.getAbsolutePath();
+                        boolean isImg = AttachmentHelper.isImagePath(safeName) || AttachmentHelper.isImagePath(path);
+                        String mime = AttachmentHelper.detectMimeType(safeName);
+                        JSONObject item = new JSONObject();
+                        item.put("path", path);
+                        item.put("name", safeName);
+                        item.put("size", size);
+                        item.put("mime", mime);
+                        item.put("badge", isImg ? "IMG" : AttachmentHelper.fileExtensionBadge(safeName));
+                        item.put("sizeLabel", AttachmentHelper.formatFileSize(size));
+                        item.put("isImage", isImg);
+                        added.add(item);
+                    }
+                    final boolean limitReached = hitLimit;
                     ui.post(new Runnable() {
                         @Override public void run() {
-                            pendingPath = path;
-                            pendingName = fname;
-                            showAttachChip(label);
-                            toast(uiText(R.string.attachment_attached, fname));
+                            if (!added.isEmpty()) {
+                                synchronized (pendingAttachments) {
+                                    for (JSONObject it : added) {
+                                        if (pendingAttachments.size() < MAX_ATTACHMENTS) pendingAttachments.add(it);
+                                    }
+                                }
+                                renderAttachBar();
+                                refreshSendBtn();
+                                if (added.size() == 1) {
+                                    toast(uiText(R.string.attachment_attached, added.get(0).optString("name", "")));
+                                } else {
+                                    toast(uiText(R.string.attachment_count_attached, added.size()));
+                                }
+                            }
+                            if (limitReached) {
+                                toast(uiText(R.string.attachment_limit_reached, MAX_ATTACHMENTS));
+                            }
                         }
                     });
                 } catch (final Throwable t) {
@@ -13721,47 +13944,293 @@ public class MainActivity extends Activity {
         }).start();
     }
 
-    private void showAttachChip(String label) {
+    private void renderAttachBar() {
         if (attachBar == null) return;
         attachBar.removeAllViews();
-        LinearLayout chip = new LinearLayout(this);
-        chip.setOrientation(LinearLayout.VERTICAL);
-        chip.setBackground(round(SURFACE, LINE, 12));
-        chip.setPadding(dp(12), dp(4), dp(4), dp(4));
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        TextView t = tv(12, FG, Typeface.NORMAL);
-        t.setText(uiText(R.string.attachment_chip, label));
-        t.setSingleLine(true);
-        t.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-        row.addView(t, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView remove = iconBtn("\u2715", new View.OnClickListener() {
-            @Override public void onClick(View x) {
-                pendingPath = null;
-                pendingName = null;
-                attachBar.setVisibility(View.GONE);
+        final java.util.List<JSONObject> snapshot = new java.util.ArrayList<>();
+        synchronized (pendingAttachments) { snapshot.addAll(pendingAttachments); }
+        if (snapshot.isEmpty()) {
+            attachBar.setVisibility(View.GONE);
+            return;
+        }
+
+        LinearLayout container = new LinearLayout(this);
+        container.setOrientation(LinearLayout.VERTICAL);
+        container.setBackground(round(SURFACE, LINE, 12));
+        container.setPadding(dp(10), dp(8), dp(10), dp(6));
+
+        HorizontalScrollView scroll = new HorizontalScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip = new LinearLayout(this);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        strip.setGravity(Gravity.CENTER_VERTICAL);
+
+        int imageCount = 0;
+        int fileCount = 0;
+        for (int i = 0; i < snapshot.size(); i++) {
+            final int removeIndex = i;
+            final JSONObject item = snapshot.get(i);
+            final String path = item.optString("path", "");
+            final String fname = item.optString("name", "attachment");
+            final String sizeLabel = item.optString("sizeLabel", "");
+            final boolean isImg = item.optBoolean("isImage", AttachmentHelper.isImagePath(path));
+            if (isImg) imageCount++;
+            else fileCount++;
+
+            if (isImg) {
+                FrameLayout thumbWrap = new FrameLayout(this);
+                int thumbSize = dp(60);
+                ImageView iv = new ImageView(this);
+                iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                iv.setBackground(round(TOOL_BG, LINE, 10));
+                AndroidBubbleRenderer.applyRoundedClip(iv, dp(10));
+                iv.setContentDescription(fname);
+                iv.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { openAttachmentImage(path, fname); }
+                });
+                AndroidBubbleRenderer.loadThumbnailAsync(iv, path, dp(72));
+                thumbWrap.addView(iv, new FrameLayout.LayoutParams(thumbSize, thumbSize));
+
+                TextView remove = tv(11, FG, Typeface.BOLD);
+                remove.setText("\u2715");
+                remove.setGravity(Gravity.CENTER);
+                remove.setBackground(circle(0xCC111318));
+                setButtonA11y(remove, uiText(R.string.a11y_remove_attachment, fname));
+                remove.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View x) { removePendingAttachment(removeIndex); }
+                });
+                FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.END);
+                rlp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                thumbWrap.addView(remove, rlp);
+
+                LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(thumbSize, thumbSize);
+                if (i > 0) wlp.setMargins(dp(8), 0, 0, 0);
+                strip.addView(thumbWrap, wlp);
+            } else {
+                LinearLayout chip = new LinearLayout(this);
+                chip.setOrientation(LinearLayout.HORIZONTAL);
+                chip.setGravity(Gravity.CENTER_VERTICAL);
+                chip.setBackground(round(TOOL_BG, LINE, 10));
+                chip.setPadding(dp(8), dp(6), dp(4), dp(6));
+
+                ImageView fileIc = new ImageView(this);
+                fileIc.setImageResource(R.drawable.ic_file_20);
+                fileIc.setColorFilter(ACCENT);
+                chip.addView(fileIc, new LinearLayout.LayoutParams(dp(18), dp(18)));
+
+                LinearLayout textCol = new LinearLayout(this);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                TextView nameTv = tv(12, FG, Typeface.BOLD);
+                nameTv.setText(fname);
+                nameTv.setSingleLine(true);
+                nameTv.setMaxWidth(dp(140));
+                nameTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                textCol.addView(nameTv);
+                String badge = item.optString("badge", AttachmentHelper.fileExtensionBadge(fname));
+                String sub = !sizeLabel.isEmpty() ? (sizeLabel + " \u00b7 " + badge) : badge;
+                TextView subTv = tv(10, MUTED, Typeface.NORMAL);
+                subTv.setText(sub);
+                subTv.setSingleLine(true);
+                textCol.addView(subTv);
+                LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(-2, -2);
+                tclp.setMargins(dp(6), 0, dp(4), 0);
+                chip.addView(textCol, tclp);
+
+                TextView remove = iconBtn("\u2715", new View.OnClickListener() {
+                    @Override public void onClick(View x) { removePendingAttachment(removeIndex); }
+                });
+                setButtonA11y(remove, uiText(R.string.a11y_remove_attachment, fname));
+                chip.addView(remove);
+
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+                if (i > 0) clp.setMargins(dp(8), 0, 0, 0);
+                strip.addView(chip, clp);
             }
-        });
-        setButtonA11y(remove, uiText(R.string.a11y_remove_attachment, pendingName == null ? "" : pendingName));
-        row.addView(remove);
-        chip.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
+        scroll.addView(strip, new HorizontalScrollView.LayoutParams(-2, -2));
+        container.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
         String host = hostOf(activeBaseUrl());
+        boolean visionOn = activeModelVision();
         TextView privacy = tv(11, MUTED, Typeface.NORMAL);
         if (host.isEmpty()) {
             privacy.setText(uiText(R.string.attachment_stored_local));
-        } else if (isImageFile(pendingName) && activeModelVision()) {
-            privacy.setText(uiText(R.string.attachment_image_send, host));
+        } else if (imageCount > 0 && fileCount > 0 && visionOn) {
+            privacy.setText(uiText(R.string.attachment_mixed_send_multi, imageCount, fileCount, host));
+        } else if (imageCount > 0 && fileCount == 0 && visionOn) {
+            privacy.setText(imageCount == 1
+                    ? uiText(R.string.attachment_image_send, host)
+                    : uiText(R.string.attachment_image_send_multi, imageCount, host));
         } else {
-            privacy.setText(uiText(R.string.attachment_path_send, host));
+            privacy.setText(snapshot.size() == 1
+                    ? uiText(R.string.attachment_path_send, host)
+                    : uiText(R.string.attachment_path_send_multi, snapshot.size(), host));
         }
         privacy.setLineSpacing(dp(1), 1f);
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
-        plp.setMargins(0, 0, dp(8), 0);
-        chip.addView(privacy, plp);
-        attachBar.addView(chip, new LinearLayout.LayoutParams(-1, -2));
+        plp.setMargins(0, dp(4), 0, 0);
+        container.addView(privacy, plp);
+        attachBar.addView(container, new LinearLayout.LayoutParams(-1, -2));
         attachBar.setVisibility(View.VISIBLE);
+    }
+
+    private void removePendingAttachment(int index) {
+        synchronized (pendingAttachments) {
+            if (index >= 0 && index < pendingAttachments.size()) {
+                pendingAttachments.remove(index);
+            }
+        }
+        renderAttachBar();
+        refreshSendBtn();
+    }
+
+    private void openAttachmentImage(final String path, final String name) {
+        if (path == null || path.trim().isEmpty()) {
+            toast(uiText(R.string.attachment_file_missing));
+            return;
+        }
+        final java.io.File file = new java.io.File(path);
+        if (!file.isFile()) {
+            toast(uiText(R.string.attachment_file_missing));
+            return;
+        }
+
+        final android.app.Dialog dialog = new android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        LinearLayout rootView = new LinearLayout(this);
+        rootView.setOrientation(LinearLayout.VERTICAL);
+        rootView.setBackgroundColor(0xFF000000);
+
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setPadding(dp(14), dp(12), dp(12), dp(12));
+        topBar.setBackgroundColor(0xDD111318);
+
+        TextView titleTv = tv(14, 0xFFF2F4F8, Typeface.BOLD);
+        titleTv.setText(name == null || name.isEmpty() ? file.getName() : name);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        topBar.addView(titleTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView openExtBtn = tv(12, ON_ACCENT, Typeface.BOLD);
+        openExtBtn.setText(uiText(R.string.attachment_open_external));
+        openExtBtn.setPadding(dp(12), dp(8), dp(12), dp(8));
+        openExtBtn.setBackground(round(ACCENT_BG, LINE, 10));
+        openExtBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                openAttachmentWithExternalApp(path, name, AttachmentHelper.detectMimeType(name), true);
+            }
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(-2, -2);
+        olp.setMargins(dp(8), 0, dp(8), 0);
+        topBar.addView(openExtBtn, olp);
+
+        TextView closeBtn = tv(18, 0xFFF2F4F8, Typeface.BOLD);
+        closeBtn.setText("\u2715");
+        closeBtn.setGravity(Gravity.CENTER);
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        topBar.addView(closeBtn, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        rootView.addView(topBar, new LinearLayout.LayoutParams(-1, -2));
+
+        final ImageView fullIv = new ImageView(this);
+        fullIv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        fullIv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dialog.dismiss(); }
+        });
+        rootView.addView(fullIv, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        final android.graphics.Bitmap[] loadedRef = new android.graphics.Bitmap[1];
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                android.graphics.Bitmap bm = loadedRef[0];
+                loadedRef[0] = null;
+                if (bm != null && !bm.isRecycled()) bm.recycle();
+            }
+        });
+
+        final int maxDim = Math.max(1080, Math.min(2048,
+                Math.max(getResources().getDisplayMetrics().widthPixels,
+                        getResources().getDisplayMetrics().heightPixels)));
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    android.graphics.BitmapFactory.Options b = new android.graphics.BitmapFactory.Options();
+                    b.inJustDecodeBounds = true;
+                    android.graphics.BitmapFactory.decodeFile(path, b);
+                    int sample = 1;
+                    while (b.outWidth / (sample * 2) >= maxDim || b.outHeight / (sample * 2) >= maxDim) sample *= 2;
+                    android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                    o.inSampleSize = sample;
+                    final android.graphics.Bitmap bm = android.graphics.BitmapFactory.decodeFile(path, o);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (bm != null && dialog.isShowing()) {
+                                loadedRef[0] = bm;
+                                fullIv.setImageBitmap(bm);
+                            } else if (bm != null && !bm.isRecycled()) {
+                                bm.recycle();
+                            }
+                        }
+                    });
+                } catch (Throwable ignored) { }
+            }
+        }, "img-viewer").start();
+
+        dialog.setContentView(rootView);
+        dialog.show();
+    }
+
+    private void openAttachmentFile(String path, String name, String mimeType) {
+        openAttachmentWithExternalApp(path, name, mimeType, false);
+    }
+
+    private void openAttachmentWithExternalApp(String path, String name, String mimeType, boolean forceChooser) {
+        if (path == null || path.trim().isEmpty()) {
+            toast(uiText(R.string.attachment_file_missing));
+            return;
+        }
+        java.io.File file = new java.io.File(path);
+        if (!file.isFile()) {
+            toast(uiText(R.string.attachment_file_missing));
+            return;
+        }
+        android.net.Uri contentUri = AttachmentContentProvider.uriForFile(this, file);
+        if (contentUri == null) {
+            toast(uiText(R.string.attachment_file_missing));
+            return;
+        }
+        String effectiveName = (name == null || name.trim().isEmpty()) ? file.getName() : name;
+        String effectiveMime = (mimeType == null || mimeType.trim().isEmpty())
+                ? AttachmentHelper.detectMimeType(effectiveName) : mimeType;
+
+        Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+        viewIntent.setDataAndType(contentUri, effectiveMime);
+        viewIntent.setClipData(ClipData.newRawUri(effectiveName, contentUri));
+        viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        try {
+            android.content.pm.PackageManager pm = getPackageManager();
+            java.util.List<android.content.pm.ResolveInfo> matches = pm.queryIntentActivities(
+                    viewIntent, android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            if (!forceChooser && matches != null && matches.size() == 1) {
+                startActivity(viewIntent);
+                return;
+            }
+            if (matches != null && !matches.isEmpty()) {
+                startActivity(Intent.createChooser(viewIntent, uiText(R.string.attachment_open_with)));
+                return;
+            }
+            // No dedicated handler for the specific MIME type: offer third-party apps via Open With */*.
+            Intent fallbackIntent = new Intent(Intent.ACTION_VIEW);
+            fallbackIntent.setDataAndType(contentUri, "*/*");
+            fallbackIntent.setClipData(ClipData.newRawUri(effectiveName, contentUri));
+            fallbackIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(Intent.createChooser(fallbackIntent, uiText(R.string.attachment_open_with)));
+        } catch (Throwable t) {
+            toast(uiText(R.string.attachment_no_app, effectiveName));
+        }
     }
 
     // ==================== @mention installed apps ====================

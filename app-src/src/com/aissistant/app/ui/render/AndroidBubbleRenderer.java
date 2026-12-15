@@ -1,31 +1,48 @@
 package com.aissistant.app.ui.render;
 
 import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.LineBackgroundSpan;
+import android.util.LruCache;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
 
 import com.aissistant.app.R;
+import com.aissistant.app.data.AttachmentHelper;
 import com.aissistant.app.ui.model.ToolPresentation;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.theme.AppTheme;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Android-only interleaved Markdown + Bubble + Unified Diff + Semantic Tool renderer.
@@ -36,6 +53,20 @@ public final class AndroidBubbleRenderer {
     public interface CopyHandler { void copy(String text); }
     public interface ExpandHandler { void expand(String title, String content, String lang, boolean isCode); }
     public interface RunShellHandler { void runShell(String command); }
+    public interface AttachmentHandler {
+        void onOpenImage(String path, String name);
+        void onOpenFile(String path, String name, String mimeType);
+    }
+
+    private static final int THUMB_CACHE_KB = (int) Math.min(16384L, Math.max(4096L,
+            Runtime.getRuntime().maxMemory() / 1024L / 16L));
+    private static final LruCache<String, Bitmap> THUMB_CACHE = new LruCache<String, Bitmap>(THUMB_CACHE_KB) {
+        @Override protected int sizeOf(String key, Bitmap value) {
+            return Math.max(1, value.getByteCount() / 1024);
+        }
+    };
+    private static final ExecutorService THUMB_EXECUTOR = Executors.newFixedThreadPool(2);
+    private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
     private static final int CODE_COLLAPSE_THRESHOLD_LINES = 22;
     private static final int CODE_PREVIEW_LINES = 18;
@@ -71,6 +102,17 @@ public final class AndroidBubbleRenderer {
                               final CopyHandler copyHandler,
                               final ExpandHandler expandHandler,
                               final RunShellHandler runShellHandler) {
+        return create(context, item, palette, formatter, copyHandler, expandHandler, runShellHandler, null);
+    }
+
+    public static View create(final Context context,
+                              final UiMessageItem item,
+                              final AppTheme.ThemePalette palette,
+                              final TextFormatter formatter,
+                              final CopyHandler copyHandler,
+                              final ExpandHandler expandHandler,
+                              final RunShellHandler runShellHandler,
+                              final AttachmentHandler attachmentHandler) {
         final AppTheme.ThemePalette pal = palette != null
                 ? palette : AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, AppTheme.AccentPreset.EMERALD.id());
         BubbleViewFactory.BubbleSpec spec = BubbleViewFactory.createSpecLightweight(item);
@@ -87,11 +129,24 @@ public final class AndroidBubbleRenderer {
                     dp(context, spec.cornerRadiusTopLeft), dp(context, spec.cornerRadiusTopRight),
                     dp(context, spec.cornerRadiusBottomRight), dp(context, spec.cornerRadiusBottomLeft)));
             int maxUserWidth = Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.82f);
-            TextView userTv = text(context, item.rawText(), pal.fg, AppTheme.TEXT_SIZE_BODY_SP, Typeface.NORMAL);
-            userTv.setTextIsSelectable(true);
-            userTv.setLineSpacing(dp(context, 2), 1f);
-            userTv.setMaxWidth(maxUserWidth - dp(context, AppTheme.PADDING_BUBBLE_H_DP * 2));
-            content.addView(userTv, new LinearLayout.LayoutParams(-2, -2));
+            int maxInnerWidth = maxUserWidth - dp(context, AppTheme.PADDING_BUBBLE_H_DP * 2);
+
+            JSONArray attachments = item.metadata() != null ? item.metadata().optJSONArray("attachments") : null;
+            boolean hasAttachments = attachments != null && attachments.length() > 0;
+            if (hasAttachments) {
+                addUserAttachments(context, content, attachments, maxInnerWidth, pal, attachmentHandler);
+            }
+
+            String caption = item.rawText() == null ? "" : item.rawText();
+            if (!caption.trim().isEmpty() || !hasAttachments) {
+                TextView userTv = text(context, caption, pal.fg, AppTheme.TEXT_SIZE_BODY_SP, Typeface.NORMAL);
+                userTv.setTextIsSelectable(true);
+                userTv.setLineSpacing(dp(context, 2), 1f);
+                userTv.setMaxWidth(maxInnerWidth);
+                LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+                if (hasAttachments) tlp.setMargins(0, dp(context, 8), 0, 0);
+                content.addView(userTv, tlp);
+            }
             return content;
         }
 
@@ -674,5 +729,227 @@ public final class AndroidBubbleRenderer {
 
     private static int dp(Context context, int value) {
         return Math.round(value * context.getResources().getDisplayMetrics().density);
+    }
+
+    private static void addUserAttachments(final Context context,
+                                           final LinearLayout parent,
+                                           final JSONArray attachments,
+                                           final int maxInnerWidth,
+                                           final AppTheme.ThemePalette pal,
+                                           final AttachmentHandler handler) {
+        final List<JSONObject> images = new ArrayList<>();
+        final List<JSONObject> files = new ArrayList<>();
+        for (int i = 0; i < attachments.length(); i++) {
+            JSONObject obj = attachments.optJSONObject(i);
+            if (obj == null) continue;
+            String path = obj.optString("path", "").trim();
+            if (path.isEmpty()) continue;
+            boolean isImg = obj.optBoolean("isImage", AttachmentHelper.isImagePath(path));
+            if (isImg) images.add(obj);
+            else files.add(obj);
+        }
+
+        if (!images.isEmpty()) {
+            if (images.size() == 1) {
+                JSONObject img = images.get(0);
+                View tile = createImagePreviewView(context, img, Math.min(maxInnerWidth, dp(context, 230)),
+                        dp(context, 260), false, pal, handler);
+                parent.addView(tile);
+            } else {
+                LinearLayout grid = new LinearLayout(context);
+                grid.setOrientation(LinearLayout.VERTICAL);
+                int gap = dp(context, 6);
+                int tileSize = Math.min(dp(context, 118), Math.max(dp(context, 84), (maxInnerWidth - gap) / 2));
+                LinearLayout row = null;
+                for (int i = 0; i < images.size(); i++) {
+                    if (i % 2 == 0) {
+                        row = new LinearLayout(context);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+                        if (i > 0) rlp.setMargins(0, gap, 0, 0);
+                        grid.addView(row, rlp);
+                    }
+                    View tile = createImagePreviewView(context, images.get(i), tileSize, tileSize, true, pal, handler);
+                    LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tileSize, tileSize);
+                    if (i % 2 == 1) tlp.setMargins(gap, 0, 0, 0);
+                    row.addView(tile, tlp);
+                }
+                parent.addView(grid, new LinearLayout.LayoutParams(-2, -2));
+            }
+        }
+
+        for (int i = 0; i < files.size(); i++) {
+            View card = createFileAttachmentCard(context, files.get(i), maxInnerWidth, pal, handler);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(Math.min(maxInnerWidth, dp(context, 270)), -2);
+            if (!images.isEmpty() || i > 0) flp.setMargins(0, dp(context, 6), 0, 0);
+            parent.addView(card, flp);
+        }
+    }
+
+    private static View createImagePreviewView(final Context context,
+                                               final JSONObject img,
+                                               final int targetW,
+                                               final int targetH,
+                                               final boolean squareCrop,
+                                               final AppTheme.ThemePalette pal,
+                                               final AttachmentHandler handler) {
+        final String path = img.optString("path", "");
+        final String name = img.optString("name", "image.jpg");
+        final File f = new File(path);
+        if (!f.isFile()) {
+            return createFileAttachmentCard(context, img, targetW, pal, handler);
+        }
+
+        final ImageView iv = new ImageView(context);
+        iv.setScaleType(squareCrop ? ImageView.ScaleType.CENTER_CROP : ImageView.ScaleType.FIT_CENTER);
+        iv.setAdjustViewBounds(!squareCrop);
+        if (!squareCrop) {
+            iv.setMaxWidth(targetW);
+            iv.setMaxHeight(targetH);
+            iv.setMinimumWidth(dp(context, 120));
+            iv.setMinimumHeight(dp(context, 90));
+        }
+        iv.setBackground(shape(pal.surfaceCard, pal.border, dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12)));
+        applyRoundedClip(iv, dp(context, 12));
+        iv.setContentDescription(name);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(squareCrop ? targetW : -2, squareCrop ? targetH : -2));
+        iv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (handler != null) handler.onOpenImage(path, name);
+            }
+        });
+
+        loadThumbnailAsync(iv, path, Math.max(targetW, targetH));
+        return iv;
+    }
+
+    private static View createFileAttachmentCard(final Context context,
+                                                 final JSONObject fileObj,
+                                                 final int maxWidth,
+                                                 final AppTheme.ThemePalette pal,
+                                                 final AttachmentHandler handler) {
+        final String path = fileObj.optString("path", "");
+        final String name = fileObj.optString("name", "attachment");
+        final String mime = fileObj.optString("mime", AttachmentHelper.detectMimeType(name));
+        final String badge = fileObj.optString("badge", AttachmentHelper.fileExtensionBadge(name));
+        final String sizeLabel = fileObj.optString("sizeLabel", "");
+
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(context, 10), dp(context, 8), dp(context, 10), dp(context, 8));
+        card.setBackground(shape(pal.surfaceCard, pal.border, dp(context, 12), dp(context, 12), dp(context, 12), dp(context, 12)));
+        card.setMinimumHeight(dp(context, 48));
+
+        LinearLayout iconBox = new LinearLayout(context);
+        iconBox.setOrientation(LinearLayout.VERTICAL);
+        iconBox.setGravity(Gravity.CENTER);
+        iconBox.setPadding(dp(context, 6), dp(context, 6), dp(context, 6), dp(context, 6));
+        iconBox.setBackground(shape(pal.accentBg, Color.TRANSPARENT, dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)));
+
+        ImageView fileIc = new ImageView(context);
+        fileIc.setImageResource(R.drawable.ic_file_20);
+        fileIc.setColorFilter(pal.accent);
+        iconBox.addView(fileIc, new LinearLayout.LayoutParams(dp(context, 20), dp(context, 20)));
+
+        TextView extTv = text(context, badge, pal.accent, AppTheme.TEXT_SIZE_TINY_SP, Typeface.BOLD);
+        extTv.setSingleLine(true);
+        LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, -2);
+        elp.setMargins(0, dp(context, 2), 0, 0);
+        iconBox.addView(extTv, elp);
+
+        LinearLayout.LayoutParams iblp = new LinearLayout.LayoutParams(dp(context, 42), -2);
+        iblp.setMargins(0, 0, dp(context, 10), 0);
+        card.addView(iconBox, iblp);
+
+        LinearLayout metaCol = new LinearLayout(context);
+        metaCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView nameTv = text(context, name, pal.fg, AppTheme.TEXT_SIZE_CAPTION_SP, Typeface.BOLD);
+        nameTv.setMaxLines(2);
+        nameTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        metaCol.addView(nameTv, new LinearLayout.LayoutParams(-1, -2));
+
+        String metaLine = !sizeLabel.isEmpty() ? (sizeLabel + "  \u00b7  " + badge) : badge;
+        TextView subTv = text(context, metaLine, pal.muted, AppTheme.TEXT_SIZE_TINY_SP + 1, Typeface.NORMAL);
+        subTv.setSingleLine(true);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.setMargins(0, dp(context, 2), 0, 0);
+        metaCol.addView(subTv, slp);
+
+        LinearLayout.LayoutParams mclp = new LinearLayout.LayoutParams(0, -2, 1f);
+        mclp.setMargins(0, 0, dp(context, 6), 0);
+        card.addView(metaCol, mclp);
+
+        ImageView openIc = new ImageView(context);
+        openIc.setImageResource(R.drawable.ic_open_in_new_20);
+        openIc.setColorFilter(pal.muted);
+        card.addView(openIc, new LinearLayout.LayoutParams(dp(context, 18), dp(context, 18)));
+
+        card.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (handler != null) handler.onOpenFile(path, name, mime);
+            }
+        });
+        return card;
+    }
+
+    public static void applyRoundedClip(View view, final int radiusPx) {
+        if (Build.VERSION.SDK_INT >= 21 && view != null) {
+            view.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View v, Outline outline) {
+                    outline.setRoundRect(0, 0, v.getWidth(), v.getHeight(), radiusPx);
+                }
+            });
+            view.setClipToOutline(true);
+        }
+    }
+
+    public static void loadThumbnailAsync(final ImageView target, final String path, final int maxDimPx) {
+        if (target == null || path == null || path.isEmpty()) return;
+        final int targetPx = Math.max(96, Math.min(720, maxDimPx));
+        final String key = path + "@" + targetPx;
+        target.setTag(key);
+        Bitmap cached = THUMB_CACHE.get(key);
+        if (cached != null && !cached.isRecycled()) {
+            target.setImageBitmap(cached);
+            return;
+        }
+        THUMB_EXECUTOR.execute(new Runnable() {
+            @Override public void run() {
+                final Bitmap decoded = decodeSampledBitmap(path, targetPx);
+                if (decoded == null) return;
+                THUMB_CACHE.put(key, decoded);
+                MAIN_HANDLER.post(new Runnable() {
+                    @Override public void run() {
+                        Object curTag = target.getTag();
+                        if (key.equals(curTag) && !decoded.isRecycled()) {
+                            target.setImageBitmap(decoded);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private static Bitmap decodeSampledBitmap(String path, int reqMaxPx) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, bounds);
+            int w = bounds.outWidth;
+            int h = bounds.outHeight;
+            if (w <= 0 || h <= 0) return null;
+            int sample = 1;
+            while (w / (sample * 2) >= reqMaxPx || h / (sample * 2) >= reqMaxPx) {
+                sample *= 2;
+            }
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.RGB_565;
+            return BitmapFactory.decodeFile(path, opts);
+        } catch (Throwable t) {
+            return null;
+        }
     }
 }

@@ -503,13 +503,43 @@ pub fn memory_restore(bubbles_json: &str) -> Value {
                 continue;
             }
         }
-        if text.trim().is_empty() {
+        let attachment_paths: Vec<String> = if role == "user" {
+            b.get("attachments")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|it| it.get("path").and_then(Value::as_str))
+                        .map(str::trim)
+                        .filter(|p| !p.is_empty())
+                        .map(ToString::to_string)
+                        .collect()
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        if text.trim().is_empty() && attachment_paths.is_empty() {
             continue;
         }
         if role == "user" {
+            let mut full_user_text = text.to_string();
+            if !attachment_paths.is_empty()
+                && !full_user_text.contains("[attached file on device:")
+            {
+                let headers: Vec<String> = attachment_paths
+                    .iter()
+                    .map(|p| format!("[attached file on device: {p}]"))
+                    .collect();
+                let prefix = headers.join("\n");
+                full_user_text = if full_user_text.trim().is_empty() {
+                    prefix
+                } else {
+                    format!("{prefix}\n\n{}", full_user_text.trim())
+                };
+            }
             result.push(json!({
                 "role": "user",
-                "content": memory_excerpt(Some(text), 3600),
+                "content": memory_excerpt(Some(&full_user_text), 3600),
             }));
         } else if role == "assistant" {
             result.push(json!({
@@ -798,5 +828,39 @@ fn evidence_source(action: &str) -> &str {
         first
     } else {
         "run_shell"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn memory_restore_reconstructs_attachment_headers() {
+        let bubbles = json!([
+            {
+                "role": "user",
+                "text": "jelaskan dua file ini",
+                "attachments": [
+                    {"path": "/ext/a.jpg", "name": "a.jpg"},
+                    {"path": "/ext/b.pdf", "name": "b.pdf"}
+                ]
+            },
+            {
+                "role": "user",
+                "text": "",
+                "attachments": [
+                    {"path": "/ext/only.png", "name": "only.png"}
+                ]
+            }
+        ]);
+        let restored = memory_restore(&bubbles.to_string());
+        let arr = restored.as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(
+            arr[0]["content"],
+            "[attached file on device: /ext/a.jpg]\n[attached file on device: /ext/b.pdf]\n\njelaskan dua file ini"
+        );
+        assert_eq!(arr[1]["content"], "[attached file on device: /ext/only.png]");
     }
 }

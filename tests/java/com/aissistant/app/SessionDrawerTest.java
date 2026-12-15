@@ -32,6 +32,7 @@ public final class SessionDrawerTest {
         testChronologicalGrouping();
         testSessionSearchFiltering();
         testAntigravityProjectAndConversationSections();
+        testAttachmentHelperAndMultiTurnSnapshot();
         System.out.println("SessionDrawerTest: PASS");
     }
 
@@ -151,5 +152,60 @@ public final class SessionDrawerTest {
                 "toSafDocumentId translates /sdcard folder to primary: doc ID");
         check("".equals(com.aissistant.app.data.WorkspaceRegistry.toSafDocumentId("/data/local/tmp/test")),
                 "toSafDocumentId returns empty for private non-storage paths");
+    }
+
+    private static void testAttachmentHelperAndMultiTurnSnapshot() {
+        check(com.aissistant.app.data.AttachmentHelper.isImagePath("/ext/shot.JPG"),
+                "Recognizes JPEG image case-insensitively");
+        check(!com.aissistant.app.data.AttachmentHelper.isImagePath("/ext/report.pdf"),
+                "PDF is not classified as image");
+        check("application/pdf".equals(com.aissistant.app.data.AttachmentHelper.detectMimeType("spec.pdf")),
+                "Detects PDF MIME type");
+        check("application/vnd.android.package-archive".equals(
+                com.aissistant.app.data.AttachmentHelper.detectMimeType("app.apk")),
+                "Detects APK MIME type");
+        check("PDF".equals(com.aissistant.app.data.AttachmentHelper.fileExtensionBadge("doc.pdf")),
+                "Extracts extension badge");
+        check(com.aissistant.app.data.AttachmentHelper.validateProviderFileName("1797319_file.pdf"),
+                "Allows safe attachment filename");
+        check(!com.aissistant.app.data.AttachmentHelper.validateProviderFileName("../etc/passwd"),
+                "Rejects path traversal filename");
+
+        try {
+            JSONArray atts = new JSONArray();
+            atts.put(new JSONObject().put("path", "/ext/a.jpg").put("name", "a.jpg").put("size", 2048L));
+            atts.put(new JSONObject().put("path", "/ext/b.pdf").put("name", "b.pdf").put("size", 524288L));
+            String modelText = com.aissistant.app.data.AttachmentHelper.buildModelText(atts.toString(), "tolong cek");
+            check(modelText.contains("[attached file on device: /ext/a.jpg]")
+                    && modelText.contains("[attached file on device: /ext/b.pdf]")
+                    && modelText.endsWith("tolong cek"),
+                    "buildModelText formats multiple attachment headers cleanly");
+
+            JSONObject legacyBubble = new JSONObject()
+                    .put("role", "user")
+                    .put("text", "[attached file on device: /storage/emulated/0/1797319833337_shot.jpg]\n\nini gambar apa");
+            JSONObject parsed = new JSONObject(
+                    com.aissistant.app.data.AttachmentHelper.parseBubbleAttachments(legacyBubble.toString()));
+            check("ini gambar apa".equals(parsed.optString("displayText")),
+                    "Legacy attachment header stripped from bubble display text");
+            check(parsed.getJSONArray("attachments").length() == 1
+                    && parsed.getJSONArray("attachments").getJSONObject(0).optBoolean("isImage"),
+                    "Legacy attachment extracted as image entry");
+
+            String cleanTitle = com.aissistant.app.data.AttachmentHelper.deriveCleanTitle(
+                    "[attached file on device: /storage/emula…", atts.toString(), 40);
+            check("a.jpg +1".equals(cleanTitle),
+                    "Clean title falls back to attachment summary when header was truncated: " + cleanTitle);
+
+            JSONObject snap = com.aissistant.app.runtime.TurnSnapshot.capture(
+                    new JSONObject().put("id", "m1").put("name", "deepseek-flash"),
+                    1, new JSONArray(), atts, "");
+            check("/ext/a.jpg".equals(snap.optString("attachment_path")),
+                    "TurnSnapshot keeps backward-compatible first attachment_path");
+            check(snap.getJSONArray("attachments").length() == 2,
+                    "TurnSnapshot preserves full multi-attachment array");
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
     }
 }
