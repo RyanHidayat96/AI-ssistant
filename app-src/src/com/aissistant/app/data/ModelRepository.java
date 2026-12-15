@@ -186,6 +186,26 @@ public final class ModelRepository {
                 models().toString(), providers().toString(), afterId, tried.toString()));
     }
 
+    public JSONObject selectCompliantModel(String afterId, String requiredProviderId,
+                                            Set<String> blockedIds, Set<String> triedIds,
+                                            boolean allowLocalFallback) {
+        JSONArray blocked = new JSONArray();
+        if (blockedIds != null) {
+            for (String s : blockedIds) blocked.put(s);
+        }
+        JSONArray tried = new JSONArray();
+        if (triedIds != null) {
+            for (String s : triedIds) tried.put(s);
+        }
+        JSONArray ms = models();
+        String chosenId = NativeCore.callString(
+                "data.domain", "modelSelectCompliantId",
+                ms.toString(), afterId, requiredProviderId,
+                blocked.toString(), tried.toString(), allowLocalFallback);
+        if (chosenId == null || chosenId.isEmpty()) return null;
+        return findById(ms, chosenId);
+    }
+
     public void ensureActiveSelection() {
         JSONObject active = activeModel();
         if (active != null && active.optBoolean("enabled", true) && providerFor(active) != null) return;

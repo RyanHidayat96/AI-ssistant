@@ -241,6 +241,22 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 .to_string(),
             ))
         }
+        "modelSelectCompliantId" => {
+            let m: String = crate::codec::arg(args, 0)?;
+            let after: Option<String> = crate::codec::arg(args, 1)?;
+            let req_prov: Option<String> = crate::codec::arg(args, 2)?;
+            let blocked: Option<String> = crate::codec::arg(args, 3)?;
+            let tried: Option<String> = crate::codec::arg(args, 4)?;
+            let allow_local: bool = crate::codec::arg(args, 5)?;
+            Ok(Value::String(models::model_select_compliant_id(
+                &m,
+                after.as_deref(),
+                req_prov.as_deref(),
+                blocked.as_deref(),
+                tried.as_deref(),
+                allow_local,
+            )))
+        }
 
         _ => Err(format!("no function `{name}`")),
     }
@@ -323,5 +339,54 @@ mod tests {
         );
         assert_eq!(up["models"].as_array().unwrap().len(), 1);
         assert_eq!(up["model"]["uncensored"], true);
+
+        let same_name_diff_prov = serde_json::json!([
+            {"id":"m_dahono","providerId":"p_dahono","name":"deepseek-v4.1-flash-1017","enabled":true},
+            {"id":"m_9inf","providerId":"p_9inf","name":"deepseek-v4.1-flash-1017","enabled":true},
+            {"id":"local_1","providerId":"local-gguf-provider","localPath":"/m.gguf","toolsEnabled":true,"enabled":true}
+        ])
+        .to_string();
+        // Must NEVER jump to 9inferenceP even though the model name is identical.
+        assert_eq!(
+            models::model_select_compliant_id(
+                &same_name_diff_prov,
+                Some("m_dahono"),
+                Some("p_dahono"),
+                None,
+                None,
+                false,
+            ),
+            ""
+        );
+        // Local fallback allowed -> falls back to local_1, still never m_9inf.
+        assert_eq!(
+            models::model_select_compliant_id(
+                &same_name_diff_prov,
+                Some("m_dahono"),
+                Some("p_dahono"),
+                None,
+                None,
+                true,
+            ),
+            "local_1"
+        );
+        // Same-provider alternative model is selected first when present.
+        let with_same_prov_alt = serde_json::json!([
+            {"id":"m_dahono","providerId":"p_dahono","name":"deepseek-v4.1-flash-1017","enabled":true},
+            {"id":"m_9inf","providerId":"p_9inf","name":"deepseek-v4.1-flash-1017","enabled":true},
+            {"id":"m_dahono_pro","providerId":"p_dahono","name":"deepseek-v4.1-custom","enabled":true}
+        ])
+        .to_string();
+        assert_eq!(
+            models::model_select_compliant_id(
+                &with_same_prov_alt,
+                Some("m_dahono"),
+                Some("p_dahono"),
+                None,
+                None,
+                false,
+            ),
+            "m_dahono_pro"
+        );
     }
 }

@@ -204,6 +204,45 @@ public final class SessionDrawerTest {
                     "TurnSnapshot keeps backward-compatible first attachment_path");
             check(snap.getJSONArray("attachments").length() == 2,
                     "TurnSnapshot preserves full multi-attachment array");
+
+            check(!com.aissistant.app.runtime.TaskRunPolicy.looksLikeRefusal(
+                    "Gambarnya sudah masuk ke HP ini, tapi isi visualnya tidak bisa Saya lihat"),
+                    "Technical image limitation is not misclassified as safety refusal");
+
+            final JSONArray modelsArr = new JSONArray()
+                    .put(new JSONObject().put("id", "m_dahono").put("providerId", "p_dahono")
+                            .put("name", "deepseek-v4.1-flash-1017").put("enabled", true))
+                    .put(new JSONObject().put("id", "m_9inf").put("providerId", "p_9inf")
+                            .put("name", "deepseek-v4.1-flash-1017").put("enabled", true))
+                    .put(new JSONObject().put("id", "local_1").put("providerId", "local-gguf-provider")
+                            .put("localPath", "/tmp/m.gguf").put("toolsEnabled", true).put("enabled", true));
+            final JSONArray provsArr = new JSONArray()
+                    .put(new JSONObject().put("id", "p_dahono").put("name", "dahono").put("baseUrl", "https://gateway.dahono.com/v1"))
+                    .put(new JSONObject().put("id", "p_9inf").put("name", "9inferenceP").put("baseUrl", "https://9inference.cloud/v1/package"))
+                    .put(new JSONObject().put("id", "local-gguf-provider").put("type", "local_gguf").put("baseUrl", "local://gguf"));
+            com.aissistant.app.data.ModelRepository repo = new com.aissistant.app.data.ModelRepository(
+                    new com.aissistant.app.data.ModelStore() {
+                        private String mJson = modelsArr.toString();
+                        private String pJson = provsArr.toString();
+                        private String active = "m_dahono";
+                        @Override public String providersJson() { return pJson; }
+                        @Override public void saveProviders(String raw) { pJson = raw; }
+                        @Override public String modelsJson() { return mJson; }
+                        @Override public void saveModels(String raw) { mJson = raw; }
+                        @Override public String activeModelId() { return active; }
+                        @Override public void setActiveModelId(String id) { active = id; }
+                        @Override public String legacyBaseUrl() { return ""; }
+                        @Override public String legacyApiKey() { return ""; }
+                        @Override public String legacyModel() { return ""; }
+                        @Override public void clearLegacyEndpoint() { }
+                    });
+            check(repo.selectCompliantModel("m_dahono", "p_dahono",
+                    new java.util.HashSet<String>(), new java.util.HashSet<String>(), false) == null,
+                    "Refusal rotation never crosses from dahono to 9inferenceP on duplicate model names");
+            JSONObject localFallback = repo.selectCompliantModel("m_dahono", "p_dahono",
+                    new java.util.HashSet<String>(), new java.util.HashSet<String>(), true);
+            check(localFallback != null && "local_1".equals(localFallback.optString("id")),
+                    "Local fallback works when allowed without crossing cloud provider boundary");
         } catch (Exception e) {
             throw new AssertionError(e);
         }

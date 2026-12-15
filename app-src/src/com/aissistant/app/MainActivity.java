@@ -5618,9 +5618,8 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Refusal rotation is deliberately NOT provider-pinned: a provider can host several models that
-     * share the same aligned weights, so staying inside it can loop on the same decline. Rate-limit
-     * fallback keeps the strict boundary below; only a refusal may cross it.
+     * Refusal rotation keeps strict cloud provider isolation: identically named models on another
+     * provider (e.g. {@code dahono} vs {@code 9inferenceP}) are never cross-routed.
      */
     private JSONObject nextCompliantModelAfter(String afterId, java.util.Set<String> triedIds,
                                                java.util.Set<String> rateLimitedProviders) {
@@ -5631,46 +5630,20 @@ public class MainActivity extends Activity {
                                                java.util.Set<String> rateLimitedProviders,
                                                boolean allowLocalFallback) {
         JSONArray allModels = modelRepository.models();
-        int n = allModels.length();
-        if (n == 0) return null;
-        int startIdx = 0;
-        if (afterId != null && !afterId.isEmpty()) {
-            for (int i = 0; i < n; i++) {
-                JSONObject m = allModels.optJSONObject(i);
-                if (m != null && afterId.equals(m.optString("id", ""))) {
-                    startIdx = (i + 1) % n;
-                    break;
-                }
+        JSONObject afterModel = findById(allModels, afterId);
+        String requiredProviderId = afterModel == null ? "" : afterModel.optString("providerId", "");
+        java.util.Set<String> blocked = new java.util.HashSet<>(refusalBlockedModels);
+        for (int i = 0; i < allModels.length(); i++) {
+            JSONObject cand = allModels.optJSONObject(i);
+            if (cand == null) continue;
+            JSONObject prov = providerOf(cand);
+            if (prov == null || (rateLimitedProviders != null && rateLimitedProviders.contains(providerRateKey(prov)))) {
+                String id = cand.optString("id", "");
+                if (!id.isEmpty()) blocked.add(id);
             }
         }
-        JSONObject cloudCandidate = null;
-        JSONObject localToolCandidate = null;
-        JSONObject localPlainCandidate = null;
-        for (int offset = 0; offset < n; offset++) {
-            JSONObject candidate = allModels.optJSONObject((startIdx + offset) % n);
-            if (candidate == null || !candidate.optBoolean("enabled", true)) continue;
-            String id = candidate.optString("id", "");
-            if (id.isEmpty()) continue;
-            if (afterId != null && afterId.equals(id)) continue;
-            if (triedIds != null && triedIds.contains(id)) continue;
-            if (refusalBlockedModels.contains(id)) continue;
-            JSONObject provider = providerOf(candidate);
-            if (provider == null) continue;
-            if (rateLimitedProviders != null && rateLimitedProviders.contains(providerRateKey(provider))) continue;
-            if (!com.aissistant.app.data.ModelRepository.isLocalModel(candidate)) {
-                cloudCandidate = candidate;
-                break;
-            }
-            if (allowLocalFallback) {
-                if (candidate.optBoolean("toolsEnabled", false)) {
-                    if (localToolCandidate == null) localToolCandidate = candidate;
-                } else if (localPlainCandidate == null) {
-                    localPlainCandidate = candidate;
-                }
-            }
-        }
-        JSONObject chosen = cloudCandidate != null ? cloudCandidate
-                : (localToolCandidate != null ? localToolCandidate : localPlainCandidate);
+        JSONObject chosen = modelRepository.selectCompliantModel(
+                afterId, requiredProviderId, blocked, triedIds, allowLocalFallback);
         if (chosen != null && triedIds != null) {
             String chosenId = chosen.optString("id", "");
             if (!chosenId.isEmpty()) triedIds.add(chosenId);
@@ -5789,9 +5762,32 @@ public class MainActivity extends Activity {
 
     private void refreshComposerModelChip() {
         if (composerModelChip == null) return;
-        String label = activeLabel();
-        String base = (label == null || label.trim().isEmpty())
-                ? uiText(R.string.chat_choose_model) : label.trim();
+        JSONObject active = activeModelObj();
+        String label = active == null ? "" : shortLabel(active);
+        if (label == null || label.trim().isEmpty()) {
+            composerModelChip.setText(uiText(R.string.chat_choose_model));
+            return;
+        }
+        String base = label.trim();
+        if (active != null) {
+            String activeId = active.optString("id", "");
+            boolean duplicate = false;
+            JSONArray all = modelRepository.models();
+            for (int i = 0; i < all.length(); i++) {
+                JSONObject m = all.optJSONObject(i);
+                if (m == null || !m.optBoolean("enabled", true)) continue;
+                if (activeId.equals(m.optString("id", ""))) continue;
+                if (base.equalsIgnoreCase(shortLabel(m).trim())) {
+                    duplicate = true;
+                    break;
+                }
+            }
+            if (duplicate) {
+                JSONObject prov = providerOf(active);
+                String pName = prov == null ? "" : prov.optString("name", "").trim();
+                if (!pName.isEmpty()) base = base + " \u00b7 " + pName;
+            }
+        }
         composerModelChip.setText(base);
     }
 
@@ -9146,6 +9142,11 @@ public class MainActivity extends Activity {
                         break;
                     }
                     if (AiClient.isRateLimited(reply)) rateLimitedProviders.add(providerKey);
+                    ProviderRetryPolicy.Failure failureKind = AiClient.failureKind(reply);
+                    if (refusalRotatedThisTurn && (failureKind == ProviderRetryPolicy.Failure.AUTH
+                            || failureKind == ProviderRetryPolicy.Failure.BILLING)) {
+                        activeRunModel = activeModelObj();
+                    }
                     if (!fallbackModels || !shouldFallbackModel(reply)) break;
                     JSONObject nextModel = nextFallbackModelAfter(modelId, fallbackProviderKey,
                             triedModelIds, rateLimitedProviders);
@@ -9579,16 +9580,29 @@ public class MainActivity extends Activity {
                                     refusalBlockedModels.contains(successfulModelId));
                             if (rotate) {
                                 refusalBlockedModels.add(successfulModelId);
-                                refusalRotatedThisTurn = true;
                                 boolean allowLocalFallback = actionTask
                                         || com.aissistant.app.data.ModelRepository.isLocalModel(activeRunModel);
                                 JSONObject rotated = nextCompliantModelAfter(successfulModelId,
                                         triedModelIds, rateLimitedProviders, allowLocalFallback);
                                 if (rotated != null) {
+                                    refusalRotatedThisTurn = true;
                                     activeRunModel = rotated;
                                     requestModel = rotated;
+                                    android.util.Log.i("AIssistant", "Refusal persisted, rotated active model to " + shortLabel(activeRunModel));
+                                } else if (!actionTask && !visible.isEmpty()) {
+                                    addBubble("assistant", visible);
+                                    lastAssistantSaid = visible;
+                                    try {
+                                        JSONObject am = new JSONObject();
+                                        am.put("role", "assistant");
+                                        am.put("content", reply.text == null ? "" : reply.text);
+                                        String rs = reply.reasoning == null ? "" : reply.reasoning;
+                                        if (!rs.isEmpty() || thinkNow > 0) am.put("reasoning_content", rs);
+                                        synchronized (messages) { messages.add(am); }
+                                    } catch (Throwable ignored) { }
+                                    brokeEarly = true;
+                                    break;
                                 }
-                                android.util.Log.i("AIssistant", "Refusal persisted, rotated active model to " + shortLabel(activeRunModel));
                             } else {
                                 android.util.Log.i("AIssistant", "Refusal intercepted, applying forced prefill");
                             }

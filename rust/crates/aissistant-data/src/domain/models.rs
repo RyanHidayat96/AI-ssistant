@@ -296,3 +296,125 @@ pub fn model_build_legacy_migration(
         "model_id": model_id,
     })
 }
+
+/// Selects a compliant fallback model for refusal rotation while strictly isolating cloud models
+/// to `required_provider_id` (so identically named models on other providers never cross-route).
+pub fn model_select_compliant_id(
+    models_json: &str,
+    after_id: Option<&str>,
+    required_provider_id: Option<&str>,
+    blocked_ids_json: Option<&str>,
+    tried_ids_json: Option<&str>,
+    allow_local_fallback: bool,
+) -> String {
+    let Ok(Value::Array(models)) = serde_json::from_str::<Value>(models_json) else {
+        return String::new();
+    };
+    let n = models.len();
+    if n == 0 {
+        return String::new();
+    }
+    let blocked: HashSet<String> = blocked_ids_json
+        .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+    let tried: HashSet<String> = tried_ids_json
+        .and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .collect();
+
+    let after = after_id.map(str::trim).unwrap_or("");
+    let mut start_idx = 0usize;
+    let mut after_name = String::new();
+    let mut inferred_prov = String::new();
+    if !after.is_empty() {
+        for (i, m) in models.iter().enumerate() {
+            if m.get("id").and_then(Value::as_str) == Some(after) {
+                start_idx = (i + 1) % n;
+                after_name = m
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_lowercase();
+                inferred_prov = m
+                    .get("providerId")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                break;
+            }
+        }
+    }
+    let req_prov = required_provider_id
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(&inferred_prov);
+
+    let mut same_prov_diff_name: Option<String> = None;
+    let mut same_prov_any: Option<String> = None;
+    let mut local_tool: Option<String> = None;
+    let mut local_plain: Option<String> = None;
+
+    for offset in 0..n {
+        let candidate = &models[(start_idx + offset) % n];
+        let Some(obj) = candidate.as_object() else {
+            continue;
+        };
+        if !obj.get("enabled").and_then(Value::as_bool).unwrap_or(true) {
+            continue;
+        }
+        let id = obj.get("id").and_then(Value::as_str).unwrap_or("").trim();
+        if id.is_empty() || id == after || blocked.contains(id) || tried.contains(id) {
+            continue;
+        }
+        let pid = obj
+            .get("providerId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let is_local = pid == LOCAL_PROVIDER_ID
+            || !obj
+                .get("localPath")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .is_empty();
+        if !is_local {
+            if req_prov.is_empty() || pid != req_prov {
+                continue;
+            }
+            let cname = obj
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            if !after_name.is_empty() && cname != after_name && same_prov_diff_name.is_none() {
+                same_prov_diff_name = Some(id.to_string());
+            }
+            if same_prov_any.is_none() {
+                same_prov_any = Some(id.to_string());
+            }
+        } else if allow_local_fallback {
+            let tools_on = obj
+                .get("toolsEnabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            if tools_on && local_tool.is_none() {
+                local_tool = Some(id.to_string());
+            } else if !tools_on && local_plain.is_none() {
+                local_plain = Some(id.to_string());
+            }
+        }
+    }
+
+    same_prov_diff_name
+        .or(same_prov_any)
+        .or(local_tool)
+        .or(local_plain)
+        .unwrap_or_default()
+}

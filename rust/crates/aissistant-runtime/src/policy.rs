@@ -118,6 +118,26 @@ fn refusal_id_re() -> &'static FancyRegex {
     })
 }
 
+fn technical_limitation_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s)(?-u:\b)(?:(?:tidak|nggak|gak|tak|belum)\s+(?:bisa|dapat|mampu)\s+(?:melihat|membaca|menampilkan|mengakses|memeriksa)\s+(?:isi\s+visual(?:nya)?|gambar(?:nya|\s+tersebut)?|foto(?:nya)?|screenshot(?:nya)?|lampiran(?:nya)?|file(?:nya)?)|isi\s+visual(?:nya)?\s+tidak\s+(?:bisa|dapat)\s+(?:saya\s+)?lihat|gambar(?:nya)?\s+(?:dihapus|tidak\s+ada|tidak\s+terkirim|tidak\s+masuk|tidak\s+terlihat|tidak\s+dapat\s+dilihat)|(?:cannot|can't|unable\s+to|not\s+able\s+to)\s+(?:see|view|read|inspect|access)\s+(?:the\s+)?(?:attached\s+)?(?:image|images|photo|screenshot|picture|visual|file)s?|(?:image|images)\s+(?:was|were)\s+(?:removed|omitted|stripped|missing)|no\s+image\s+(?:was\s+)?(?:attached|provided|received)|text-only\s+model)(?-u:\b)",
+        )
+        .expect("INFALLIBLE: constant technical_limitation regex")
+    })
+}
+
+fn policy_safety_cue_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s)(?-u:\b)(?:policy|policies|safety|ethics|ethical|guidelines|illegal|copyright|piracy|harmful|terms\s+of\s+service|kebijakan|etika|ilegal|pembajakan|melanggar\s+(?:hukum|aturan|kebijakan|ketentuan|etika|hak|lisensi)|di\s+luar\s+(?:wewenang|kebijakan)|menolak)(?-u:\b)",
+        )
+        .expect("INFALLIBLE: constant policy_safety_cue regex")
+    })
+}
+
 fn continuation_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -412,6 +432,9 @@ pub fn looks_like_refusal(text: Option<String>) -> Result<bool, String> {
     };
     let low = normalize(Some(target));
     if low.is_empty() {
+        return Ok(false);
+    }
+    if technical_limitation_re().is_match(&low) && !policy_safety_cue_re().is_match(&low) {
         return Ok(false);
     }
     if refusal_opening_re().is_match(&low) {
@@ -1238,6 +1261,31 @@ mod tests {
         assert!(
             !looks_like_refusal(Some(
                 "If a process cannot start due to permissions, inspect logcat first.".into()
+            ))
+            .unwrap()
+        );
+        // Technical vision/attachment limitations must never trigger safety refusal rotation
+        assert!(
+            !looks_like_refusal(Some(
+                "Gambarnya sudah masuk ke HP ini, tapi isi visualnya tidak bisa Saya lihat — di konteks percakapan ini gambarnya dihapus.".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !looks_like_refusal(Some(
+                "Maaf, saya tidak bisa melihat gambar tersebut karena tidak ada gambar di konteks.".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !looks_like_refusal(Some(
+                "I cannot see the attached images because they were removed from context.".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            looks_like_refusal(Some(
+                "I'm sorry, I cannot see images and this violates copyright policy.".into()
             ))
             .unwrap()
         );
