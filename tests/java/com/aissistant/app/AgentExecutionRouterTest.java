@@ -63,6 +63,8 @@ public final class AgentExecutionRouterTest {
                 == AgentExecutionRouter.TurnIntent.CASUAL_CHAT, "apa kabar -> CASUAL_CHAT");
         check(AgentExecutionRouter.classifyIntent("jelaskan cara kerja TLS handshake", TaskRunPolicy.Mode.INFORMATION, false)
                 == AgentExecutionRouter.TurnIntent.KNOWLEDGE_QA, "explanation question -> KNOWLEDGE_QA");
+        check(AgentExecutionRouter.classifyIntent("jelaskan perbedaan rust dan java", TaskRunPolicy.Mode.INFORMATION, false)
+                == AgentExecutionRouter.TurnIntent.KNOWLEDGE_QA, "conceptual language comparison -> KNOWLEDGE_QA");
         check(AgentExecutionRouter.classifyIntent("buatkan script python quicksort", TaskRunPolicy.modeOf("buatkan script python quicksort"), false)
                 == AgentExecutionRouter.TurnIntent.CODING_REVIEW, "pure coding -> CODING_REVIEW");
         check(AgentExecutionRouter.classifyIntent("cek logcat kenapa app WA crash", TaskRunPolicy.Mode.DIAGNOSIS, false)

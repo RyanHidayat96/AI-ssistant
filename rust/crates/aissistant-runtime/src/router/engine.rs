@@ -63,7 +63,18 @@ fn factual_question_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?s).*\b(?:apa|what|who|how|why|when|where|bagaimana|kenapa|mengapa|jelaskan|explain|compare|bandingkan|bedanya|artinya|maksudnya|sejarah|history|definisi|daftar|list)\b.*",
+            r"(?s).*\b(?:apa|what|who|how|why|when|where|bagaimana|kenapa|mengapa|jelaskan|explain|compare|bandingkan|perbedaan|bedanya|artinya|maksudnya|sejarah|history|definisi|daftar|list)\b.*",
+        )
+        .ok()
+    })
+    .as_ref()
+}
+
+fn code_task_cue_re() -> Option<&'static Regex> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s).*\b(?:kode|code|script|skrip|snippet|buat(?:kan)?|bikin|tulis|write|create|implement|fix|perbaiki|debug|review|refactor|optim\w*|bug|error|exception|stacktrace|nullpointer|npe|crash|gagal|fail\w*|contoh\s+kode|diff|git)\b.*",
         )
         .ok()
     })
@@ -232,6 +243,13 @@ pub fn classify_intent(
         return "DEVICE_DEBUG".to_string();
     }
     if has_code {
+        if mode == "INFORMATION"
+            && !has_attachment
+            && factual_question_re().is_some_and(|re| re.is_match(&low))
+            && !code_task_cue_re().is_some_and(|re| re.is_match(&low))
+        {
+            return "KNOWLEDGE_QA".to_string();
+        }
         return "CODING_REVIEW".to_string();
     }
     "KNOWLEDGE_QA".to_string()
@@ -677,6 +695,22 @@ mod tests {
         assert_eq!(
             classify_intent(Some("helo".into()), Some("INFORMATION".into()), false),
             "CASUAL_CHAT"
+        );
+        assert_eq!(
+            classify_intent(
+                Some("jelaskan perbedaan rust dan java".into()),
+                Some("INFORMATION".into()),
+                false
+            ),
+            "KNOWLEDGE_QA"
+        );
+        assert_eq!(
+            classify_intent(
+                Some("buatkan script python quicksort".into()),
+                Some("INFORMATION".into()),
+                false
+            ),
+            "CODING_REVIEW"
         );
         assert_eq!(
             classify_intent(

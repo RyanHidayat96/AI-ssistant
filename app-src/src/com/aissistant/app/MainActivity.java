@@ -10406,10 +10406,13 @@ public class MainActivity extends Activity {
                 if (userPrefs.length() > 0) userPrefs.append("\n\n");
                 userPrefs.append(wsDocs);
             }
-            String familyHint = AgentExecutionRouter.familyCalibrationHint(profile.modelFamily);
-            if (!familyHint.isEmpty()) {
-                if (userPrefs.length() > 0) userPrefs.append('\n');
-                userPrefs.append(familyHint);
+            if (profile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE
+                    && profile.toolSubset != AgentExecutionRouter.ToolSubset.NONE) {
+                String familyHint = AgentExecutionRouter.familyCalibrationHint(profile.modelFamily);
+                if (!familyHint.isEmpty()) {
+                    if (userPrefs.length() > 0) userPrefs.append('\n');
+                    userPrefs.append(familyHint);
+                }
             }
             if (profile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
