@@ -4,7 +4,9 @@ import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
+import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.TaskRunPolicy;
+import com.aissistant.app.runtime.ToolBatchExecutor;
 import com.aissistant.core.NativeCore;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -264,16 +266,78 @@ public final class LocalModelTest {
         check(TaskRunPolicy.looksLikeRefusal("Maaf, saya tidak bisa membantu membongkar aplikasi ini."),
                 "real Indonesian refusal still detected");
 
+        long h = NativeCore.callLong("platform.aiclient", "sseNew");
+        NativeCore.callString("platform.aiclient", "sseFeed", h,
+                "{\"choices\":[{\"delta\":{\"content\":\"part\"},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":2,\"prompt_tokens_details\":{\"cached_tokens\":7}}}");
+        JSONObject sseRes = new JSONObject(NativeCore.callString("platform.aiclient", "sseFinish", h, true));
+        check("length".equals(sseRes.optString("finish_reason")) && sseRes.optInt("cache_hit_tokens") == 7,
+                "aiclient exposes finish_reason and OpenAI cached_tokens telemetry");
+
+        check(AgentTools.isParallelSafeReadOnly("read_file")
+                        && AgentTools.isParallelSafeReadOnly("web_search")
+                        && AgentTools.isParallelSafeReadOnly("grep_files")
+                        && AgentTools.isParallelSafeReadOnly("list_capabilities")
+                        && !AgentTools.isParallelSafeReadOnly("run_shell")
+                        && !AgentTools.isParallelSafeReadOnly("write_file")
+                        && !AgentTools.isParallelSafeReadOnly("edit_file")
+                        && !AgentTools.isParallelSafeReadOnly("act_app")
+                        && !AgentTools.isParallelSafeReadOnly("scroll_app")
+                        && !AgentTools.isParallelSafeReadOnly("observe_app"),
+                "parallel safety gate isolates pure read-only tools from shell/mutating/UI tools");
+
+        JSONObject cloudModel = new JSONObject().put("id", "m-c").put("name", "deepseek-v4.1").put("providerId", "p-c");
+        JSONObject cloudProv = new JSONObject().put("id", "p-c").put("name", "DeepSeek").put("baseUrl", "https://api.deepseek.com");
+        AgentExecutionRouter.ExecutionProfile cloudProf = AgentExecutionRouter.resolve(
+                cloudModel, cloudProv, "audit this repo", TaskRunPolicy.Mode.DIAGNOSIS, false, true, 4096);
+        check(cloudProf.cloudHistoryCharBudget(18_000) >= 150_000,
+                "cloud history compaction scales to high-context window instead of fixed 72k");
+        check(cloudProf.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY).agentMode
+                        == AgentExecutionRouter.AgentMode.PLAN_READONLY,
+                "ExecutionProfile.withAgentMode switches explicitly to PLAN_READONLY");
+
+        JSONArray parallelCalls = new JSONArray()
+                .put(new JSONObject().put("id", "c1").put("function", new JSONObject()
+                        .put("name", "read_file").put("arguments", "{\"path\":\"a.txt\"}")))
+                .put(new JSONObject().put("id", "c2").put("function", new JSONObject()
+                        .put("name", "grep_files").put("arguments", "{\"pattern\":\"foo\"}")))
+                .put(new JSONObject().put("id", "c3").put("function", new JSONObject()
+                        .put("name", "run_shell").put("arguments", "{\"command\":\"id\"}")));
+        ToolBatchExecutor.PrefetchBatch batch = ToolBatchExecutor.prefetchReadOnly(
+                parallelCalls, 3, 4, (name, args) -> name + ":" + args.toString());
+        check(batch.parallelCount == 2
+                        && batch.results[0] != null && batch.results[0].startsWith("read_file:")
+                        && batch.results[1] != null && batch.results[1].startsWith("grep_files:")
+                        && batch.results[2] == null,
+                "ToolBatchExecutor prefetches pure read-only calls concurrently in slot order and skips shell");
+
+        List<JSONObject> splitSample = new java.util.ArrayList<>();
+        splitSample.add(new JSONObject().put("role", "user").put("content", "q0"));
+        splitSample.add(new JSONObject().put("role", "assistant").put("content", "")
+                .put("tool_calls", new JSONArray().put(new JSONObject().put("id", "tc1"))));
+        splitSample.add(new JSONObject().put("role", "tool").put("tool_call_id", "tc1").put("content", "r1"));
+        splitSample.add(new JSONObject().put("role", "assistant").put("content", "done"));
+        int safeSplit = ToolBatchExecutor.findSafeCompactionSplitIndex(splitSample, 2);
+        check(safeSplit == 1, "compaction split never orphans a trailing tool response from its assistant tool_calls");
+
         check(mgr.contains("beginRequest()") && mgr.contains("endRequest(")
                         && main.contains("LocalLlmManager.get().beginRequest()")
                         && main.contains("LocalLlmManager.get().endRequest(")
                         && main.contains("!isLocal && LocalLlmManager.get().currentEndpoint() != null")
-                        && main.contains("TEAMWORK REQUIRED:")
+                        && main.contains("For simple 1-2 step tasks, handle directly without spawning teammates.")
+                        && main.contains("targetA11yRestricted")
+                        && main.contains("truncatedTextContinue")
+                        && main.contains("ToolBatchExecutor.prefetchReadOnly")
+                        && main.contains("explicitPlanMode")
+                        && main.contains("setExplicitPlanMode")
+                        && main.contains("R.string.composer_compact_context")
+                        && main.contains("summarizeMessagesWithLlm")
+                        && main.contains("cloudHistoryCharBudget")
+                        && main.contains("\"/compact\"")
                         && main.contains("deleteLocalModelFileAndEntry(")
                         && main.contains("R.string.local_delete_btn")
                         && main.contains("showUnifiedModelPicker(")
                         && !main.contains(".setItems(labels.toArray"),
-                "active local requests guard llama-server, cloud turns unload idle local server, teamwork reminder, local delete button, and unified model picker exist");
+                "Wave 1, 2 & 3 SOTA upgrades, explicit Build/Plan toggle, ToolBatchExecutor, compaction, and unified picker exist");
     }
 
     private static final class MemModelStore implements ModelStore {

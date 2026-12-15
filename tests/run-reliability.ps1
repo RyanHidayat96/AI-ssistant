@@ -71,6 +71,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\AgentTeamCoordinator.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskRunPolicy.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\AgentExecutionRouter.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\ToolBatchExecutor.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\FencedToolCallParser.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ModelStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ProviderSecretStore.java"),

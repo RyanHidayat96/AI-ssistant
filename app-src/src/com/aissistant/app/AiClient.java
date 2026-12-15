@@ -46,6 +46,7 @@ public final class AiClient {
         int promptTokens;
         int cacheHitTokens;
         int completionTokens;
+        String finishReason = "";
         /** Decoded generation speed reported by local llama.cpp timings (tokens/sec), 0 if absent. */
         double tokensPerSecond;
         /** Number of safe transport retries completed before this result. */
@@ -801,6 +802,7 @@ public final class AiClient {
     private static void applyParsedReply(JSONObject src, Reply out) {
         out.ok = src.optBoolean("ok", false);
         out.responseStarted = src.optBoolean("response_started", out.responseStarted);
+        if (src.has("finish_reason")) out.finishReason = src.optString("finish_reason", out.finishReason);
         if (!out.ok) {
             out.error = src.optString("error", "model error");
         } else {

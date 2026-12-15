@@ -1132,7 +1132,7 @@ public final class AgentReliabilityTest {
                 "non-root runs use app-private workspace/cache and expose the capability mode to the model");
         check(main.contains("taskPolicy.beginTurn()") && main.contains("taskPolicy.steer(inj)"),
                 "model progress and mid-run steering are worker-owned");
-        check(main.contains("compactMessages(Math.max(36_000, 72_000")
+        check(main.contains("compactMessages(execProfile.cloudHistoryCharBudget(sysLen)")
                         && main.contains("modelOutputBudget(finalTurn, thinkNow)")
                         && main.contains("dropOldToolExchange()")
                         && main.contains("dropOldLegacyToolOutput()")

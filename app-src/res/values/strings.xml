@@ -635,4 +635,12 @@
     <string name="settings_saved_inline">Saved</string>
     <string name="local_badge_open_api">OpenAI API</string>
     <string name="common_stop">Stop</string>
+    <string name="runtime_context_already_compact">Context already compact (%1$d chars).</string>
+    <string name="runtime_context_compacted">Context compacted: %1$d \u2192 %2$d chars.</string>
+    <string name="composer_agent_mode">Mode: %1$s</string>
+    <string name="composer_mode_build">Build</string>
+    <string name="composer_mode_plan">Plan (read-only)</string>
+    <string name="composer_mode_plan_pill">Plan</string>
+    <string name="composer_compact_context">Compact context (/compact)</string>
+    <string name="chat_input_hint_plan">Plan mode (read-only) \u2014 ask to inspect or design</string>
 </resources>

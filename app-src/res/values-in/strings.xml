@@ -635,4 +635,12 @@
     <string name="settings_saved_inline">Tersimpan</string>
     <string name="local_badge_open_api">OpenAI API</string>
     <string name="common_stop">Hentikan</string>
+    <string name="runtime_context_already_compact">Konteks sudah ringkas (%1$d karakter).</string>
+    <string name="runtime_context_compacted">Konteks diringkas: %1$d \u2192 %2$d karakter.</string>
+    <string name="composer_agent_mode">Mode: %1$s</string>
+    <string name="composer_mode_build">Build</string>
+    <string name="composer_mode_plan">Plan (baca saja)</string>
+    <string name="composer_mode_plan_pill">Plan</string>
+    <string name="composer_compact_context">Ringkas konteks (/compact)</string>
+    <string name="chat_input_hint_plan">Mode Plan (baca saja) \u2014 minta analisa atau rencana</string>
 </resources>

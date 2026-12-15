@@ -98,4 +98,30 @@ public final class AgentTools {
         return NativeCore.callString(
                 "agent.domain", "toolsIdempotencyKey", toolName, action);
     }
+
+    /** True only for pure, thread-safe read-only tools safe to run concurrently in a batch. */
+    public static boolean isParallelSafeReadOnly(String toolName) {
+        if (toolName == null) return false;
+        switch (toolName) {
+            case "read_file":
+            case "glob_files":
+            case "grep_files":
+            case "web_search":
+            case "web_fetch":
+            case "read_url":
+            case "read_reference":
+            case "search_reference":
+            case "read_skill":
+            case "list_skills":
+            case "list_capabilities":
+            case "read_evidence":
+            case "list_evidence":
+            case "search_memory":
+            case "read_learnings":
+            case "team_board_read":
+                return true;
+            default:
+                return false;
+        }
+    }
 }

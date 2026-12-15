@@ -18,7 +18,7 @@ pub fn prompt_build_with_caps(
         if compact {
             (600, 600, 500, 1400, 600, 600, 1200)
         } else {
-            (1600, 1800, 700, 4200, 1800, 1800, 3200)
+            (1100, 1100, 550, 2600, 1100, 1100, 2200)
         };
     let wd = work_dir
         .map(str::trim)

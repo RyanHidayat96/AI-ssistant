@@ -544,6 +544,21 @@ pub fn sse_new() -> i64 {
     h
 }
 
+fn extract_cache_hit_tokens(usage: &Map<String, Value>) -> Option<i64> {
+    if let Some(v) = usage.get("prompt_cache_hit_tokens").and_then(Value::as_i64) {
+        return Some(v);
+    }
+    if let Some(v) = usage
+        .get("prompt_tokens_details")
+        .and_then(Value::as_object)
+        .and_then(|d| d.get("cached_tokens"))
+        .and_then(Value::as_i64)
+    {
+        return Some(v);
+    }
+    usage.get("cache_read_input_tokens").and_then(Value::as_i64)
+}
+
 pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
     let Ok(chunk) = serde_json::from_str::<Value>(chunk_text) else {
         return json!({"ok": false, "error": "invalid stream frame; no commands were executed"});
@@ -576,10 +591,9 @@ pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
             .get("completion_tokens")
             .and_then(Value::as_i64)
             .unwrap_or(st.completion_tokens);
-        st.cache_hit_tokens = usage
-            .get("prompt_cache_hit_tokens")
-            .and_then(Value::as_i64)
-            .unwrap_or(st.cache_hit_tokens);
+        if let Some(hit) = extract_cache_hit_tokens(usage) {
+            st.cache_hit_tokens = hit;
+        }
         usage_logged = true;
     }
     if let Some(timings) = chunk.get("timings").and_then(Value::as_object) {
@@ -707,6 +721,7 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         return json!({
             "ok": true,
             "response_started": st.response_started,
+            "finish_reason": st.finish_reason,
             "text": st.content,
             "reasoning": st.reasoning,
             "tool_calls": arr,
@@ -728,6 +743,7 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         return json!({
             "ok": false,
             "response_started": st.response_started,
+            "finish_reason": st.finish_reason,
             "error": format!("incomplete model response ({reason}); no commands were executed"),
             "prompt_tokens": st.prompt_tokens,
             "completion_tokens": st.completion_tokens,
@@ -739,6 +755,7 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         return json!({
             "ok": false,
             "response_started": st.response_started,
+            "finish_reason": st.finish_reason,
             "error": "empty model response; no commands were executed",
             "prompt_tokens": st.prompt_tokens,
             "completion_tokens": st.completion_tokens,
@@ -749,6 +766,7 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
     json!({
         "ok": true,
         "response_started": st.response_started,
+        "finish_reason": st.finish_reason,
         "text": st.content,
         "reasoning": st.reasoning,
         "tool_calls": arr,
@@ -778,6 +796,7 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
     }
 
     let mut message: Option<&Value> = None;
+    let mut finish_reason = String::new();
     if let Some(choices) = resp.get("choices").and_then(Value::as_array)
         && let Some(c0) = choices.first()
     {
@@ -785,15 +804,16 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
             .get("finish_reason")
             .and_then(Value::as_str)
             .unwrap_or("");
+        finish_reason = finish.to_string();
         if finish == "content_filter" {
-            return json!({"ok": false, "error": format!("incomplete model response ({finish}); no commands were executed")});
+            return json!({"ok": false, "finish_reason": finish_reason, "error": format!("incomplete model response ({finish}); no commands were executed")});
         }
         message = c0.get("message").filter(|v| v.is_object());
         if message.is_none()
             && let Some(plain) = c0.get("text").and_then(Value::as_str)
             && !plain.is_empty()
         {
-            return json!({"ok": true, "text": plain});
+            return json!({"ok": true, "finish_reason": finish_reason, "text": plain});
         }
     }
 
@@ -826,6 +846,7 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
 
     let mut prompt_tokens = 0i64;
     let mut completion_tokens = 0i64;
+    let mut cache_hit_tokens = 0i64;
     let mut tokens_per_second = 0.0f64;
     if let Some(usage) = resp.get("usage").and_then(Value::as_object) {
         prompt_tokens = usage
@@ -836,6 +857,9 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
             .get("completion_tokens")
             .and_then(Value::as_i64)
             .unwrap_or(0);
+        if let Some(hit) = extract_cache_hit_tokens(usage) {
+            cache_hit_tokens = hit;
+        }
     }
     if let Some(timings) = resp.get("timings").and_then(Value::as_object) {
         if let Some(tps) = timings
@@ -858,11 +882,13 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
 
     json!({
         "ok": true,
+        "finish_reason": finish_reason,
         "text": text,
         "reasoning": reasoning,
         "tool_calls": calls_arr,
         "prompt_tokens": prompt_tokens,
         "completion_tokens": completion_tokens,
+        "cache_hit_tokens": cache_hit_tokens,
         "tokens_per_second": tokens_per_second
     })
 }
@@ -1017,5 +1043,26 @@ mod tests {
         assert!(user_text.contains("pushback"));
         assert!(!flattened_raw.contains("tool_calls"));
         assert!(!flattened_raw.contains("\"role\":\"tool\""));
+
+        // Multi-provider cache telemetry + finish_reason exposure
+        let h_openai = sse_new();
+        let _ = sse_feed(
+            h_openai,
+            r#"{"choices":[{"delta":{"content":"partial"},"finish_reason":"length"}],"usage":{"prompt_tokens":100,"completion_tokens":12,"prompt_tokens_details":{"cached_tokens":64}}}"#,
+        );
+        let res_len = sse_finish(h_openai, true);
+        assert_eq!(res_len["ok"], true);
+        assert_eq!(res_len["finish_reason"], "length");
+        assert_eq!(res_len["cache_hit_tokens"], 64);
+
+        let h_anth = sse_new();
+        let _ = sse_feed(
+            h_anth,
+            r#"{"choices":[{"delta":{},"finish_reason":"length"}],"usage":{"prompt_tokens":50,"completion_tokens":0,"cache_read_input_tokens":32}}"#,
+        );
+        let res_empty_len = sse_finish(h_anth, true);
+        assert_eq!(res_empty_len["ok"], false);
+        assert_eq!(res_empty_len["finish_reason"], "length");
+        assert_eq!(res_empty_len["cache_hit_tokens"], 32);
     }
 }

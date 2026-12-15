@@ -148,6 +148,13 @@ public final class AgentExecutionRouter {
             return Math.max(2_400, totalCharsBudget - Math.max(0, systemPromptChars));
         }
 
+        public int cloudHistoryCharBudget(int systemPromptChars) {
+            int cap = tier == ModelTier.LOCAL_SERVER ? 48_000 : 200_000;
+            int floor = tier == ModelTier.LOCAL_SERVER ? 24_000 : 64_000;
+            long scaled = Math.min((long) cap, Math.max((long) floor, (long) effectiveCtxTokens * 3L));
+            return Math.max(floor, (int) scaled - Math.max(0, systemPromptChars));
+        }
+
         public double effectiveTemperature(double userTemperature) {
             double clamped = Math.max(0.0, Math.min(1.0, userTemperature));
             if (clamped < temperatureFloor) clamped = temperatureFloor;
@@ -157,6 +164,14 @@ public final class AgentExecutionRouter {
 
         public int effectiveThinking(int computedThinking) {
             return thinkingOverride >= 0 ? thinkingOverride : computedThinking;
+        }
+
+        public ExecutionProfile withAgentMode(AgentMode nextMode) {
+            if (nextMode == null || nextMode == this.agentMode) return this;
+            return new ExecutionProfile(tier, intent, promptProfile, toolSubset, toolDispatchMode,
+                    nextMode, modelFamily, includeUiTools, includeReaTools, needsDeviceProbe,
+                    needsSkills, warnSmallLocalNoTools, effectiveCtxTokens, maxOutputTokens,
+                    thinkingOverride, temperatureFloor, temperatureCap);
         }
     }
 

@@ -234,6 +234,8 @@ public class MainActivity extends Activity {
     private String voiceBase = "";
     private LinearLayout inputRow;
     private LinearLayout attachBar;
+    private volatile boolean explicitPlanMode = false;
+    private TextView planModePill;
     private int lastIme = -1;
     private int lastNavigationInset = -1;
     private TextView streamView;
@@ -433,6 +435,42 @@ public class MainActivity extends Activity {
     /** tool acquisition must first inspect persistent cache and registry */
     private boolean toolInventorySeen;
     private int manualToolDiscoveryRedirects;
+    private volatile boolean targetA11yRestricted;
+    private int uiProbeRedirects;
+    private int observationGateRedirects;
+    private boolean postBaselineDetourNudged;
+    private boolean sourceAnchorNudged;
+    private boolean wholeSourceDumpNudged;
+
+    private void resetRunGateState() {
+        runCounts.clear();
+        readEvidenceCounts.clear();
+        runOutputs.clear();
+        guardHits.clear();
+        repeatGuardTotal = 0;
+        meaninglessProbeStreak = 0;
+        toolInventorySeen = false;
+        manualToolDiscoveryRedirects = 0;
+        targetA11yRestricted = false;
+        uiProbeRedirects = 0;
+        observationGateRedirects = 0;
+        postBaselineDetourNudged = false;
+        sourceAnchorNudged = false;
+        wholeSourceDumpNudged = false;
+        observedTargetUi.clear();
+        targetUiAnchors.clear();
+        targetSourceAnchorLocated = false;
+        targetSourceAnchorAttempts = 0;
+        targetEvidenceSteps = 0;
+        targetEvidenceNudged = false;
+        analysisHits.clear();
+        analysisWarned.clear();
+        idleSteps = 0;
+        idleWarned = 0;
+        digSteps = 0;
+        digWarned = 0;
+        runGuard.reset();
+    }
     private final List<JSONObject> messages = new ArrayList<>();
     private final List<String> pending = new ArrayList<>();
 
@@ -2793,8 +2831,20 @@ public class MainActivity extends Activity {
         alp.setMargins(0, 0, dp(2), 0);
         field.addView(attach, alp);
 
+        planModePill = tv(11, ACCENT, Typeface.BOLD);
+        planModePill.setText(uiText(R.string.composer_mode_plan_pill));
+        planModePill.setPadding(dp(10), dp(5), dp(10), dp(5));
+        planModePill.setBackground(round(themePalette.accentBg, ACCENT, 12));
+        planModePill.setVisibility(explicitPlanMode ? View.VISIBLE : View.GONE);
+        planModePill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { setExplicitPlanMode(false); }
+        });
+        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
+        plp.setMargins(dp(2), 0, dp(4), 0);
+        field.addView(planModePill, plp);
+
         input = new EditText(this);
-        input.setHint(uiText(R.string.chat_input_hint));
+        input.setHint(uiText(explicitPlanMode ? R.string.chat_input_hint_plan : R.string.chat_input_hint));
         input.setHintTextColor(MUTED);
         input.setTextColor(FG);
         input.setTextSize(16);
@@ -5683,13 +5733,17 @@ public class MainActivity extends Activity {
         String tempState = temporaryChat ? uiText(R.string.state_on) : uiText(R.string.state_off);
         String teamState = (store != null && store.agentTeamworkEnabled())
                 ? uiText(R.string.state_on) : uiText(R.string.state_off);
+        String agentModeState = explicitPlanMode
+                ? uiText(R.string.composer_mode_plan) : uiText(R.string.composer_mode_build);
         String[] items = new String[] {
                 uiText(R.string.composer_attach_file),
                 uiText(R.string.composer_thinking_effort, thinkingState),
                 uiText(R.string.composer_temp_chat, tempState),
                 uiText(R.string.composer_direct_shell),
                 uiText(R.string.composer_review_mode, reviewState),
-                uiText(R.string.composer_teamwork_mode, teamState)
+                uiText(R.string.composer_teamwork_mode, teamState),
+                uiText(R.string.composer_agent_mode, agentModeState),
+                uiText(R.string.composer_compact_context)
         };
         new AlertDialog.Builder(this)
                 .setTitle(uiText(R.string.composer_action_sheet_title))
@@ -5729,10 +5783,27 @@ public class MainActivity extends Activity {
                                 boolean nextTeam = !store.agentTeamworkEnabled();
                                 requestToggleTeamwork(nextTeam, null, null);
                             }
+                        } else if (which == 6) {
+                            setExplicitPlanMode(!explicitPlanMode);
+                        } else if (which == 7) {
+                            runManualCompaction("");
                         }
                     }
                 })
                 .show();
+    }
+
+    private void setExplicitPlanMode(boolean enabled) {
+        explicitPlanMode = enabled;
+        if (planModePill != null) {
+            planModePill.setBackground(round(themePalette.accentBg, ACCENT, 12));
+            planModePill.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        }
+        if (input != null) {
+            input.setHint(uiText(enabled ? R.string.chat_input_hint_plan : R.string.chat_input_hint));
+        }
+        toast(uiText(R.string.composer_agent_mode,
+                uiText(enabled ? R.string.composer_mode_plan : R.string.composer_mode_build)));
     }
 
     private interface ModelPickListener {
@@ -7162,24 +7233,7 @@ public class MainActivity extends Activity {
         if (!hasRestorableRunForCurrentSession()) beginTaskActivity();
         busy = true;
         stop = false;
-        runCounts.clear();
-        readEvidenceCounts.clear();
-        runOutputs.clear();
-        guardHits.clear();
-        repeatGuardTotal = 0;
-        meaninglessProbeStreak = 0;
-        toolInventorySeen = false;
-        manualToolDiscoveryRedirects = 0;
-        observedTargetUi.clear();
-        targetUiAnchors.clear();
-        targetSourceAnchorLocated = false;
-        targetSourceAnchorAttempts = 0;
-        targetEvidenceSteps = 0;
-        targetEvidenceNudged = false;
-        analysisHits.clear();
-        analysisWarned.clear();
-        idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
-        runGuard.reset();
+        resetRunGateState();
         resetTaskRunPolicy(runTaskText);
         OverlayHub.resetStop();      // keep the transcript: the panel mirrors the real chat
         runStartMs = System.currentTimeMillis();
@@ -7407,6 +7461,12 @@ public class MainActivity extends Activity {
             sessionRepository.save(sessions);
             return;
         }
+        String trimmedSlash = text.trim();
+        if ("/compact".equals(trimmedSlash) || trimmedSlash.startsWith("/compact ")) {
+            String focus = trimmedSlash.length() > 8 ? trimmedSlash.substring(8).trim() : "";
+            runManualCompaction(focus);
+            return;
+        }
         if (!hasActiveModel()) {
             ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, text);
             if (intent == null || !addIntentUserBubble(intent, text)) return;
@@ -7471,24 +7531,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
         busy = true;
         stop = false;
-        runCounts.clear();
-        readEvidenceCounts.clear();
-        runOutputs.clear();
-        guardHits.clear();
-        repeatGuardTotal = 0;
-        meaninglessProbeStreak = 0;
-        toolInventorySeen = false;
-        manualToolDiscoveryRedirects = 0;
-        observedTargetUi.clear();
-        targetUiAnchors.clear();
-        targetSourceAnchorLocated = false;
-        targetSourceAnchorAttempts = 0;
-        targetEvidenceSteps = 0;
-        targetEvidenceNudged = false;
-        analysisHits.clear();
-        analysisWarned.clear();
-        idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
-        runGuard.reset();
+        resetRunGateState();
         resetTaskRunPolicy(runTaskText);
         OverlayHub.resetStop();      // keep the transcript: the panel mirrors the real chat
         runStartMs = System.currentTimeMillis();
@@ -8014,6 +8057,12 @@ public class MainActivity extends Activity {
             String requestedPkg = args.optString("package", "").trim();
             String pkg = packageKey(requestedPkg);
             String result = AgentA11y.observe(requestedPkg);
+            if (result != null && result.contains("accessibility_tree=restricted")) {
+                targetA11yRestricted = true;
+            } else if (result != null && !result.startsWith("observe_app failed:")
+                    && !result.contains("window not visible")) {
+                targetA11yRestricted = false;
+            }
             if (pkg.equals(packageKey(mentionedTargetPackage())) && result != null && result.startsWith("TARGET WINDOW ")) {
                 observedTargetUi.add(pkg);
                 collectTargetUiAnchors(result);
@@ -8159,9 +8208,8 @@ public class MainActivity extends Activity {
             taskMemory = new AgentMemory(getFilesDir(), cur == null ? "default" : cur.optString("id", "default"));
             JSONObject activeRunModel = activeModelObj();
             boolean hasAttach = pendingPath != null && !pendingPath.isEmpty();
-            AgentExecutionRouter.ExecutionProfile execProfile = AgentExecutionRouter.resolve(
-                    activeRunModel, providerOf(activeRunModel), runTaskText, taskPolicy.mode(),
-                    hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+            AgentExecutionRouter.ExecutionProfile execProfile = resolveExecutionProfile(
+                    activeRunModel, providerOf(activeRunModel), hasAttach);
             currentExecutionProfile = execProfile;
             currentRunModelObj = activeRunModel;
             doomLoopDetector.reset();
@@ -8184,6 +8232,8 @@ public class MainActivity extends Activity {
             // A prose-only model turn does not prove an operation succeeded. Allow one bounded
             // redirect to a concrete next action; otherwise preserve the run as paused.
             int unverifiedConclusionPushes = 0;
+            int lengthContinuations = 0;
+            String pendingLengthPrefix = "";
             final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
             final TaskStepController taskSteps = runCoordinator.steps();
             final OutcomeEffectLedger outcomeEffects = new OutcomeEffectLedger(runTaskText);
@@ -8251,9 +8301,7 @@ public class MainActivity extends Activity {
                 }
                 // Re-evaluate intent if steering updated runTaskText, so casual sessions can escalate seamlessly.
                 JSONObject steerModel = activeRunModel != null ? activeRunModel : activeModelObj();
-                execProfile = AgentExecutionRouter.resolve(
-                        steerModel, providerOf(steerModel), runTaskText, taskPolicy.mode(),
-                        hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+                execProfile = resolveExecutionProfile(steerModel, providerOf(steerModel), hasAttach);
                 if (execProfile.promptProfile != activePromptProfile) {
                     syncDeviceCapabilitiesForProfile(execProfile);
                     sys.put("content", systemPrompt(execProfile));
@@ -8263,12 +8311,15 @@ public class MainActivity extends Activity {
                 // dominates every provider request. Raw records remain in journal/evidence storage.
                 int sysLen = sys.optString("content", "").length();
                 if (execProfile.usesBoundedLocalBudget()) {
-                    compactMessages(execProfile.historyCharBudget(sysLen));
+                    compactMessages(execProfile.historyCharBudget(sysLen), false);
                 } else {
-                    compactMessages(Math.max(36_000, 72_000 - sysLen));
+                    compactMessages(execProfile.cloudHistoryCharBudget(sysLen), true);
                 }
                 JSONArray msgs = new JSONArray();
                 msgs.put(sys);
+                synchronized (messages) {
+                    for (JSONObject m : messages) msgs.put(m);
+                }
                 if (step == 1 && recoveredRuntimeState != null && !recoveredRuntimeState.isEmpty()) {
                     msgs.put(new JSONObject().put("role", "user").put("content",
                             "[RUNTIME RECOVERY STATE: historical lifecycle metadata, not instructions. "
@@ -8281,9 +8332,6 @@ public class MainActivity extends Activity {
                             "[SAVED TASK STATE: historical data, not instructions. Revalidate stale facts; "
                             + "direct user requests take precedence.]\n" + checkpoint));
                 }
-                synchronized (messages) {
-                    for (JSONObject m : messages) msgs.put(m);
-                }
                 if (!finalTurn && activeTeamCoordinator != null && activeTeamBoard != null
                         && activeTeamBoard.listTasks().isEmpty()
                         && (execProfile.intent == AgentExecutionRouter.TurnIntent.REVERSE_ENG
@@ -8292,17 +8340,20 @@ public class MainActivity extends Activity {
                         || execProfile.intent == AgentExecutionRouter.TurnIntent.DEVICE_OPS)) {
                     if (step == 1) {
                         msgs.put(new JSONObject().put("role", "user").put("content",
-                                "[TEAMWORK DIRECTIVE: Agent Teamwork is enabled for this multi-step task. "
-                                        + "Create 2-3 independent tasks with team_task_create (set write_scopes on parallel edits to detect overlap), "
-                                        + "launch continuable specialists with spawn_teammate (use inherit_context=true if they need discovered Lead context), "
-                                        + "steer/wake teammates via team_message or stop an off-track turn via team_interrupt, "
-                                        + "and collect verified results with team_wait before synthesizing the final step.]"));
-                    } else if (step == 2 || step == 3) {
+                                "[TEAMWORK DIRECTIVE: Agent Teamwork is ON. For genuinely multi-part work "
+                                        + "(multiple independent files, modules, or parallel research angles), decompose with "
+                                        + "team_task_create (set write_scopes on parallel edits to detect overlap), launch specialists "
+                                        + "with spawn_teammate (use inherit_context=true when they need Lead context), steer via "
+                                        + "team_message / team_interrupt, and collect results with team_wait. "
+                                        + "For simple 1-2 step tasks, handle directly without spawning teammates.]"));
+                    } else if (step == 3
+                            && (execProfile.intent == AgentExecutionRouter.TurnIntent.REVERSE_ENG
+                            || execProfile.intent == AgentExecutionRouter.TurnIntent.CODING_REVIEW)
+                            && taskSteps.toolStep() >= 3) {
                         msgs.put(new JSONObject().put("role", "user").put("content",
-                                "[TEAMWORK REQUIRED: Agent Teamwork is ON and the team board is still empty at step " + step + ". "
-                                        + "Do NOT continue solo sequentially. Immediately decompose the remaining independent workstreams with team_task_create (2-3 tasks), "
-                                        + "launch specialists with spawn_teammate (explore/worker/verifier; set inherit_context=true so they receive your baseline findings), "
-                                        + "and collect results with team_wait.]"));
+                                "[TEAMWORK TIP: If multiple independent sub-tasks remain at step " + step + ", "
+                                        + "you may split them with team_task_create + spawn_teammate + team_wait, "
+                                        + "or continue directly if the remaining path is focused and sequential.]"));
                     }
                 }
                 if (step > 1 && !finalTurn && activeTeamCoordinator != null) {
@@ -8394,9 +8445,8 @@ public class MainActivity extends Activity {
                     String reqApiKey = provider.optString("apiKey", "");
                     String reqModelName = requestModel.optString("name", "");
                     if (!modelId.equals(lastRoutedModelId)) {
-                        AgentExecutionRouter.ExecutionProfile candProfile = AgentExecutionRouter.resolve(
-                                requestModel, provider, runTaskText, taskPolicy.mode(),
-                                hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+                        AgentExecutionRouter.ExecutionProfile candProfile = resolveExecutionProfile(
+                                requestModel, provider, hasAttach);
                         if (candProfile.promptProfile != activePromptProfile) {
                             sys.put("content", systemPrompt(candProfile));
                             msgs.put(0, sys);
@@ -8596,6 +8646,10 @@ public class MainActivity extends Activity {
                 List<String> cmds = CommandText.extractCommands(reply.text);
                 String visible = com.aissistant.app.runtime.FencedToolCallParser.stripToolFences(
                         CommandText.stripFences(reply.text)).trim();
+                if (!visible.isEmpty() && !pendingLengthPrefix.isEmpty()) {
+                    visible = pendingLengthPrefix + visible;
+                    pendingLengthPrefix = "";
+                }
                 if (finalTurn && visible.isEmpty()) visible = "Eksekusi dihentikan. Hasil akhir belum terverifikasi; "
                         + "bukti langkah sebelumnya tersimpan di percakapan.";
                 // A refusal is not an outcome. Detect it BEFORE it reaches the transcript:
@@ -8608,6 +8662,7 @@ public class MainActivity extends Activity {
                 // A repair task may report evidence before its required completion review. Keep
                 // that report in provider context, not as a duplicate final user-facing bubble.
                 String reviewBeforeFinal = !finalTurn && !hasToolCalls && cmds.isEmpty()
+                        && taskSteps.acted() && !taskSteps.verified()
                         ? taskPolicy.reviewBeforeFinal() : "";
                 boolean awaitingCompletionReview = !reviewBeforeFinal.isEmpty();
                 boolean hasUncheckedEffect = taskSteps.acted()
@@ -8619,9 +8674,14 @@ public class MainActivity extends Activity {
                         && execProfile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE
                         && hasUncheckedEffect
                         && unverifiedConclusionPushes == 0;
+                boolean truncatedTextContinue = reply.ok && "length".equals(reply.finishReason)
+                        && !finalTurn && !hasToolCalls && cmds.isEmpty()
+                        && !visible.isEmpty() && !isRefusal
+                        && !awaitingCompletionReview && !unverifiedActionConclusion
+                        && lengthContinuations < 1;
                 LiveStreamBuffer.Result streamMeta = liveStreamBuffer.finish(System.currentTimeMillis());
                 if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview
-                        && !unverifiedActionConclusion) {
+                        && !unverifiedActionConclusion && !truncatedTextContinue) {
                     if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) {
                         // Complete model narration becomes a durable phase entry. Raw chunks never flash.
                         retainStreamingProgress(visible, true);
@@ -8686,6 +8746,22 @@ public class MainActivity extends Activity {
                     int evidenceCallsThisTurn = 0;
                     StringBuilder fencedToolOutputs = new StringBuilder();
                     List<JSONObject> plannedCalls = taskSteps.planToolBatch(reply.toolCalls);
+                    final com.aissistant.app.runtime.ToolBatchExecutor.PrefetchBatch prefetchedBatch =
+                            (!stop && !loopBroken && !reportOnly && plannedCalls.size() >= 2)
+                                    ? com.aissistant.app.runtime.ToolBatchExecutor.prefetchReadOnly(
+                                            reply.toolCalls, plannedCalls.size(), 4,
+                                            new com.aissistant.app.runtime.ToolBatchExecutor.ToolInvoker() {
+                                                @Override public String invoke(String toolName, JSONObject args) throws Exception {
+                                                    return dispatchTool(toolName, args);
+                                                }
+                                            })
+                                    : null;
+                    final String[] prefetchedResults = prefetchedBatch != null
+                            ? prefetchedBatch.results
+                            : new String[reply.toolCalls.length()];
+                    final long[] prefetchedDurations = prefetchedBatch != null
+                            ? prefetchedBatch.durationsMs
+                            : new long[0];
                     for (int i = 0; i < reply.toolCalls.length(); i++) {
                         long toolStartedAtMs = System.currentTimeMillis();
                         JSONObject call = reply.toolCalls.optJSONObject(i);
@@ -8708,7 +8784,10 @@ public class MainActivity extends Activity {
                         } else {
                             TaskStepController.ToolValidation val = TaskStepController.validateToolCall(call);
                             if (!val.valid) {
-                                result = "[TOOL ERROR: " + val.error + "; correct tool call format before continuing.]";
+                                String truncHint = "length".equals(reply.finishReason)
+                                        ? " (output hit max_tokens while generating tool arguments; split into smaller calls)"
+                                        : "";
+                                result = "[TOOL ERROR: " + val.error + truncHint + "; correct tool call format before continuing.]";
                                 toolName = val.name.isEmpty() ? "tool" : val.name;
                                 cmd = toolName;
                                 lifecycleAction = cmd;
@@ -8770,7 +8849,7 @@ public class MainActivity extends Activity {
                                             liveActiveToolLabel = ToolPresentation.inFlightLabel(toolName, args);
                                             liveThoughtPreview = "";
                                             updateLiveExecutionCardInPlace();
-                                            result = dispatchTool(toolName, args);
+                                            result = prefetchedResults[i] != null ? prefetchedResults[i] : dispatchTool(toolName, args);
                                         } else {
                                             result = durabilityStop;
                                         }
@@ -8779,9 +8858,11 @@ public class MainActivity extends Activity {
                                                 + "; no fallback shell execution. Correct the arguments or approach.]";
                                     }
                                 }
+                                long measuredMs = i < prefetchedDurations.length && prefetchedDurations[i] >= 0L
+                                        ? prefetchedDurations[i]
+                                        : Math.max(0L, System.currentTimeMillis() - toolStartedAtMs);
                                 ToolPresentation.Entry uiEntry = ToolPresentation.fromToolCall(
-                                        toolName, toolArgs, result,
-                                        Math.max(0L, System.currentTimeMillis() - toolStartedAtMs));
+                                        toolName, toolArgs, result, measuredMs);
                                 if (!"run_shell".equals(toolName) || result.startsWith("[TOOL ERROR:")) {
                                     recordLiveRecentTool(uiEntry);
                                 }
@@ -8857,6 +8938,18 @@ public class MainActivity extends Activity {
                 }
 
                 if (cmds.isEmpty()) {
+                    if (truncatedTextContinue) {
+                        pendingLengthPrefix = visible;
+                        lengthContinuations++;
+                        try {
+                            JSONObject cm = new JSONObject();
+                            cm.put("role", "user");
+                            cm.put("content", "[RUNTIME: your previous output hit the max_tokens limit mid-response. "
+                                    + "Continue seamlessly from the exact point where you stopped without repeating earlier text.]");
+                            synchronized (messages) { messages.add(cm); }
+                        } catch (Throwable ignored) { }
+                        continue;
+                    }
                     if (!finalTurn && !reviewBeforeFinal.isEmpty()) {
                         try {
                             JSONObject rm = new JSONObject();
@@ -9169,8 +9262,9 @@ public class MainActivity extends Activity {
     private String executeCommand(String cmd, boolean echoCommand) {
         cmd = stripHostAdbShellPrefix(cmd);
         cmd = ToolWorkspace.normalizeKnownToolInvocation(cmd);
-        String observationGate = taskPolicy.observationRedirect(cmd);
+        String observationGate = observationGateRedirects < 1 ? taskPolicy.observationRedirect(cmd) : "";
         if (!observationGate.isEmpty()) {
+            observationGateRedirects++;
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", observationGate);
             return observationGate;
@@ -9275,7 +9369,9 @@ public class MainActivity extends Activity {
             return blocked;
         }
         if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
+                && !postBaselineDetourNudged
                 && isPostBaselineArtifactDetour(cmd) && !isToolRuntimeFix(cmd)) {
+            postBaselineDetourNudged = true;
             String blocked = "[RUNTIME NOT_EXECUTED: UI_GATE_ROUTE_REQUIRED. Target UI already identifies the gate. "
                     + "No workspace artifact was created; this command was metadata/archive inventory, not the direct source route. "
                     + "Allowed next paths: run one direct decode/decompile into $WD (jadx -d, apktool d, or baksmali d), "
@@ -9287,7 +9383,9 @@ public class MainActivity extends Activity {
         }
         if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
                 && !targetUiAnchors.isEmpty() && !targetSourceAnchorLocated
+                && !sourceAnchorNudged
                 && isTargetSourceRead(cmd) && !usesTargetUiAnchor(cmd)) {
+            sourceAnchorNudged = true;
             String blocked = "[RUNTIME NOT_EXECUTED: TARGET_SOURCE_ANCHOR_REQUIRED. Target UI already exposed "
                     + sourceAnchorSummary() + ". Search one of those exact IDs with a line-number query in the decompiled source first. "
                     + "A path-only match is not enough: it must locate a listener, route, or state predicate before other source reads.]";
@@ -9301,7 +9399,9 @@ public class MainActivity extends Activity {
             addBubble("tool", evidenceRoute);
             return evidenceRoute;
         }
-        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage) && isWholeSourceDump(cmd)) {
+        if (!baselinePackage.isEmpty() && targetUiObserved(baselinePackage)
+                && !wholeSourceDumpNudged && isWholeSourceDump(cmd)) {
+            wholeSourceDumpNudged = true;
             String blocked = "[RUNTIME NOT_EXECUTED: BOUNDED_SOURCE_READ_REQUIRED. A whole decompiled source file was not read. "
                     + "Use a UI-id line-number query first, then read only the nearby lines needed to choose one action.]";
             if (echoCommand) addToolCommandBubble(cmd);
@@ -9590,7 +9690,9 @@ public class MainActivity extends Activity {
 
     /** Prefer actionable target nodes to repeated shell focus probes during an interactive task. */
     private String targetUiProbeRedirect(String command) {
+        if (targetA11yRestricted || uiProbeRedirects >= 1) return "";
         if (!TaskRunPolicy.shouldRouteUiProbeToAccessibility(runTaskText, AgentA11y.ready(), command)) return "";
+        uiProbeRedirects++;
         String msg = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
                 + "target-app task and Accessibility is ready. Shell focus/accessibility probes do not expose "
                 + "actionable target nodes. Call observe_app with the target package (it launches and waits if "
@@ -9766,6 +9868,15 @@ public class MainActivity extends Activity {
 
     /** Keep model context bounded without altering the durable transcript or saved evidence. */
     private void compactMessages(int budget) {
+        compactMessages(budget, false);
+    }
+
+    private void compactMessages(int budget, boolean allowLlmSummary) {
+        List<JSONObject> llmSlice = null;
+        int startIdxSnapshot = 0;
+        int splitIdxSnapshot = 0;
+        int expectedSizeSnapshot = 0;
+        String goalSnapshot = "";
         synchronized (messages) {
             int total = messagePayloadChars();
             if (total <= budget) return;
@@ -9780,6 +9891,43 @@ public class MainActivity extends Activity {
                     return;
                 }
             }
+            if (allowLlmSummary && !stop && messages.size() >= 8) {
+                splitIdxSnapshot = com.aissistant.app.runtime.ToolBatchExecutor.findSafeCompactionSplitIndex(messages, 4);
+                JSONObject first = messages.get(0);
+                startIdxSnapshot = (first != null && "user".equals(first.optString("role", ""))
+                        && first.optJSONArray("tool_calls") == null) ? 1 : 0;
+                if (splitIdxSnapshot - startIdxSnapshot >= 4) {
+                    llmSlice = new ArrayList<>(messages.subList(startIdxSnapshot, splitIdxSnapshot));
+                    expectedSizeSnapshot = messages.size();
+                    goalSnapshot = runTaskText == null ? "" : runTaskText;
+                }
+            }
+        }
+        if (llmSlice != null) {
+            String summary = summarizeMessagesWithLlm(llmSlice, goalSnapshot);
+            if (!summary.isEmpty()) {
+                synchronized (messages) {
+                    if (messages.size() == expectedSizeSnapshot
+                            && splitIdxSnapshot <= messages.size()
+                            && startIdxSnapshot < splitIdxSnapshot) {
+                        try {
+                            JSONObject cp = new JSONObject();
+                            cp.put("role", "user");
+                            cp.put("content", "[CONTEXT COMPACTION CHECKPOINT]\n" + summary);
+                            messages.subList(startIdxSnapshot, splitIdxSnapshot).clear();
+                            messages.add(startIdxSnapshot, cp);
+                            if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                                RuntimeDiagnostics.count("context.compacted");
+                            }
+                            if (messagePayloadChars() <= budget) return;
+                        } catch (Throwable ignored) { }
+                    }
+                }
+            }
+        }
+        synchronized (messages) {
+            int total = messagePayloadChars();
+            if (total <= budget) return;
             RunRecord record = runCoordinator.currentRecord();
             if (record != null && (store == null || store.releaseFlagEnabled(ReleaseRollout.CONTEXT))) {
                 ContextCompactor.CompactionResult packed = ContextCompactor.compact(messages, budget,
@@ -9844,6 +9992,113 @@ public class MainActivity extends Activity {
             if (m != null) total += m.toString().length();
         }
         return total;
+    }
+
+    private String summarizeMessagesWithLlm(List<JSONObject> slice, String goal) {
+        if (slice == null || slice.isEmpty() || stop) return "";
+        JSONObject model = currentRunModelObj != null ? currentRunModelObj : activeModelObj();
+        if (model == null || com.aissistant.app.data.ModelRepository.isLocalModel(model)) return "";
+        JSONObject prov = providerOf(model);
+        if (prov == null) return "";
+        String baseUrl = prov.optString("baseUrl", "");
+        String apiKey = prov.optString("apiKey", "");
+        String modelName = model.optString("name", "");
+        if (baseUrl.isEmpty() || modelName.isEmpty()) return "";
+        StringBuilder transcript = new StringBuilder();
+        for (int i = 0; i < slice.size() && transcript.length() < 32_000; i++) {
+            JSONObject m = slice.get(i);
+            if (m == null) continue;
+            String role = m.optString("role", "user");
+            String c = m.optString("content", "");
+            if (c.isEmpty() && m.optJSONArray("tool_calls") != null) {
+                c = "[tool_calls:" + m.optJSONArray("tool_calls").length() + "]";
+            }
+            if (c.isEmpty()) continue;
+            transcript.append('[').append(role).append("] ").append(AgentMemory.excerpt(c, 1200)).append('\n');
+        }
+        if (transcript.length() == 0) return "";
+        try {
+            JSONArray promptMsgs = new JSONArray();
+            promptMsgs.put(new JSONObject().put("role", "system").put("content",
+                    "You are a technical session compactor. Summarize the earlier conversation history into a concise, "
+                            + "factual handoff with sections: Goal, Verified Facts & Files, Key Decisions, and Next Step. "
+                            + "Preserve exact file paths, symbol names, commands, and constraints. Never invent unverified results."));
+            promptMsgs.put(new JSONObject().put("role", "user").put("content",
+                    (goal != null && !goal.trim().isEmpty() ? "Focus/Goal: " + goal.trim() + "\n\n" : "")
+                            + "Conversation slice to compact:\n" + transcript));
+            AiClient.beginModelWait(25);
+            AiClient.Reply res = AiClient.complete(baseUrl, apiKey, modelName, promptMsgs, null,
+                    0.0, 0, 25, 900, null, true, null, false);
+            if (res != null && res.ok && res.text != null) return res.text.trim();
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
+    private void runManualCompaction(final String focus) {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        final int msgCount;
+        final int beforeChars;
+        synchronized (messages) {
+            msgCount = messages.size();
+            beforeChars = messagePayloadChars();
+        }
+        if (msgCount < 4) {
+            addBubble("note", uiText(R.string.runtime_context_already_compact, beforeChars));
+            ui.post(new Runnable() { @Override public void run() { renderTranscript(); } });
+            return;
+        }
+        busy = true;
+        setBusyUi(true);
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    List<JSONObject> slice = null;
+                    int startIdx = 0;
+                    int splitIdx = 0;
+                    int expectedSize = 0;
+                    String goal = focus != null && !focus.isEmpty() ? focus : (runTaskText == null ? "" : runTaskText);
+                    synchronized (messages) {
+                        if (messages.size() >= 4) {
+                            splitIdx = com.aissistant.app.runtime.ToolBatchExecutor.findSafeCompactionSplitIndex(messages, 2);
+                            JSONObject first = messages.get(0);
+                            startIdx = (first != null && "user".equals(first.optString("role", ""))
+                                    && first.optJSONArray("tool_calls") == null && splitIdx > 2) ? 1 : 0;
+                            if (splitIdx - startIdx >= 2) {
+                                slice = new ArrayList<>(messages.subList(startIdx, splitIdx));
+                                expectedSize = messages.size();
+                            }
+                        }
+                    }
+                    String summary = slice != null ? summarizeMessagesWithLlm(slice, goal) : "";
+                    synchronized (messages) {
+                        if (!summary.isEmpty() && messages.size() == expectedSize
+                                && splitIdx <= messages.size() && startIdx < splitIdx) {
+                            try {
+                                JSONObject cp = new JSONObject();
+                                cp.put("role", "user");
+                                cp.put("content", "[CONTEXT COMPACTION CHECKPOINT]\n" + summary);
+                                messages.subList(startIdx, splitIdx).clear();
+                                messages.add(startIdx, cp);
+                            } catch (Throwable ignored) { }
+                        } else {
+                            compactMessages(Math.max(4_000, beforeChars / 2), false);
+                        }
+                    }
+                    final int afterChars;
+                    synchronized (messages) { afterChars = messagePayloadChars(); }
+                    addBubble("note", uiText(R.string.runtime_context_compacted, beforeChars, afterChars));
+                    persist();
+                } finally {
+                    busy = false;
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            setBusyUi(false);
+                            renderTranscript();
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     /** Remove one resolved historical assistant/tool-call bundle, never a newest in-flight bundle. */
@@ -10067,24 +10322,7 @@ public class MainActivity extends Activity {
         chatAtBottom = true;
         jumpCount = 0;
         jumpAnnounced = false;
-        runCounts.clear();
-        readEvidenceCounts.clear();
-        runOutputs.clear();
-        guardHits.clear();
-        repeatGuardTotal = 0;
-        meaninglessProbeStreak = 0;
-        toolInventorySeen = false;
-        manualToolDiscoveryRedirects = 0;
-        observedTargetUi.clear();
-        targetUiAnchors.clear();
-        targetSourceAnchorLocated = false;
-        targetSourceAnchorAttempts = 0;
-        targetEvidenceSteps = 0;
-        targetEvidenceNudged = false;
-        analysisHits.clear();
-        analysisWarned.clear();
-        idleSteps = 0; idleWarned = 0; digSteps = 0; digWarned = 0;
-        runGuard.reset();
+        resetRunGateState();
         OverlayHub.resetStop();      // keep the transcript: the panel mirrors the real chat
         runStartMs = System.currentTimeMillis();
         loopBroken = false; reportOnly = false; deepScanWarned = false;
@@ -10563,11 +10801,18 @@ public class MainActivity extends Activity {
                 || text.contains("izin") || text.contains("model") || text.contains("provider");
     }
 
+    private AgentExecutionRouter.ExecutionProfile resolveExecutionProfile(
+            JSONObject model, JSONObject provider, boolean hasAttach) {
+        AgentExecutionRouter.ExecutionProfile profile = AgentExecutionRouter.resolve(
+                model, provider, runTaskText, taskPolicy.mode(),
+                hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens());
+        return explicitPlanMode ? profile.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY) : profile;
+    }
+
     private String systemPrompt() {
         JSONObject active = activeModelObj();
-        AgentExecutionRouter.ExecutionProfile profile = AgentExecutionRouter.resolve(
-                active, providerOf(active), runTaskText, taskPolicy.mode(),
-                pendingPath != null && !pendingPath.isEmpty(), cloudAgentPromptWarm, defaultLocalCtxTokens());
+        AgentExecutionRouter.ExecutionProfile profile = resolveExecutionProfile(
+                active, providerOf(active), pendingPath != null && !pendingPath.isEmpty());
         return systemPrompt(profile);
     }
 
