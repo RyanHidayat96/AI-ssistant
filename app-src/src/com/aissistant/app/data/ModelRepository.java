@@ -53,9 +53,18 @@ public final class ModelRepository {
     }
 
     public JSONObject findById(JSONArray rows, String id) {
-        if (rows == null || id == null) return null;
-        return parseNullableObject(NativeCore.callString(
+        if (rows == null || id == null || id.isEmpty()) return null;
+        JSONObject found = parseNullableObject(NativeCore.callString(
                 "data.domain", "modelFindById", rows.toString(), id));
+        if (found == null) return null;
+        String targetId = found.optString("id", id);
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject item = rows.optJSONObject(i);
+            if (item != null && targetId.equals(item.optString("id", ""))) {
+                return item;
+            }
+        }
+        return found;
     }
 
     public JSONObject activeModel() {

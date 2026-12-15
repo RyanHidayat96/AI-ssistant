@@ -159,6 +159,28 @@ public final class LocalModelTest {
         mem.setActiveModelId("local-gemma2");
         check(!repo.activeModelSupportsVision(), "local text-only GGUF reports vision=false");
 
+        // Editing a cloud model or provider via findById + saveModels/saveProviders must persist mutations
+        JSONArray loadedModels = repo.models();
+        JSONObject editCloud = repo.findById(loadedModels, "m-cloud");
+        check(editCloud != null, "findById returns cloud model entry");
+        editCloud.put("name", "deepseek-flash");
+        editCloud.put("label", "DeepSeek Flash");
+        repo.saveModels(loadedModels);
+        JSONObject persistedModel = repo.findById(repo.models(), "m-cloud");
+        check(persistedModel != null
+                        && "deepseek-flash".equals(persistedModel.optString("name"))
+                        && "DeepSeek Flash".equals(persistedModel.optString("label")),
+                "cloud model rename via findById + saveModels persists");
+
+        JSONArray loadedProviders = repo.providers();
+        JSONObject editProv = repo.findById(loadedProviders, "cloud-1");
+        check(editProv != null, "findById returns provider entry");
+        editProv.put("name", "DeepSeek Updated");
+        repo.saveProviders(loadedProviders);
+        JSONObject persistedProv = repo.findById(repo.providers(), "cloud-1");
+        check(persistedProv != null && "DeepSeek Updated".equals(persistedProv.optString("name")),
+                "provider edit via findById + saveProviders persists");
+
         check(repo.removeLocalModel("local-gemma2"), "local model removes cleanly");
         check("m-cloud".equals(mem.activeModelId()), "active selection falls back to remaining cloud model");
     }

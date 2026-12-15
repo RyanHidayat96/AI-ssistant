@@ -11782,6 +11782,7 @@ public class MainActivity extends Activity {
                             m.put("vision", sees.isChecked());
                             saveModels(ms);
                             if (store.activeModelId().isEmpty()) store.setActiveModelId(m.optString("id"));
+                            updateSubtitle();
                             toast(uiText(R.string.models_model_saved));
                         } catch (Throwable t) {
                             toast(uiText(R.string.models_save_failed, t));
@@ -12697,6 +12698,7 @@ public class MainActivity extends Activity {
                                 curM.put("threads", th);
                                 curM.put("toolsEnabled", toolsSw.isChecked());
                                 saveModels(ms);
+                                updateSubtitle();
                                 toast(uiText(R.string.settings_saved));
                                 refreshModelsPreservingScroll();
                             } catch (Throwable ignored) { }
