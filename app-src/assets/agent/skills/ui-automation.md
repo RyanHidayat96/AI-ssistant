@@ -14,7 +14,7 @@ Use when operating a visible Android target application through Accessibility.
 - Coordinates: dump bounds first (`uiautomator dump` then parse `bounds="[x1,y1][x2,y2]"`), tap the CENTRE; a tap that lands on a moving target is not evidence.
 - Text: `input text 'a%sb'` for spaces; tap the field first to focus; `input keyevent 66` (Enter), `4` (Back), `3` (Home), `61` (Tab), `KEYCODE_DEL` for deletes.
 - A tap can be dropped while an animation runs: re-dump and re-tap once, then verify from the tree.
-- Screenshots: `screencap -p $WD/shot.png` for evidence; a rendered tree is more reliable than pixel reading when both are available.
+- Screenshots: prefer the built-in `take_screenshot` tool (works on both non-root Android 11+ Accessibility and root fallback), or `screencap -p $WD/shot.png` when root is active; a rendered tree is more reliable than pixel reading when both are available.
 - When the IME covers a control, close it (`input keyevent 4`), re-dump, then tap - the node's bounds change when the keyboard appears.
 
 ## Reliable sequences

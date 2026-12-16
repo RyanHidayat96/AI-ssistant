@@ -232,8 +232,9 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let max_routes: i32 = crate::codec::arg(args, 1)?;
             let max_chars: i32 = crate::codec::arg(args, 2)?;
             let header: String = crate::codec::arg(args, 3)?;
-            Ok(Value::String(tool_memory::tool_memory_summary(
-                &files_dir, max_routes, max_chars, &header,
+            let has_root: bool = args.get(4).and_then(Value::as_bool).unwrap_or(true);
+            Ok(Value::String(tool_memory::tool_memory_summary_for_mode(
+                &files_dir, max_routes, max_chars, &header, has_root,
             )))
         }
         "toolMemoryList" => {
@@ -473,7 +474,20 @@ mod tests {
     #[test]
     fn tools_validation_and_contract() {
         let defs = tools::tools_definitions("github.com");
-        assert!(defs.as_array().unwrap().len() >= 25);
+        let arr = defs.as_array().unwrap();
+        assert!(arr.len() >= 26);
+        assert!(arr.iter().any(|item| {
+            item.get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                == Some("take_screenshot")
+        }));
+        assert_eq!(
+            tools::tools_effect_class(Some("take_screenshot"), None),
+            "READ_ONLY"
+        );
+        let contract = tools::tools_contract_for(Some("take_screenshot"), None);
+        assert_eq!(contract["source"], "android-accessibility-screenshot");
 
         let invalid = tools::tools_validate_arguments(
             "github.com",
@@ -515,6 +529,38 @@ mod tests {
             1000,
         );
         assert_eq!(tool_memory::tool_memory_count(dir.to_str().unwrap()), 1);
+
+        tool_memory::tool_memory_record_probe(
+            dir.to_str().unwrap(),
+            Some("jq=/data/adb/ai-ssistant/tools/bin/jq toybox=/system/bin/toybox"),
+            2000,
+        );
+        let root_sum = tool_memory::tool_memory_summary_for_mode(
+            dir.to_str().unwrap(),
+            12,
+            1800,
+            "TOOLS:",
+            true,
+        );
+        assert!(root_sum.contains("/data/adb/ai-ssistant/tools/bin/jq"));
+        assert!(root_sum.contains("/system/bin/toybox"));
+        let non_root_sum = tool_memory::tool_memory_summary_for_mode(
+            dir.to_str().unwrap(),
+            12,
+            1800,
+            "TOOLS:",
+            false,
+        );
+        assert!(!non_root_sum.contains("/data/adb/ai-ssistant/tools/bin/jq"));
+        assert!(non_root_sum.contains("/system/bin/toybox"));
+        let restored_sum = tool_memory::tool_memory_summary_for_mode(
+            dir.to_str().unwrap(),
+            12,
+            1800,
+            "TOOLS:",
+            true,
+        );
+        assert!(restored_sum.contains("/data/adb/ai-ssistant/tools/bin/jq"));
 
         let cat = skills::skills_parse_catalog(
             "android-ops\tInspect Android apps\tandroid|apk\ntask-triage\tTriage\ttriage\n",

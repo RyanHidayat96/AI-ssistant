@@ -695,6 +695,28 @@ agent_tool_acquire_known() {
   URL=$(agent_tool_known_source "$N" "$V") || { echo "[TOOL ERROR: NO_CURATED_SOURCE - research official source via search_reference, then run: agent_tool_setup $N <ver> $ABI <https-url> auto]" >&2; return 2; }
   agent_tool_setup "$N" "$V" "$ABI" "$URL" "$SUM"
 }
+_agent_can_exec_tools() {
+  [ "$(id -u 2>/dev/null)" = 0 ] && return 0
+  if [ -f "$TOOLS/.wx_probe_result" ]; then
+    R=$(cat "$TOOLS/.wx_probe_result" 2>/dev/null)
+    [ "$R" = ok ] && return 0
+    [ "$R" = restricted ] && return 1
+  fi
+  mkdir -p "$TOOLS" 2>/dev/null || return 1
+  PT="$TOOLS/.wx_probe.$$"
+  rm -f "$PT" 2>/dev/null
+  if cp /system/bin/true "$PT" 2>/dev/null || cp /system/bin/echo "$PT" 2>/dev/null; then
+    chmod 700 "$PT" 2>/dev/null || true
+    if "$PT" >/dev/null 2>&1; then
+      rm -f "$PT" 2>/dev/null
+      printf 'ok\n' > "$TOOLS/.wx_probe_result" 2>/dev/null || true
+      return 0
+    fi
+    rm -f "$PT" 2>/dev/null
+  fi
+  printf 'restricted\n' > "$TOOLS/.wx_probe_result" 2>/dev/null || true
+  return 1
+}
 agent_tool_setup() {
   [ "$#" -ge 5 ] && [ "$#" -le 6 ] || { echo 'usage: agent_tool_setup name version abi url <sha256|auto> [entry]' >&2; return 2; }
   N="$1"; V="$2"; ABI="$3"; URL="$4"; SUM="$5"; ENTRY="${6:-$N}"
@@ -725,6 +747,12 @@ agent_tool_setup() {
   case "$F" in *.jar) X="" ;; esac
   if [ -n "$X" ] && [ -f "$X" ]; then
     agent_tool_verify_artifact "$X" || return 1
+    if [ "$(id -u 2>/dev/null)" != 0 ] && ! _agent_can_exec_tools; then
+      if agent_tool_verify_artifact "$X" 2>/dev/null | grep -q '^kind=elf'; then
+        echo '[TOOL ERROR: ANDROID_WX_RESTRICTED - Android 10+ SELinux blocks executing downloaded native ELF binaries without root; use built-in tools, /system/bin/toybox, shell scripts via '\''sh'\'', or an Android app]' >&2
+        return 1
+      fi
+    fi
     chmod 755 "$X"
     mkdir -p "$TOOLS/bin"
     ln -sf "$X" "$TOOLS/bin/$ENTRY" 2>/dev/null || true
@@ -800,6 +828,10 @@ agent_tool_resolve() {
   ABI=$(getprop ro.product.cpu.abi 2>/dev/null || uname -m 2>/dev/null || echo unknown)
   HAS_PKG=none; [ -n "$RT" ] && { [ -x "$RT/bin/pkg" ] || [ -x "$RT/bin/apt-get" ]; } && HAS_PKG=termux
   HAS_XZ=no; { command -v xz >/dev/null 2>&1 || command -v unxz >/dev/null 2>&1; } && HAS_XZ=yes
+  if [ "$(id -u 2>/dev/null)" != 0 ] && ! _agent_can_exec_tools; then
+    echo "tool=$N missing (abi=$ABI mode=sandbox exec_policy=android_wx_restricted); Android 10+ SELinux blocks executing downloaded native ELF binaries without root. Use /system/bin or toybox, shell scripts via 'sh', built-in tools (read_file/write_file/edit_file/inspect_dispatch/take_screenshot), or 'agent_app_install' for Android APKs."
+    return 127
+  fi
   if agent_tool_known_source "$N" "" >/dev/null 2>&1; then
     echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); curated portable route available: run 'agent_tool_acquire_known $N' (installs persistently into \$TOOLS)."
   elif [ "$HAS_PKG" = termux ]; then
@@ -1094,7 +1126,6 @@ agent_app_install() {
     case "$OUT" in *Success*) return 0 ;; *) return 1 ;; esac
   fi
   echo "apk_cached=$APK sha256=$ACT status=pending_user_install"
-  am start -a android.intent.action.VIEW -d "file://$APK" -t application/vnd.android.package-archive 2>/dev/null || true
   return 0
 }
 for _T in java python3 python node jadx apktool smali baksmali apksigner zipalign; do
@@ -1661,5 +1692,9 @@ mod tests {
         assert!(ext.contains("dpkg"));
         assert!(ext.contains("LD_LIBRARY_PATH="));
         assert!(!ext.contains("openjdk-17"));
+        assert!(ext.contains("_agent_can_exec_tools()"));
+        assert!(ext.contains("ANDROID_WX_RESTRICTED"));
+        assert!(ext.contains("exec_policy=android_wx_restricted"));
+        assert!(!ext.contains("file://$APK"));
     }
 }

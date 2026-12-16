@@ -23,6 +23,7 @@
     <string name="startup_permission_open_settings">Open settings</string>
     <string name="startup_permission_not_now">Not now</string>
     <string name="status_working_device">Working on device · driving apps, running root commands</string>
+    <string name="status_working_device_non_root">Working on device · driving apps, running sandbox commands</string>
     <string name="notification_channel_agent">Agent</string>
     <string name="notification_channel_permission">Agent permissions</string>
     <string name="notification_channel_done">Task complete</string>
@@ -37,6 +38,8 @@
     <string name="automation_open_input">Open in input</string>
     <string name="automation_run_root_title">Run root command?</string>
     <string name="automation_run_root_message">External automation requested this command. Review it before it runs with full device access. Risky actions may need one more approval.\n\n$ %1$s</string>
+    <string name="automation_run_shell_title">Run device command?</string>
+    <string name="automation_run_shell_message">External automation requested this sandbox command. Review it before running in the app workspace.\n\n$ %1$s</string>
     <string name="automation_review_run">Review &amp; run</string>
     <string name="automation_external_prompt_title">Use external prompt?</string>
     <string name="automation_external_prompt_message">Another app supplied this text. Review it before sending it to selected provider.\n\n%1$s</string>
@@ -358,6 +361,7 @@
     <string name="busy_stopping">Stopping...</string>
     <string name="busy_working_step">Working... step %1$d</string>
     <string name="chat_empty_description">Describe a goal. Root actions that need approval are reviewed by default.</string>
+    <string name="chat_empty_description_non_root">Describe a goal. Ready for chat, coding, workspaces, app automation, screenshots &amp; APK inspection without root (root optional).</string>
     <string name="chat_setup_description">Add a provider and model before chatting. API keys and image attachments are sent only to the provider you select.</string>
     <string name="suggest_provider_description">choose where model requests and API keys are sent</string>
     <string name="suggest_model_description">select a model under that provider</string>
@@ -365,7 +369,7 @@
     <string name="suggest_root_description">confirm KernelSU or Magisk access before a task</string>
     <string name="root_checking">CHECKING...</string>
     <string name="root_available">ROOT &#10003;</string>
-    <string name="root_unavailable">NO ROOT</string>
+    <string name="root_unavailable">STANDARD · NO ROOT</string>
     <string name="history_recovered_chat">Recovered chat</string>
     <string name="history_empty_preview">empty</string>
     <string name="history_metadata">%1$d messages - %2$s</string>

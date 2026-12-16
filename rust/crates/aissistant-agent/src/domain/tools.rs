@@ -59,7 +59,7 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
     add_simple(
         &mut list,
         "run_shell",
-        "Execute a root shell script on the device, subject to runtime approvals. Returns current stdout/stderr; verify important changes independently.",
+        "Execute a shell script on the device (runs as root uid 0 when granted, or as the app sandbox shell on non-root devices), subject to runtime approvals. Returns current stdout/stderr; verify important changes independently.",
         Some("command"),
         Some("Shell script to execute; never send incomplete JSON."),
     );
@@ -136,6 +136,22 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
                     "max_steps": { "type": "integer", "minimum": 1, "maximum": 20, "description": "Maximum UI steps before returning (default 12)." }
                 },
                 "required": ["goal"],
+                "additionalProperties": false
+            }
+        }
+    }));
+    // take_screenshot
+    list.push(json!({
+        "type": "function",
+        "function": {
+            "name": "take_screenshot",
+            "description": "Capture a screenshot of the current device screen as a readable PNG file (uses Android 11+ Accessibility without root, or screencap when root is available). Returns the saved file path so you can embed it in chat with ![caption](/path/to/file.png).",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "filename": { "type": "string", "description": "Optional PNG basename (e.g. playstore_result.png)." }
+                },
+                "required": [],
                 "additionalProperties": false
             }
         }
@@ -525,7 +541,7 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "list_evidence",
             ]);
             if include_ui {
-                allow.extend(["observe_app", "act_app", "scroll_app"]);
+                allow.extend(["observe_app", "act_app", "scroll_app", "take_screenshot"]);
                 if enable_fast_ui {
                     allow.insert("drive_app_fast");
                 }
@@ -550,7 +566,7 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "save_checkpoint",
             ]);
             if include_ui {
-                allow.insert("observe_app");
+                allow.extend(["observe_app", "take_screenshot"]);
             }
             if include_inspect {
                 allow.insert("inspect_dispatch");
@@ -577,7 +593,7 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "read_reference",
             ]);
             if include_ui {
-                allow.extend(["observe_app", "act_app", "scroll_app"]);
+                allow.extend(["observe_app", "act_app", "scroll_app", "take_screenshot"]);
                 if enable_fast_ui {
                     allow.insert("drive_app_fast");
                 }
@@ -896,6 +912,10 @@ pub fn tools_contract_for(tool_name: Option<&str>, action: Option<&str>) -> Valu
         source = "android-accessibility";
         timeout_ms = 15_000;
         remediation = "Obtain a fresh target snapshot and use its current node id.";
+    } else if name == "take_screenshot" {
+        source = "android-accessibility-screenshot";
+        timeout_ms = 15_000;
+        remediation = "Ensure Accessibility is enabled (Android 11+) or root screencap is available, and that the target window is not FLAG_SECURE.";
     } else if name == "inspect_dispatch" {
         source = "inspect-registry";
         timeout_ms = 60_000;

@@ -32,6 +32,40 @@ public final class RootShell {
 
     /** where the running script records its process-group id, so Stop can kill its whole tree */
     private static final String PGFILE = "/data/local/tmp/.aissistant_pg";
+    private static volatile java.io.File appCacheDir;
+
+    static void setAppCacheDir(java.io.File dir) {
+        appCacheDir = dir;
+    }
+
+    private static String unprivPgFile() {
+        java.io.File dir = appCacheDir;
+        if (dir == null) return "";
+        return new java.io.File(dir, ".aissistant_unpriv_pg").getAbsolutePath();
+    }
+
+    static boolean suBinaryExists() {
+        String[] candidates = {
+                "/system/bin/su", "/system/xbin/su", "/sbin/su",
+                "/su/bin/su", "/vendor/bin/su",
+                "/data/adb/ksu/bin/su", "/data/adb/ap/bin/su", "/data/adb/magisk/su"
+        };
+        for (String p : candidates) {
+            try {
+                if (new java.io.File(p).exists()) return true;
+            } catch (Throwable ignored) { }
+        }
+        String path = System.getenv("PATH");
+        if (path != null && !path.isEmpty()) {
+            for (String dir : path.split(":")) {
+                if (dir == null || dir.isEmpty()) continue;
+                try {
+                    if (new java.io.File(dir, "su").exists()) return true;
+                } catch (Throwable ignored) { }
+            }
+        }
+        return false;
+    }
 
     static Boolean state() { return granted; }
 
@@ -39,14 +73,22 @@ public final class RootShell {
         cancelled = true;
         Process p = live;
         if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) { } }
-        // su dies alone: kill the process GROUP the script was started in, or long children keep running
+        final boolean killAsRoot = Boolean.TRUE.equals(granted);
+        final String localPg = unprivPgFile();
+        // kill the process GROUP the script was started in, or long children keep running
         Thread t = new Thread(new Runnable() {
             @Override public void run() {
                 Process q = null;
                 try {
-                    q = new ProcessBuilder("su", "-c",
-                            "kill -9 -$(cat " + PGFILE + " 2>/dev/null) 2>/dev/null; rm -f " + PGFILE).start();
-                    q.waitFor(4, TimeUnit.SECONDS);
+                    if (killAsRoot) {
+                        q = new ProcessBuilder("su", "-c",
+                                "kill -9 -$(cat " + PGFILE + " 2>/dev/null) 2>/dev/null; rm -f " + PGFILE).start();
+                    } else if (!localPg.isEmpty()) {
+                        String qpg = posixQuote(localPg);
+                        q = new ProcessBuilder("/system/bin/sh", "-c",
+                                "kill -9 -$(cat " + qpg + " 2>/dev/null) 2>/dev/null; rm -f " + qpg).start();
+                    }
+                    if (q != null) q.waitFor(4, TimeUnit.SECONDS);
                 } catch (Throwable ignored) {
                 } finally {
                     if (q != null) q.destroy();
@@ -94,12 +136,18 @@ public final class RootShell {
 
     /** probe `su` with a short budget so a denied request cannot block the UI thread */
     static boolean available() {
+        if (!suBinaryExists()) {
+            granted = Boolean.FALSE;
+            closeShell();
+            return false;
+        }
         // A user may approve root after an earlier denial. Status probes deliberately retry;
         // normal commands still fail fast while the denial is cached.
         String out = run("id -u", 10, true);
         boolean ok = out != null && out.trim().startsWith("0");
         granted = ok ? Boolean.TRUE : Boolean.FALSE;
         if (ok) shellBroken = false;
+        else closeShell();
         return ok;
     }
 
@@ -269,6 +317,7 @@ public final class RootShell {
                 }
             }
             granted = Boolean.FALSE;
+            closeShell();
             return runUnprivileged(script, timeoutSec);
         }
         return result;
@@ -289,8 +338,16 @@ public final class RootShell {
      * remain usable on a non-root device. */
     private static String runUnprivileged(String script, int timeoutSec) {
         Process p = null;
+        final String pg = unprivPgFile();
         try {
-            p = new ProcessBuilder("/system/bin/sh", "-c", script)
+            String launch = script == null ? "" : script;
+            if (!pg.isEmpty()) {
+                String inner = "echo $$ > " + posixQuote(pg) + "; " + launch;
+                String qInner = posixQuote(inner);
+                launch = "if command -v setsid >/dev/null 2>&1; then setsid sh -c " + qInner
+                        + "; else sh -c " + qInner + "; fi";
+            }
+            p = new ProcessBuilder("/system/bin/sh", "-c", launch)
                     .redirectErrorStream(true).start();
             live = p;
             try { p.getOutputStream().close(); } catch (Throwable ignored) { }
@@ -333,6 +390,9 @@ public final class RootShell {
         } finally {
             if (live == p) live = null;
             if (p != null) p.destroy();
+            if (!pg.isEmpty()) {
+                try { new java.io.File(pg).delete(); } catch (Throwable ignored) { }
+            }
         }
     }
 

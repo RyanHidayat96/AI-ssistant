@@ -24,7 +24,17 @@ public final class AndroidInspectEngine {
         String execute(String command);
     }
 
+    public interface PublicAndroidBridge {
+        List<String> listPackages(String filter);
+        String resolvePackageApkPath(String packageName);
+        JSONObject inspectDevice();
+        JSONObject inspectDisplay();
+        JSONObject inspectWindow();
+        JSONObject startActivity(String componentOrIntent);
+    }
+
     private final CommandExecutor executor;
+    private final PublicAndroidBridge publicBridge;
 
     public AndroidInspectEngine() {
         this(command -> {
@@ -41,11 +51,20 @@ public final class AndroidInspectEngine {
             } catch (Throwable t) {
                 return "";
             }
-        });
+        }, null);
     }
 
     public AndroidInspectEngine(CommandExecutor executor) {
+        this(executor, null);
+    }
+
+    public AndroidInspectEngine(CommandExecutor executor, PublicAndroidBridge publicBridge) {
         this.executor = executor == null ? cmd -> "" : executor;
+        this.publicBridge = publicBridge;
+    }
+
+    public boolean hasPublicBridge() {
+        return publicBridge != null;
     }
 
     public static boolean isValidPackageName(String value) {
@@ -66,6 +85,10 @@ public final class AndroidInspectEngine {
     }
 
     public JSONObject inspectPackage(String packageName, File apkFile) {
+        return inspectPackage(packageName, apkFile, false);
+    }
+
+    public JSONObject inspectPackage(String packageName, File apkFile, boolean preferPublicBridge) {
         JSONObject res = new JSONObject();
         try {
             res.put("package_name", packageName == null ? "" : packageName);
@@ -74,6 +97,14 @@ public final class AndroidInspectEngine {
                 res.put("success", false);
                 res.put("error", "INVALID_ARGUMENT: package");
                 return res;
+            }
+            if ((apkFile == null || !apkFile.exists()) && preferPublicBridge && publicBridge != null
+                    && packageName != null && !packageName.trim().isEmpty()) {
+                String resolved = resolvePackageApkPath(packageName.trim());
+                if (!resolved.isEmpty()) {
+                    File cand = new File(resolved);
+                    if (cand.exists()) apkFile = cand;
+                }
             }
             if (apkFile != null && apkFile.exists()) {
                 ApkInspector.ApkReport report = ApkInspector.inspect(apkFile);
@@ -94,6 +125,7 @@ public final class AndroidInspectEngine {
                 res.put("exported_components", new JSONArray(report.exportedComponents));
                 res.put("supported_abis", new JSONArray(report.supportedAbis));
                 res.put("native_libraries", new JSONArray(report.nativeLibraries));
+                res.put("success", true);
             } else if (packageName != null && !packageName.isEmpty()) {
                 String pathOut = executor.execute("pm path " + packageName).trim();
                 String verOut = executor.execute("dumpsys package " + packageName + " | grep -E 'versionName|versionCode'").trim();
@@ -108,15 +140,32 @@ public final class AndroidInspectEngine {
     }
 
     public JSONArray listPackages(String filter) {
+        return listPackages(filter, false);
+    }
+
+    public JSONArray listPackages(String filter, boolean preferPublicBridge) {
+        if (preferPublicBridge && publicBridge != null) {
+            List<String> pkgs = publicBridge.listPackages(filter);
+            return pkgs == null ? new JSONArray() : new JSONArray(pkgs);
+        }
         String cmd = NativeCore.callString("inspect.engine", "androidListPackagesCmd", filter);
         String out = executor.execute(cmd);
         boolean isFlag = NativeCore.callBoolean("inspect.engine", "androidIsSupportedPackageFlag", filter);
-        return parseArray(NativeCore.callString(
+        JSONArray arr = parseArray(NativeCore.callString(
                 "inspect.engine", "androidParseLines", out, "package:", "", isFlag ? "" : filter, 0));
+        if (arr.length() == 0 && publicBridge != null) {
+            List<String> pkgs = publicBridge.listPackages(filter);
+            if (pkgs != null && !pkgs.isEmpty()) return new JSONArray(pkgs);
+        }
+        return arr;
     }
 
     public JSONArray resolvePackages(String query) {
         return listPackages(query);
+    }
+
+    public JSONArray resolvePackages(String query, boolean preferPublicBridge) {
+        return listPackages(query, preferPublicBridge);
     }
 
     public JSONArray searchClasses(File apkOrDexFile, String query, int limit) {
@@ -318,6 +367,14 @@ public final class AndroidInspectEngine {
     }
 
     public JSONObject inspectDevice() {
+        return inspectDevice(false);
+    }
+
+    public JSONObject inspectDevice(boolean preferPublicBridge) {
+        if (preferPublicBridge && publicBridge != null) {
+            JSONObject pub = publicBridge.inspectDevice();
+            if (pub != null) return pub;
+        }
         JSONObject o = new JSONObject();
         try {
             o.put("model", executor.execute("getprop ro.product.model").trim());
@@ -332,6 +389,14 @@ public final class AndroidInspectEngine {
     }
 
     public JSONObject inspectDisplay() {
+        return inspectDisplay(false);
+    }
+
+    public JSONObject inspectDisplay(boolean preferPublicBridge) {
+        if (preferPublicBridge && publicBridge != null) {
+            JSONObject pub = publicBridge.inspectDisplay();
+            if (pub != null) return pub;
+        }
         JSONObject o = new JSONObject();
         try {
             o.put("size", executor.execute("wm size").trim());
@@ -341,6 +406,14 @@ public final class AndroidInspectEngine {
     }
 
     public JSONObject inspectWindow() {
+        return inspectWindow(false);
+    }
+
+    public JSONObject inspectWindow(boolean preferPublicBridge) {
+        if (preferPublicBridge && publicBridge != null) {
+            JSONObject pub = publicBridge.inspectWindow();
+            if (pub != null) return pub;
+        }
         JSONObject o = new JSONObject();
         try {
             o.put("focused_window", executor.execute("dumpsys window displays | grep -E 'mCurrentFocus|mFocusedApp'").trim());
@@ -349,6 +422,14 @@ public final class AndroidInspectEngine {
     }
 
     public JSONObject startActivity(String componentOrIntent) {
+        return startActivity(componentOrIntent, false);
+    }
+
+    public JSONObject startActivity(String componentOrIntent, boolean preferPublicBridge) {
+        if (preferPublicBridge && publicBridge != null) {
+            JSONObject pub = publicBridge.startActivity(componentOrIntent);
+            if (pub != null) return pub;
+        }
         try {
             String cmd = NativeCore.callString("inspect.engine", "androidStartActivityCmd", componentOrIntent);
             String out = executor.execute(cmd);
@@ -393,7 +474,14 @@ public final class AndroidInspectEngine {
 
     public String resolvePackageApkPath(String packageName) {
         if (packageName == null || packageName.trim().isEmpty()) return "";
-        String out = executor.execute("pm path " + packageName.trim());
+        String pkg = packageName.trim();
+        if (publicBridge != null) {
+            try {
+                String pub = publicBridge.resolvePackageApkPath(pkg);
+                if (pub != null && !pub.trim().isEmpty()) return pub.trim();
+            } catch (Throwable ignored) { }
+        }
+        String out = executor.execute("pm path " + pkg);
         return NativeCore.callString("inspect.engine", "androidParseResolveApkPath", out);
     }
 

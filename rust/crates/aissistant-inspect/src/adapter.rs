@@ -127,6 +127,20 @@ fn requires_root_shell(tool: &str, target_is_file: bool) -> bool {
     )
 }
 
+fn supported_by_public_android_api(tool: &str) -> bool {
+    matches!(
+        tool,
+        "list_adb_packages"
+            | "resolve_adb_packages"
+            | "inspect_android_package"
+            | "inspect_adb_package"
+            | "inspect_adb_device"
+            | "inspect_adb_display"
+            | "inspect_adb_window"
+            | "start_adb_activity"
+    )
+}
+
 /// Normalizes options, lifts top-level argument keys, enforces `DeviceCapabilities`,
 /// and returns either a terminal text/JSON response or a structured dispatch plan.
 pub fn adapter_prepare_execution(
@@ -134,6 +148,16 @@ pub fn adapter_prepare_execution(
     target_is_file: bool,
     has_root: bool,
     has_frida: bool,
+) -> Value {
+    adapter_prepare_execution_with_public_api(args, target_is_file, has_root, has_frida, false)
+}
+
+pub fn adapter_prepare_execution_with_public_api(
+    args: Option<&Value>,
+    target_is_file: bool,
+    has_root: bool,
+    has_frida: bool,
+    has_public_api: bool,
 ) -> Value {
     let Some(args) = args.filter(|v| v.is_object()) else {
         return json!({
@@ -183,7 +207,10 @@ pub fn adapter_prepare_execution(
         });
     }
 
-    if requires_root_shell(&tool, target_is_file) && !has_root {
+    if requires_root_shell(&tool, target_is_file)
+        && !has_root
+        && !(has_public_api && supported_by_public_android_api(&tool))
+    {
         return json!({
             "action": "return_json",
             "result": adapter_unavailable(
@@ -274,15 +301,17 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let target_is_file: bool = crate::codec::arg(args, 1)?;
             let has_root: bool = crate::codec::arg(args, 2)?;
             let has_frida: bool = crate::codec::arg(args, 3)?;
+            let has_public_api: bool = args.get(4).and_then(Value::as_bool).unwrap_or(false);
             let parsed_args = args_json
                 .as_deref()
                 .and_then(|s| serde_json::from_str::<Value>(s).ok());
             Ok(Value::String(
-                adapter_prepare_execution(
+                adapter_prepare_execution_with_public_api(
                     parsed_args.as_ref(),
                     target_is_file,
                     has_root,
                     has_frida,
+                    has_public_api,
                 )
                 .to_string(),
             ))
@@ -337,6 +366,25 @@ mod tests {
         assert_eq!(
             direct["reason"],
             "Use capability-checked inspection dispatch"
+        );
+
+        let public_pkgs =
+            adapter_prepare_execution_with_public_api(Some(&list_pkgs), false, false, false, true);
+        assert_eq!(public_pkgs["action"], "dispatch");
+
+        let public_stop = adapter_prepare_execution_with_public_api(
+            Some(&json!({"tool": "stop_adb_app", "target": "com.example"})),
+            false,
+            false,
+            false,
+            true,
+        );
+        assert_eq!(public_stop["action"], "return_json");
+        assert!(
+            public_stop["result"]["reason"]
+                .as_str()
+                .unwrap()
+                .contains("root_shell")
         );
     }
 }

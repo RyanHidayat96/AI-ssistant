@@ -39,7 +39,10 @@ public class AgentService extends Service {
                     nm.createNotificationChannel(c);
                 }
             }
-            startForeground(ID, build(this, getString(R.string.status_working_device)));
+            int statusRes = Boolean.TRUE.equals(RootShell.state())
+                    ? R.string.status_working_device
+                    : R.string.status_working_device_non_root;
+            startForeground(ID, build(this, getString(statusRes)));
         } catch (Throwable ignored) { }
         // A foreground service keeps agent work alive while this app stays background. Never
         // create a floating panel automatically: it would cover the user's active app.

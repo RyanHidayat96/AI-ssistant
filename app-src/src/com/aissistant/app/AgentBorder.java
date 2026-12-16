@@ -306,8 +306,13 @@ public final class AgentBorder {
             long now = System.currentTimeMillis();
             if (now - lastFocusCheck < 2500L) return;      // cheap: at most one probe per 2.5s
             lastFocusCheck = now;
-            String out = RootShell.run("dumpsys window | grep -m1 mCurrentFocus", 6);
-            if (out == null || !out.contains("com.aissistant.app")) return;
+            if (!Boolean.TRUE.equals(RootShell.state())) {
+                String activePkg = AgentA11y.activeWindowPackage();
+                if (!"com.aissistant.app".equals(activePkg)) return;
+            } else {
+                String out = RootShell.run("dumpsys window | grep -m1 mCurrentFocus", 6);
+                if (out == null || !out.contains("com.aissistant.app")) return;
+            }
             android.util.Log.i("AIssistant", "overlay held focus - release focus");
             try { OverlayView.releaseFocus(); } catch (Throwable ignored) { }
         } catch (Throwable ignored) { }

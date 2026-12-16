@@ -325,13 +325,118 @@ public class MainActivity extends Activity {
     private final RunGuard runGuard = new RunGuard();
     /** Persistent factual task state and full evidence for the active session. */
     private AgentMemory taskMemory;
-    /** Inspection shell work goes through the same verified root door as every other device operation. */
+    /** Inspection shell work runs through RootShell (root when granted, sandbox otherwise), with PublicAndroidBridge for non-root APIs. */
     private final com.aissistant.app.inspect.adapter.InspectToolAdapter inspectAdapter =
             new com.aissistant.app.inspect.adapter.InspectToolAdapter(
                     new com.aissistant.app.inspect.engine.AndroidInspectEngine.CommandExecutor() {
                         @Override public String execute(String command) {
-                            if (!Boolean.TRUE.equals(RootShell.state())) return RootShell.NO_ROOT_HINT;
                             return RootShell.run(command, 30);
+                        }
+                    },
+                    new com.aissistant.app.inspect.engine.AndroidInspectEngine.PublicAndroidBridge() {
+                        @Override public java.util.List<String> listPackages(String filter) {
+                            java.util.List<String> out = new java.util.ArrayList<>();
+                            try {
+                                android.content.pm.PackageManager pm = getPackageManager();
+                                if (pm == null) return out;
+                                java.util.List<android.content.pm.PackageInfo> infos = pm.getInstalledPackages(0);
+                                String f = filter == null ? "" : filter.trim();
+                                String fLow = f.toLowerCase(java.util.Locale.ROOT);
+                                boolean onlyThirdParty = "-3".equals(f);
+                                boolean onlySystem = "-s".equals(f);
+                                boolean isFlag = onlyThirdParty || onlySystem || "-f".equals(f) || "-d".equals(f) || "-e".equals(f);
+                                for (android.content.pm.PackageInfo pi : infos) {
+                                    if (pi == null || pi.packageName == null) continue;
+                                    android.content.pm.ApplicationInfo ai = pi.applicationInfo;
+                                    boolean isSys = ai != null && (ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+                                    if (onlyThirdParty && isSys) continue;
+                                    if (onlySystem && !isSys) continue;
+                                    if (!isFlag && !fLow.isEmpty() && !pi.packageName.toLowerCase(java.util.Locale.ROOT).contains(fLow)) continue;
+                                    out.add(pi.packageName);
+                                }
+                                java.util.Collections.sort(out);
+                            } catch (Throwable ignored) { }
+                            return out;
+                        }
+
+                        @Override public String resolvePackageApkPath(String packageName) {
+                            try {
+                                android.content.pm.PackageManager pm = getPackageManager();
+                                if (pm == null || packageName == null || packageName.trim().isEmpty()) return "";
+                                android.content.pm.ApplicationInfo ai = pm.getApplicationInfo(packageName.trim(), 0);
+                                return ai != null && ai.sourceDir != null ? ai.sourceDir : "";
+                            } catch (Throwable ignored) {
+                                return "";
+                            }
+                        }
+
+                        @Override public JSONObject inspectDevice() {
+                            JSONObject o = new JSONObject();
+                            try {
+                                o.put("model", android.os.Build.MODEL);
+                                o.put("manufacturer", android.os.Build.MANUFACTURER);
+                                o.put("android_version", android.os.Build.VERSION.RELEASE);
+                                o.put("sdk_version", String.valueOf(android.os.Build.VERSION.SDK_INT));
+                                String[] abis = android.os.Build.SUPPORTED_ABIS;
+                                o.put("abi", (abis != null && abis.length > 0) ? abis[0] : "");
+                                o.put("fingerprint", android.os.Build.FINGERPRINT);
+                                o.put("is_root", Boolean.TRUE.equals(RootShell.state()));
+                            } catch (Throwable ignored) { }
+                            return o;
+                        }
+
+                        @Override public JSONObject inspectDisplay() {
+                            JSONObject o = new JSONObject();
+                            try {
+                                android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+                                o.put("size", "Physical size: " + dm.widthPixels + "x" + dm.heightPixels);
+                                o.put("density", "Physical density: " + dm.densityDpi);
+                            } catch (Throwable ignored) { }
+                            return o;
+                        }
+
+                        @Override public JSONObject inspectWindow() {
+                            JSONObject o = new JSONObject();
+                            try {
+                                String activePkg = AgentA11y.activeWindowPackage();
+                                o.put("focused_window", activePkg.isEmpty()
+                                        ? "unavailable (enable Accessibility for foreground window inspection without root)"
+                                        : activePkg);
+                            } catch (Throwable ignored) { }
+                            return o;
+                        }
+
+                        @Override public JSONObject startActivity(String componentOrIntent) {
+                            JSONObject o = new JSONObject();
+                            try {
+                                String raw = componentOrIntent == null ? "" : componentOrIntent.trim();
+                                Intent intent = null;
+                                if (raw.contains("/")) {
+                                    android.content.ComponentName cn = android.content.ComponentName.unflattenFromString(raw);
+                                    if (cn != null) {
+                                        intent = new Intent(Intent.ACTION_MAIN).setComponent(cn);
+                                    }
+                                } else if (!raw.isEmpty()) {
+                                    android.content.pm.PackageManager pm = getPackageManager();
+                                    if (pm != null) intent = pm.getLaunchIntentForPackage(raw);
+                                }
+                                if (intent == null) {
+                                    o.put("started", false);
+                                    o.put("error", "No launchable Activity found for " + raw);
+                                    return o;
+                                }
+                                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                                MainActivity.this.startActivity(intent);
+                                o.put("started", true);
+                                o.put("target", raw);
+                                o.put("mode", "public_intent");
+                            } catch (Throwable t) {
+                                try {
+                                    o.put("started", false);
+                                    o.put("error", t.getMessage() == null ? t.toString() : t.getMessage());
+                                } catch (Throwable ignored) { }
+                            }
+                            return o;
                         }
                     });
 
@@ -634,6 +739,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        RootShell.setAppCacheDir(getCacheDir());
         initializeAgentDocuments();
         store = new Store(this);
         applyThemePalette();
@@ -802,7 +908,7 @@ public class MainActivity extends Activity {
             });
         }
         scheduleStartupPermissionCheck();
-        if (!busy && !Boolean.TRUE.equals(RootShell.state())) {
+        if (!busy && RootShell.state() == null) {
             long now = System.currentTimeMillis();
             if (now - lastAutoRootProbeMs >= 5000L) {
                 lastAutoRootProbeMs = now;
@@ -973,9 +1079,10 @@ public class MainActivity extends Activity {
                     .show();
             return;
         }
+        final boolean rootMode = Boolean.TRUE.equals(RootShell.state());
         new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.automation_run_root_title))
-                .setMessage(uiText(R.string.automation_run_root_message, cmd))
+                .setTitle(uiText(rootMode ? R.string.automation_run_root_title : R.string.automation_run_shell_title))
+                .setMessage(uiText(rootMode ? R.string.automation_run_root_message : R.string.automation_run_shell_message, cmd))
                 .setPositiveButton(uiText(R.string.automation_review_run), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface d, int w) {
                         if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
@@ -2707,13 +2814,17 @@ public class MainActivity extends Activity {
         StringBuilder cleaned = new StringBuilder();
         if (checked[0]) {
             String current = currentWorkspaceName();
+            String workRoot = new java.io.File(getFilesDir(), "agent-work").getAbsolutePath();
             if (Boolean.TRUE.equals(RootShell.state())) {
-                String script = "ROOT=/data/local/tmp/ai-ssistant; CUR=" + shQuote(current) + ";"
-                        + " [ -d \"$ROOT\" ] && for D in \"$ROOT\"/*; do [ -d \"$D\" ] || continue;"
-                        + " [ \"${D##*/}\" = \"$CUR\" ] && continue; rm -rf \"$D\"; done; true";
+                String script = "WORK=" + shQuote(workRoot) + "; LEGACY=/data/local/tmp/ai-ssistant; CUR=" + shQuote(current) + ";"
+                        + " for ROOT in \"$WORK\" \"$LEGACY\"; do"
+                        + "   [ -d \"$ROOT\" ] || continue;"
+                        + "   for D in \"$ROOT\"/*; do [ -d \"$D\" ] || continue;"
+                        + "     [ \"${D##*/}\" = \"$CUR\" ] && continue; rm -rf \"$D\"; done;"
+                        + " done; true";
                 RootShell.run(script, 60);
             } else {
-                java.io.File root = new java.io.File(getFilesDir(), "agent-work");
+                java.io.File root = new java.io.File(workRoot);
                 java.io.File keep = new java.io.File(root, current);
                 java.io.File[] children = root.listFiles();
                 if (children != null) for (java.io.File child : children) {
@@ -2725,8 +2836,13 @@ public class MainActivity extends Activity {
         if (checked[1]) {
             String scratch = sessionScratchDir();
             if (WorkspaceRegistry.isManagedScratchDir(scratch, getFilesDir().getAbsolutePath())) {
-                if (Boolean.TRUE.equals(RootShell.state())) RootShell.run("rm -rf " + shQuote(scratch), 60);
-                else deleteTree(new java.io.File(scratch));
+                if (Boolean.TRUE.equals(RootShell.state())) {
+                    String safeName = new java.io.File(scratch).getName();
+                    String legacy = "/data/local/tmp/ai-ssistant/" + safeName;
+                    RootShell.run("rm -rf " + shQuote(scratch) + " " + shQuote(legacy) + "; true", 60);
+                } else {
+                    deleteTree(new java.io.File(scratch));
+                }
             }
             appendCleaned(cleaned, labels[1]);
         }
@@ -2759,6 +2875,7 @@ public class MainActivity extends Activity {
                         + "/data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; true", 90);
             } else {
                 deleteTree(new java.io.File(getFilesDir(), "tools"));
+                deleteTree(new java.io.File(getFilesDir(), "tools-sandbox"));
             }
             toolsCache = "";
             store.setToolProbe("");
@@ -5814,7 +5931,9 @@ public class MainActivity extends Activity {
         TextView s = tv(13, MUTED, Typeface.NORMAL);
         s.setGravity(Gravity.CENTER);
         s.setText(hasActiveModel()
-                ? uiText(R.string.chat_empty_description)
+                ? uiText(Boolean.TRUE.equals(RootShell.state())
+                        ? R.string.chat_empty_description
+                        : R.string.chat_empty_description_non_root)
                 : uiText(R.string.chat_setup_description));
         s.setLineSpacing(dp(2), 1f);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
@@ -5822,16 +5941,26 @@ public class MainActivity extends Activity {
         v.addView(t);
         v.addView(s, slp);
 
-        String[][] tips = hasActiveModel() ? new String[][] {
-                {uiText(R.string.suggest_qa_title), uiText(R.string.suggest_qa_desc), ""},
-                {uiText(R.string.suggest_code_title), uiText(R.string.suggest_code_desc), ""},
-                {uiText(R.string.suggest_auto_title), uiText(R.string.suggest_auto_desc), ""},
-                {uiText(R.string.suggest_inspect_title), uiText(R.string.suggest_inspect_desc), ""}
-        } : new String[][] {
-                {uiText(R.string.models_add_provider), uiText(R.string.suggest_provider_description), "__MODELS__"},
-                {uiText(R.string.models_add_model), uiText(R.string.suggest_model_description), "__MODELS__"},
-                {uiText(R.string.suggest_root_title), uiText(R.string.suggest_root_description), "__ROOT__"}
-        };
+        String[][] tips;
+        if (hasActiveModel()) {
+            tips = new String[][] {
+                    {uiText(R.string.suggest_qa_title), uiText(R.string.suggest_qa_desc), ""},
+                    {uiText(R.string.suggest_code_title), uiText(R.string.suggest_code_desc), ""},
+                    {uiText(R.string.suggest_auto_title), uiText(R.string.suggest_auto_desc), ""},
+                    {uiText(R.string.suggest_inspect_title), uiText(R.string.suggest_inspect_desc), ""}
+            };
+        } else if (RootShell.suBinaryExists()) {
+            tips = new String[][] {
+                    {uiText(R.string.models_add_provider), uiText(R.string.suggest_provider_description), "__MODELS__"},
+                    {uiText(R.string.models_add_model), uiText(R.string.suggest_model_description), "__MODELS__"},
+                    {uiText(R.string.suggest_root_title), uiText(R.string.suggest_root_description), "__ROOT__"}
+            };
+        } else {
+            tips = new String[][] {
+                    {uiText(R.string.models_add_provider), uiText(R.string.suggest_provider_description), "__MODELS__"},
+                    {uiText(R.string.models_add_model), uiText(R.string.suggest_model_description), "__MODELS__"}
+            };
+        }
         for (String[] tip : tips) v.addView(suggestion(tip[0], tip[1], tip[2]));
 
         chatLog.addView(v);
@@ -6631,14 +6760,30 @@ public class MainActivity extends Activity {
     private void refreshStatus() {
         updateSubtitle();
         setRootStatus(uiText(R.string.root_checking));
+        final Boolean prev = RootShell.state();
         new Thread(new Runnable() {
             @Override public void run() {
                 final boolean ok = RootShell.available();
-                ui.post(new Runnable() {
-                    @Override public void run() { setRootStatus(ok ? uiText(R.string.root_available) : uiText(R.string.root_unavailable)); }
-                });
+                onRootStateChangedWorker(prev, ok);
             }
         }).start();
+    }
+
+    private void onRootStateChangedWorker(Boolean prevRoot, final boolean hasRoot) {
+        boolean transitioned = prevRoot == null || prevRoot.booleanValue() != hasRoot;
+        if (transitioned) {
+            toolsCache = "";
+            ensureWorkDir();
+            refreshToolProbeNow();
+        }
+        ui.post(new Runnable() {
+            @Override public void run() {
+                setRootStatus(hasRoot ? uiText(R.string.root_available) : uiText(R.string.root_unavailable));
+                if (!busy && screen == 0 && cur != null && bubblesOf(cur).length() == 0) {
+                    renderTranscript();
+                }
+            }
+        });
     }
 
     private void setRootStatus(String text) {
@@ -6648,14 +6793,13 @@ public class MainActivity extends Activity {
     private void requestRoot() {
         if (busy) { toast(uiText(R.string.toast_root_testing)); return; }
         addBubble("note", uiText(R.string.chat_requesting_root));
+        final Boolean prev = RootShell.state();
         new Thread(new Runnable() {
             @Override public void run() {
                 final String out = RootShell.requestRoot(60);
                 addBubble("tool", out);
-                final boolean ok = out.contains("uid=0");
-                ui.post(new Runnable() {
-                    @Override public void run() { setRootStatus(ok ? uiText(R.string.root_available) : uiText(R.string.root_unavailable)); }
-                });
+                final boolean ok = out != null && out.contains("uid=0");
+                onRootStateChangedWorker(prev, ok);
             }
         }).start();
     }
@@ -8843,6 +8987,7 @@ public class MainActivity extends Activity {
     }
     private void hygieneQuiet() {
         try {
+            syncAppScratchOwnershipIfRoot(sessionScratchDir());
             String out = Hygiene.clean();
             if (Hygiene.cleanFoundSomething(out)) {
                 final String line = Hygiene.describeClean(MainActivity.this, out);
@@ -9075,6 +9220,9 @@ public class MainActivity extends Activity {
                 updateTargetOperationLease(requestedPkg, result, "scroll:" + args.optString("direction", ""));
             }
             return result;
+        }
+        if ("take_screenshot".equals(name)) {
+            return captureScreenshotTool(args == null ? "" : args.optString("filename", ""));
         }
         if ("drive_app_fast".equals(name)) {
             if (store == null || !store.isFastUiReady()) {
@@ -10236,13 +10384,26 @@ public class MainActivity extends Activity {
         return new java.io.File(new java.io.File(getFilesDir(), "agent-work"), safe);
     }
 
-    /** Always-internal per-session scratch directory used for snapshots, .tools, and cleanup. */
+    /** Always-internal per-session scratch directory used identically across root and non-root modes. */
     private String sessionScratchDir() {
         String id = cur == null ? "" : cur.optString("id", "");
         if (id.isEmpty()) id = "default";
         String safe = id.replaceAll("[^A-Za-z0-9_.-]", "_");
-        if (Boolean.TRUE.equals(RootShell.state())) return "/data/local/tmp/ai-ssistant/" + safe;
         return new java.io.File(new java.io.File(getFilesDir(), "agent-work"), safe).getAbsolutePath();
+    }
+
+    private void syncAppScratchOwnershipIfRoot(String scratchPath) {
+        if (!Boolean.TRUE.equals(RootShell.state()) || scratchPath == null || scratchPath.trim().isEmpty()) return;
+        String workRoot = new java.io.File(getFilesDir(), "agent-work").getAbsolutePath();
+        if (!scratchPath.startsWith(workRoot + "/") && !scratchPath.equals(workRoot)) return;
+        try {
+            String appFiles = getFilesDir().getAbsolutePath();
+            String script = "APPFILES=" + shQuote(appFiles) + "; S=" + shQuote(scratchPath) + ";"
+                    + " APPUID=$(stat -c %u \"$APPFILES\" 2>/dev/null);"
+                    + " [ -n \"$APPUID\" ] && [ \"$APPUID\" != 0 ] && [ -d \"$S\" ]"
+                    + " && chown -R \"$APPUID:$APPUID\" \"$S\" 2>/dev/null; true";
+            RootShell.run(script, 10);
+        } catch (Throwable ignored) { }
     }
 
     private String activeWorkspacePath() {
@@ -10260,14 +10421,163 @@ public class MainActivity extends Activity {
         return !custom.isEmpty() ? custom : sessionScratchDir();
     }
 
+    private static boolean isDirWritableByApp(java.io.File dir) {
+        if (dir == null) return false;
+        try {
+            if (!dir.exists() && !dir.mkdirs()) return false;
+            if (!dir.isDirectory()) return false;
+            java.io.File probe = new java.io.File(dir, ".wprobe_" + Thread.currentThread().getId());
+            try (java.io.FileOutputStream fos = new java.io.FileOutputStream(probe)) {
+                fos.write(1);
+            }
+            probe.delete();
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private java.io.File nonRootToolsDir() {
+        java.io.File primary = new java.io.File(getFilesDir(), "tools");
+        if (isDirWritableByApp(primary)) return primary;
+        java.io.File fallback = new java.io.File(getFilesDir(), "tools-sandbox");
+        fallback.mkdirs();
+        return fallback;
+    }
+
+    private static String checkNonRootWxExec(java.io.File toolsRoot) {
+        try {
+            java.io.File cache = new java.io.File(toolsRoot, ".wx_probe_result");
+            if (cache.isFile()) {
+                byte[] bytes = java.nio.file.Files.readAllBytes(cache.toPath());
+                String s = new String(bytes, java.nio.charset.StandardCharsets.UTF_8).trim();
+                if ("ok".equals(s) || "restricted".equals(s)) return s;
+            }
+            java.io.File binEcho = new java.io.File("/system/bin/true");
+            if (!binEcho.isFile()) binEcho = new java.io.File("/system/bin/echo");
+            if (!binEcho.isFile()) return "restricted";
+            java.io.File testBin = new java.io.File(toolsRoot, ".wx_probe_java");
+            java.nio.file.Files.copy(binEcho.toPath(), testBin.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            testBin.setExecutable(true, true);
+            Process p = new ProcessBuilder(testBin.getAbsolutePath()).start();
+            int rc = p.waitFor();
+            testBin.delete();
+            String res = (rc == 0) ? "ok" : "restricted";
+            java.nio.file.Files.write(cache.toPath(), (res + "\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return res;
+        } catch (Throwable ignored) {
+            try {
+                java.io.File cache = new java.io.File(toolsRoot, ".wx_probe_result");
+                java.nio.file.Files.write(cache.toPath(), "restricted\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Throwable ignored2) { }
+            return "restricted";
+        }
+    }
+
+    private static void writeFileIfMissing(java.io.File f, String content) {
+        if (f == null || f.exists()) return;
+        try {
+            java.io.File p = f.getParentFile();
+            if (p != null && !p.exists()) p.mkdirs();
+            java.nio.file.Files.write(f.toPath(), content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) { }
+    }
+
+    private String captureScreenshotTool(String rawFilename) {
+        java.io.File attachDir = new java.io.File(getFilesDir(), "attachments");
+        attachDir.mkdirs();
+        java.io.File dest = new java.io.File(attachDir, "screenshot_" + System.currentTimeMillis() + ".png");
+        java.io.File wsCopy = null;
+        if (rawFilename != null && !rawFilename.trim().isEmpty()) {
+            String base = new java.io.File(rawFilename.trim()).getName().replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!base.isEmpty() && !".".equals(base) && !"..".equals(base)) {
+                if (!base.toLowerCase(Locale.ROOT).endsWith(".png")) base += ".png";
+                wsCopy = new java.io.File(workDirFile(), base);
+            }
+        }
+        StringBuilder a11yErr = new StringBuilder();
+        boolean captured = false;
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        OverlayView.releaseFocus();
+        boolean isolated = OverlayView.ensureAgentIsolation(this) && AgentBorder.suppressForAgentRun();
+        if (!isolated) {
+            try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+            return "[take_screenshot paused: AI-ssistant overlay is still settling; retry once.]";
+        }
+        try {
+            if (AgentA11y.ready()) {
+                captured = AgentA11y.takeScreenshotToFile(dest, a11yErr);
+            } else {
+                a11yErr.append("Accessibility service not enabled");
+            }
+            if (!captured && hasRoot) {
+                RootShell.run("screencap -p " + shQuote(dest.getAbsolutePath())
+                        + " && chmod 644 " + shQuote(dest.getAbsolutePath()), 15);
+                captured = dest.isFile() && dest.length() > 100;
+            }
+        } finally {
+            try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+        }
+        if (!captured || !dest.isFile() || dest.length() <= 100) {
+            String why = a11yErr.length() > 0 ? a11yErr.toString() : "capture failed";
+            return "[take_screenshot failed: " + why
+                    + (hasRoot ? "]" : ". Enable AI-ssistant Accessibility service in Android Settings to capture screenshots without root.]");
+        }
+        try { dest.setReadable(true, false); } catch (Throwable ignored) { }
+        String wsNote = "";
+        if (wsCopy != null) {
+            try {
+                if (wsCopy.getParentFile() != null && !wsCopy.getParentFile().exists()) {
+                    wsCopy.getParentFile().mkdirs();
+                }
+                java.nio.file.Files.copy(dest.toPath(), wsCopy.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                try { wsCopy.setReadable(true, false); } catch (Throwable ignored) { }
+                wsNote = "\nWorkspace copy: " + wsCopy.getAbsolutePath();
+            } catch (Throwable ignored) { }
+        }
+        return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)" + wsNote
+                + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ").";
+    }
+
+    private String launchApkInstaller(java.io.File apkFile) {
+        if (apkFile == null || !apkFile.isFile()) return "";
+        try {
+            if (Build.VERSION.SDK_INT >= 26 && getPackageManager() != null
+                    && !getPackageManager().canRequestPackageInstalls()) {
+                Intent perm = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                perm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(perm);
+                return "\n[INSTALLER: Allow 'Install unknown apps' for AI-ssistant in the opened Settings screen, then re-run agent_app_install.]";
+            }
+            Uri contentUri = AttachmentContentProvider.uriForFile(this, apkFile);
+            if (contentUri == null) {
+                return "\n[INSTALLER: APK cached at " + apkFile.getAbsolutePath() + " (outside ContentProvider scope).]";
+            }
+            Intent install = new Intent(Intent.ACTION_VIEW);
+            install.setDataAndType(contentUri, "application/vnd.android.package-archive");
+            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(install);
+            return "\n[INSTALLER: System APK installer opened via content:// for user confirmation.]";
+        } catch (Throwable t) {
+            return "\n[INSTALLER ERROR: " + (t.getMessage() == null ? t : t.getMessage()) + "]";
+        }
+    }
+
     /** shared, persistent cache for downloaded tools (smali, jadx, python, ...) - reused by every session.
      *  Lives under /data/adb (root area, survives reboots and cleaner apps), NOT under /data/local/tmp. */
     private String toolsDir() {
         String t = toolsCache;
-        if (t != null && !t.isEmpty()
-                && (Boolean.TRUE.equals(RootShell.state()) || !t.startsWith("/data/adb/"))) return t;
-        if (Boolean.TRUE.equals(RootShell.state())) return "/data/adb/ai-ssistant/tools";
-        return new java.io.File(getFilesDir(), "tools").getAbsolutePath();
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        if (t != null && !t.isEmpty()) {
+            if (hasRoot || (!t.startsWith("/data/adb/") && !t.startsWith("/data/local/"))) {
+                return t;
+            }
+        }
+        if (hasRoot) return "/data/adb/ai-ssistant/tools";
+        return nonRootToolsDir().getAbsolutePath();
     }
     private static volatile String toolsCache = "";
 
@@ -10279,12 +10589,69 @@ public class MainActivity extends Activity {
             String wd = workDir();
             String scratch = sessionScratchDir();
             boolean customWs = hasCustomWorkspace();
+            if (!Boolean.TRUE.equals(RootShell.state())) {
+                java.io.File wdir = new java.io.File(wd);
+                wdir.mkdirs();
+                java.io.File scratchTools = new java.io.File(scratch, ".tools");
+                scratchTools.mkdirs();
+                java.io.File tDir = nonRootToolsDir();
+                new java.io.File(tDir, "shared").mkdirs();
+                new java.io.File(tDir, "bin").mkdirs();
+                new java.io.File(tDir, "apks").mkdirs();
+                writeFileIfMissing(new java.io.File(tDir, "agent-tools.md"),
+                        "# AI-ssistant shared tool registry\n");
+                writeFileIfMissing(new java.io.File(tDir, "tool-index.tsv"),
+                        "# name\tversion\tabi\texecutable\tcontext\n");
+                StringBuilder cand = new StringBuilder("# kind\tname\tpath\tlaunch_context\n");
+                java.io.File[] sysBins = {
+                        new java.io.File("/system/bin/toybox"),
+                        new java.io.File("/system/bin/sh"),
+                        new java.io.File("/system/bin/curl"),
+                        new java.io.File("/system/bin/unzip"),
+                        new java.io.File("/system/bin/tar"),
+                        new java.io.File("/system/bin/gzip"),
+                        new java.io.File("/system/bin/sqlite3")
+                };
+                for (java.io.File sb : sysBins) {
+                    if (sb.isFile() && sb.canExecute()) {
+                        cand.append("system\t").append(sb.getName()).append('\t')
+                                .append(sb.getAbsolutePath()).append("\tsystem binary\n");
+                    }
+                }
+                java.io.File[] tBins = new java.io.File(tDir, "bin").listFiles();
+                if (tBins != null) {
+                    for (java.io.File tb : tBins) {
+                        if (tb.isFile()) {
+                            cand.append("executable\t").append(tb.getName()).append('\t')
+                                    .append(tb.getAbsolutePath()).append("\tsandbox PATH\n");
+                        }
+                    }
+                }
+                java.nio.file.Files.write(new java.io.File(tDir, "tool-candidates.tsv").toPath(),
+                        cand.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                toolsCache = tDir.getAbsolutePath();
+                android.util.Log.i("AIssistant", "sandbox tool cache: " + toolsCache);
+                return;
+            }
+            try {
+                new java.io.File(scratch).mkdirs();
+                new java.io.File(scratch, ".tools").mkdirs();
+            } catch (Throwable ignored) { }
             String prepWdir = customWs
                     ? "WDIR=" + shQuote(wd) + "; [ -d \"$WDIR\" ] || mkdir -p \"$WDIR\";"
                     : "WDIR=" + shQuote(wd) + "; mkdir -p \"$WDIR\" && chmod 755 \"$WDIR\" && chmod 755 \"$(dirname \"$WDIR\")\" 2>/dev/null;";
+            String appFiles = getFilesDir().getAbsolutePath();
             String script =
                     prepWdir
                   + " SCRATCH=" + shQuote(scratch) + "; mkdir -p \"$SCRATCH/.tools\" 2>/dev/null;"
+                  + " APPFILES=" + shQuote(appFiles) + "; APPUTOOLS=\"$APPFILES/tools\";"
+                  + " APPUID=$(stat -c %u \"$APPFILES\" 2>/dev/null);"
+                  + " if [ -n \"$APPUID\" ] && [ \"$APPUID\" != 0 ]; then"
+                  + "   [ -d \"$SCRATCH\" ] && chown -R \"$APPUID:$APPUID\" \"$SCRATCH\" 2>/dev/null || true;"
+                  + "   if [ -d \"$APPUTOOLS\" ] && [ \"$(stat -c %u \"$APPUTOOLS\" 2>/dev/null)\" = 0 ]; then"
+                  + "     chown -R \"$APPUID:$APPUID\" \"$APPUTOOLS\" 2>/dev/null || true;"
+                  + "   fi;"
+                  + " fi;"
                   + " probe() { D=\"$1\"; mkdir -p \"$D\" 2>/dev/null || return 1; chmod 700 \"$D\" 2>/dev/null;"
                   + "   rm -f \"$D/.probe\" 2>/dev/null; cp /system/bin/echo \"$D/.probe\" 2>/dev/null || return 1;"
                   + "   chmod 700 \"$D/.probe\" 2>/dev/null || return 1;"
@@ -10293,9 +10660,9 @@ public class MainActivity extends Activity {
                   + "   [ -s \"$D/tool-index.tsv\" ] && grep -qv '^#' \"$D/tool-index.tsv\" 2>/dev/null && return 0;"
                   + "   for F in \"$D/bin/\"* \"$D/shared/\"*/*/*; do [ -f \"$F\" ] && return 0; done; return 1; };"
                   + " T=" + shQuote(toolsDir()) + ";"
-                  + " for D in \"$T\" /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
+                  + " for D in \"$T\" /data/adb/ai-ssistant/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && has_tools \"$D\" && { T=\"$D\"; break; }; done;"
-                  + " if [ -z \"$T\" ]; then for D in /data/adb/ai-ssistant/tools /data/data/com.aissistant.app/files/tools /data/local/ai-ssistant/tools; do"
+                  + " if [ -z \"$T\" ]; then for D in /data/adb/ai-ssistant/tools /data/local/ai-ssistant/tools; do"
                   + "   probe \"$D\" && { T=\"$D\"; break; }; done; fi;"
                   + " [ -n \"$T\" ] || T=/data/local/ai-ssistant/tools;"
                   + " mkdir -p \"$T/shared\" \"$T/bin\"; chmod 755 \"$SCRATCH/.tools\" \"$T/shared\" \"$T/bin\" 2>/dev/null;"
@@ -10409,10 +10776,14 @@ public class MainActivity extends Activity {
                 && !isRootModuleInspectionOnly(cmdLower)
                 && (ToolPolicy.manualToolRouteDiscovery(cmd) || isManualToolsDirListing(cmdLower))) {
             manualToolDiscoveryRedirects++;
-            String blocked = "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not scan filesystems (`find /`, `which`, `ls $TOOLS`) manually before checking the persistent tool resolver. "
-                    + "Call `agent_tool_resolve <tool>` for each needed CLI tool (or `agent_app_resolve <app>` for Android apps) to check both device and persistent cache ($TOOLS) in one step. "
-                    + "Then install any missing tools persistently into `$TOOLS` via `agent_tool_pkg_install pkg <termux-pkg> <bin>` (find packages with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`), "
-                    + "`agent_tool_acquire_known <tool>`, or `agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]`.]";
+            String blocked = Boolean.TRUE.equals(RootShell.state())
+                    ? "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not scan filesystems (`find /`, `which`, `ls $TOOLS`) manually before checking the persistent tool resolver. "
+                            + "Call `agent_tool_resolve <tool>` for each needed CLI tool (or `agent_app_resolve <app>` for Android apps) to check both device and persistent cache ($TOOLS) in one step. "
+                            + "Then install any missing tools persistently into `$TOOLS` via `agent_tool_pkg_install pkg <termux-pkg> <bin>` (find packages with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`), "
+                            + "`agent_tool_acquire_known <tool>`, or `agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]`.]"
+                    : "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not scan filesystems (`find /`, `which`, `ls $TOOLS`) manually first. "
+                            + "Call `agent_tool_resolve <tool>` (or `agent_app_resolve <app>` for Android apps). "
+                            + "Without root on Android 10+, downloaded native ELF binaries are blocked by SELinux W^X; prefer `/system/bin`/`toybox`, `sh` scripts, built-in tools (`read_file`/`write_file`/`edit_file`/`inspect_dispatch`/`take_screenshot`), or `agent_app_install`.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
@@ -10422,11 +10793,14 @@ public class MainActivity extends Activity {
                 && !cmdLower.contains("agent_app_")
                 && ToolPolicy.toolAcquisitionAttempt(cmd)) {
             manualToolAcquisitionRedirects++;
-            String blocked = "[RUNTIME NOT_EXECUTED: USE_PERSISTENT_TOOL_INSTALLER. Do not manually download or install tools into ephemeral $WD via raw curl/wget/apt/pkg. "
-                    + "Install persistently into `$TOOLS` so future sessions reuse them: "
-                    + "use `agent_tool_pkg_install pkg <termux-pkg> <bin>` (with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`; handles Termux UID-switch + shared libs automatically), "
-                    + "`agent_tool_acquire_known <tool>` (curated portable archives/fat-JARs), or "
-                    + "`agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]` (any official Android Bionic / static-musl / JAR HTTPS release; trusted release hosts accept `auto`).]";
+            String blocked = Boolean.TRUE.equals(RootShell.state())
+                    ? "[RUNTIME NOT_EXECUTED: USE_PERSISTENT_TOOL_INSTALLER. Do not manually download or install tools into ephemeral $WD via raw curl/wget/apt/pkg. "
+                            + "Install persistently into `$TOOLS` so future sessions reuse them: "
+                            + "use `agent_tool_pkg_install pkg <termux-pkg> <bin>` (with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`; handles Termux UID-switch + shared libs automatically), "
+                            + "`agent_tool_acquire_known <tool>` (curated portable archives/fat-JARs), or "
+                            + "`agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]` (any official Android Bionic / static-musl / JAR HTTPS release; trusted release hosts accept `auto`).]"
+                    : "[RUNTIME NOT_EXECUTED: USE_PERSISTENT_TOOL_INSTALLER. Do not manually curl/wget binaries into $WD. "
+                            + "Call `agent_tool_resolve <tool>` first, or use `agent_app_install <pkg> <https-url> auto` for Android APKs. Without root on Android 10+, use built-in tools, `/system/bin`/`toybox`, or `sh` scripts instead of native ELF binaries.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;
@@ -10639,7 +11013,16 @@ public class MainActivity extends Activity {
                     } else if (rawInput) {
                         try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
                     }
+                    if (Boolean.TRUE.equals(RootShell.state()) && !hasCustomWorkspace()) {
+                        syncAppScratchOwnershipIfRoot(sessionScratchDir());
+                    }
                 }
+            }
+        }
+        if (!Boolean.TRUE.equals(RootShell.state()) && raw != null && raw.contains("status=pending_user_install")) {
+            java.util.regex.Matcher apkMatch = java.util.regex.Pattern.compile("apk_cached=([^\\s]+)").matcher(raw);
+            if (apkMatch.find()) {
+                raw += launchApkInstaller(new java.io.File(apkMatch.group(1)));
             }
         }
         String out = UntrustedDataBoundary.redactSensitiveData(
@@ -11002,7 +11385,8 @@ public class MainActivity extends Activity {
         if (out == null) return "";
         return NativeCore.callString("runtime.gates", "buildRecoveryHints",
                 out, cmd, workDir(), ToolPolicy.unavailableExecutable(out),
-                ToolPolicy.commandProtocolFailure(cmd, out));
+                ToolPolicy.commandProtocolFailure(cmd, out),
+                Boolean.TRUE.equals(RootShell.state()));
     }
 
     /** last path-looking token of a command, for hint messages */
@@ -11949,23 +12333,38 @@ public class MainActivity extends Activity {
     /** Collect after ensureWorkDir() on the agent worker, so the system prompt sees the real cache. */
     private void refreshToolProbeNow() {
         String cache = toolsDir();
-        String cmd = "echo probe_epoch_ms=" + System.currentTimeMillis()
-                + "; RT_DIR=\"\"; for D in /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr /data_mirror/data_ce/null/0/com.termux/files/usr; do { [ -x \"$D/bin/sh\" ] || [ -x \"$D/bin/bash\" ]; } && { RT_DIR=\"$D\"; break; }; done"
-                + "; P=\"${RT_DIR:+$RT_DIR/bin}\"; for b in java javac python3 node curl wget unzip zip tar dd "
-                + "sqlite3 strings xxd base64 openssl nc busybox toybox iw wpa_cli tcpdump nmap ffmpeg tesseract "
-                + "apktool jadx baksmali smali frida-server keytool apksigner zipalign; do c=$(command -v $b 2>/dev/null); "
-                + "[ -z \"$c\" ] && [ -n \"$P\" ] && [ -x \"$P/$b\" ] && c=\"$P/$b\"; [ -n \"$c\" ] && echo \"$b=$c\"; done | tr '\\n' ' '; echo; "
-                + "root_manager() { if [ -d /data/adb/ksu ]; then echo KernelSU; elif [ -d /data/adb/magisk ]; then echo Magisk; elif [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then echo APatch; elif command -v su >/dev/null 2>&1; then echo su; else echo none; fi; }; "
-                + "PKG_MGR=none; [ -n \"$RT_DIR\" ] && { [ -x \"$RT_DIR/bin/pkg\" ] || [ -x \"$RT_DIR/bin/apt-get\" ]; } && PKG_MGR=termux; "
-                + "echo \"android=$(getprop ro.build.version.release) root=$(root_manager) pkg_mgr=$PKG_MGR\"; "
-                + "echo 'TOOL CANDIDATES (verify selected candidate once):'; "
-                + "[ -x " + cache + "/jdk/bin/java ] && echo 'runtime java=" + cache + "/jdk/bin/java (java wrapper sets LD_LIBRARY_PATH)'; "
-                + "for F in " + cache + "/bin/* " + cache + "/py/bin/* " + cache + "/npm/node_modules/.bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
-                + "for F in " + cache + "/apks/*.apk; do [ -f \"$F\" ] && echo \"cached-apk ${F##*/}=$F\"; done; "
-                + "for F in " + cache + "/*.jar " + cache + "/lib/*.jar " + cache + "/shared/*/*/*.jar " + cache + "/shared/*/*/*/lib/*.jar; do [ -f \"$F\" ] && echo \"java-archive ${F##*/}=$F (invoke through java wrapper)\"; done; "
-                + "if [ -f " + cache + "/tool-index.tsv ]; then head -c 4000 " + cache + "/tool-index.tsv; fi; "
-                + "if [ -f " + cache + "/tool-sources.tsv ]; then head -c 4000 " + cache + "/tool-sources.tsv; fi; "
-                + "if [ -f " + cache + "/agent-tools.md ]; then head -c 4000 " + cache + "/agent-tools.md; fi";
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        String cmd;
+        if (!hasRoot) {
+            String wxState = checkNonRootWxExec(new java.io.File(cache));
+            cmd = "echo probe_epoch_ms=" + System.currentTimeMillis()
+                    + "; for b in curl wget unzip zip tar gzip toybox sqlite3 strings xxd base64 sh; do "
+                    + "c=$(command -v $b 2>/dev/null); [ -n \"$c\" ] && echo \"$b=$c\"; done | tr '\\n' ' '; echo; "
+                    + "DL=none; command -v curl >/dev/null 2>&1 && DL=curl || { command -v wget >/dev/null 2>&1 && DL=wget; }; "
+                    + "echo \"android=$(getprop ro.build.version.release) mode=sandbox root=none wx_exec=" + wxState + " pkg_mgr=none downloader=$DL\"; "
+                    + "echo 'TOOL CANDIDATES (sandbox):'; "
+                    + "for F in " + shQuote(cache) + "/bin/*; do [ -f \"$F\" ] && echo \"cached ${F##*/}=$F\"; done; "
+                    + "for F in " + shQuote(cache) + "/apks/*.apk; do [ -f \"$F\" ] && echo \"cached-apk ${F##*/}=$F\"; done";
+        } else {
+            cmd = "echo probe_epoch_ms=" + System.currentTimeMillis()
+                    + "; RT_DIR=\"\"; for D in /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr /data_mirror/data_ce/null/0/com.termux/files/usr; do { [ -x \"$D/bin/sh\" ] || [ -x \"$D/bin/bash\" ]; } && { RT_DIR=\"$D\"; break; }; done"
+                    + "; P=\"${RT_DIR:+$RT_DIR/bin}\"; for b in java javac python3 node curl wget unzip zip tar dd "
+                    + "sqlite3 strings xxd base64 openssl nc busybox toybox iw wpa_cli tcpdump nmap ffmpeg tesseract "
+                    + "apktool jadx baksmali smali frida-server keytool apksigner zipalign; do c=$(command -v $b 2>/dev/null); "
+                    + "[ -z \"$c\" ] && [ -n \"$P\" ] && [ -x \"$P/$b\" ] && c=\"$P/$b\"; [ -n \"$c\" ] && echo \"$b=$c\"; done | tr '\\n' ' '; echo; "
+                    + "root_manager() { if [ -d /data/adb/ksu ]; then echo KernelSU; elif [ -d /data/adb/magisk ]; then echo Magisk; elif [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then echo APatch; elif command -v su >/dev/null 2>&1; then echo su; else echo none; fi; }; "
+                    + "PKG_MGR=none; [ -n \"$RT_DIR\" ] && { [ -x \"$RT_DIR/bin/pkg\" ] || [ -x \"$RT_DIR/bin/apt-get\" ]; } && PKG_MGR=termux; "
+                    + "DL=none; command -v curl >/dev/null 2>&1 && DL=curl || { command -v wget >/dev/null 2>&1 && DL=wget; }; "
+                    + "echo \"android=$(getprop ro.build.version.release) mode=root root=$(root_manager) wx_exec=ok pkg_mgr=$PKG_MGR downloader=$DL\"; "
+                    + "echo 'TOOL CANDIDATES (verify selected candidate once):'; "
+                    + "[ -x " + cache + "/jdk/bin/java ] && echo 'runtime java=" + cache + "/jdk/bin/java (java wrapper sets LD_LIBRARY_PATH)'; "
+                    + "for F in " + cache + "/bin/* " + cache + "/py/bin/* " + cache + "/npm/node_modules/.bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "
+                    + "for F in " + cache + "/apks/*.apk; do [ -f \"$F\" ] && echo \"cached-apk ${F##*/}=$F\"; done; "
+                    + "for F in " + cache + "/*.jar " + cache + "/lib/*.jar " + cache + "/shared/*/*/*.jar " + cache + "/shared/*/*/*/lib/*.jar; do [ -f \"$F\" ] && echo \"java-archive ${F##*/}=$F (invoke through java wrapper)\"; done; "
+                    + "if [ -f " + cache + "/tool-index.tsv ]; then head -c 4000 " + cache + "/tool-index.tsv; fi; "
+                    + "if [ -f " + cache + "/tool-sources.tsv ]; then head -c 4000 " + cache + "/tool-sources.tsv; fi; "
+                    + "if [ -f " + cache + "/agent-tools.md ]; then head -c 4000 " + cache + "/agent-tools.md; fi";
+        }
         String out = RootShell.run(cmd, 30);
         if (out != null && out.length() > 8) {
             String snapshot = out.trim();
@@ -11987,8 +12386,12 @@ public class MainActivity extends Activity {
                 setRootStatus(hasRoot ? uiText(R.string.root_available) : uiText(R.string.root_unavailable));
             }
         });
-        if ((hasRoot && !Boolean.TRUE.equals(prevRoot))
-                || (hasRoot && (toolsCache == null || !toolsCache.startsWith("/data/adb/")))) {
+        boolean modeChanged = prevRoot == null || prevRoot.booleanValue() != hasRoot;
+        boolean rootCacheMismatch = hasRoot && (toolsCache == null || !toolsCache.startsWith("/data/adb/"));
+        boolean nonRootCacheMismatch = !hasRoot && (toolsCache == null || toolsCache.isEmpty()
+                || toolsCache.startsWith("/data/adb/") || toolsCache.startsWith("/data/local/"));
+        if (modeChanged || rootCacheMismatch || nonRootCacheMismatch) {
+            if (modeChanged) toolsCache = "";
             ensureWorkDir();
         }
         refreshToolProbeNow();
@@ -12160,7 +12563,8 @@ public class MainActivity extends Activity {
                 } catch (Throwable ignored) { }
                 compactFacts = compactFacts == null ? "" : compactFacts.replace('\n', ' ').trim();
             }
-            String compactTools = profile.needsDeviceProbe ? ToolMemory.compactSummary(getFilesDir(), 6, 400) : "";
+            String compactTools = profile.needsDeviceProbe
+                    ? ToolMemory.compactSummary(getFilesDir(), 6, 400, Boolean.TRUE.equals(RootShell.state())) : "";
             prompt = AgentPrompt.buildLocalFencedAgent(
                     workDir(),
                     Boolean.TRUE.equals(RootShell.state()),
@@ -12207,7 +12611,7 @@ public class MainActivity extends Activity {
             String selectedSkills = !profile.needsSkills ? "" : (activeRunHasImages
                     ? AgentSkills.contextForTask(skillInput)
                     : AgentSkills.contextForTask(runTaskText));
-            String knownTools = liveFacts ? ToolMemory.summary(getFilesDir()) : "";
+            String knownTools = liveFacts ? ToolMemory.summary(getFilesDir(), Boolean.TRUE.equals(RootShell.state())) : "";
             if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_AGENT) {
                 prompt = AgentPrompt.buildLocal(workDir(), liveFacts ? store.toolProbe() : "", facts,
                         taskPolicy.systemInstruction(), learnings, selectedSkills, knownTools, userPrefsStr);

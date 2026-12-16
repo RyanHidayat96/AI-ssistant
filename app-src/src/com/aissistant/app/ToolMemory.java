@@ -19,20 +19,30 @@ final class ToolMemory {
     }
 
     static String summary(File filesDir) {
+        return summary(filesDir, true);
+    }
+
+    static String summary(File filesDir, boolean hasRoot) {
         return summaryWithLimits(filesDir, MAX_SUMMARY_ROUTES, MAX_SUMMARY_CHARS,
                 "KNOWN TOOL MEMORY (device-scoped routes observed in earlier probes; "
-                        + "call agent_tool_require before use and re-probe only if that route fails):");
+                        + "call agent_tool_require before use and re-probe only if that route fails):",
+                hasRoot);
     }
 
     static String compactSummary(File filesDir, int maxRoutes, int maxChars) {
-        return summaryWithLimits(filesDir, maxRoutes, maxChars, "CACHED TOOLS:");
+        return compactSummary(filesDir, maxRoutes, maxChars, true);
     }
 
-    private static String summaryWithLimits(File filesDir, int maxRoutes, int maxChars, String header) {
+    static String compactSummary(File filesDir, int maxRoutes, int maxChars, boolean hasRoot) {
+        return summaryWithLimits(filesDir, maxRoutes, maxChars, "CACHED TOOLS:", hasRoot);
+    }
+
+    private static String summaryWithLimits(File filesDir, int maxRoutes, int maxChars,
+                                            String header, boolean hasRoot) {
         if (filesDir == null || maxRoutes <= 0 || maxChars <= 0) return "";
         return NativeCore.callString(
                 "agent.domain", "toolMemorySummary",
-                filesDir.getAbsolutePath(), maxRoutes, maxChars, header);
+                filesDir.getAbsolutePath(), maxRoutes, maxChars, header, hasRoot);
     }
 
     static String list(File filesDir, int page) {

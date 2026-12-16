@@ -3,8 +3,13 @@ package com.aissistant.app;
 import android.accessibilityservice.AccessibilityService;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.ColorSpace;
 import android.graphics.Rect;
+import android.hardware.HardwareBuffer;
+import android.os.Build;
 import android.os.Bundle;
+import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
@@ -12,12 +17,18 @@ import android.view.accessibility.AccessibilityWindowInfo;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Lets the agent operate other apps through the target app's accessibility tree instead of raw taps.
@@ -128,6 +139,114 @@ public class AgentA11y extends AccessibilityService {
 
     static boolean ready() { return live != null; }
 
+    static String activeWindowPackage() {
+        AgentA11y s = live;
+        if (s == null) return "";
+        try {
+            AccessibilityNodeInfo root = s.getRootInActiveWindow();
+            if (root != null) {
+                return text(root.getPackageName());
+            }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
+    static boolean takeScreenshotToFile(final File outFile, final StringBuilder errorOut) {
+        if (outFile == null) {
+            if (errorOut != null) errorOut.append("missing output path");
+            return false;
+        }
+        if (Build.VERSION.SDK_INT < 30) {
+            if (errorOut != null) errorOut.append("Accessibility screenshot requires Android 11+ (API 30+)");
+            return false;
+        }
+        AgentA11y s = awaitLive(CONNECT_WAIT_MS);
+        if (s == null) {
+            if (errorOut != null) errorOut.append("Accessibility service not enabled");
+            return false;
+        }
+        final CountDownLatch latch = new CountDownLatch(1);
+        final boolean[] ok = new boolean[1];
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        try {
+            File parent = outFile.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            s.takeScreenshot(Display.DEFAULT_DISPLAY, exec, new AccessibilityService.TakeScreenshotCallback() {
+                @Override
+                public void onSuccess(AccessibilityService.ScreenshotResult result) {
+                    HardwareBuffer buffer = null;
+                    Bitmap hwBmp = null;
+                    Bitmap swBmp = null;
+                    try {
+                        buffer = result.getHardwareBuffer();
+                        if (buffer == null) {
+                            if (errorOut != null) errorOut.append("empty hardware buffer");
+                            return;
+                        }
+                        ColorSpace cs = result.getColorSpace();
+                        hwBmp = Bitmap.wrapHardwareBuffer(buffer, cs);
+                        if (hwBmp == null) {
+                            if (errorOut != null) errorOut.append("failed to wrap hardware buffer");
+                            return;
+                        }
+                        swBmp = hwBmp.copy(Bitmap.Config.ARGB_8888, false);
+                        if (swBmp == null) {
+                            if (errorOut != null) errorOut.append("failed to copy bitmap");
+                            return;
+                        }
+                        try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                            if (swBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)) {
+                                fos.flush();
+                                try { outFile.setReadable(true, false); } catch (Throwable ignored) { }
+                                ok[0] = outFile.isFile() && outFile.length() > 0;
+                            } else if (errorOut != null) {
+                                errorOut.append("PNG compression failed");
+                            }
+                        }
+                    } catch (Throwable t) {
+                        if (errorOut != null) errorOut.append(t.getMessage() == null ? t.toString() : t.getMessage());
+                    } finally {
+                        try { if (swBmp != null && !swBmp.isRecycled()) swBmp.recycle(); } catch (Throwable ignored) { }
+                        try { if (hwBmp != null && !hwBmp.isRecycled()) hwBmp.recycle(); } catch (Throwable ignored) { }
+                        try { if (buffer != null) buffer.close(); } catch (Throwable ignored) { }
+                        latch.countDown();
+                    }
+                }
+
+                @Override
+                public void onFailure(int errorCode) {
+                    if (errorOut != null) {
+                        switch (errorCode) {
+                            case AccessibilityService.ERROR_TAKE_SCREENSHOT_SECURE_WINDOW:
+                                errorOut.append("target window uses FLAG_SECURE (system blocks screenshot)");
+                                break;
+                            case AccessibilityService.ERROR_TAKE_SCREENSHOT_INTERVAL_TIME_SHORT:
+                                errorOut.append("screenshot rate limited by Android; wait 1s and retry");
+                                break;
+                            case AccessibilityService.ERROR_TAKE_SCREENSHOT_NO_ACCESSIBILITY_ACCESS:
+                                errorOut.append("Accessibility screenshot permission unavailable (re-enable Accessibility service)");
+                                break;
+                            default:
+                                errorOut.append("takeScreenshot error code " + errorCode);
+                                break;
+                        }
+                    }
+                    latch.countDown();
+                }
+            });
+            if (!latch.await(6, TimeUnit.SECONDS)) {
+                if (errorOut != null && errorOut.length() == 0) errorOut.append("screenshot timed out");
+                return false;
+            }
+            return ok[0];
+        } catch (Throwable t) {
+            if (errorOut != null) errorOut.append(t.getMessage() == null ? t.toString() : t.getMessage());
+            return false;
+        } finally {
+            exec.shutdownNow();
+        }
+    }
+
     static String statusLine() {
         return ready()
                 ? "target-window accessibility: enabled"
@@ -233,12 +352,15 @@ public class AgentA11y extends AccessibilityService {
                     } catch (Throwable ignored) { }
                     android.util.Log.w("AIssistant", "observe_app window not visible req=" + packageName
                             + " winCount=" + winCount + " activePkg=" + activePkg);
+                    String fallbackAdvice = Boolean.TRUE.equals(RootShell.state())
+                            ? "if it keeps disappearing, switch to the static (jadx/apktool) or hook (frida) route.]"
+                            : "try inspecting the app APK via inspect_dispatch or re-opening it cleanly.]";
                     String txt = "[target app Accessibility window not visible: "
                             + (empty(packageName) ? "foreground app" : packageName)
                             + ". Launch/wait was attempted but no target application window appeared within "
                             + (OBSERVE_LAUNCH_WAIT_MS / 1000L)
-                            + "s. If shell focus shows the package, wait briefly and call observe_app once more; "
-                            + "if it keeps disappearing, switch to the static (jadx/apktool) or hook (frida) route.]";
+                            + "s. If the app is already open, wait briefly and call observe_app once more; "
+                            + fallbackAdvice;
                     return new ObservedSnapshot(false, false, packageName, txt, "{}");
                 }
             }

@@ -60,6 +60,34 @@ public final class AttachmentContentProvider extends ContentProvider {
                             .build();
                 }
             }
+            if (target.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) {
+                File apkAttach = new File(new File(context.getFilesDir(), "tools"), "apks");
+                String apkRoot = apkAttach.getCanonicalPath();
+                if (target.startsWith(apkRoot + File.separator)) {
+                    String name = target.substring(apkRoot.length() + 1);
+                    if (AttachmentHelper.validateProviderFileName(name)) {
+                        return new Uri.Builder()
+                                .scheme("content")
+                                .authority(AUTHORITY)
+                                .appendPath("apk")
+                                .appendPath(name)
+                                .build();
+                    }
+                }
+                File sbApkAttach = new File(new File(context.getFilesDir(), "tools-sandbox"), "apks");
+                String sbApkRoot = sbApkAttach.getCanonicalPath();
+                if (target.startsWith(sbApkRoot + File.separator)) {
+                    String name = target.substring(sbApkRoot.length() + 1);
+                    if (AttachmentHelper.validateProviderFileName(name)) {
+                        return new Uri.Builder()
+                                .scheme("content")
+                                .authority(AUTHORITY)
+                                .appendPath("apk_sb")
+                                .appendPath(name)
+                                .build();
+                    }
+                }
+            }
         } catch (Throwable ignored) { }
         return null;
     }
@@ -78,6 +106,10 @@ public final class AttachmentContentProvider extends ContentProvider {
             if (extBase != null) dir = new File(extBase, "attachments");
         } else if ("int".equals(scope)) {
             dir = new File(ctx.getFilesDir(), "attachments");
+        } else if ("apk".equals(scope) && name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) {
+            dir = new File(new File(ctx.getFilesDir(), "tools"), "apks");
+        } else if ("apk_sb".equals(scope) && name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) {
+            dir = new File(new File(ctx.getFilesDir(), "tools-sandbox"), "apks");
         }
         if (dir == null) return null;
         try {

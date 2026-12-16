@@ -23,6 +23,7 @@
     <string name="startup_permission_open_settings">Buka pengaturan</string>
     <string name="startup_permission_not_now">Nanti saja</string>
     <string name="status_working_device">Bekerja di perangkat · mengoperasikan app, menjalankan perintah root</string>
+    <string name="status_working_device_non_root">Bekerja di perangkat · mengoperasikan app, menjalankan perintah sandbox</string>
     <string name="notification_channel_agent">Agent</string>
     <string name="notification_channel_permission">Izin agent</string>
     <string name="notification_channel_done">Tugas selesai</string>
@@ -37,6 +38,8 @@
     <string name="automation_open_input">Buka di input</string>
     <string name="automation_run_root_title">Jalankan perintah root?</string>
     <string name="automation_run_root_message">Otomasi eksternal meminta perintah ini. Tinjau sebelum dijalankan dengan akses penuh perangkat. Tindakan berisiko mungkin perlu persetujuan lagi.\n\n$ %1$s</string>
+    <string name="automation_run_shell_title">Jalankan perintah perangkat?</string>
+    <string name="automation_run_shell_message">Otomasi eksternal meminta perintah sandbox ini. Tinjau sebelum dijalankan di workspace aplikasi.\n\n$ %1$s</string>
     <string name="automation_review_run">Review &amp; jalankan</string>
     <string name="automation_external_prompt_title">Gunakan prompt eksternal?</string>
     <string name="automation_external_prompt_message">App lain mengirim teks ini. Tinjau sebelum mengirimnya ke provider yang dipilih.\n\n%1$s</string>
@@ -358,6 +361,7 @@
     <string name="busy_stopping">Menghentikan...</string>
     <string name="busy_working_step">Bekerja... langkah %1$d</string>
     <string name="chat_empty_description">Jelaskan tujuan Anda. Tindakan root yang perlu persetujuan ditinjau secara default.</string>
+    <string name="chat_empty_description_non_root">Jelaskan tujuan Anda. Siap untuk chat, coding, workspace, otomasi app, screenshot &amp; inspeksi APK tanpa root (root opsional).</string>
     <string name="chat_setup_description">Tambahkan provider dan model sebelum chat. API key dan lampiran gambar hanya dikirim ke provider yang Anda pilih.</string>
     <string name="suggest_provider_description">pilih tujuan pengiriman permintaan model dan API key</string>
     <string name="suggest_model_description">pilih model pada provider tersebut</string>
@@ -365,7 +369,7 @@
     <string name="suggest_root_description">pastikan akses KernelSU atau Magisk sebelum tugas</string>
     <string name="root_checking">MEMERIKSA...</string>
     <string name="root_available">ROOT &#10003;</string>
-    <string name="root_unavailable">TANPA ROOT</string>
+    <string name="root_unavailable">STANDAR · NON-ROOT</string>
     <string name="history_recovered_chat">Chat dipulihkan</string>
     <string name="history_empty_preview">kosong</string>
     <string name="history_metadata">%1$d pesan - %2$s</string>

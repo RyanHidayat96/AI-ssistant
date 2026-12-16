@@ -44,8 +44,13 @@ public final class InspectToolAdapter implements ToolAdapter {
     }
 
     public InspectToolAdapter(AndroidInspectEngine.CommandExecutor commandExecutor) {
+        this(commandExecutor, null);
+    }
+
+    public InspectToolAdapter(AndroidInspectEngine.CommandExecutor commandExecutor,
+                              AndroidInspectEngine.PublicAndroidBridge publicBridge) {
         this.ledgerEngine = new LedgerInspectEngine();
-        this.androidEngine = new AndroidInspectEngine(commandExecutor);
+        this.androidEngine = new AndroidInspectEngine(commandExecutor, publicBridge);
         this.binaryEngine = new BinaryInspectEngine();
         this.fridaEngine = new FridaInspectEngine(commandExecutor);
         this.managedEngine = new ManagedInspectEngine();
@@ -101,6 +106,7 @@ public final class InspectToolAdapter implements ToolAdapter {
         boolean targetIsFile = !preTarget.isEmpty() && new File(preTarget).isFile();
         boolean hasRoot = capabilities != null && capabilities.has(DeviceCapabilities.CAP_ROOT_SHELL);
         boolean hasFrida = capabilities != null && capabilities.has(DeviceCapabilities.CAP_FRIDA_RUNTIME);
+        boolean hasPublicApi = androidEngine.hasPublicBridge();
 
         JSONObject plan = new JSONObject(NativeCore.callString(
                 "inspect.adapter",
@@ -108,7 +114,8 @@ public final class InspectToolAdapter implements ToolAdapter {
                 arguments == null ? null : arguments.toString(),
                 targetIsFile,
                 hasRoot,
-                hasFrida));
+                hasFrida,
+                hasPublicApi));
 
         String action = plan.optString("action", "");
         if ("return_text".equals(action)) {
@@ -125,7 +132,8 @@ public final class InspectToolAdapter implements ToolAdapter {
         JSONObject options = plan.optJSONObject("options");
         if (options == null) options = new JSONObject();
 
-        JSONObject result = executeCluster(tool, cluster, target, options, plan);
+        boolean preferPublicApi = !hasRoot && hasPublicApi;
+        JSONObject result = executeCluster(tool, cluster, target, options, plan, preferPublicApi);
         if (result == null) {
             result = new JSONObject(NativeCore.callString(
                     "inspect.adapter",
@@ -169,22 +177,22 @@ public final class InspectToolAdapter implements ToolAdapter {
     }
 
     private JSONObject executeCluster(String tool, String cluster, String target,
-                                      JSONObject options, JSONObject plan) {
+                                      JSONObject options, JSONObject plan, boolean preferPublicApi) {
         File targetFile = resolveTargetFile(target, options);
 
         if (InspectToolRegistry.CLUSTER_ANDROID_ADB.equals(cluster)) {
             if ("inspect_android_package".equals(tool) || "inspect_adb_package".equals(tool)) {
                 if (targetFile != null && targetFile.exists()
                         && (targetFile.getName().endsWith(".apk") || targetFile.getName().endsWith(".zip"))) {
-                    return androidEngine.inspectPackage(targetFile.getName(), targetFile);
+                    return androidEngine.inspectPackage(targetFile.getName(), targetFile, preferPublicApi);
                 }
-                return androidEngine.inspectPackage(target, targetFile);
+                return androidEngine.inspectPackage(target, targetFile, preferPublicApi);
             }
             if ("list_adb_packages".equals(tool)) {
-                return wrap("packages", androidEngine.listPackages(options.optString("filter", null)));
+                return wrap("packages", androidEngine.listPackages(options.optString("filter", null), preferPublicApi));
             }
             if ("resolve_adb_packages".equals(tool)) {
-                return wrap("matches", androidEngine.resolvePackages(target));
+                return wrap("matches", androidEngine.resolvePackages(target, preferPublicApi));
             }
             if ("search_android_classes".equals(tool)) {
                 String q = plan.optString("search_query", "");
@@ -215,10 +223,10 @@ public final class InspectToolAdapter implements ToolAdapter {
                 return out;
             }
             if ("project_android_application_graph".equals(tool)) return androidEngine.projectApplicationGraph(target, targetFile);
-            if ("inspect_adb_device".equals(tool)) return androidEngine.inspectDevice();
-            if ("inspect_adb_display".equals(tool)) return androidEngine.inspectDisplay();
-            if ("inspect_adb_window".equals(tool)) return androidEngine.inspectWindow();
-            if ("start_adb_activity".equals(tool)) return androidEngine.startActivity(target);
+            if ("inspect_adb_device".equals(tool)) return androidEngine.inspectDevice(preferPublicApi);
+            if ("inspect_adb_display".equals(tool)) return androidEngine.inspectDisplay(preferPublicApi);
+            if ("inspect_adb_window".equals(tool)) return androidEngine.inspectWindow(preferPublicApi);
+            if ("start_adb_activity".equals(tool)) return androidEngine.startActivity(target, preferPublicApi);
             if ("stop_adb_app".equals(tool)) return androidEngine.stopApp(target);
         } else if (InspectToolRegistry.CLUSTER_BINARY_NATIVE.equals(cluster)) {
             if ("open_binary".equals(tool) || "binary_overview".equals(tool)) return binaryEngine.openBinary(targetFile).toJson();

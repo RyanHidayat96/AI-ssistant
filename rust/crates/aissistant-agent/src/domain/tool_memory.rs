@@ -90,11 +90,30 @@ pub fn tool_memory_record_probe(files_dir: &str, probe: Option<&str>, now_ms: i6
     let _ = write_routes(files_dir, &routes);
 }
 
+fn is_root_only_route_path(path: &str) -> bool {
+    let p = path.trim();
+    p.starts_with("/data/adb/")
+        || p.starts_with("/data/local/ai-ssistant/")
+        || p.starts_with("/data/data/com.termux/")
+        || p.starts_with("/data/user/0/com.termux/")
+        || p.starts_with("/data_mirror/")
+}
+
 pub fn tool_memory_summary(
     files_dir: &str,
     max_routes: i32,
     max_chars: i32,
     header: &str,
+) -> String {
+    tool_memory_summary_for_mode(files_dir, max_routes, max_chars, header, true)
+}
+
+pub fn tool_memory_summary_for_mode(
+    files_dir: &str,
+    max_routes: i32,
+    max_chars: i32,
+    header: &str,
+    has_root: bool,
 ) -> String {
     if files_dir.trim().is_empty() || max_routes <= 0 || max_chars <= 0 {
         return String::new();
@@ -103,7 +122,13 @@ pub fn tool_memory_summary(
     if routes.is_empty() {
         return String::new();
     }
-    let mut ordered: Vec<Route> = routes.into_values().collect();
+    let mut ordered: Vec<Route> = routes
+        .into_values()
+        .filter(|r| has_root || !is_root_only_route_path(&r.path))
+        .collect();
+    if ordered.is_empty() {
+        return String::new();
+    }
     ordered.sort_by(|a, b| {
         let a_shared = a.scope == "SHARED";
         let b_shared = b.scope == "SHARED";

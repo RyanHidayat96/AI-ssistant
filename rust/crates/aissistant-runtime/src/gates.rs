@@ -742,10 +742,22 @@ pub fn build_recovery_hints(
     missing_tool: Option<String>,
     protocol_failure: bool,
 ) -> Result<String, String> {
+    build_recovery_hints_for_mode(out, cmd, wd, missing_tool, protocol_failure, true)
+}
+
+pub fn build_recovery_hints_for_mode(
+    out: Option<String>,
+    cmd: Option<String>,
+    wd: Option<String>,
+    missing_tool: Option<String>,
+    protocol_failure: bool,
+    has_root: bool,
+) -> Result<String, String> {
     let Some(out_s) = out else {
         return Ok(String::new());
     };
     let lo = out_s.to_lowercase();
+    let cmd_lo = cmd.as_deref().unwrap_or("").to_lowercase();
     let mut h = String::new();
     let base = last_token(cmd)?;
     let wd_s = wd.unwrap_or_default();
@@ -767,12 +779,22 @@ pub fn build_recovery_hints(
             || lo.contains("exit 127")
             || lo.contains("not found]"))
     {
-        h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `inspect_dispatch`.\n");
+        if has_root {
+            h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `inspect_dispatch`.\n");
+        } else {
+            h.push_str("- a command path is unavailable in non-root sandbox. Run `agent_tool_resolve <tool>` once or pivot to `/system/bin`, `toybox`, `sh` scripts, `inspect_dispatch`, or `take_screenshot`.\n");
+        }
     }
     if !missing.is_empty() {
-        h.push_str(&format!(
-            "- `{missing}` is not available on this device yet. Call `agent_tool_resolve {missing}` ONCE (do NOT manually crawl `/data/data/com.termux`, `.recycle`, or `Packages.xz`; never run Termux `apt`/`pkg` as root or export global `LD_LIBRARY_PATH`). Use `agent_tool_pkg_search {missing}` + `agent_tool_pkg_install pkg <package> {missing}` when `pkg_mgr=termux`, or install persistently into `$TOOLS` via `agent_tool_acquire_known {missing}`, `agent_tool_pkg_install <pip|npm> <pkg> {missing}`, or `search_reference` + `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]`; verify `{missing}` once and continue.\n"
-        ));
+        if has_root {
+            h.push_str(&format!(
+                "- `{missing}` is not available on this device yet. Call `agent_tool_resolve {missing}` ONCE (do NOT manually crawl `/data/data/com.termux`, `.recycle`, or `Packages.xz`; never run Termux `apt`/`pkg` as root or export global `LD_LIBRARY_PATH`). Use `agent_tool_pkg_search {missing}` + `agent_tool_pkg_install pkg <package> {missing}` when `pkg_mgr=termux`, or install persistently into `$TOOLS` via `agent_tool_acquire_known {missing}`, `agent_tool_pkg_install <pip|npm> <pkg> {missing}`, or `search_reference` + `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]`; verify `{missing}` once and continue.\n"
+            ));
+        } else {
+            h.push_str(&format!(
+                "- `{missing}` is not available in non-root sandbox. Call `agent_tool_resolve {missing}` ONCE (never try `su` or Termux root UID-switch without root). Note: Android 10+ W^X blocks running downloaded native ELF binaries without root; prefer `/system/bin` / `toybox`, `sh` scripts, built-in tools (`read_file`, `write_file`, `edit_file`, `inspect_dispatch`, `take_screenshot`), or `agent_app_install` for Android APKs.\n"
+            ));
+        }
     }
     if lo.contains("cannot link executable") {
         h.push_str("- dynamic library lookup failed (`CANNOT LINK EXECUTABLE`): NEVER `export LD_LIBRARY_PATH` globally (that breaks `/system/bin` tools like `curl`). Run runtime binaries via `rt_exec <path>` or install via `agent_tool_pkg_install`, which creates self-contained `$TOOLS/bin/<tool>` wrappers.\n");
@@ -793,7 +815,19 @@ pub fn build_recovery_hints(
         h.push_str("- possible hardware, driver, service, or platform capability gap. Do not call it blocked yet. Query the exact relevant feature/interface and service state, test realistic compatible paths, then report a minimum external requirement only with that evidence.\n");
     }
     if lo.contains("permission denied") {
-        h.push_str("- permission/context problem: retry the same read through init's namespace `nsenter -t 1 -m -- <cmd>` or with `su -M -c <cmd>` (global mount namespace)\n");
+        if has_root {
+            h.push_str("- permission/context problem: retry the same read through init's namespace `nsenter -t 1 -m -- <cmd>` or with `su -M -c <cmd>` (global mount namespace)\n");
+        } else if cmd_lo.contains("screencap") {
+            h.push_str("- `screencap` requires shell/root permission. Use the built-in `take_screenshot` tool instead (uses Android Accessibility without root).\n");
+        } else if lo.contains("can't execute")
+            || lo.contains("noexec")
+            || cmd_lo.contains("/tools")
+            || cmd_lo.contains("$tools")
+        {
+            h.push_str("- non-root sandbox (Android 10+ W^X): executing downloaded native binaries from app-private storage is blocked without root. Use `/system/bin` / `toybox`, `sh` scripts, or built-in tools (`read_file`/`write_file`/`edit_file`/`inspect_dispatch`/`take_screenshot`).\n");
+        } else {
+            h.push_str("- non-root app sandbox (`uid != 0`): do not retry protected root paths. Keep file work inside `$WD` (`read_file`/`write_file`/`edit_file`), use `inspect_dispatch` for installed apps/APKs, `take_screenshot` for screen captures, or ensure All Files Access is granted for `/storage/emulated/0`.\n");
+        }
     }
     if lo.contains(": empty") || lo.contains("0 bytes") {
         h.push_str(&format!(
@@ -1139,13 +1173,17 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
         "foldLong" => to_json(fold_long(arg(args, 0)?)),
         "tok" => to_json(tok(arg(args, 0)?)),
         "shortTestText" => to_json(short_test_text(arg(args, 0)?)),
-        "buildRecoveryHints" => to_json(build_recovery_hints(
-            arg(args, 0)?,
-            arg(args, 1)?,
-            arg(args, 2)?,
-            arg(args, 3)?,
-            arg(args, 4)?,
-        )),
+        "buildRecoveryHints" => {
+            let has_root = args.get(5).and_then(Value::as_bool).unwrap_or(true);
+            to_json(build_recovery_hints_for_mode(
+                arg(args, 0)?,
+                arg(args, 1)?,
+                arg(args, 2)?,
+                arg(args, 3)?,
+                arg(args, 4)?,
+                has_root,
+            ))
+        }
         "borderLabelForCommand" => to_json(border_label_for_command(arg(args, 0)?)),
         "borderDrivesTargetApp" => to_json(border_drives_target_app(arg(args, 0)?)),
         "borderControlsTargetApp" => to_json(border_controls_target_app(arg(args, 0)?)),
@@ -1282,5 +1320,29 @@ mod tests {
         )
         .unwrap();
         assert!(root_pkg_hint.contains("Termux `apt`/`pkg` blocks execution as root"));
+
+        let non_root_perm = build_recovery_hints_for_mode(
+            Some("Permission denied".into()),
+            Some("cat /data/local/tmp/x".into()),
+            Some("/data/user/0/com.aissistant.app/files/agent-work/s1".into()),
+            Some(String::new()),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(!non_root_perm.contains("nsenter"));
+        assert!(!non_root_perm.contains("su -M"));
+        assert!(non_root_perm.contains("non-root app sandbox"));
+
+        let non_root_screencap = build_recovery_hints_for_mode(
+            Some("screencap: Permission denied".into()),
+            Some("screencap -p shot.png".into()),
+            Some("/data/user/0/com.aissistant.app/files/agent-work/s1".into()),
+            Some(String::new()),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(non_root_screencap.contains("take_screenshot"));
     }
 }

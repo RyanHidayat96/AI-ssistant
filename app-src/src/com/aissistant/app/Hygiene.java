@@ -39,6 +39,7 @@ public final class Hygiene {
 
     /** kill hooking servers, delete their binaries, restore SELinux - never touches /data/adb */
     static String clean() {
+        if (!Boolean.TRUE.equals(RootShell.state())) return "";
         String out = RootShell.run(cleanCmd(), 30);
         return out == null ? "" : out.trim();
     }
