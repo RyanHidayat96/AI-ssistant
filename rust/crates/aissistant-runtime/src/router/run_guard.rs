@@ -806,7 +806,12 @@ fn is_non_target_match(m: &str) -> bool {
         || m.starts_with("/data/local/tmp/ai-ssistant")
         || m.starts_with("/system/bin")
         || m.starts_with("/system/xbin")
+        || m.starts_with("/system_ext/bin")
+        || m.starts_with("/product/bin")
         || m.starts_with("/vendor/bin")
+        || m.starts_with("/apex/")
+        || m.starts_with("/data/local/bin")
+        || m.starts_with("/data/adb/modules/")
 }
 
 fn is_mutation(action: &str) -> bool {

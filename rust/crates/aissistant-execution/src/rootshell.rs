@@ -65,9 +65,22 @@ pub fn is_root_unavailable_output(output: Option<String>) -> Result<bool, String
         return Ok(true);
     };
     let low = raw.to_lowercase();
-    Ok(low.contains("root shell unavailable")
+    if low.contains("root shell unavailable")
         || low.contains("su: not found")
-        || (low.contains("permission denied") && low.contains("su")))
+        || low.contains("cannot run program \"su\"")
+    {
+        return Ok(true);
+    }
+    let su_denied_line = low.lines().any(|line| {
+        let l = line.trim();
+        l.contains("permission denied")
+            && (l.starts_with("su:")
+                || l.contains("/su:")
+                || l.contains("cannot execute su")
+                || l.contains("su: ")
+                || (l.contains("error=13") && l.contains("\"su\"")))
+    });
+    Ok(su_denied_line)
 }
 
 /// Port of `trimOutput` (`app-src/src/com/aissistant/app/RootShell.java:382`).
@@ -137,5 +150,25 @@ mod tests {
             -1
         );
         assert!(is_root_unavailable_output(Some("su: not found".into())).unwrap());
+        assert!(is_root_unavailable_output(Some("su: Permission denied".into())).unwrap());
+        assert!(
+            is_root_unavailable_output(Some(
+                "Cannot run program \"su\": error=13, Permission denied".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !is_root_unavailable_output(Some(
+                "chmod: /data/data/com.termux/files/usr/lib/jvm/java-17-openjdk: Permission denied\nresult=1"
+                    .into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !is_root_unavailable_output(Some(
+                "/system/bin/sh: /data/adb/ksu/bin/java: can't execute: Permission denied".into()
+            ))
+            .unwrap()
+        );
     }
 }

@@ -262,6 +262,12 @@ public final class RootShell {
         if (fast != null) return fast;
         String result = runSpawn(script, timeoutSec);
         if (!retryRoot && isRootUnavailable(result)) {
+            if (Boolean.TRUE.equals(granted)) {
+                String probe = runSpawn("id -u", 5);
+                if (probe != null && probe.trim().startsWith("0")) {
+                    return result;
+                }
+            }
             granted = Boolean.FALSE;
             return runUnprivileged(script, timeoutSec);
         }

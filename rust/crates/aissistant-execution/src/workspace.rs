@@ -817,41 +817,63 @@ _agent_termux_su() {
     su "$TSU_UID" -c "$TSU_CMD"
   fi
 }
+_agent_termux_cdn_url() {
+  case "$1" in
+    *://packages-cf.termux.dev/*) printf '%s\n' "$1" ;;
+    */apt/termux-main/*) printf 'https://packages-cf.termux.dev/apt/termux-main/%s\n' "${1#*/apt/termux-main/}" ;;
+    *) printf '%s\n' "$1" ;;
+  esac
+}
+_agent_termux_curl() {
+  CF_OUT="$1"; CF_URL="$2"; CF_TMO="${3:-60}"
+  CF_FAST=$(_agent_termux_cdn_url "$CF_URL")
+  if "$HCURL" -fsSL --retry 2 --connect-timeout 10 --max-time "$CF_TMO" -o "$CF_OUT" "$CF_FAST" 2>/dev/null; then
+    return 0
+  fi
+  [ "$CF_FAST" != "$CF_URL" ] && "$HCURL" -fsSL --retry 1 --connect-timeout 10 --max-time "$CF_TMO" -o "$CF_OUT" "$CF_URL" 2>/dev/null
+}
 _agent_termux_hybrid_install() {
   HTU="$1"; HPKG="$2"
   HCURL=/system/bin/curl; [ -x "$HCURL" ] || HCURL=$(command -v curl 2>/dev/null)
   [ -n "$HCURL" ] && [ -x "$HCURL" ] || { echo '[TOOL ERROR: DOWNLOADER_MISSING - curl unavailable]' >&2; return 127; }
-  LIST_URIS=$(_agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; PREFIX=\"\$TP\" LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" --print-uris update 2>/dev/null")
-  mkdir -p "$RT/var/lib/apt/lists" "$RT/var/lib/apt/lists/partial" 2>/dev/null || true
-  printf '%s\n' "$LIST_URIS" | while IFS=' ' read -r LU LFN _REST; do
-    LU="${LU#\'}"; LU="${LU%\'}"
-    case "$LU" in http://*|https://*) ;; *) continue ;; esac
-    [ -n "$LFN" ] || continue
-    LDEST="$RT/var/lib/apt/lists/$LFN"
-    case "$LU" in
-      *.xz)
-        if "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.xz.tmp" "$LU" 2>/dev/null; then
-          if [ -x "$RT/bin/xz" ] && rt_exec "$RT/bin/xz" -dc "$LDEST.xz.tmp" > "$LDEST.tmp" 2>/dev/null; then
+  if ! find "$RT/var/lib/apt/lists" -maxdepth 1 -type f -name '.agent_cf_stamp' -mmin -360 2>/dev/null | grep -q .; then
+    LIST_URIS=$(_agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; PREFIX=\"\$TP\" LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" --print-uris update 2>/dev/null")
+    mkdir -p "$RT/var/lib/apt/lists" "$RT/var/lib/apt/lists/partial" 2>/dev/null || true
+    LIST_OK=0
+    printf '%s\n' "$LIST_URIS" | while IFS=' ' read -r LU LFN _REST; do
+      LU="${LU#\'}"; LU="${LU%\'}"
+      case "$LU" in http://*|https://*) ;; *) continue ;; esac
+      [ -n "$LFN" ] || continue
+      LDEST="$RT/var/lib/apt/lists/$LFN"
+      case "$LU" in
+        *.xz)
+          if _agent_termux_curl "$LDEST.gz.tmp" "${LU%.xz}.gz" 30; then
+            gzip -dc "$LDEST.gz.tmp" > "$LDEST.tmp" 2>/dev/null && mv "$LDEST.tmp" "$LDEST"
+            rm -f "$LDEST.gz.tmp" "$LDEST.tmp"
+          elif _agent_termux_curl "$LDEST.xz.tmp" "$LU" 30; then
+            if [ -x "$RT/bin/xz" ] && rt_exec "$RT/bin/xz" -dc "$LDEST.xz.tmp" > "$LDEST.tmp" 2>/dev/null; then
+              mv "$LDEST.tmp" "$LDEST"
+            elif command -v busybox >/dev/null 2>&1 && busybox unxz -c "$LDEST.xz.tmp" > "$LDEST.tmp" 2>/dev/null; then
+              mv "$LDEST.tmp" "$LDEST"
+            elif _agent_termux_curl "$LDEST.tmp" "${LU%.xz}" 30; then
+              mv "$LDEST.tmp" "$LDEST"
+            fi
+            rm -f "$LDEST.xz.tmp" "$LDEST.tmp"
+          elif _agent_termux_curl "$LDEST.tmp" "${LU%.xz}" 30; then
             mv "$LDEST.tmp" "$LDEST"
-          elif command -v busybox >/dev/null 2>&1 && busybox unxz -c "$LDEST.xz.tmp" > "$LDEST.tmp" 2>/dev/null; then
-            mv "$LDEST.tmp" "$LDEST"
-          elif "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.tmp" "${LU%.xz}" 2>/dev/null; then
-            mv "$LDEST.tmp" "$LDEST"
-          fi
-          rm -f "$LDEST.xz.tmp" "$LDEST.tmp"
-        elif "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.tmp" "${LU%.xz}" 2>/dev/null; then
-          mv "$LDEST.tmp" "$LDEST"
-        fi ;;
-      *.gz)
-        if "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.gz.tmp" "$LU" 2>/dev/null; then
-          gzip -dc "$LDEST.gz.tmp" > "$LDEST.tmp" 2>/dev/null && mv "$LDEST.tmp" "$LDEST"
-          rm -f "$LDEST.gz.tmp" "$LDEST.tmp"
-        fi ;;
-      *)
-        "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.tmp" "$LU" 2>/dev/null && mv "$LDEST.tmp" "$LDEST" || rm -f "$LDEST.tmp" ;;
-    esac
-    [ -f "$LDEST" ] && { chmod 644 "$LDEST"; chown "$HTU:$HTU" "$LDEST" 2>/dev/null || true; }
-  done
+          fi ;;
+        *.gz)
+          if _agent_termux_curl "$LDEST.gz.tmp" "$LU" 30; then
+            gzip -dc "$LDEST.gz.tmp" > "$LDEST.tmp" 2>/dev/null && mv "$LDEST.tmp" "$LDEST"
+            rm -f "$LDEST.gz.tmp" "$LDEST.tmp"
+          fi ;;
+        *)
+          _agent_termux_curl "$LDEST.tmp" "$LU" 30 && mv "$LDEST.tmp" "$LDEST" || rm -f "$LDEST.tmp" ;;
+      esac
+      [ -f "$LDEST" ] && { chmod 644 "$LDEST"; chown "$HTU:$HTU" "$LDEST" 2>/dev/null || true; }
+    done
+    find "$RT/var/lib/apt/lists" -maxdepth 1 -type f -name '*Packages' -size +10000c 2>/dev/null | grep -q . && : > "$RT/var/lib/apt/lists/.agent_cf_stamp" 2>/dev/null || true
+  fi
   if _agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/dpkg\" -s '$HPKG' 2>/dev/null | grep -q 'Status: install ok installed'"; then
     return 0
   fi
@@ -881,7 +903,7 @@ _agent_termux_hybrid_install() {
     DARCH="$ARCH_DIR/$DFN"
     CUR_SZ=0; [ -f "$DARCH" ] && CUR_SZ=$(wc -c < "$DARCH" 2>/dev/null || echo 0)
     if [ ! -s "$DARCH" ] || ! { [ -n "$DSZ" ] && [ "$CUR_SZ" -eq "$DSZ" ] 2>/dev/null; }; then
-      if ! "$HCURL" -fsSL --retry 2 --max-time 180 -o "$DARCH.tmp" "$DU"; then
+      if ! _agent_termux_curl "$DARCH.tmp" "$DU" 150; then
         rm -f "$DARCH.tmp"
         echo "termux-fetch: failed downloading $DU" >&2
         DL_ERR=1
@@ -1628,6 +1650,7 @@ mod tests {
         let ext = lifecycle_extensions().unwrap();
         assert!(ext.contains("_agent_termux_su()"));
         assert!(ext.contains("_agent_termux_hybrid_install()"));
+        assert!(ext.contains("packages-cf.termux.dev"));
         assert!(ext.contains("--no-download"));
         assert!(ext.contains("Dir::Cache::archives="));
         assert!(ext.contains("nsenter -t 1 -m --"));
