@@ -11000,6 +11000,28 @@ public class MainActivity extends Activity {
         if (AgentMemory.isEvidenceReadAction(action)) {
             return UntrustedDataBoundary.wrap("historical evidence", InvestigationLedger.historicalRecord(out), 2800);
         }
+        boolean isWebRef = safeAction.startsWith("search_reference") || safeAction.startsWith("read_reference");
+        if (safeAction.startsWith("read_reference")) {
+            String trimmedOut = out.trim();
+            if (trimmedOut.startsWith("{")) {
+                try {
+                    JSONObject env = new JSONObject(trimmedOut);
+                    if (env.has("content") && env.has("http_status")) {
+                        String finalUrl = env.optString("final_url", env.optString("requested_url", ""));
+                        int status = env.optInt("http_status", 0);
+                        String ctype = env.optString("content_type", "unknown");
+                        boolean trunc = env.optBoolean("truncated", false);
+                        String trust = env.optString("trust", "");
+                        String body = env.optString("content", "");
+                        out = "URL: " + finalUrl
+                                + "\nHTTP: " + status + " | Content-Type: " + ctype + " | Truncated: " + trunc
+                                + (trust.isEmpty() ? "" : "\nTrust: " + trust)
+                                + "\n\n" + body;
+                    }
+                } catch (Throwable ignored) { }
+            }
+        }
+        int wrapCap = isWebRef ? 10500 : 2800;
         try {
             String id = taskMemory.evidence(safeAction, out);
             runCoordinator.recordEvidence(new Evidence(id, safeAction, System.currentTimeMillis(), "",
@@ -11007,11 +11029,11 @@ public class MainActivity extends Activity {
                     AgentMemory.excerpt(out, 600), taskMemory.evidencePath(id)));
             String record = InvestigationLedger.modelRecord(safeAction, out, id)
                     + "\n[SAVED EVIDENCE: " + id + "; use read_evidence with offset for omitted content.]";
-            return UntrustedDataBoundary.wrap(safeAction, record, 2800);
+            return UntrustedDataBoundary.wrap(safeAction, record, wrapCap);
         } catch (Exception error) {
-            String record = AgentMemory.excerpt(out, 1400)
+            String record = AgentMemory.excerpt(out, isWebRef ? 4500 : 1400)
                     + "\n[Evidence archive unavailable: " + error.getClass().getSimpleName() + "]";
-            return UntrustedDataBoundary.wrap(safeAction, record, 1600);
+            return UntrustedDataBoundary.wrap(safeAction, record, isWebRef ? 5000 : 1600);
         }
     }
 

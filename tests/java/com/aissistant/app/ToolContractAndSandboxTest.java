@@ -350,12 +350,28 @@ public final class ToolContractAndSandboxTest {
                         && ext.contains("smali_patch_boolean smali_list_methods"),
                 "Lifecycle extensions provide deduplicating registry, package manager, APK helpers, and unset missing wrappers");
 
-        // ReferenceReader permits GitHub release API and Maven metadata
+        // ReferenceReader permits public HTTPS documentation and news endpoints, rejecting local/insecure targets
         try {
             ReferenceReader.validate(new URL("https://api.github.com/repos/skylot/jadx/releases/latest"));
             ReferenceReader.validate(new URL("https://repo1.maven.org/maven2/org/smali/smali/"));
+            ReferenceReader.validate(new URL("https://www.motogp.com/en/news/2026/10/19/2026-moto3-grid-announcements-what-we-know-so-far/1091615"));
         } catch (Exception e) {
-            throw new AssertionError("ReferenceReader must permit official metadata endpoints: " + e.getMessage(), e);
+            throw new AssertionError("ReferenceReader must permit public HTTPS endpoints: " + e.getMessage(), e);
+        }
+        for (String badUrl : new String[] {
+                "http://example.org/docs",
+                "https://localhost/secret",
+                "https://127.0.0.1/status"
+        }) {
+            boolean rejected = false;
+            try {
+                ReferenceReader.validate(new URL(badUrl));
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            } catch (Exception unexpected) {
+                throw new AssertionError("Unexpected exception for " + badUrl + ": " + unexpected.getMessage(), unexpected);
+            }
+            check(rejected, "ReferenceReader rejects unsafe URL: " + badUrl);
         }
 
         // ToolMemory prioritizes SHARED installed tools/APKs ahead of many DEVICE_RUNTIME binaries

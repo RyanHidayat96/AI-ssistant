@@ -6,6 +6,7 @@ use regex::Regex;
 use std::sync::OnceLock;
 
 const OBSERVATION_LIMIT: usize = 2100;
+const REFERENCE_OBSERVATION_LIMIT: usize = 9000;
 const REL_OBSERVED: &str = "OBSERVED";
 const REL_DERIVED: &str = "DERIVED";
 const REL_HYPOTHESIS: &str = "HYPOTHESIS";
@@ -128,6 +129,18 @@ fn excerpt(value: &str, cap: usize) -> String {
     )
 }
 
+fn head_excerpt(value: &str, cap: usize, ev_id: &str) -> String {
+    let len = value.encode_utf16().count();
+    if len <= cap {
+        return value.to_string();
+    }
+    let omitted = len - cap;
+    format!(
+        "{}\n[... {omitted} more characters; call read_evidence(id=\"{ev_id}\", offset={cap}) to read further ...]",
+        utf16_slice(value, 0, cap)
+    )
+}
+
 /// Port of `transitionTier` (`app-src/src/com/aissistant/app/runtime/InvestigationLedger.java:86`).
 pub fn transition_tier(
     current_tier: Option<String>,
@@ -200,15 +213,20 @@ pub fn model_record(
         "Raw tool evidence is scoped to this operation and does not by itself prove the requested outcome."
     };
     let ev_id = evidence_id.as_deref().unwrap_or("unavailable");
+    let body =
+        if raw_action.starts_with("search_reference") || raw_action.starts_with("read_reference") {
+            head_excerpt(raw_output, REFERENCE_OBSERVATION_LIMIT, ev_id)
+        } else {
+            excerpt(raw_output, OBSERVATION_LIMIT)
+        };
     Ok(format!(
         "EVIDENCE RECORD\n\
          TYPE: {record_type}\n\
          SOURCE: {raw_action}\n\
-         OBSERVATION:\n{}\n\
+         OBSERVATION:\n{body}\n\
          LIMITATIONS: {limitation}\n\
          EVIDENCE ID: {ev_id}\n\
-         NEXT DECISION: distinguish what this record proves from what remains unknown; use the smallest next check.",
-        excerpt(raw_output, OBSERVATION_LIMIT)
+         NEXT DECISION: distinguish what this record proves from what remains unknown; use the smallest next check."
     ))
 }
 
@@ -249,5 +267,27 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
         _ => Err(format!("no function `{name}`")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reference_model_record_preserves_head_and_emits_offset_hint() {
+        let prefix = "HEAD_";
+        let middle = "M".repeat(6000);
+        let suffix = "_END";
+        let long_page = format!("{prefix}{middle}{suffix}{}", "Z".repeat(4000));
+        let rec = model_record(
+            Some("read_reference {\"url\":\"https://example.org\"}".to_string()),
+            Some(long_page),
+            Some("e-1.txt".to_string()),
+        )
+        .unwrap();
+        assert!(rec.contains(&format!("{prefix}{middle}")));
+        assert!(rec.contains("call read_evidence(id=\"e-1.txt\", offset=9000)"));
+        assert!(!rec.contains("read saved evidence for the omitted range"));
     }
 }

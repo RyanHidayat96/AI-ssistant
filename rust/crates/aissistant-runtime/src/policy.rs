@@ -709,6 +709,7 @@ struct PolicyState {
     last_visible_model_progress_at: i64,
     last_visible_model_progress: String,
     information_catalog_queries: i64,
+    information_reference_queries: i64,
 }
 
 impl PolicyState {
@@ -729,6 +730,7 @@ impl PolicyState {
             last_visible_model_progress_at: -1,
             last_visible_model_progress: String::new(),
             information_catalog_queries: 0,
+            information_reference_queries: 0,
         }
     }
 }
@@ -824,6 +826,7 @@ pub fn policy_steer(h: i64, text: Option<String>) -> Result<(), String> {
     st.verification_steps = 0;
     st.focused_plan = false;
     st.information_catalog_queries = 0;
+    st.information_reference_queries = 0;
     Ok(())
 }
 
@@ -903,6 +906,18 @@ pub fn policy_observe(
         st.information_catalog_queries += 1;
         return Ok("[RUNTIME INFORMATION: use this catalog slice to answer directly in compact categories. Do not enumerate every guide or request another catalog page.]".to_string());
     }
+    if (a.starts_with("search_reference") || a.starts_with("read_reference"))
+        && st.mode == "INFORMATION"
+        && !not_exec
+    {
+        st.information_reference_queries += 1;
+        if st.information_reference_queries == 6 {
+            return Ok("[RUNTIME INFORMATION BUDGET: 6 web reference lookups completed. Synthesize the answer directly from gathered evidence now; run at most 2 more targeted lookups only if a critical fact is still missing.]".to_string());
+        }
+        if st.information_reference_queries >= 10 {
+            return Ok("[RUNTIME INFORMATION GATE: 10 web reference lookups completed. Further web lookups are blocked; deliver your final answer directly now from the gathered evidence, clearly noting any unverified details.]".to_string());
+        }
+    }
     if a.starts_with("read_evidence")
         || a.starts_with("list_evidence")
         || a.starts_with("read_skill")
@@ -958,6 +973,12 @@ pub fn policy_observation_redirect(h: i64, action: Option<String>) -> Result<Str
     let st = store
         .get(&h)
         .ok_or_else(|| format!("invalid policy handle: {h}"))?;
+    if st.mode == "INFORMATION" && st.information_reference_queries >= 10 {
+        let act = normalize(action.as_deref());
+        if act.starts_with("search_reference") || act.starts_with("read_reference") {
+            return Ok("[RUNTIME NOT_EXECUTED: INFORMATION_REFERENCE_BOUND. Ten web reference lookups have already completed for this information reply. Do not run more web lookups; synthesize and deliver the final answer directly now from the gathered evidence, noting any unconfirmed details honestly.]".to_string());
+        }
+    }
     if st.mode != "REPAIR" || !st.repair_observation_gate || !is_observation_phase(&phase) {
         return Ok(String::new());
     }
@@ -1371,5 +1392,81 @@ mod tests {
         assert!(!policy_should_show_model_progress(h, Some("Scanning...".into()), 15_000).unwrap());
         assert!(policy_should_show_tool_progress(h, Some("observe".into()), 16_000).unwrap());
         assert!(!policy_should_show_tool_progress(h, Some("observe".into()), 17_000).unwrap());
+    }
+
+    #[test]
+    fn information_reference_budget_blocks_runaway_web_loop() {
+        let info = policy_new(Some("pembalap moto 3 musim 2027 siapa saja?".into())).unwrap();
+        assert_eq!(policy_mode(info).unwrap(), "INFORMATION");
+        for i in 1..=5 {
+            assert!(
+                policy_observe(
+                    info,
+                    Some(format!(
+                        "read_reference {{\"url\":\"https://example.org/{i}\"}}"
+                    )),
+                    Some("{\"http_status\":200}".into())
+                )
+                .unwrap()
+                .is_empty()
+            );
+        }
+        assert!(
+            policy_observe(
+                info,
+                Some("read_reference {\"url\":\"https://example.org/6\"}".into()),
+                Some("{\"http_status\":200}".into())
+            )
+            .unwrap()
+            .contains("RUNTIME INFORMATION BUDGET")
+        );
+        for i in 7..=9 {
+            assert!(
+                policy_observe(
+                    info,
+                    Some(format!("search_reference {{\"query\":\"q{i}\"}}")),
+                    Some("{\"ok\":true}".into())
+                )
+                .unwrap()
+                .is_empty()
+            );
+        }
+        assert!(
+            policy_observe(
+                info,
+                Some("read_reference {\"url\":\"https://example.org/10\"}".into()),
+                Some("{\"http_status\":200}".into())
+            )
+            .unwrap()
+            .contains("RUNTIME INFORMATION GATE")
+        );
+        assert!(
+            policy_observation_redirect(info, Some("read_reference".into()))
+                .unwrap()
+                .contains("INFORMATION_REFERENCE_BOUND")
+        );
+        assert!(
+            policy_observation_redirect(info, Some("search_reference".into()))
+                .unwrap()
+                .contains("INFORMATION_REFERENCE_BOUND")
+        );
+
+        let repair = policy_new(Some("fix bug in apk".into())).unwrap();
+        for i in 1..=11 {
+            let note = policy_observe(
+                repair,
+                Some(format!(
+                    "read_reference {{\"url\":\"https://example.org/{i}\"}}"
+                )),
+                Some("{\"http_status\":200}".into()),
+            )
+            .unwrap();
+            assert!(!note.contains("RUNTIME INFORMATION"));
+        }
+        assert!(
+            !policy_observation_redirect(repair, Some("read_reference".into()))
+                .unwrap()
+                .contains("INFORMATION_REFERENCE_BOUND")
+        );
     }
 }

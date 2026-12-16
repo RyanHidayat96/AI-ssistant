@@ -83,7 +83,12 @@ public final class AgentExecutionRouterTest {
         check(AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.NONE, false, false).length() == 0,
                 "NONE exposes 0 tools");
         JSONArray webTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.WEB_ONLY, false, false);
-        check(webTools.length() == 3, "WEB_ONLY exposes 3 tools");
+        check(webTools.length() == 4
+                        && names(webTools).contains("search_reference")
+                        && names(webTools).contains("read_reference")
+                        && names(webTools).contains("read_evidence")
+                        && names(webTools).contains("list_capabilities"),
+                "WEB_ONLY exposes 4 tools");
         JSONArray codingTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.CODING, false, false);
         check(codingTools.length() == 11
                         && names(codingTools).contains("read_file")

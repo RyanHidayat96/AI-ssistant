@@ -1,9 +1,9 @@
 //! Public reference search/fetch validation, HTML sanitization, MCP JSON-RPC,
 //! and multi-source search parsers (Exa, Parallel, StackExchange, npm, Wikipedia).
 
-use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use std::net::IpAddr;
 use std::sync::OnceLock;
 
 pub const HOSTS: &str = "developer.android.com, source.android.com, docs.oracle.com, docs.python.org, \
@@ -15,8 +15,37 @@ api.stackexchange.com, registry.npmjs.org, en.wikipedia.org";
 pub const MAX_QUERY_CHARS: usize = 300;
 pub const MAX_RESULTS: usize = 6;
 
-fn is_allowed_host(host_lower: &str) -> bool {
-    HOSTS.split(", ").any(|h| h == host_lower)
+const BLOCKED_HOST_SUFFIXES: &[&str] = &[
+    ".localhost",
+    ".local",
+    ".internal",
+    ".home.arpa",
+    ".lan",
+    ".intranet",
+    ".corp",
+    ".localdomain",
+];
+
+fn is_public_hostname(host_lower: &str) -> bool {
+    if host_lower.is_empty()
+        || host_lower.bytes().any(|b| b <= b' ' || b == 0x7f)
+        || host_lower.starts_with('.')
+        || host_lower.ends_with('.')
+        || host_lower.contains("..")
+        || !host_lower.contains('.')
+    {
+        return false;
+    }
+    if host_lower
+        .trim_matches(['[', ']'])
+        .parse::<IpAddr>()
+        .is_ok()
+    {
+        return false;
+    }
+    !BLOCKED_HOST_SUFFIXES
+        .iter()
+        .any(|sfx| host_lower.ends_with(sfx))
 }
 
 fn ws_re() -> &'static Regex {
@@ -29,12 +58,61 @@ fn tag_re() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"<[^>]+>").expect("const regex"))
 }
 
-fn script_style_re() -> &'static FancyRegex {
-    static RE: OnceLock<FancyRegex> = OnceLock::new();
-    RE.get_or_init(|| {
-        FancyRegex::new(r"(?is)<(script|style)(?-i:\b)[^>]*>.*?</\1[ \t\n\x0B\x0C\r]*>")
-            .expect("const fancy regex")
-    })
+fn strip_html_blocks(input: &str, tags: &[&str]) -> String {
+    let lower = input.to_ascii_lowercase();
+    let bytes = lower.as_bytes();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'<'
+            && let Some(tag) = tags.iter().copied().find(|t| {
+                let after = i + 1 + t.len();
+                bytes.get(i + 1..after) == Some(t.as_bytes())
+                    && bytes
+                        .get(after)
+                        .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/')
+            })
+            && let Some(open_end_rel) = lower[i..].find('>')
+        {
+            let search_from = i + open_end_rel + 1;
+            if open_end_rel > 0 && bytes[i + open_end_rel - 1] == b'/' {
+                out.push(' ');
+                i = search_from;
+                continue;
+            }
+            let close_pat = format!("</{tag}");
+            let mut cursor = search_from;
+            let mut closed = false;
+            while let Some(rel) = lower[cursor..].find(&close_pat) {
+                let close_start = cursor + rel;
+                let after_name = close_start + close_pat.len();
+                if let Some(gt_rel) = lower[after_name..].find('>')
+                    && bytes[after_name..after_name + gt_rel]
+                        .iter()
+                        .all(u8::is_ascii_whitespace)
+                {
+                    out.push(' ');
+                    i = after_name + gt_rel + 1;
+                    closed = true;
+                    break;
+                }
+                cursor = after_name;
+            }
+            if !closed {
+                out.push(' ');
+                i = search_from;
+            }
+            continue;
+        }
+        if let Some(next_lt) = lower[i + 1..].find('<') {
+            out.push_str(&input[i..i + 1 + next_lt]);
+            i = i + 1 + next_lt;
+        } else {
+            out.push_str(&input[i..]);
+            break;
+        }
+    }
+    out
 }
 
 fn htab_re() -> &'static Regex {
@@ -55,10 +133,12 @@ fn java_trim(s: &str) -> &str {
 
 pub fn validate_url_parts(protocol: &str, host: &str, has_user_info: bool, port: i64) -> String {
     let h = host.to_ascii_lowercase();
-    if protocol != "https" || !is_allowed_host(&h) || has_user_info || (port != -1 && port != 443) {
-        return format!(
-            "Use a public HTTPS reference URL without credentials. Allowed hosts: {HOSTS}"
-        );
+    if protocol != "https"
+        || !is_public_hostname(&h)
+        || has_user_info
+        || (port != -1 && port != 443)
+    {
+        return "Use a public HTTPS URL without credentials or private/local hosts.".to_string();
     }
     String::new()
 }
@@ -144,15 +224,27 @@ pub fn sanitize_page_body(
     let media = content_type.unwrap_or("unknown").to_ascii_lowercase();
     let mut text = raw_text.to_string();
     if media.contains("html") {
-        text = script_style_re().replace_all(&text, " ").into_owned();
+        text = strip_html_blocks(
+            &text,
+            &["script", "style", "noscript", "svg", "nav", "footer"],
+        );
         text = tag_re().replace_all(&text, " ").into_owned();
         text = text
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
             .replace("&nbsp;", " ")
+            .replace("&ndash;", "-")
+            .replace("&mdash;", "-")
             .replace("&amp;", "&");
-        text = htab_re().replace_all(&text, " ").into_owned();
+        let lines: Vec<String> = text
+            .lines()
+            .map(|line| java_trim(&htab_re().replace_all(line, " ")).to_string())
+            .filter(|line| !line.is_empty())
+            .collect();
+        text = lines.join("\n");
     }
     let units: Vec<u16> = text.encode_utf16().collect();
     let mut truncated = already_truncated;
@@ -571,17 +663,34 @@ mod tests {
     #[test]
     fn url_ip_html_mcp_and_search_parsers_work() {
         assert!(validate_url_parts("https", "github.com", false, -1).is_empty());
+        assert!(validate_url_parts("https", "www.motogp.com", false, 443).is_empty());
+        assert!(validate_url_parts("https", "katadata.co.id", false, -1).is_empty());
+        assert!(validate_url_parts("https", "en.wikipedia.org", false, -1).is_empty());
+
         assert!(!validate_url_parts("http", "github.com", false, -1).is_empty());
+        assert!(!validate_url_parts("https", "github.com", true, -1).is_empty());
+        assert!(!validate_url_parts("https", "github.com", false, 8443).is_empty());
+        assert!(!validate_url_parts("https", "localhost", false, -1).is_empty());
+        assert!(!validate_url_parts("https", "printer.local", false, -1).is_empty());
+        assert!(!validate_url_parts("https", "127.0.0.1", false, -1).is_empty());
+        assert!(!validate_url_parts("https", "192.168.1.1", false, -1).is_empty());
+        assert!(!validate_url_parts("https", "[::1]", false, -1).is_empty());
+        assert!(!validate_url_parts("https", "intranet", false, -1).is_empty());
+
         assert!(!is_public_ip_bytes(&[127, 0, 0, 1]));
         assert!(!is_public_ip_bytes(&[100, 64, 0, 1]));
         assert!(is_public_ip_bytes(&[8, 8, 8, 8]));
 
         let san = sanitize_page_body(
-            "<script>bad()</script><p>Hello &amp; world</p>",
+            "<script>bad()</script><nav>Menu</nav><svg><path/></svg><noscript>Enable JS</noscript>\
+             <p>Hello &amp; world</p>\n\n\n<p>Line &ndash; two</p><footer>Copyright</footer>",
             Some("text/html"),
             false,
         );
-        assert_eq!(san["content"].as_str().unwrap().trim(), "Hello & world");
+        assert_eq!(
+            san["content"].as_str().unwrap(),
+            "Hello & world\nLine - two"
+        );
 
         let mcp = parse_mcp_text(Some(
             "data: {\"result\":{\"content\":[{\"text\":\"Title: Ex\\nURL: https://github.com/a/b\\nHighlights:\\nhello\"}]}}",

@@ -185,8 +185,8 @@ public final class QuickAgentEvalTest {
                 TaskRunPolicy.Mode.INFORMATION, false, false, 4096);
         check(cloudQa.intent == AgentExecutionRouter.TurnIntent.KNOWLEDGE_QA
                         && cloudQa.toolSubset == AgentExecutionRouter.ToolSubset.WEB_ONLY
-                        && AgentTools.definitionsFor(cloudQa.toolSubset, false, false).length() == 3,
-                "cloud Q&A equips WEB_ONLY (3 tools)");
+                        && AgentTools.definitionsFor(cloudQa.toolSubset, false, false).length() == 4,
+                "cloud Q&A equips WEB_ONLY (4 tools)");
 
         AgentExecutionRouter.ExecutionProfile warmCloudFollowup = AgentExecutionRouter.resolve(
                 cloud, prov, "oke makasih", TaskRunPolicy.Mode.INFORMATION, false, true, 4096);
