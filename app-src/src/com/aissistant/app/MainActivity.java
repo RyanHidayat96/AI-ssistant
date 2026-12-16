@@ -8500,8 +8500,8 @@ public class MainActivity extends Activity {
         }
         final java.util.List<String> dataUrls = new java.util.ArrayList<>();
         boolean hasAnyImages = false;
+        boolean visionSupported = activeModelVision();
         if (turnAttachments.length() > 0) {
-            boolean visionSupported = activeModelVision();
             for (int i = 0; i < turnAttachments.length(); i++) {
                 JSONObject att = turnAttachments.optJSONObject(i);
                 if (att == null) continue;
@@ -8513,6 +8513,26 @@ public class MainActivity extends Activity {
                         String du = imageDataUrl(p);
                         if (du != null) dataUrls.add(du);
                     }
+                }
+            }
+        }
+        String outboundModelText = modelText;
+        if (turnAttachments.length() > 0) {
+            int remainingSlots = Math.max(0, MAX_INLINE_VISION_IMAGES - dataUrls.size());
+            boolean isLocalModel = com.aissistant.app.data.ModelRepository.isLocalModel(activeModelObj());
+            com.aissistant.app.data.DocumentAttachmentHydrator.HydratedTurn hydrated =
+                    com.aissistant.app.data.DocumentAttachmentHydrator.hydrate(
+                            turnAttachments.toString(),
+                            cleanCaption,
+                            visionSupported,
+                            isLocalModel,
+                            defaultLocalCtxTokens(),
+                            remainingSlots);
+            if (hydrated != null) {
+                if (!hydrated.modelText.isEmpty()) outboundModelText = hydrated.modelText;
+                if (!hydrated.visualPdfDataUrls.isEmpty()) {
+                    dataUrls.addAll(hydrated.visualPdfDataUrls);
+                    hasAnyImages = true;
                 }
             }
         }
@@ -8548,7 +8568,7 @@ public class MainActivity extends Activity {
                 JSONArray parts = new JSONArray();
                 JSONObject pt = new JSONObject();
                 pt.put("type", "text");
-                pt.put("text", modelText);
+                pt.put("text", outboundModelText);
                 parts.put(pt);
                 for (String du : dataUrls) {
                     JSONObject pi = new JSONObject();
@@ -8561,7 +8581,7 @@ public class MainActivity extends Activity {
                 }
                 um.put("content", parts);
             } else {
-                um.put("content", modelText);
+                um.put("content", outboundModelText);
             }
             synchronized (messages) { messages.add(um); }
             runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
@@ -11858,8 +11878,9 @@ public class MainActivity extends Activity {
     }
 
     private void attachRecentUserImagesIfSupported() {
-        if (!activeModelVision() || cur == null) return;
+        if (cur == null) return;
         try {
+            boolean visionSupported = activeModelVision();
             JSONArray bubbles = bubblesOf(cur);
             JSONObject lastUserBubble = null;
             for (int i = bubbles.length() - 1; i >= 0; i--) {
@@ -11873,29 +11894,59 @@ public class MainActivity extends Activity {
             JSONObject parsed = new JSONObject(AttachmentHelper.parseBubbleAttachments(lastUserBubble.toString()));
             JSONArray atts = parsed.optJSONArray("attachments");
             if (atts == null || atts.length() == 0) return;
+
             java.util.List<String> dataUrls = new java.util.ArrayList<>();
-            for (int i = 0; i < atts.length() && dataUrls.size() < MAX_INLINE_VISION_IMAGES; i++) {
+            boolean hasDocs = false;
+            for (int i = 0; i < atts.length(); i++) {
                 JSONObject att = atts.optJSONObject(i);
-                if (att == null || !att.optBoolean("isImage", false)) continue;
+                if (att == null) continue;
                 String p = att.optString("path", "");
-                if (!p.isEmpty() && new java.io.File(p).isFile()) {
-                    String du = imageDataUrl(p);
-                    if (du != null) dataUrls.add(du);
+                boolean isImg = att.optBoolean("isImage", false);
+                if (isImg) {
+                    if (visionSupported && dataUrls.size() < MAX_INLINE_VISION_IMAGES
+                            && !p.isEmpty() && new java.io.File(p).isFile()) {
+                        String du = imageDataUrl(p);
+                        if (du != null) dataUrls.add(du);
+                    }
+                } else {
+                    hasDocs = true;
                 }
             }
-            if (dataUrls.isEmpty()) return;
+
             synchronized (messages) {
                 for (int i = messages.size() - 1; i >= 0; i--) {
                     JSONObject m = messages.get(i);
                     if (m != null && "user".equals(m.optString("role")) && m.opt("content") instanceof String) {
                         String txt = m.optString("content", "");
-                        JSONArray parts = new JSONArray();
-                        parts.put(new JSONObject().put("type", "text").put("text", txt));
-                        for (String du : dataUrls) {
-                            parts.put(new JSONObject().put("type", "image_url")
-                                    .put("image_url", new JSONObject().put("url", du).put("detail", "auto")));
+                        if (hasDocs && !txt.contains("<attached_document")) {
+                            String cleanCaption = parsed.optString("displayText", "");
+                            boolean isLocalModel = com.aissistant.app.data.ModelRepository.isLocalModel(activeModelObj());
+                            com.aissistant.app.data.DocumentAttachmentHydrator.HydratedTurn hydrated =
+                                    com.aissistant.app.data.DocumentAttachmentHydrator.hydrate(
+                                            atts.toString(),
+                                            cleanCaption,
+                                            visionSupported,
+                                            isLocalModel,
+                                            defaultLocalCtxTokens(),
+                                            Math.max(0, MAX_INLINE_VISION_IMAGES - dataUrls.size()));
+                            if (hydrated != null) {
+                                if (!hydrated.modelText.isEmpty()) txt = hydrated.modelText;
+                                if (!hydrated.visualPdfDataUrls.isEmpty()) {
+                                    dataUrls.addAll(hydrated.visualPdfDataUrls);
+                                }
+                            }
                         }
-                        m.put("content", parts);
+                        if (!dataUrls.isEmpty()) {
+                            JSONArray parts = new JSONArray();
+                            parts.put(new JSONObject().put("type", "text").put("text", txt));
+                            for (String du : dataUrls) {
+                                parts.put(new JSONObject().put("type", "image_url")
+                                        .put("image_url", new JSONObject().put("url", du).put("detail", "auto")));
+                            }
+                            m.put("content", parts);
+                        } else if (!txt.equals(m.optString("content", ""))) {
+                            m.put("content", txt);
+                        }
                         break;
                     }
                 }
@@ -14347,6 +14398,22 @@ public class MainActivity extends Activity {
                         item.put("badge", isImg ? "IMG" : AttachmentHelper.fileExtensionBadge(safeName));
                         item.put("sizeLabel", AttachmentHelper.formatFileSize(size));
                         item.put("isImage", isImg);
+                        if (!isImg) {
+                            try {
+                                String docInfoRaw = AttachmentHelper.inspectDocument(path);
+                                if (docInfoRaw != null && !docInfoRaw.isEmpty()) {
+                                    JSONObject di = new JSONObject(docInfoRaw);
+                                    if (di.optBoolean("supported", false)) {
+                                        String docMeta = di.optString("summaryLabel", "");
+                                        if (!docMeta.isEmpty()) item.put("docMeta", docMeta);
+                                        item.put("docInlineCapable", true);
+                                        if (di.optBoolean("needsVisualFallback", false)) {
+                                            item.put("docVisualPdf", true);
+                                        }
+                                    }
+                                }
+                            } catch (Throwable ignored) { }
+                        }
                         added.add(item);
                     }
                     final boolean limitReached = hitLimit;
@@ -14403,6 +14470,8 @@ public class MainActivity extends Activity {
 
         int imageCount = 0;
         int fileCount = 0;
+        int inlineDocCount = 0;
+        int visualPdfCount = 0;
         for (int i = 0; i < snapshot.size(); i++) {
             final int removeIndex = i;
             final JSONObject item = snapshot.get(i);
@@ -14411,7 +14480,15 @@ public class MainActivity extends Activity {
             final String sizeLabel = item.optString("sizeLabel", "");
             final boolean isImg = item.optBoolean("isImage", AttachmentHelper.isImagePath(path));
             if (isImg) imageCount++;
-            else fileCount++;
+            else {
+                fileCount++;
+                if (item.optBoolean("docInlineCapable", AttachmentHelper.isSupportedDocumentPath(fname))) {
+                    inlineDocCount++;
+                }
+                if (item.optBoolean("docVisualPdf", false)) {
+                    visualPdfCount++;
+                }
+            }
 
             if (isImg) {
                 FrameLayout thumbWrap = new FrameLayout(this);
@@ -14463,7 +14540,9 @@ public class MainActivity extends Activity {
                 nameTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
                 textCol.addView(nameTv);
                 String badge = item.optString("badge", AttachmentHelper.fileExtensionBadge(fname));
+                String docMeta = item.optString("docMeta", "");
                 String sub = !sizeLabel.isEmpty() ? (sizeLabel + " \u00b7 " + badge) : badge;
+                if (!docMeta.isEmpty()) sub = sub + " \u00b7 " + docMeta;
                 TextView subTv = tv(10, MUTED, Typeface.NORMAL);
                 subTv.setText(sub);
                 subTv.setSingleLine(true);
@@ -14497,6 +14576,12 @@ public class MainActivity extends Activity {
             privacy.setText(imageCount == 1
                     ? uiText(R.string.attachment_image_send, host)
                     : uiText(R.string.attachment_image_send_multi, imageCount, host));
+        } else if (visualPdfCount > 0 && visionOn) {
+            privacy.setText(uiText(R.string.attachment_doc_visual_pdf, host));
+        } else if (inlineDocCount > 0) {
+            privacy.setText(inlineDocCount == 1
+                    ? uiText(R.string.attachment_doc_send, host)
+                    : uiText(R.string.attachment_doc_send_multi, inlineDocCount, host));
         } else {
             privacy.setText(snapshot.size() == 1
                     ? uiText(R.string.attachment_path_send, host)

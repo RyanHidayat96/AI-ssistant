@@ -235,6 +235,9 @@
     <string name="attachment_image_send_multi">%1$d gambar akan dikirim ke %2$s saat Anda mengirim pesan.</string>
     <string name="attachment_path_send_multi">%1$d path file akan dikirim ke %2$s saat Anda mengirim pesan.</string>
     <string name="attachment_mixed_send_multi">%1$d gambar + %2$d file siap dikirim ke %3$s.</string>
+    <string name="attachment_doc_send">Isi dokumen yang diekstrak akan dikirim ke %1$s saat Anda mengirim pesan.</string>
+    <string name="attachment_doc_send_multi">%1$d isi dokumen akan dikirim ke %2$s saat Anda mengirim pesan.</string>
+    <string name="attachment_doc_visual_pdf">Halaman PDF scan akan dikirim sebagai gambar ke %1$s saat Anda mengirim pesan.</string>
     <string name="attachment_open_with">Buka dengan</string>
     <string name="attachment_open_external">Buka dengan…</string>
     <string name="attachment_no_app">Tidak ada aplikasi untuk membuka %1$s</string>

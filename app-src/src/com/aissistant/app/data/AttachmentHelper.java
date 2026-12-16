@@ -71,4 +71,27 @@ public final class AttachmentHelper {
                 sizeBytes,
                 mime == null ? "" : mime);
     }
+
+    public static boolean isSupportedDocumentPath(String pathOrName) {
+        return NativeCore.callBoolean("data.documents", "isSupportedDocumentPath",
+                pathOrName == null ? "" : pathOrName);
+    }
+
+    public static String inspectDocument(String path) {
+        return NativeCore.callString("data.documents", "inspectDocument",
+                path == null ? "" : path);
+    }
+
+    public static String buildHybridDocumentContext(String attachmentsJson,
+                                                    String userText,
+                                                    int maxTotalChars,
+                                                    int maxPerFileChars,
+                                                    boolean visionSupported) {
+        return NativeCore.callString("data.documents", "buildHybridDocumentContext",
+                attachmentsJson == null ? "[]" : attachmentsJson,
+                userText == null ? "" : userText,
+                maxTotalChars,
+                maxPerFileChars,
+                visionSupported);
+    }
 }

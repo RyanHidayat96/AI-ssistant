@@ -147,6 +147,91 @@ fn glob_to_regex(pattern: &str) -> Option<Regex> {
     Regex::new(&rx).ok()
 }
 
+fn format_clipped_line(line: &str, max_chars: usize, suffix: &str) -> String {
+    if line.encode_utf16().count() <= max_chars {
+        return line.to_string();
+    }
+    let mut cnt = 0usize;
+    let mut end = 0usize;
+    for (bidx, ch) in line.char_indices() {
+        let w = ch.len_utf16();
+        if cnt + w > max_chars {
+            break;
+        }
+        cnt += w;
+        end = bidx + ch.len_utf8();
+    }
+    format!("{}{}", &line[..end], suffix)
+}
+
+fn paginate_extracted_lines(
+    header: &str,
+    abs_str: &str,
+    lines: &[String],
+    start_line: usize,
+    max_lines: usize,
+) -> String {
+    let total_lines = lines.len();
+    let mut out = header.to_string();
+    if total_lines == 0 {
+        out.push_str("(empty file)\n");
+        return json!({
+            "status": "ok",
+            "resolvedPath": abs_str,
+            "output": out.trim()
+        })
+        .to_string();
+    }
+    if start_line > total_lines {
+        out.push_str(&format!(
+            "(offset {start_line} past EOF; total lines: {total_lines})\n"
+        ));
+        return json!({
+            "status": "ok",
+            "resolvedPath": abs_str,
+            "output": out.trim()
+        })
+        .to_string();
+    }
+
+    let mut last_shown = start_line - 1;
+    let mut truncated_by_chars = false;
+    for (idx, line) in lines
+        .iter()
+        .enumerate()
+        .skip(start_line - 1)
+        .take(max_lines)
+    {
+        let line_no = idx + 1;
+        let safe_line = format_clipped_line(line, MAX_READ_LINE_CHARS, "... [truncated line]");
+        let formatted = format!("{line_no}: {safe_line}\n");
+        if out.encode_utf16().count() + formatted.encode_utf16().count() > MAX_READ_TOTAL_CHARS {
+            truncated_by_chars = true;
+            break;
+        }
+        out.push_str(&formatted);
+        last_shown = line_no;
+    }
+
+    if last_shown < total_lines || truncated_by_chars {
+        out.push_str(&format!(
+            "[Shown lines {start_line}-{last_shown} of {total_lines}. Call read_file with offset={} to continue]",
+            last_shown + 1
+        ));
+    } else {
+        out.push_str(&format!(
+            "[EOF lines {start_line}-{last_shown} of {total_lines}]"
+        ));
+    }
+
+    json!({
+        "status": "ok",
+        "resolvedPath": abs_str,
+        "output": out.trim()
+    })
+    .to_string()
+}
+
 pub fn read_file_direct(
     raw_path: Option<String>,
     offset: i32,
@@ -174,6 +259,32 @@ pub fn read_file_direct(
         .to_string();
     }
 
+    if aissistant_data::documents::is_structured_document_path(&abs_str) {
+        return match aissistant_data::documents::extract_document_lines(&target) {
+            Ok(doc) => {
+                if doc.lines.is_empty() && doc.needs_visual_fallback {
+                    return json!({
+                        "status": "ok",
+                        "resolvedPath": abs_str,
+                        "output": format!(
+                            "FILE: {abs_str} [{}, {}]\n(No extractable text layer; this PDF appears scanned or image-only. Attach it with a Vision-capable model or render pages with PdfRenderer.)",
+                            doc.format, doc.summary_label
+                        )
+                    })
+                    .to_string();
+                }
+                let header = format!("FILE: {abs_str} [{}, {}]\n", doc.format, doc.summary_label);
+                paginate_extracted_lines(&header, &abs_str, &doc.lines, start_line, max_lines)
+            }
+            Err(err) => json!({
+                "status": "io_error",
+                "resolvedPath": abs_str,
+                "error": err
+            })
+            .to_string(),
+        };
+    }
+
     let raw_bytes = match fs::read(&target) {
         Ok(b) => b,
         Err(err) => {
@@ -190,6 +301,19 @@ pub fn read_file_direct(
             .to_string();
         }
     };
+
+    let has_text_bom = raw_bytes.starts_with(&[0xFF, 0xFE])
+        || raw_bytes.starts_with(&[0xFE, 0xFF])
+        || raw_bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
+    if has_text_bom && let Some(decoded) = aissistant_data::documents::decode_text_bytes(&raw_bytes)
+    {
+        let lines: Vec<String> = decoded
+            .lines()
+            .map(|l| l.trim_end_matches('\r').to_string())
+            .collect();
+        let header = format!("FILE: {abs_str}\n");
+        return paginate_extracted_lines(&header, &abs_str, &lines, start_line, max_lines);
+    }
 
     if is_likely_binary_bytes(&raw_bytes) {
         return json!({
@@ -732,8 +856,15 @@ pub fn grep_files_direct(
         if hits.len() >= cap {
             break;
         }
+        let file_str = abs_path_string(&file);
+        let is_structured_doc = aissistant_data::documents::is_structured_document_path(&file_str);
+        let max_bytes = if is_structured_doc && target_root.is_file() {
+            aissistant_data::documents::MAX_DOC_EXTRACT_BYTES
+        } else {
+            MAX_GREP_FILE_BYTES
+        };
         if let Ok(meta) = fs::metadata(&file)
-            && meta.len() > MAX_GREP_FILE_BYTES
+            && meta.len() > max_bytes
         {
             continue;
         }
@@ -753,9 +884,39 @@ pub fn grep_files_direct(
                 continue;
             }
         }
+        if is_structured_doc {
+            if let Ok(doc) = aissistant_data::documents::extract_document_lines(&file) {
+                for (idx, line) in doc.lines.iter().enumerate() {
+                    if hits.len() >= cap {
+                        break;
+                    }
+                    if re.is_match(line) {
+                        let clipped = format_clipped_line(line, 240, "...");
+                        hits.push(format!("{rel_label}:{}: {clipped}", idx + 1));
+                    }
+                }
+            }
+            continue;
+        }
         let Ok(bytes) = fs::read(&file) else {
             continue;
         };
+        let has_bom = bytes.starts_with(&[0xFF, 0xFE])
+            || bytes.starts_with(&[0xFE, 0xFF])
+            || bytes.starts_with(&[0xEF, 0xBB, 0xBF]);
+        if has_bom && let Some(decoded) = aissistant_data::documents::decode_text_bytes(&bytes) {
+            for (idx, raw_line) in decoded.lines().enumerate() {
+                if hits.len() >= cap {
+                    break;
+                }
+                let line = raw_line.trim_end_matches('\r');
+                if re.is_match(line) {
+                    let clipped = format_clipped_line(line, 240, "...");
+                    hits.push(format!("{rel_label}:{}: {clipped}", idx + 1));
+                }
+            }
+            continue;
+        }
         if is_likely_binary_bytes(&bytes) {
             continue;
         }
@@ -894,6 +1055,40 @@ mod tests {
             serde_json::from_str(&revert_file_direct(Some("src/Hello.txt".into()), wd, snaps))
                 .unwrap();
         assert!(rev2["output"].as_str().unwrap().contains("deleted"));
+
+        // Verify read_file_direct & grep_files_direct on UTF-16LE text
+        let utf16_path = work_dir.join("utf16.txt");
+        let mut utf16 = vec![0xFFu8, 0xFEu8];
+        for unit in "Satu\nDuaTarget\nTiga".encode_utf16() {
+            utf16.extend_from_slice(&unit.to_le_bytes());
+        }
+        fs::write(&utf16_path, &utf16).unwrap();
+        let u16_read: Value = serde_json::from_str(&read_file_direct(
+            Some("utf16.txt".into()),
+            1,
+            50,
+            Some(work_dir.to_string_lossy().to_string()),
+        ))
+        .unwrap();
+        assert_eq!(u16_read["status"], "ok");
+        assert!(u16_read["output"].as_str().unwrap().contains("DuaTarget"));
+
+        let u16_grep: Value = serde_json::from_str(&grep_files_direct(
+            Some("DuaTarget".into()),
+            Some("utf16.txt".into()),
+            None,
+            10,
+            Some(work_dir.to_string_lossy().to_string()),
+        ))
+        .unwrap();
+        assert_eq!(u16_grep["status"], "ok");
+        assert!(
+            u16_grep["output"]
+                .as_str()
+                .unwrap()
+                .contains("utf16.txt:2: DuaTarget")
+        );
+
         let _ = fs::remove_dir_all(&work_dir);
     }
 }

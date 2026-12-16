@@ -307,7 +307,7 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
     add_schema(
         &mut list,
         "read_file",
-        "Read bounded UTF-8 lines with 1-based line numbers; uses root fallback if needed.",
+        "Read bounded lines (UTF-8/UTF-16 text, code, or native PDF/DOCX/XLSX/PPTX/ODT/EPUB extraction) with 1-based line pagination; uses root fallback if needed.",
         json!({
             "path": { "type": "string", "description": "File path (relative to workspace or absolute)." },
             "offset": { "type": "integer", "minimum": 1, "description": "Optional 1-based starting line number (default 1)." },

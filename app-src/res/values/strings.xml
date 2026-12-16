@@ -235,6 +235,9 @@
     <string name="attachment_image_send_multi">%1$d image(s) will be sent to %2$s when you send.</string>
     <string name="attachment_path_send_multi">%1$d file path(s) will be sent to %2$s when you send.</string>
     <string name="attachment_mixed_send_multi">%1$d image(s) + %2$d file(s) ready for %3$s.</string>
+    <string name="attachment_doc_send">Extracted document contents will be sent to %1$s when you send.</string>
+    <string name="attachment_doc_send_multi">%1$d extracted document(s) will be sent to %2$s when you send.</string>
+    <string name="attachment_doc_visual_pdf">Scanned PDF pages will be sent as images to %1$s when you send.</string>
     <string name="attachment_open_with">Open with</string>
     <string name="attachment_open_external">Open with…</string>
     <string name="attachment_no_app">No app found to open %1$s</string>

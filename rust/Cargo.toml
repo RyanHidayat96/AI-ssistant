@@ -21,6 +21,7 @@ publish = false
 fancy-regex = "0.14"
 hmac = "0.12"
 jni = "0.21"
+lopdf = { version = "0.35", default-features = false, features = ["nom_parser"] }
 pbkdf2 = "0.12"
 regex = "1"
 serde = { version = "1", features = ["derive"] }

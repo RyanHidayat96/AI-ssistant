@@ -922,6 +922,7 @@ public final class AndroidBubbleRenderer {
         final String mime = fileObj.optString("mime", AttachmentHelper.detectMimeType(name));
         final String badge = fileObj.optString("badge", AttachmentHelper.fileExtensionBadge(name));
         final String sizeLabel = fileObj.optString("sizeLabel", "");
+        final String docMeta = fileObj.optString("docMeta", "");
 
         LinearLayout card = new LinearLayout(context);
         card.setOrientation(LinearLayout.HORIZONTAL);
@@ -960,6 +961,7 @@ public final class AndroidBubbleRenderer {
         metaCol.addView(nameTv, new LinearLayout.LayoutParams(-1, -2));
 
         String metaLine = !sizeLabel.isEmpty() ? (sizeLabel + "  \u00b7  " + badge) : badge;
+        if (!docMeta.isEmpty()) metaLine = metaLine + "  \u00b7  " + docMeta;
         TextView subTv = text(context, metaLine, pal.muted, AppTheme.TEXT_SIZE_TINY_SP + 1, Typeface.NORMAL);
         subTv.setSingleLine(true);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);

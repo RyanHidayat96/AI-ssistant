@@ -264,6 +264,56 @@ public final class SessionDrawerTest {
                     "playstore_akulaku.png", 1200, 2670, 306546L, "image/png");
             check("1200 \u00d7 2670 \u00b7 299 KB \u00b7 PNG".equals(formattedMeta),
                     "formatImageMetadata formats dimensions, size, and format badge: " + formattedMeta);
+
+            java.nio.file.Path docDir = java.nio.file.Files.createTempDirectory("aissistant_jni_doc_");
+            try {
+                java.io.File utf16File = docDir.resolve("notes.txt").toFile();
+                try (java.io.FileOutputStream fos = new java.io.FileOutputStream(utf16File)) {
+                    fos.write(new byte[]{(byte) 0xFF, (byte) 0xFE});
+                    fos.write("Halo Dunia\nBaris Kedua Dokumen".getBytes(java.nio.charset.StandardCharsets.UTF_16LE));
+                }
+                java.io.File docxFile = docDir.resolve("sample.docx").toFile();
+                try (java.util.zip.ZipOutputStream zos = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(docxFile))) {
+                    zos.putNextEntry(new java.util.zip.ZipEntry("word/document.xml"));
+                    zos.write("<w:document><w:body><w:p><w:r><w:t>Kontrak Kerja Sama 2026</w:t></w:r></w:p></w:body></w:document>"
+                            .getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    zos.closeEntry();
+                }
+
+                JSONObject txtInfo = new JSONObject(
+                        com.aissistant.app.data.AttachmentHelper.inspectDocument(utf16File.getAbsolutePath()));
+                check(txtInfo.optBoolean("supported") && "TXT".equals(txtInfo.optString("format")),
+                        "inspectDocument extracts UTF-16LE TXT");
+
+                JSONObject docxInfo = new JSONObject(
+                        com.aissistant.app.data.AttachmentHelper.inspectDocument(docxFile.getAbsolutePath()));
+                check(docxInfo.optBoolean("supported") && "DOCX".equals(docxInfo.optString("format")),
+                        "inspectDocument extracts DOCX via JNI");
+
+                JSONArray docAtts = new JSONArray()
+                        .put(new JSONObject().put("path", utf16File.getAbsolutePath()).put("name", "notes.txt").put("isImage", false))
+                        .put(new JSONObject().put("path", docxFile.getAbsolutePath()).put("name", "sample.docx").put("isImage", false));
+                JSONObject hybrid = new JSONObject(com.aissistant.app.data.AttachmentHelper.buildHybridDocumentContext(
+                        docAtts.toString(), "rangkum kedua file", 24000, 16000, true));
+                String hText = hybrid.optString("modelText");
+                check(hybrid.optBoolean("hasInlineDocuments")
+                        && hText.contains("Baris Kedua Dokumen")
+                        && hText.contains("Kontrak Kerja Sama 2026"),
+                        "buildHybridDocumentContext inlines UTF-16LE TXT and DOCX content");
+
+                String docxRead = com.aissistant.app.execution.LocalFileTools.readFile(
+                        docxFile.getAbsolutePath(), 1, 50, docDir.toFile(), null);
+                check(docxRead.contains("Kontrak Kerja Sama 2026"),
+                        "LocalFileTools.readFile extracts DOCX natively");
+
+                String docxGrep = com.aissistant.app.execution.LocalFileTools.grepFiles(
+                        "Kerja Sama", docxFile.getAbsolutePath(), "", 10, docDir.toFile(), null);
+                check(docxGrep.contains("Kontrak Kerja Sama 2026"),
+                        "LocalFileTools.grepFiles searches inside DOCX natively");
+            } finally {
+                for (java.io.File f : docDir.toFile().listFiles()) f.delete();
+                docDir.toFile().delete();
+            }
         } catch (Exception e) {
             throw new AssertionError(e);
         }

@@ -4,6 +4,7 @@
 
 pub mod attachments;
 mod codec;
+pub mod documents;
 pub mod domain;
 pub mod evidence;
 pub mod local_models;
@@ -18,6 +19,7 @@ pub mod workspace;
 pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
     codec::invoke(args_json, |args| match module {
         "attachments" => attachments::dispatch(fn_name, args),
+        "documents" => documents::dispatch(fn_name, args),
         "evidence" => evidence::dispatch(fn_name, args),
         "plan_step" => plan_step::dispatch(fn_name, args),
         "run_repo" => run_repo::dispatch(fn_name, args),
