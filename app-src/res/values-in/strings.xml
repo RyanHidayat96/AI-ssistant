@@ -377,8 +377,8 @@
     <string name="suggest_root_title">Tes akses root</string>
     <string name="suggest_root_description">pastikan akses KernelSU atau Magisk sebelum tugas</string>
     <string name="root_checking">MEMERIKSA...</string>
-    <string name="root_available">ROOT &#10003;</string>
-    <string name="root_unavailable">STANDAR · NON-ROOT</string>
+    <string name="root_available">Root</string>
+    <string name="root_unavailable">Non-Root</string>
     <string name="history_recovered_chat">Chat dipulihkan</string>
     <string name="history_empty_preview">kosong</string>
     <string name="history_metadata">%1$d pesan - %2$s</string>

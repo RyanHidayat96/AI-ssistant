@@ -6845,8 +6845,9 @@ public class MainActivity extends Activity {
             final int qi = i;
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setGravity(Gravity.CENTER_HORIZONTAL);
-            tile.setPadding(dp(10), dp(12), dp(10), dp(10));
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(8), dp(10), dp(8), dp(10));
+            tile.setMinimumHeight(dp(84));
             tile.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 14));
             ImageView iv = new ImageView(this);
             iv.setImageResource(qIcons[i]);
@@ -6889,7 +6890,7 @@ public class MainActivity extends Activity {
                     }
                 }
             });
-            LinearLayout.LayoutParams qtp = new LinearLayout.LayoutParams(0, dp(76), 1f);
+            LinearLayout.LayoutParams qtp = new LinearLayout.LayoutParams(0, dp(88), 1f);
             if (i < 2) qtp.setMargins(0, 0, dp(8), 0);
             quickRow.addView(tile, qtp);
         }
@@ -10512,9 +10513,12 @@ public class MainActivity extends Activity {
                     }
                 }
                 boolean hasToolCalls = nativeToolCalls || toolCallsFromText;
-                List<String> cmds = CommandText.extractCommands(reply.text);
+                boolean planReadOnly = execProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY;
+                List<String> cmds = planReadOnly
+                        ? Collections.<String>emptyList()
+                        : CommandText.extractCommands(reply.text);
                 String visible = com.aissistant.app.runtime.FencedToolCallParser.stripToolFences(
-                        CommandText.stripFences(reply.text)).trim();
+                        planReadOnly ? (reply.text == null ? "" : reply.text) : CommandText.stripFences(reply.text)).trim();
                 if (!visible.isEmpty() && !pendingLengthPrefix.isEmpty()) {
                     visible = pendingLengthPrefix + visible;
                     pendingLengthPrefix = "";
@@ -10524,7 +10528,8 @@ public class MainActivity extends Activity {
                 // A refusal is not an outcome. Detect it BEFORE it reaches the transcript:
                 // committing a decline to `messages` anchors the next turn on the model's own
                 // refusal, and rendering it shows the user a dead end that is not the result.
-                boolean isRefusal = !(taskSteps.verified() && visible.length() > 80)
+                boolean isRefusal = !planReadOnly
+                        && !(taskSteps.verified() && visible.length() > 80)
                         && RefusalController.isActionableRefusal(
                         finalTurn, hasToolCalls, !cmds.isEmpty(), visible)
                         && TaskRunPolicy.looksLikeRefusal(visible);
@@ -10857,7 +10862,7 @@ public class MainActivity extends Activity {
                     }
                     // A refusal/hedge reply is not an outcome. In God Mode / Uncensored stance,
                     // any refusal is pushed back with execution prefill and rotated across models.
-                    boolean actionTask = taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;
+                    boolean actionTask = !planReadOnly && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;
                     boolean isConfirmationQuestion = RefusalController.isActionableConfirmation(
                             actionTask, outcomeVerified, taskSteps.acted(), taskSteps.verified(), reply.text);
                     boolean pushDue = RefusalController.shouldPushBack(isRefusal, isConfirmationQuestion, refusalPushes);
@@ -12477,19 +12482,18 @@ public class MainActivity extends Activity {
                 sheet.setOrientation(LinearLayout.VERTICAL);
                 sheet.setPadding(dp(18), dp(6), dp(18), dp(8));
 
-                // Category badge + title header
+                // Category badge + title header (stacked so long titles never truncate awkwardly)
                 LinearLayout hdrRow = new LinearLayout(MainActivity.this);
-                hdrRow.setOrientation(LinearLayout.HORIZONTAL);
-                hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+                hdrRow.setOrientation(LinearLayout.VERTICAL);
                 TextView catPill = statusPill(uiText(CAT_LABEL_RES[ci]), themePalette.warn, themePalette.accentBg);
                 LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, -2);
-                cplp.setMargins(0, 0, dp(8), 0);
+                cplp.setMargins(0, 0, 0, dp(8));
                 hdrRow.addView(catPill, cplp);
                 TextView hdrTitle = tv(17, FG, Typeface.BOLD);
                 hdrTitle.setText(uiText(R.string.review_permission_title, uiText(CAT_LABEL_RES[ci])));
-                hdrTitle.setSingleLine(true);
+                hdrTitle.setMaxLines(2);
                 hdrTitle.setEllipsize(TextUtils.TruncateAt.END);
-                hdrRow.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+                hdrRow.addView(hdrTitle, new LinearLayout.LayoutParams(-1, -2));
                 sheet.addView(hdrRow);
 
                 String why = lastAssistantSaid == null ? "" : lastAssistantSaid.trim();
@@ -13278,7 +13282,13 @@ public class MainActivity extends Activity {
             }
             if (profile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
-                userPrefs.append("[AGENT MODE: PLAN_READONLY - inspect, read, and plan only; state-mutating tools are disabled.]");
+                userPrefs.append("[PLAN MODE ACTIVE: You are in read-only planning mode. "
+                        + "Read or inspect existing files only when needed to understand the workspace; never attempt to run shell commands or modify files, "
+                        + "and never mention internal mode names like 'PLAN_READONLY' or complain that write tools are blocked. "
+                        + "Directly write a clear, structured, actionable implementation plan in the user's language covering: "
+                        + "(1) Goal & architecture overview, (2) Proposed folder/file structure and responsibilities of each file/class, "
+                        + "(3) Ordered step-by-step implementation details, and (4) Verification steps. "
+                        + "Do not output executable shell scripts to create files right now; end briefly by asking if the user approves the plan and wants to switch to Build mode to execute it.]");
             }
             if (store != null && store.agentTeamworkEnabled()
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.NONE

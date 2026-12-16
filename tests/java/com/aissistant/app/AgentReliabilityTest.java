@@ -763,6 +763,10 @@ public final class AgentReliabilityTest {
                         && border.contains("IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS")
                         && border.contains("MainActivity.requestGlobalStop()"),
                 "target-app border exposes accessible-hidden floating Stop button");
+        check(main.contains("boolean planReadOnly = execProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY;")
+                        && main.contains("boolean actionTask = !planReadOnly && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;")
+                        && main.contains("[PLAN MODE ACTIVE:"),
+                "PLAN_READONLY skips prose shell extraction/refusal pushback and emits Antigravity-style planning directive");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();

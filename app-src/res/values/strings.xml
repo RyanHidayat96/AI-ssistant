@@ -377,8 +377,8 @@
     <string name="suggest_root_title">Test root access</string>
     <string name="suggest_root_description">confirm KernelSU or Magisk access before a task</string>
     <string name="root_checking">CHECKING...</string>
-    <string name="root_available">ROOT &#10003;</string>
-    <string name="root_unavailable">STANDARD · NO ROOT</string>
+    <string name="root_available">Root</string>
+    <string name="root_unavailable">Non-Root</string>
     <string name="history_recovered_chat">Recovered chat</string>
     <string name="history_empty_preview">empty</string>
     <string name="history_metadata">%1$d messages - %2$s</string>
