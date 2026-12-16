@@ -488,6 +488,42 @@ mod tests {
         );
         let contract = tools::tools_contract_for(Some("take_screenshot"), None);
         assert_eq!(contract["source"], "android-accessibility-screenshot");
+        let inspect_no_ui = tools::tools_definitions_for(
+            "github.com",
+            &tools::ToolScope {
+                subset: "INSPECT",
+                include_ui: false,
+                include_inspect: true,
+                agent_mode: "EXECUTE",
+                allow_subagent: true,
+                enable_teamwork: false,
+                enable_fast_ui: false,
+            },
+        );
+        assert!(!inspect_no_ui.as_array().unwrap().iter().any(|item| {
+            item.get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                == Some("take_screenshot")
+        }));
+        let inspect_with_ui = tools::tools_definitions_for(
+            "github.com",
+            &tools::ToolScope {
+                subset: "INSPECT",
+                include_ui: true,
+                include_inspect: true,
+                agent_mode: "EXECUTE",
+                allow_subagent: true,
+                enable_teamwork: false,
+                enable_fast_ui: false,
+            },
+        );
+        assert!(inspect_with_ui.as_array().unwrap().iter().any(|item| {
+            item.get("function")
+                .and_then(|f| f.get("name"))
+                .and_then(Value::as_str)
+                == Some("take_screenshot")
+        }));
 
         let invalid = tools::tools_validate_arguments(
             "github.com",

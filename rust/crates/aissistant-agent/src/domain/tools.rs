@@ -622,6 +622,9 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "search_reference",
                 "read_reference",
             ]);
+            if include_ui {
+                allow.insert("take_screenshot");
+            }
         }
         _ => unrestricted = true,
     }

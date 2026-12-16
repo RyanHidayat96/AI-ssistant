@@ -481,7 +481,10 @@ pub fn resolve_json_with_workspace(
         .unwrap_or(false);
     let low = user_text.as_deref().unwrap_or("").to_lowercase();
     let include_ui = intent == "DEVICE_OPS"
-        || crate::policy::requires_ui_baseline_for_task(user_text).unwrap_or(false);
+        || crate::policy::requires_ui_baseline_for_task(user_text).unwrap_or(false)
+        || low.contains("screenshot")
+        || low.contains("tangkapan layar")
+        || low.contains("take_screenshot");
     let include_inspect = intent == "REVERSE_ENG"
         || (intent == "DEVICE_DEBUG"
             && (low.contains("apk")
