@@ -484,6 +484,14 @@
     <string name="canvas_title_default">Canvas</string>
     <string name="canvas_share">Share</string>
     <string name="canvas_close">Close</string>
+    <string name="canvas_command_title">Command Details</string>
+    <string name="canvas_section_command">Command</string>
+    <string name="canvas_section_output">Output</string>
+    <string name="canvas_status_completed">Completed</string>
+    <string name="canvas_status_failed">Failed</string>
+    <string name="canvas_wrap_lines">Wrap</string>
+    <string name="canvas_lines_count">%1$d lines</string>
+    <string name="canvas_line_one">1 line</string>
     <string name="stream_rerouting">Switching route\u2026</string>
     <string name="composer_action_sheet_title">Actions &amp; Modes</string>
     <string name="composer_attach_file">Attach file or image</string>

@@ -759,6 +759,10 @@ public final class AgentReliabilityTest {
         String svc = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentService.java"));
         check(svc.contains("ACTION_STOP_AGENT") && svc.contains("common_stop"),
                 "foreground agent notification exposes immediate stop action");
+        check(border.contains("AI-ssistant Border Stop")
+                        && border.contains("IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS")
+                        && border.contains("MainActivity.requestGlobalStop()"),
+                "target-app border exposes accessible-hidden floating Stop button");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();

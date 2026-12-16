@@ -11,16 +11,22 @@ import android.graphics.RectF;
 import android.graphics.RuntimeShader;
 import android.graphics.SweepGradient;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.Choreographer;
+import android.view.MotionEvent;
 import android.view.RoundedCorner;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 
 import com.aissistant.app.data.run.TargetOperationLease;
 import com.aissistant.core.NativeCore;
@@ -43,6 +49,11 @@ public final class AgentBorder {
     private static final long LOCAL_LONG_THINK_SESSION_RETURN_MS = 45000L;
 
     private static View view;
+    private static View stopView;
+    private static WindowManager.LayoutParams stopLp;
+    private static int attachedWindowType;
+    private static int lastStopWinX = Integer.MIN_VALUE;
+    private static int lastStopWinY = Integer.MIN_VALUE;
     private static WindowManager wm;
     private static Pulse pulse;
     private static Context lastContext;
@@ -459,6 +470,7 @@ public final class AgentBorder {
                 if (a11yWm != null) {
                     a11yWm.addView(e, buildOverlayParams(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY));
                     wm = a11yWm;
+                    attachedWindowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
                     android.util.Log.i("AIssistant", modeTag + " (a11y)");
                     return true;
                 }
@@ -472,6 +484,7 @@ public final class AgentBorder {
                 if (appWm != null) {
                     appWm.addView(e, buildOverlayParams(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY));
                     wm = appWm;
+                    attachedWindowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
                     android.util.Log.i("AIssistant", modeTag + " (overlay)");
                     return true;
                 }
@@ -484,10 +497,141 @@ public final class AgentBorder {
         return false;
     }
 
+    private static WindowManager.LayoutParams buildStopOverlayParams(int windowType, int sizePx) {
+        WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
+                sizePx, sizePx,
+                windowType,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                        | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+                PixelFormat.TRANSLUCENT);
+        lp.gravity = Gravity.TOP | Gravity.START;
+        lp.x = 0;
+        lp.y = 0;
+        lp.setTitle("AI-ssistant Border Stop");
+        if (Build.VERSION.SDK_INT >= 30) {
+            lp.setFitInsetsTypes(0);
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        }
+        return lp;
+    }
+
+    private static View createStopButtonView(Context ctx) {
+        final float density = ctx.getResources().getDisplayMetrics().density;
+        final int visualPx = Math.round(28f * density);
+        final FrameLayout root = new FrameLayout(ctx);
+        root.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
+        root.setVisibility(View.INVISIBLE);
+        root.setAlpha(0f);
+        try {
+            root.setContentDescription(ctx.getString(R.string.a11y_stop_run));
+        } catch (Throwable ignored) {
+            root.setContentDescription("Stop");
+        }
+
+        final FrameLayout circle = new FrameLayout(ctx);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(Color.argb(116, 185, 28, 28));
+        bg.setStroke(Math.max(1, Math.round(1.1f * density)), Color.argb(118, 248, 113, 113));
+        circle.setBackground(bg);
+        root.addView(circle, new FrameLayout.LayoutParams(visualPx, visualPx, Gravity.CENTER));
+
+        ImageView icon = new ImageView(ctx);
+        icon.setImageResource(R.drawable.ic_stop_20);
+        icon.setColorFilter(Color.argb(232, 248, 250, 252));
+        int iconPx = Math.round(12f * density);
+        circle.addView(icon, new FrameLayout.LayoutParams(iconPx, iconPx, Gravity.CENTER));
+
+        root.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                int act = event.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    circle.setScaleX(0.90f);
+                    circle.setScaleY(0.90f);
+                    circle.setAlpha(0.72f);
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    circle.setScaleX(1f);
+                    circle.setScaleY(1f);
+                    circle.setAlpha(1f);
+                }
+                return false;
+            }
+        });
+        root.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                v.setEnabled(false);
+                android.util.Log.i("AIssistant", "border stop tapped");
+                activeOperations = 0;
+                visualMode = 0;
+                drop();
+                MainActivity.requestGlobalStop();
+            }
+        });
+        return root;
+    }
+
+    private static void attachStopWindow(Context ctx) {
+        removeStopWindow();
+        if (ctx == null || wm == null || attachedWindowType == 0) return;
+        try {
+            float density = ctx.getResources().getDisplayMetrics().density;
+            int sizePx = Math.round(36f * density);
+            View sv = createStopButtonView(ctx);
+            WindowManager.LayoutParams lp = buildStopOverlayParams(attachedWindowType, sizePx);
+            wm.addView(sv, lp);
+            stopView = sv;
+            stopLp = lp;
+            lastStopWinX = Integer.MIN_VALUE;
+            lastStopWinY = Integer.MIN_VALUE;
+        } catch (Throwable t) {
+            android.util.Log.w("AIssistant", "border stop attach FAILED: " + t);
+            stopView = null;
+            stopLp = null;
+        }
+    }
+
+    private static void removeStopWindow() {
+        try {
+            if (stopView != null && wm != null) {
+                wm.removeViewImmediate(stopView);
+            }
+        } catch (Throwable ignored) { }
+        stopView = null;
+        stopLp = null;
+        lastStopWinX = Integer.MIN_VALUE;
+        lastStopWinY = Integer.MIN_VALUE;
+    }
+
+    private static void syncStopButtonPosition(final Edge owner, final int winX, final int winY) {
+        H.post(new Runnable() {
+            @Override public void run() {
+                if (view != owner || stopView == null || stopLp == null || wm == null) return;
+                if (lastStopWinX != winX || lastStopWinY != winY) {
+                    lastStopWinX = winX;
+                    lastStopWinY = winY;
+                    stopLp.x = winX;
+                    stopLp.y = winY;
+                    try { wm.updateViewLayout(stopView, stopLp); } catch (Throwable ignored) { }
+                }
+                if (stopView.getVisibility() != View.VISIBLE) {
+                    stopView.setVisibility(View.VISIBLE);
+                    stopView.animate().alpha(1f).setDuration(180L).start();
+                }
+            }
+        });
+    }
+
     private static void onEdgeDetached(Edge detached) {
         if (Looper.myLooper() != Looper.getMainLooper() || view != detached) return;
+        removeStopWindow();
         if (pulse != null) { pulse.stop(); pulse = null; }
         view = null;
+        attachedWindowType = 0;
     }
 
     /** Reserved target-app state: visible cue without claiming an input/scroll is currently firing. */
@@ -502,6 +646,7 @@ public final class AgentBorder {
             e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             if (!addBorderWindow(ctx, e, "border hold window added")) return;
             view = e;
+            attachStopWindow(ctx);
             pulse = new Pulse(e);
             pulse.start();
         } catch (Throwable t) { android.util.Log.w("AIssistant", "border hold show FAILED: " + t); }
@@ -509,11 +654,13 @@ public final class AgentBorder {
 
     private static void drop() {
         visualMode = 0;
+        removeStopWindow();
         try {
             if (pulse != null) { pulse.stop(); pulse = null; }
             if (view != null && wm != null) { wm.removeViewImmediate(view); android.util.Log.i("AIssistant", "border gone"); }
         } catch (Throwable ignored) { }
         view = null;
+        attachedWindowType = 0;
     }
 
     private static void show(Context ctx) { show(ctx, false); }
@@ -540,6 +687,7 @@ public final class AgentBorder {
             e.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
             if (!addBorderWindow(ctx, e, "border window added")) return;
             view = e;
+            attachStopWindow(ctx);
             pulse = new Pulse(e);
             pulse.start();
         } catch (Throwable t) { android.util.Log.w("AIssistant", "border show FAILED: " + t); }
@@ -556,9 +704,15 @@ public final class AgentBorder {
         private final Paint pillBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint pillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint dotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final TextPaint pillMeasurePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         private final RectF pillRect = new RectF();
         private final long t0 = System.currentTimeMillis();
         private long lastAnimMs = t0;
+        private int lastPostedStopX = Integer.MIN_VALUE;
+        private int lastPostedStopY = Integer.MIN_VALUE;
+        private String cachedRawLabel;
+        private int cachedMaxTextW = -1;
+        private String cachedRenderText = "";
         private final float density;
         private final RectF displayBounds = new RectF();
         private Path physicalScreen;
@@ -652,6 +806,8 @@ public final class AgentBorder {
             pillBorderPaint.setStrokeWidth(1.2f * density);
             pillTextPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
             pillTextPaint.setTextSize(11.5f * scaledDensity);
+            pillTextPaint.setShadowLayer(2.2f * density, 0f, 0.6f * density, Color.argb(150, 0, 0, 0));
+            pillMeasurePaint.set(pillTextPaint);
             dotPaint.setStyle(Paint.Style.FILL);
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
             if (Build.VERSION.SDK_INT >= 33) initRuntimeShader();
@@ -843,16 +999,37 @@ public final class AgentBorder {
         private void drawStatusPill(Canvas c, float seconds) {
             int w = getWidth();
             if (w <= 0) return;
-            String text = "AI \u00b7 " + label;
-            float textW = pillTextPaint.measureText(text);
+            String rawText = "AI \u00b7 " + label;
+            float pillH = 28f * density;
+            float stopVisual = 28f * density;
+            float stopPad = 4f * density;
+            float gap = 6f * density;
             float hPad = 12f * density;
             float dotSpace = 14f * density;
-            float maxPillW = Math.max(80f * density, w - 32f * density);
+            float maxPillW = Math.max(80f * density, w - 32f * density - gap - stopVisual);
+            float maxTextW = Math.max(24f * density, maxPillW - hPad * 2f - dotSpace);
+            int maxTextWRound = Math.round(maxTextW);
+            if (!rawText.equals(cachedRawLabel) || maxTextWRound != cachedMaxTextW) {
+                cachedRawLabel = rawText;
+                cachedMaxTextW = maxTextWRound;
+                cachedRenderText = TextUtils.ellipsize(
+                        rawText, pillMeasurePaint, maxTextW, TextUtils.TruncateAt.END).toString();
+            }
+            String text = cachedRenderText;
+            float textW = pillTextPaint.measureText(text);
             float pillW = Math.min(maxPillW, hPad * 2f + dotSpace + textW);
-            float pillH = 28f * density;
-            float left = (w - pillW) * 0.5f;
+            float totalW = pillW + gap + stopVisual;
+            float left = (w - totalW) * 0.5f;
             float top = topInsetPx + 8f * density;
             pillRect.set(left, top, left + pillW, top + pillH);
+
+            int stopWinX = Math.round(left + pillW + gap - stopPad);
+            int stopWinY = Math.round(top - stopPad);
+            if (stopWinX != lastPostedStopX || stopWinY != lastPostedStopY) {
+                lastPostedStopX = stopWinX;
+                lastPostedStopY = stopWinY;
+                syncStopButtonPosition(this, stopWinX, stopWinY);
+            }
 
             float obs = observeBlend * (1f - holdBlend);
             int actAccent = Color.rgb(34, 211, 238);
@@ -861,23 +1038,23 @@ public final class AgentBorder {
             int accentColor = lerpColor(lerpColor(actAccent, obsAccent, obs), thkAccent, holdBlend);
 
             float radius = pillH * 0.5f;
-            pillBgPaint.setColor(Color.argb((int) (214f * fadeAlpha), 11, 16, 27));
+            pillBgPaint.setColor(Color.argb((int) (116f * fadeAlpha), 11, 16, 27));
             c.drawRoundRect(pillRect, radius, radius, pillBgPaint);
 
-            pillBorderPaint.setColor(withAlpha(accentColor, (int) (178f * fadeAlpha)));
+            pillBorderPaint.setColor(withAlpha(accentColor, (int) (118f * fadeAlpha)));
             c.drawRoundRect(pillRect, radius, radius, pillBorderPaint);
 
             float dotCx = left + hPad + 3.5f * density;
             float dotCy = top + pillH * 0.5f;
             float pulseWave = 0.5f + 0.5f * (float) Math.sin(seconds * 4.5f);
-            dotPaint.setColor(withAlpha(accentColor, (int) ((55f + 60f * pulseWave) * fadeAlpha)));
+            dotPaint.setColor(withAlpha(accentColor, (int) ((38f + 44f * pulseWave) * fadeAlpha)));
             c.drawCircle(dotCx, dotCy, 6.5f * density, dotPaint);
-            dotPaint.setColor(withAlpha(accentColor, (int) (240f * fadeAlpha)));
+            dotPaint.setColor(withAlpha(accentColor, (int) (216f * fadeAlpha)));
             c.drawCircle(dotCx, dotCy, 3.4f * density, dotPaint);
 
             Paint.FontMetrics fm = pillTextPaint.getFontMetrics();
             float baseline = dotCy - (fm.ascent + fm.descent) * 0.5f;
-            pillTextPaint.setColor(Color.argb((int) (242f * fadeAlpha), 243, 244, 246));
+            pillTextPaint.setColor(Color.argb((int) (232f * fadeAlpha), 248, 250, 252));
             c.drawText(text, left + hPad + dotSpace, baseline, pillTextPaint);
         }
 

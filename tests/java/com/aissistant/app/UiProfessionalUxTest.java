@@ -43,6 +43,7 @@ public final class UiProfessionalUxTest {
         testInlineMarkdownParser();
         testThemeDiffContrastWcagAa();
         testBubbleViewFactoryLightweight();
+        testCanvasArtifactSheetEdgeToEdgeAndToolInspector();
         System.out.println("UiProfessionalUxTest: PASS");
     }
 
@@ -228,5 +229,20 @@ public final class UiProfessionalUxTest {
         check(light.thinkingResult != null && light.thinkingResult.hasThinking(), "lightweight spec extracts thinking");
         check(light.codeBlocks.isEmpty() && light.tableModel == null, "lightweight spec skips double-parse");
         check(light.formattedText.contains("```sh"), "lightweight spec retains markdown body");
+    }
+
+    private static void testCanvasArtifactSheetEdgeToEdgeAndToolInspector() throws Exception {
+        String sheet = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/ui/render/CanvasArtifactSheet.java"));
+        String main = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        check(sheet.contains("setDecorFitsSystemWindows(false)")
+                        && sheet.contains("WindowInsets.Type.statusBars()")
+                        && sheet.contains("WindowInsets.Type.displayCutout()")
+                        && sheet.contains("WindowInsets.Type.navigationBars()")
+                        && sheet.contains("showToolEntry"),
+                "CanvasArtifactSheet handles edge-to-edge system bar insets and exposes showToolEntry");
+        check(main.contains("CanvasArtifactSheet.showToolEntry"),
+                "MainActivity opens command/tool full details via CanvasArtifactSheet.showToolEntry");
     }
 }

@@ -4952,6 +4952,13 @@ public class MainActivity extends Activity {
                 });
     }
 
+    private void openToolEntryViewer(ToolPresentation.Entry entry) {
+        CanvasArtifactSheet.showToolEntry(this, themePalette, entry,
+                new AndroidBubbleRenderer.CopyHandler() {
+                    @Override public void copy(String value) { copyMessage(value); }
+                });
+    }
+
     private void runCodeCardShell(final String command) {
         final String clean = command == null ? "" : command.trim();
         if (clean.isEmpty()) return;
@@ -5921,13 +5928,14 @@ public class MainActivity extends Activity {
                 detailBox.addView(outTv);
             }
 
-            if (e.rawOutputPreview.length() > 360 || e.rawOutputPreview.split("\\r?\\n").length > 8) {
+            if (e.rawOutputPreview.length() > 360 || e.rawOutputPreview.split("\\r?\\n").length > 8
+                    || e.rawCommand.length() > 240 || e.rawCommand.split("\\r?\\n").length > 6) {
                 TextView fullBtn = tv(11, ACCENT, Typeface.BOLD);
                 fullBtn.setText(uiText(R.string.tool_open_full_output));
                 fullBtn.setPadding(0, dp(6), 0, 0);
                 fullBtn.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
-                        openCanvasViewer(e.displayHeadline(), e.inspectBody(), "markdown", false);
+                        openToolEntryViewer(e);
                     }
                 });
                 detailBox.addView(fullBtn);
