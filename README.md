@@ -1,10 +1,112 @@
-# AI-ssistant
+<p align="center">
+  <img src="docs/assets/logo.png" width="96" height="96" alt="AI-ssistant logo" />
+</p>
 
-Android chat-first coding and device-operations agent built with a zero-AndroidX Java UI/OS layer and a Rust JNI core. Connects to any OpenAI-compatible cloud endpoint or runs local GGUF models on-device, with optional root and Accessibility automation when granted by the user.
+<h1 align="center">AI-ssistant</h1>
+
+<p align="center">
+  Android chat-first coding, inspection, and device-operations agent powered by a zero-AndroidX Java UI layer and a Rust JNI core.
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26-35)" />
+  <img src="https://img.shields.io/badge/Rust-1.97%2B%20%C2%B7%20JNI-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.97+ JNI" />
+  <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a-4B5563?style=flat-square" alt="ABI arm64-v8a and armeabi-v7a" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License GPL-3.0" /></a>
+</p>
+
+<p align="center">
+  <a href="#features">Features</a> ·
+  <a href="#compatibility">Compatibility</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#permissions--security">Permissions &amp; Security</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#building-from-source">Building</a> ·
+  <a href="#documentation">Docs</a>
+</p>
+
+---
+
+AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models directly on Android, combining project workspace sessions, snapshot-backed file editing, document/vision analysis, binary inspection, and optional Accessibility or root automation under explicit user control.
+
+<p align="center">
+  <img src="docs/assets/screenshot-home.png" width="240" alt="New Chat screen" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/screenshot-models.png" width="240" alt="Local Model Library" />
+  &nbsp;&nbsp;
+  <img src="docs/assets/screenshot-settings.png" width="240" alt="Settings screen" />
+</p>
+
+## Features
+
+- **Cloud & On-Device Inference**
+  - Connects to any OpenAI-compatible endpoint with strict per-provider error cooldowns and refusal recovery (`ProviderCooldownStore`).
+  - Runs local GGUF models on-device (`llama.cpp` runtime) with automatic hardware RAM-fit tiers (`Optimal`, `Heavy`, etc.) and an optional local OpenAI API server (`127.0.0.1:4891`).
+- **Coding & Workspace Sessions**
+  - Binds project directories to scope file tools (`WorkspaceRegistry`) and groups chat history by project in the drawer, resuming the latest session on reopen.
+  - Applies fuzzy source edits (`FuzzyEditReplacer`), records pre-turn baselines in app-private snapshots (`FileSnapshotStore`) for file or turn rewind/undo, and supports `$ <command>` direct shell shortcuts.
+  - Bootstraps missing portable CLI tools on demand inside an isolated runtime directory when needed by coding tasks.
+- **Device Automation & Jev UI Driver**
+  - Optional Android Accessibility (`AgentA11y`) + floating control overlay (`OverlayView`) for multi-step UI tasks across apps, with own-window filtering (`AgentWindowFilter`).
+  - Optional Jev typed UI decision mode (`JevUiDriver`) to accelerate multi-step screen navigation when configured.
+- **Multimodal & Document Pipeline**
+  - Supports up to 10 image/file attachments per turn with downscaled base64 vision payloads for image-capable models.
+  - Rust-native extraction (`aissistant-data`) parses PDF (`lopdf`), DOCX/XLSX (`zip`), CSV, JSON, logs, and source files directly on device; shares files cleanly via `AttachmentContentProvider` (`content://`) and saves generated images to gallery storage.
+- **Inspection & Modular Skills**
+  - Built-in `aissistant-rea` inspection crate for APK/AXML, DEX bytecode, ELF/PCAP/ASAR/WASM analysis, and Frida hook templates.
+  - Extensible markdown skills (`app-src/assets/agent/skills/`) and multi-perspective agent teamwork mode.
+
+## Compatibility
+
+| Target | Support |
+| :--- | :--- |
+| **Android Version** | Android 8.0 – 15 (`minSdk 26`, `targetSdk 35`) |
+| **ABIs** | `arm64-v8a`, `armeabi-v7a` |
+| **Standard Mode (Non-Root)** | Cloud & local GGUF chat, project coding workspace, document/vision pipeline, binary inspection, Accessibility UI automation |
+| **Rooted Mode** (Magisk / KernelSU / APatch) | All standard features plus approval-gated privileged shell execution and system inspection |
+
+## Installation
+
+Download prebuilt signed APKs from the official [GitHub Releases](https://github.com/RyanHidayat96/AI-ssistant/releases) page.
+
+> [!NOTE]
+> Only download builds from official GitHub Releases or compile directly from this repository. Do not install third-party repacks from unverified mirrors.
+
+### Quick Start
+
+1. Install `AI-ssistant-v<version>.apk` on your Android device (`arm64-v8a` or `armeabi-v7a`).
+2. Open **Settings → Manage models & providers** to add an OpenAI-compatible API provider, or open **Local Model Library** to download/import a `.gguf` model matched to your device RAM.
+3. Optional: select a workspace folder from the drawer for coding tasks, or grant Accessibility / Overlay / Root access when prompted for device automation.
+
+## Permissions & Security
+
+AI-ssistant follows a least-privilege model: chat, coding, and local/cloud inference work without Accessibility, Overlay, or Root access.
+
+| Permission / Capability | Required | Purpose |
+| :--- | :--- | :--- |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Yes (Cloud / Download) | Requests to user-configured API endpoints and GGUF model downloads |
+| `FOREGROUND_SERVICE` / `POST_NOTIFICATIONS` | Optional | Keeps long-running agent tasks alive and notifies on completion or approval prompts |
+| `SYSTEM_ALERT_WINDOW` | Optional | Displays live floating task controls while automating other apps |
+| `AccessibilityService` (`AgentA11y`) | Optional | Reads screen hierarchy and performs UI actions in target apps (own overlay excluded) |
+| `MANAGE_EXTERNAL_STORAGE` / Storage | Optional | Reads/edits user-selected workspace projects and opens attached files |
+| `RECORD_AUDIO` | Optional | Voice-to-prompt dictation in the composer |
+| `USE_BIOMETRIC` / `USE_FINGERPRINT` | Optional | Biometric unlock when app lock is enabled |
+| `QUERY_ALL_PACKAGES` | Optional | Resolves launchable apps and external file viewers (`Open with`) |
+| `READ_CONTACTS`, `CALL_PHONE` | Optional | Device-assistant contact lookup and call intents when explicitly triggered |
+| Root (`su`) | Optional | Approval-gated root shell execution via `RootShell` |
+
+### Security & Privacy Model
+
+- **Credential Protection:** API keys are encrypted via `AndroidKeystoreProviderSecretStore`; app lock verification uses PBKDF2 in `aissistant-platform`.
+- **Memory-Safe Core:** All 7 Rust domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` JNI FFI code is isolated to `aissistant-core`.
+- **Zero Cross-Provider Leakage:** Fallback cooldowns and refusal recovery never forward conversation payloads across different configured providers.
+- **Local Data Ownership:** Session logs (`SessionLog` JSONL), workspace snapshots, and scratch artifacts stay strictly inside app-private storage or your chosen workspace directory.
+
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and full boundary details.
 
 ## Architecture
 
-The codebase splits platform/UI wiring in Java from deterministic runtime, execution, parsing, and security logic in Rust (`libaissistant_core.so`, dispatched through `com.aissistant.core.NativeCore`):
+The codebase splits Android platform/UI wiring in zero-AndroidX Java from deterministic runtime, execution, parsing, and security logic in Rust (`libaissistant_core.so`, dispatched via `com.aissistant.core.NativeCore`):
 
 ```text
 app-src/src/com/aissistant/app/       Android UI, OS services, JNI facades, Media/Overlay/A11y bridges
@@ -16,26 +118,28 @@ rust/crates/
   aissistant-runtime     policy gates, refusal rotation, fenced parser, context compactor, SSE parser
   aissistant-execution   local file tools, fuzzy replacer, per-turn snapshots, root shell shaping
   aissistant-platform    HTTP client helpers, provider retry/cooldown, hygiene, PBKDF2 lock, rollouts
-  aissistant-data        model/session repositories, search, exports, attachments, workspace binding
+  aissistant-data        model/session repositories, PDF/DOCX/XLSX/search, exports, attachments, workspace
   aissistant-ui          Markdown AST, syntax highlighting, drawer grouping, WCAG palettes
   aissistant-rea         APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/WASM inspectors
 ```
 
 All 7 domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` FFI code is isolated to `aissistant-core`.
 
-## Requirements
+## Building from Source
 
-- **Android target:** Android 8.0+ (`minSdk 26`, `targetSdk 35`); root is optional for chat/coding and required for privileged shell operations.
-- **JDK:** 17 or newer.
-- **Android SDK:** `platforms;android-35` and `build-tools;35.0.0`.
-- **Rust toolchain (when modifying `rust/` or rebuilding `.so`):** stable Rust with `aarch64-linux-android` and `armv7-linux-androideabi` targets, Android NDK, and `cargo-ndk`.
+### Prerequisites
 
-Set `sdk.dir=...` in `local.properties` (for Gradle) or `ANDROID_HOME` / `AI_SSISTANT_SDK` (for `build.ps1`). Copy `keystore.properties.example` to `keystore.properties` for custom release signing. Both files are gitignored.
+- **JDK:** 17 or newer
+- **Android SDK:** `platforms;android-35` and `build-tools;35.0.0`
+- **Rust:** `1.97` or newer (`edition = "2024"`) with `aarch64-linux-android` and `armv7-linux-androideabi` targets
+- **Android NDK + `cargo-ndk`** (required when modifying `rust/` or rebuilding `.so` libraries)
 
-## Build and Test
+Configure `sdk.dir` in `local.properties` (for Gradle) or `ANDROID_HOME` / `AI_SSISTANT_SDK` (for `build.ps1`). Copy `keystore.properties.example` to `keystore.properties` for custom release signing. Both files are gitignored.
+
+### Build & Test (Windows PowerShell)
 
 ```powershell
-# 1. Rust format, lint, and unit/contract tests
+# 1. Rust formatting, lints, and unit/contract tests
 cargo fmt --all --check --manifest-path rust\Cargo.toml
 cargo clippy --workspace --all-targets --manifest-path rust\Cargo.toml -- -D warnings
 cargo test --workspace --manifest-path rust\Cargo.toml
@@ -53,12 +157,16 @@ powershell -ExecutionPolicy Bypass -File build.ps1 -Deploy
 powershell -ExecutionPolicy Bypass -File build.ps1 -Deploy -Serial <device-serial>
 ```
 
-Gradle builds are also supported directly (`app/build.gradle` maps `main` sources to `app-src/` and JNI libs to `rust/jniLibs/`):
+### Gradle Build (Cross-Platform)
 
-```powershell
-.\gradlew.bat :app:assembleDebug
-.\gradlew.bat :app:assembleRelease
+`app/build.gradle` maps `main` sources directly to `app-src/` and native binaries to `rust/jniLibs/`:
+
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
 ```
+
+On Windows, use `.\gradlew.bat` instead of `./gradlew`.
 
 ## Project Layout
 
@@ -67,25 +175,37 @@ app/                         Gradle application module wrapper
 app-src/
   assets/agent/              Bundled agent identity (CORE.md, SOUL.md, AGENTS.md) and skill catalog
   manifest/                  AndroidManifest.xml (MainActivity, AgentService, AgentA11y, AttachmentContentProvider)
-  res/                       Vector icons, localized strings (en / in), palettes, XML service configs
+  res/                       Adaptive launcher icons, vector icons, strings (en / in), palettes, XML configs
   src/com/aissistant/        Java activities, services, thin JNI facades, runtime adapters, renderers
-docs/                        ADRs and runtime architecture/runbook references
+docs/                        Architecture specs, operational guides, assets, and ADRs
 rust/                        8-crate Cargo workspace and Android NDK build scripts
 tests/                       JVM + live JNI reliability and behavioral regression suites
-build.ps1 / build.cmd        Standalone aapt2 + javac + d8 APK build pipeline
-deploy.cmd                   Build, install, grant overlay/notification permissions, and launch helper
+build.ps1 / build.cmd        Standalone aapt2 + javac + d8 + apksigner pipeline
+deploy.cmd                   Build, install, permission grant, and launch helper
 ```
 
-## Runtime Notes
+## Documentation
 
-- **Workspace & Sessions:** Binding a folder scopes file tools to that project and groups conversations under that project in the drawer, resuming the latest active session when reopened.
-- **Attachments & Vision:** Composer supports up to 10 images/files per turn (`AttachmentContentProvider` serves `content://` URIs for external viewing); vision-enabled models receive downscaled base64 image parts while keeping text-only models strictly same-provider compliant during error/refusal rotation.
-- **Snapshot Undo:** File mutations (`write_file` / `edit_file`) record pre-turn baselines in app-private storage (`getFilesDir()/agent-work/<session>/.snapshots`), enabling per-turn file + conversation rewind (or file-only revert) on completed, stopped, or paused runs.
-- **Direct Shell Shortcut:** Prefixing an input with `$ <command>` runs the command directly through `RootShell` without invoking a model turn.
-- **Local GGUF Models:** Supports on-device GGUF inference (`llama.cpp` runtime) with device RAM-fit tiers alongside OpenAI-compatible cloud providers.
+- [Architecture Overview](docs/architecture.md)
+- [Android Runtime Capability Matrix](docs/android-runtime-capability-matrix.md)
+- [Operational Runbook](docs/operational-runbook.md)
+- [Provider Recovery & Cooldowns](docs/provider-recovery.md)
+- [Data Ownership, Retention & Export](docs/data-ownership-retention-and-export.md)
+- [REA Investigation Guide](docs/rea-investigation.md)
+- [Release Migration & Provenance](docs/release-migration-and-provenance.md)
+- [Architecture Decision Records (`docs/adr/`)](docs/adr/)
 
-## Data and Privacy
+## Bug Reports & Contributing
 
-- Provider credentials, model settings, and session indexes stay in private `SharedPreferences`.
-- Per-session JSONL journals (`SessionLog`), workspace snapshots, and temporary scratch artifacts are written only under app-private storage or the user-selected workspace directory.
-- Requests are sent only to the provider configured for the active model; fallback rotation never forwards conversations across different providers.
+Before opening an issue on [GitHub Issues](https://github.com/RyanHidayat96/AI-ssistant/issues), verify you are on the latest release and include:
+
+- APK version (`versionName`)
+- Device model, Android version, and ROM (e.g., Pixel, HyperOS/MIUI, One UI)
+- Operating mode (**Standard / Non-Root** or **Rooted** — Magisk / KernelSU / APatch)
+- Clear reproduction steps and relevant redacted `adb logcat` output
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions and PR verification steps.
+
+## License
+
+`AI-ssistant` is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for the full text.
