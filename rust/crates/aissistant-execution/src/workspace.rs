@@ -242,7 +242,7 @@ rt_find() {
   P=$(command -v "$N" 2>/dev/null)
   if [ -n "$P" ]; then printf '%s\n' "$P"; return 0; fi
   if [ "$N" = java ]; then
-    P=$(rt_java)
+    P=$(rt_java 2>/dev/null)
     if [ -n "$P" ]; then printf '%s\n' "$P"; return 0; fi
   fi
   for F in "$TOOLS/bin/$N" "$TOOLS/shared/"*/*/*/"$N" "$RT"/bin/"$N" "$RT"/lib/jvm/*/bin/"$N" /system/bin/"$N" /vendor/bin/"$N"; do
@@ -256,7 +256,7 @@ rt_list() {
     [ -x "$B" ] && [ ! -d "$B" ] && printf '%s\n' "${B##*/}"
   done 2>/dev/null | sort -u | head -40
   echo "TOOLING THAT ALREADY COVERS COMMON NEEDS (a JVM alone covers archive create/extract, signing and keystores):"
-  J=$(rt_java)
+  J=$(rt_java 2>/dev/null)
   [ -n "$J" ] && echo "  jvm=$J"
 }
 jadx_jar() { ls "$TOOLS"/lib/jadx-*-all.jar "$TOOLS"/shared/jadx/*/*/lib/jadx-*-all.jar 2>/dev/null | head -1; }
@@ -817,6 +817,79 @@ _agent_termux_su() {
     su "$TSU_UID" -c "$TSU_CMD"
   fi
 }
+_agent_termux_hybrid_install() {
+  HTU="$1"; HPKG="$2"
+  HCURL=/system/bin/curl; [ -x "$HCURL" ] || HCURL=$(command -v curl 2>/dev/null)
+  [ -n "$HCURL" ] && [ -x "$HCURL" ] || { echo '[TOOL ERROR: DOWNLOADER_MISSING - curl unavailable]' >&2; return 127; }
+  LIST_URIS=$(_agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; PREFIX=\"\$TP\" LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" --print-uris update 2>/dev/null")
+  mkdir -p "$RT/var/lib/apt/lists" "$RT/var/lib/apt/lists/partial" 2>/dev/null || true
+  printf '%s\n' "$LIST_URIS" | while IFS=' ' read -r LU LFN _REST; do
+    LU="${LU#\'}"; LU="${LU%\'}"
+    case "$LU" in http://*|https://*) ;; *) continue ;; esac
+    [ -n "$LFN" ] || continue
+    LDEST="$RT/var/lib/apt/lists/$LFN"
+    case "$LU" in
+      *.xz)
+        if "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.xz.tmp" "$LU" 2>/dev/null; then
+          if [ -x "$RT/bin/xz" ] && rt_exec "$RT/bin/xz" -dc "$LDEST.xz.tmp" > "$LDEST.tmp" 2>/dev/null; then
+            mv "$LDEST.tmp" "$LDEST"
+          elif command -v busybox >/dev/null 2>&1 && busybox unxz -c "$LDEST.xz.tmp" > "$LDEST.tmp" 2>/dev/null; then
+            mv "$LDEST.tmp" "$LDEST"
+          elif "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.tmp" "${LU%.xz}" 2>/dev/null; then
+            mv "$LDEST.tmp" "$LDEST"
+          fi
+          rm -f "$LDEST.xz.tmp" "$LDEST.tmp"
+        elif "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.tmp" "${LU%.xz}" 2>/dev/null; then
+          mv "$LDEST.tmp" "$LDEST"
+        fi ;;
+      *.gz)
+        if "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.gz.tmp" "$LU" 2>/dev/null; then
+          gzip -dc "$LDEST.gz.tmp" > "$LDEST.tmp" 2>/dev/null && mv "$LDEST.tmp" "$LDEST"
+          rm -f "$LDEST.gz.tmp" "$LDEST.tmp"
+        fi ;;
+      *)
+        "$HCURL" -fsSL --retry 2 --max-time 60 -o "$LDEST.tmp" "$LU" 2>/dev/null && mv "$LDEST.tmp" "$LDEST" || rm -f "$LDEST.tmp" ;;
+    esac
+    [ -f "$LDEST" ] && { chmod 644 "$LDEST"; chown "$HTU:$HTU" "$LDEST" 2>/dev/null || true; }
+  done
+  if _agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/dpkg\" -s '$HPKG' 2>/dev/null | grep -q 'Status: install ok installed'"; then
+    return 0
+  fi
+  DEB_URIS=$(_agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; PREFIX=\"\$TP\" LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" -qq --print-uris -y install '$HPKG' 2>&1")
+  RC=$?
+  if [ "$RC" -ne 0 ]; then
+    printf '%s\n' "$DEB_URIS" >&2
+    return "$RC"
+  fi
+  mkdir -p "$RT/var/cache/apt/archives" "$RT/var/cache/apt/archives/partial" 2>/dev/null || true
+  chown "$HTU:$HTU" "$RT/var/cache/apt/archives" "$RT/var/cache/apt/archives/partial" 2>/dev/null || true
+  DL_ERR=0
+  DL_COUNT=0
+  printf '%s\n' "$DEB_URIS" > "$WD/.termux_uris.$$"
+  while IFS=' ' read -r DU DFN DSZ _DHASH; do
+    DU="${DU#\'}"; DU="${DU%\'}"
+    case "$DU" in http://*|https://*) ;; *) continue ;; esac
+    [ -n "$DFN" ] || continue
+    DARCH="$RT/var/cache/apt/archives/$DFN"
+    CUR_SZ=0; [ -f "$DARCH" ] && CUR_SZ=$(wc -c < "$DARCH" 2>/dev/null || echo 0)
+    if [ ! -s "$DARCH" ] || ! { [ -n "$DSZ" ] && [ "$CUR_SZ" -eq "$DSZ" ] 2>/dev/null; }; then
+      if ! "$HCURL" -fsSL --retry 2 --max-time 180 -o "$DARCH.tmp" "$DU"; then
+        rm -f "$DARCH.tmp"
+        echo "termux-fetch: failed downloading $DU" >&2
+        DL_ERR=1
+        break
+      fi
+      mv "$DARCH.tmp" "$DARCH"
+    fi
+    chmod 644 "$DARCH"
+    chown "$HTU:$HTU" "$DARCH" 2>/dev/null || true
+    DL_COUNT=$((DL_COUNT + 1))
+  done < "$WD/.termux_uris.$$"
+  rm -f "$WD/.termux_uris.$$"
+  [ "$DL_ERR" -eq 0 ] || return 1
+  echo "termux-fetch: staged $DL_COUNT archive(s) for $HPKG; installing offline..."
+  _agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y --no-download -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$HPKG'" 2>&1
+}
 agent_tool_pkg_search() {
   [ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'usage: agent_tool_pkg_search <query>' >&2; return 2; }
   Q="$1"; agent_tool_part "$Q" || return $?
@@ -867,9 +940,12 @@ agent_tool_pkg_install() {
       [ -n "$TU" ] || TU=$(stat -c %u "$RT" 2>/dev/null || echo "")
       OK=1
       if [ "$(id -u 2>/dev/null)" = 0 ] && [ -n "$TU" ] && [ "$TU" != 0 ]; then
-        _agent_termux_su "$TU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; if [ -x \"\$TP/bin/apt-get\" ]; then LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" update && LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$PKG'; else LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/pkg\" install -y '$PKG'; fi" 2>&1 && OK=0 || OK=1
-      fi
-      if [ "$OK" -ne 0 ]; then
+        if _agent_termux_hybrid_install "$TU" "$PKG"; then
+          OK=0
+        else
+          _agent_termux_su "$TU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; if [ -x \"\$TP/bin/apt-get\" ]; then LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" update && LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$PKG'; else LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/pkg\" install -y '$PKG'; fi" 2>&1 && OK=0 || OK=1
+        fi
+      else
         TLIB=$(rt_lib_path); TH="${RT%/usr}/home"; mkdir -p "$RT/tmp" 2>/dev/null || true
         if [ -d /data/data/com.termux/files/usr/bin ] && [ -x "$RT/bin/pkg" ]; then
           LD_LIBRARY_PATH="$TLIB" PREFIX="$RT" HOME="$TH" TMPDIR="$RT/tmp" PATH="$RT/bin:$PATH" DEBIAN_FRONTEND=noninteractive "$RT/bin/pkg" install -y "$PKG" 2>&1 && OK=0 || OK=1
@@ -1539,6 +1615,8 @@ mod tests {
 
         let ext = lifecycle_extensions().unwrap();
         assert!(ext.contains("_agent_termux_su()"));
+        assert!(ext.contains("_agent_termux_hybrid_install()"));
+        assert!(ext.contains("--no-download"));
         assert!(ext.contains("nsenter -t 1 -m --"));
         assert!(ext.contains("github.com/baksmali/smali/releases/download/"));
         assert!(ext.contains("agent_tool_exec()"));
