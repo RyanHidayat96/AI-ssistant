@@ -2407,14 +2407,11 @@ public class MainActivity extends Activity {
         panel.addView(sectionLabel(uiText(R.string.settings_section_fast_ui)), fastUiHeaderLp);
 
         LinearLayout fastUiCard = settingsCard();
-        final Switch fastUiSwitch = new Switch(this);
-        fastUiSwitch.setChecked(store.fastUiEnabled());
         fastUiCard.addView(settingToggleRow(uiText(R.string.settings_fast_ui_enable),
                 uiText(R.string.settings_fast_ui_help),
                 store.fastUiEnabled(),
                 new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
-                        fastUiSwitch.setChecked(checked);
                         store.setFastUiEnabled(checked);
                     }
                 }));
