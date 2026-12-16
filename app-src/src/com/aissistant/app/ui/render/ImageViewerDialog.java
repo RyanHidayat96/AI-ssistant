@@ -1,6 +1,5 @@
 package com.aissistant.app.ui.render;
 
-import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -15,7 +14,6 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
-import android.view.MenuItem;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
@@ -23,7 +21,6 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.TextView;
 
 import com.aissistant.app.R;
@@ -218,20 +215,18 @@ public final class ImageViewerDialog {
 
         moreBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                PopupMenu pm = new PopupMenu(context, v);
-                pm.getMenu().add(0, 1, 1, context.getString(R.string.image_action_info));
-                pm.getMenu().add(0, 2, 2, context.getString(R.string.attachment_open_external));
-                pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-                    @Override public boolean onMenuItemClick(MenuItem item) {
-                        if (item.getItemId() == 1) {
-                            showInfoDialog(context, path, titleText, pal);
-                        } else if (item.getItemId() == 2 && actions != null) {
-                            actions.onOpenExternal(path, titleText);
-                        }
-                        return true;
-                    }
-                });
-                pm.show();
+                java.util.ArrayList<AppPopupMenu.MenuItem> items = new java.util.ArrayList<AppPopupMenu.MenuItem>();
+                items.add(new AppPopupMenu.MenuItem(1, context.getString(R.string.image_action_info),
+                        R.drawable.ic_info_20, false, new Runnable() {
+                            @Override public void run() { showInfoDialog(context, path, titleText, pal); }
+                        }));
+                items.add(new AppPopupMenu.MenuItem(2, context.getString(R.string.attachment_open_external),
+                        R.drawable.ic_open_in_new_20, false, new Runnable() {
+                            @Override public void run() {
+                                if (actions != null) actions.onOpenExternal(path, titleText);
+                            }
+                        }));
+                AppPopupMenu.show(context, v, pal, items);
             }
         });
 
@@ -346,11 +341,12 @@ public final class ImageViewerDialog {
         sb.append(context.getString(R.string.image_info_type)).append(": ").append(info.mimeType).append('\n');
         sb.append(context.getString(R.string.image_info_path)).append(": ").append(info.path);
 
-        new AlertDialog.Builder(context)
-                .setTitle(context.getString(R.string.image_info_title))
-                .setMessage(sb.toString())
-                .setPositiveButton(android.R.string.ok, null)
-                .show();
+        AppSheetDialog.showInfo(
+                context,
+                palette,
+                context.getString(R.string.image_info_title),
+                sb.toString(),
+                context.getString(android.R.string.ok));
     }
 
     private static final class ActionCell {

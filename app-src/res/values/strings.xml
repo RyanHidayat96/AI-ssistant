@@ -705,4 +705,13 @@
     <string name="settings_fast_ui_test_failed">Failed: %1$s</string>
     <string name="settings_fast_ui_test_missing">Fill Base URL, Model, and API Key first.</string>
     <string name="chat_progress_fast_ui">Running fast UI steps</string>
+    <string name="composer_quick_attach">Attach</string>
+    <string name="composer_quick_shell">Shell $</string>
+    <string name="composer_quick_workspace">Workspace</string>
+    <string name="composer_section_controls">Session controls</string>
+    <string name="composer_thinking_label">Thinking effort</string>
+    <string name="composer_mode_label">Agent mode</string>
+    <string name="composer_approval_label">Auto-approve risky commands</string>
+    <string name="composer_temp_chat_label">Temporary chat</string>
+    <string name="review_command_label">Command to review</string>
 </resources>

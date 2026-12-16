@@ -44,6 +44,7 @@ public final class UiProfessionalUxTest {
         testThemeDiffContrastWcagAa();
         testBubbleViewFactoryLightweight();
         testCanvasArtifactSheetEdgeToEdgeAndToolInspector();
+        testUnifiedDialogsMenusAndThemeParity();
         System.out.println("UiProfessionalUxTest: PASS");
     }
 
@@ -244,5 +245,31 @@ public final class UiProfessionalUxTest {
                 "CanvasArtifactSheet handles edge-to-edge system bar insets and exposes showToolEntry");
         check(main.contains("CanvasArtifactSheet.showToolEntry"),
                 "MainActivity opens command/tool full details via CanvasArtifactSheet.showToolEntry");
+    }
+
+    private static void testUnifiedDialogsMenusAndThemeParity() throws Exception {
+        String main = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        String viewer = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/ui/render/ImageViewerDialog.java"));
+        String sheet = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/ui/render/AppSheetDialog.java"));
+        String menu = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/ui/render/AppPopupMenu.java"));
+        String overlay = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/OverlayView.java"));
+
+        check(!main.contains("new AlertDialog.Builder(") && !viewer.contains("new AlertDialog.Builder("),
+                "no legacy platform AlertDialog.Builder left in MainActivity or ImageViewerDialog");
+        check(!main.contains("new PopupMenu(") && !viewer.contains("new PopupMenu("),
+                "no legacy platform PopupMenu left in MainActivity or ImageViewerDialog");
+        check(sheet.contains("AppTheme.ThemePalette") && sheet.contains("WindowInsets.Type.navigationBars()"),
+                "AppSheetDialog uses ThemePalette and system navigation bar insets");
+        check(menu.contains("AppTheme.ThemePalette") && menu.contains("PopupWindow"),
+                "AppPopupMenu uses themed PopupWindow");
+        check(overlay.contains("AppTheme.ThemePalette"),
+                "OverlayView adapts colors from AppTheme.ThemePalette");
+        check(main.contains("WindowInsets.Type.displayCutout()") && main.contains("screen = 4"),
+                "MainActivity handles displayCutout insets and promotes Local Model Library to sub-screen");
     }
 }

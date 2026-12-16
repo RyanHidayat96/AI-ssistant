@@ -1,7 +1,7 @@
 package com.aissistant.app;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.Context;
 import android.content.ClipData;
 import android.content.DialogInterface;
@@ -54,7 +54,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.FrameLayout;
@@ -100,6 +99,8 @@ import com.aissistant.app.runtime.RunActivityShadow;
 import com.aissistant.app.ui.model.ToolPresentation;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.render.AndroidBubbleRenderer;
+import com.aissistant.app.ui.render.AppPopupMenu;
+import com.aissistant.app.ui.render.AppSheetDialog;
 import com.aissistant.app.ui.render.CanvasArtifactSheet;
 import com.aissistant.app.ui.render.InlineMarkdownParser;
 import com.aissistant.app.ui.render.MarkdownBlockParser;
@@ -544,7 +545,6 @@ public class MainActivity extends Activity {
     private final java.util.Map<String, Integer> localDownloadPct = new java.util.concurrent.ConcurrentHashMap<>();
     private int lastModelsScrollY = 0;
     private ScrollView activeModelsScroll;
-    private AlertDialog localLibraryDialog;
     private Runnable refreshLocalLibraryUi;
 
     private JSONArray sessions = new JSONArray();
@@ -687,7 +687,7 @@ public class MainActivity extends Activity {
     private int idleSteps;
     private int idleWarned;
     private String lastUsage = "";
-    private int screen = 0;   // 0 chat, 1 chats, 2 settings
+    private int screen = 0;   // 0 chat, 1 chats, 2 settings, 3 models, 4 local library
     /** Local app-lock state. An active agent run remains an authenticated session. */
     private boolean appUnlocked = true;
     private boolean lockVisible;
@@ -699,7 +699,7 @@ public class MainActivity extends Activity {
     private boolean changingLanguage;
     private static volatile boolean unlockAfterLanguageChange;
     /** Startup prerequisite dialog; only one settings handoff may be pending at a time. */
-    private AlertDialog startupPermissionDialog;
+    private Dialog startupPermissionDialog;
     private boolean startupPermissionCheckQueued;
 
     private static final int STARTUP_NEEDS_NONE = 0;
@@ -939,7 +939,8 @@ public class MainActivity extends Activity {
     @Override
     public void onBackPressed() {
         if (lockVisible) { moveTaskToBack(true); return; }
-        if (screen == 3) { showSettings(); return; }
+        if (screen == 4) { refreshLocalLibraryUi = null; showModels(); return; }
+        if (screen == 3) { refreshLocalLibraryUi = null; showSettings(); return; }
         if (screen != 0) { showChat(); return; }
         super.onBackPressed();
     }
@@ -1011,23 +1012,26 @@ public class MainActivity extends Activity {
             title = R.string.startup_permission_notifications_title;
             message = R.string.startup_permission_notifications_message;
         }
-        startupPermissionDialog = new AlertDialog.Builder(this)
-                .setTitle(uiText(title))
-                .setMessage(uiText(message))
-                .setNegativeButton(R.string.startup_permission_not_now, null)
-                .setPositiveButton(R.string.startup_permission_open_settings,
-                        new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface dialog, int which) {
-                                openStartupPermissionSettings(need);
-                            }
-                        })
-                .create();
-        startupPermissionDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface dialog) {
-                startupPermissionDialog = null;
-            }
-        });
-        startupPermissionDialog.show();
+        startupPermissionDialog = AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(title),
+                uiText(message),
+                uiText(R.string.startup_permission_open_settings),
+                false,
+                uiText(R.string.startup_permission_not_now),
+                new Runnable() {
+                    @Override public void run() { openStartupPermissionSettings(need); }
+                },
+                null,
+                null);
+        if (startupPermissionDialog != null) {
+            startupPermissionDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+                @Override public void onDismiss(DialogInterface dialog) {
+                    startupPermissionDialog = null;
+                }
+            });
+        }
     }
 
     private void openStartupPermissionSettings(int need) {
@@ -1070,50 +1074,87 @@ public class MainActivity extends Activity {
     /** Launcher activity is exported, so external automation never gets root execution without a tap. */
     private void confirmAutomationRun(final String cmd) {
         if (cmd.length() > 2000) {
-            new AlertDialog.Builder(this)
-                    .setTitle(uiText(R.string.automation_command_review_title))
-                    .setMessage(uiText(R.string.automation_command_review_message))
-                    .setPositiveButton(uiText(R.string.automation_open_input), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
+            AppSheetDialog.showConfirm(
+                    this,
+                    themePalette,
+                    uiText(R.string.automation_command_review_title),
+                    uiText(R.string.automation_command_review_message),
+                    uiText(R.string.automation_open_input),
+                    false,
+                    uiText(R.string.common_cancel),
+                    new Runnable() {
+                        @Override public void run() {
                             input.requestFocus();
                             input.setText(uiText(R.string.shell_command, cmd));
                             input.setSelection(input.getText().length());
                         }
-                    })
-                    .setNegativeButton(uiText(R.string.common_cancel), null)
-                    .show();
+                    },
+                    null,
+                    null);
             return;
         }
         final boolean rootMode = Boolean.TRUE.equals(RootShell.state());
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(rootMode ? R.string.automation_run_root_title : R.string.automation_run_shell_title))
-                .setMessage(uiText(rootMode ? R.string.automation_run_root_message : R.string.automation_run_shell_message, cmd))
-                .setPositiveButton(uiText(R.string.automation_review_run), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
-                        addBubble("user", "$ " + cmd);
-                        beginReviewedRun(java.util.Collections.singletonList(cmd), false);
-                    }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+        LinearLayout body = AppSheetDialog.buildModalContainer(
+                this,
+                themePalette,
+                uiText(rootMode ? R.string.automation_run_root_title : R.string.automation_run_shell_title),
+                null);
+        TextView cmdPreview = new TextView(this);
+        cmdPreview.setText(uiText(rootMode ? R.string.automation_run_root_message : R.string.automation_run_shell_message, cmd));
+        cmdPreview.setTextColor(themePalette.command);
+        cmdPreview.setTextSize(12.5f);
+        cmdPreview.setTypeface(Typeface.MONOSPACE);
+        cmdPreview.setTextIsSelectable(true);
+        cmdPreview.setPadding(dp(12), dp(10), dp(12), dp(10));
+        cmdPreview.setBackground(AppSheetDialog.roundBox(themePalette.codeBg, themePalette.border, dp(12)));
+        LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-1, -2);
+        cplp.setMargins(0, dp(12), 0, 0);
+        body.addView(cmdPreview, cplp);
+
+        final Dialog[] dlgHolder = new Dialog[1];
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
+        brLp.setMargins(0, dp(16), 0, 0);
+        TextView cancelBtn = AppSheetDialog.secondaryButton(this, themePalette, uiText(R.string.common_cancel), new View.OnClickListener() {
+            @Override public void onClick(View v) { if (dlgHolder[0] != null) dlgHolder[0].dismiss(); }
+        });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        nlp.setMargins(0, 0, dp(8), 0);
+        btnRow.addView(cancelBtn, nlp);
+        TextView runBtn = AppSheetDialog.primaryButton(this, themePalette, uiText(R.string.automation_review_run), new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+                addBubble("user", "$ " + cmd);
+                beginReviewedRun(java.util.Collections.singletonList(cmd), false);
+            }
+        });
+        btnRow.addView(runBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        body.addView(btnRow, brLp);
+        dlgHolder[0] = AppSheetDialog.showCustomSheet(this, themePalette, false, body, null, null);
     }
 
     /** An exported launcher must never silently turn another app's text into a privileged run. */
     private void confirmAutomationPrompt(final String prompt) {
         final String shown = prompt.length() > 2000 ? prompt.substring(0, 2000) + "\n" + uiText(R.string.chat_truncated) : prompt;
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.automation_external_prompt_title))
-                .setMessage(uiText(R.string.automation_external_prompt_message, shown))
-                .setPositiveButton(uiText(R.string.automation_open_input), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.automation_external_prompt_title),
+                uiText(R.string.automation_external_prompt_message, shown),
+                uiText(R.string.automation_open_input),
+                false,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() {
                         input.requestFocus();
                         input.setText(prompt);
                         input.setSelection(input.getText().length());
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null,
+                null);
     }
 
     // ==================== app lock =======================================================
@@ -1361,6 +1402,7 @@ public class MainActivity extends Activity {
 
     private void showChat() {
         if (requireAppUnlock()) return;
+        refreshLocalLibraryUi = null;
         screen = 0;
         root.removeAllViews();
         root.addView(chatScreen, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -2071,29 +2113,35 @@ public class MainActivity extends Activity {
     }
 
     private void showSessionActions(View anchor, final JSONObject session) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 1, uiText(R.string.chat_rename_title));
-        menu.getMenu().add(0, 2, 2, uiText(R.string.chat_export_session));
-        boolean pinned = SessionMetadata.ensure(session).optBoolean("pinned", false);
-        menu.getMenu().add(0, 3, 3, uiText(pinned ? R.string.chat_unpin_session : R.string.chat_pin_session));
-        menu.getMenu().add(0, 5, 4, uiText(R.string.history_select_chats));
-        menu.getMenu().add(0, 4, 5, uiText(R.string.common_delete));
-        menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                if (item.getItemId() == 1) renameDialog(session);
-                else if (item.getItemId() == 2) exportSession(session);
-                else if (item.getItemId() == 3) toggleSessionPin(session);
-                else if (item.getItemId() == 5) {
-                    drawerSelectMode = true;
-                    drawerSelectedIds.clear();
-                    String sid = session.optString("id", "");
-                    if (!sid.isEmpty()) drawerSelectedIds.add(sid);
-                    if (drawerRefreshAction != null) drawerRefreshAction.run();
-                } else confirmDelete(session);
-                return true;
-            }
-        });
-        menu.show();
+        final boolean pinned = SessionMetadata.ensure(session).optBoolean("pinned", false);
+        ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
+        items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.chat_rename_title),
+                R.drawable.ic_edit_20, false, new Runnable() {
+                    @Override public void run() { renameDialog(session); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.chat_export_session),
+                R.drawable.ic_share_20, false, new Runnable() {
+                    @Override public void run() { exportSession(session); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(3, uiText(pinned ? R.string.chat_unpin_session : R.string.chat_pin_session),
+                R.drawable.ic_tune_24, false, new Runnable() {
+                    @Override public void run() { toggleSessionPin(session); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(5, uiText(R.string.history_select_chats),
+                R.drawable.ic_check_16, false, new Runnable() {
+                    @Override public void run() {
+                        drawerSelectMode = true;
+                        drawerSelectedIds.clear();
+                        String sid = session.optString("id", "");
+                        if (!sid.isEmpty()) drawerSelectedIds.add(sid);
+                        if (drawerRefreshAction != null) drawerRefreshAction.run();
+                    }
+                }));
+        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.common_delete),
+                R.drawable.ic_delete_20, true, new Runnable() {
+                    @Override public void run() { confirmDelete(session); }
+                }));
+        AppPopupMenu.show(this, anchor, themePalette, items);
     }
 
     private void toggleSessionPin(JSONObject session) {
@@ -2539,6 +2587,7 @@ public class MainActivity extends Activity {
 
     private void showSettings() {
         if (requireAppUnlock()) return;
+        refreshLocalLibraryUi = null;
         screen = 2;
         LinearLayout v = shell();
 
@@ -3089,31 +3138,27 @@ public class MainActivity extends Activity {
                 uiText(R.string.storage_cleanup_tools)
         };
         final boolean[] checked = { true, false, false, false, false, false, false };
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.storage_cleanup_title))
-                .setMessage(uiText(R.string.storage_cleanup_message))
-                .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
-                    @Override public void onClick(DialogInterface d, int which, boolean isChecked) {
-                        checked[which] = isChecked;
-                    }
-                })
-                .setPositiveButton(uiText(R.string.common_clear), null)
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface d) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
+        AppSheetDialog.showChecklist(
+                this,
+                themePalette,
+                uiText(R.string.storage_cleanup_title),
+                uiText(R.string.storage_cleanup_message),
+                labels,
+                checked,
+                uiText(R.string.common_clear),
+                true,
+                new AppSheetDialog.ChecklistSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog, boolean[] state) {
                         boolean any = false;
-                        for (boolean b : checked) any |= b;
-                        if (!any) { toast(uiText(R.string.storage_cleanup_none)); return; }
-                        dialog.dismiss();
-                        cleanSelectedStorage(checked, labels);
+                        for (boolean b : state) any |= b;
+                        if (!any) {
+                            toast(uiText(R.string.storage_cleanup_none));
+                            return false;
+                        }
+                        cleanSelectedStorage(state, labels);
+                        return true;
                     }
                 });
-            }
-        });
-        dialog.show();
     }
 
     private void cleanSelectedStorage(final boolean[] checked, final String[] labels) {
@@ -3297,41 +3342,37 @@ public class MainActivity extends Activity {
         final boolean changing = store.appLockEnabled();
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(4), 0, dp(4), 0);
         final EditText current = changing ? dialogPasswordField(box, uiText(R.string.lock_current_password)) : null;
         final EditText next = dialogPasswordField(box, "Password baru (minimal " + AppLock.MIN_PASSWORD_LENGTH + " karakter)");
         final EditText confirm = dialogPasswordField(box, uiText(R.string.lock_repeat_password));
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(changing ? uiText(R.string.settings_change_password) : uiText(R.string.lock_enable_title))
-                .setMessage(changing ? uiText(R.string.lock_change_message) : uiText(R.string.lock_enable_message))
-                .setView(box)
-                .setPositiveButton(changing ? uiText(R.string.common_change) : uiText(R.string.common_enable), null)
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
-        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override public void onCancel(DialogInterface ignored) { showSettings(); }
-        });
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                changing ? uiText(R.string.settings_change_password) : uiText(R.string.lock_enable_title),
+                changing ? uiText(R.string.lock_change_message) : uiText(R.string.lock_enable_message),
+                box,
+                changing ? uiText(R.string.common_change) : uiText(R.string.common_enable),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         String oldValue = current == null ? "" : current.getText().toString();
                         String nextValue = next.getText().toString();
                         String confirmValue = confirm.getText().toString();
                         if (changing && !passwordMatches(oldValue)) {
                             current.setError("Password saat ini salah");
                             current.requestFocus();
-                            return;
+                            return false;
                         }
                         if (nextValue.length() < AppLock.MIN_PASSWORD_LENGTH) {
                             next.setError(uiText(R.string.lock_min_password, AppLock.MIN_PASSWORD_LENGTH));
                             next.requestFocus();
-                            return;
+                            return false;
                         }
                         if (!nextValue.equals(confirmValue)) {
                             confirm.setError(uiText(R.string.lock_password_mismatch));
                             confirm.requestFocus();
-                            return;
+                            return false;
                         }
                         char[] secret = nextValue.toCharArray();
                         try {
@@ -3339,11 +3380,12 @@ public class MainActivity extends Activity {
                             store.enableAppLock(record.hash, record.salt, record.kdf, record.iterations);
                             appUnlocked = true;
                             lockOnForeground = false;
-                            dialog.dismiss();
                             showSettings();
                             toast(changing ? uiText(R.string.lock_password_changed) : uiText(R.string.lock_enabled));
+                            return true;
                         } catch (Throwable t) {
                             next.setError(uiText(R.string.lock_save_error));
+                            return false;
                         } finally {
                             AppLock.wipe(secret);
                             next.setText("");
@@ -3351,49 +3393,45 @@ public class MainActivity extends Activity {
                             if (current != null) current.setText("");
                         }
                     }
+                },
+                new Runnable() {
+                    @Override public void run() { showSettings(); }
                 });
-            }
-        });
-        dialog.show();
     }
 
     private void disableAppLockDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(4), 0, dp(4), 0);
         final EditText password = dialogPasswordField(box, uiText(R.string.lock_current_password));
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.lock_disable_title))
-                .setMessage(uiText(R.string.lock_disable_message))
-                .setView(box)
-                .setPositiveButton(uiText(R.string.common_disable), null)
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
-        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override public void onCancel(DialogInterface ignored) { showSettings(); }
-        });
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.lock_disable_title),
+                uiText(R.string.lock_disable_message),
+                box,
+                uiText(R.string.common_disable),
+                true,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         String value = password.getText().toString();
                         password.setText("");
                         if (!passwordMatches(value)) {
                             password.setError(uiText(R.string.lock_wrong_password));
                             password.requestFocus();
-                            return;
+                            return false;
                         }
                         store.disableAppLock();
                         appUnlocked = true;
                         lockOnForeground = false;
-                        dialog.dismiss();
                         showSettings();
                         toast(uiText(R.string.lock_disabled));
+                        return true;
                     }
+                },
+                new Runnable() {
+                    @Override public void run() { showSettings(); }
                 });
-            }
-        });
-        dialog.show();
     }
 
     // ==================== chat screen ====================
@@ -3696,22 +3734,25 @@ public class MainActivity extends Activity {
     }
 
     private void menu(View anchor) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 8, 1, uiText(R.string.menu_root_status,
-                rootStatus.isEmpty() ? uiText(R.string.root_checking) : rootStatus));
-        pm.getMenu().add(0, 3, 2, uiText(R.string.common_settings));
-        pm.getMenu().add(0, 4, 3, uiText(R.string.menu_clear_chat));
-        pm.getMenu().add(0, 7, 6, uiText(R.string.menu_floating_overlay));
-        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                if (item.getItemId() == 8) requestRoot();
-                else if (item.getItemId() == 3) showSettings();
-                else if (item.getItemId() == 4) confirmClear();
-                else if (item.getItemId() == 7) toggleOverlay();
-                return true;
-            }
-        });
-        pm.show();
+        ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
+        items.add(new AppPopupMenu.MenuItem(8,
+                uiText(R.string.menu_root_status, rootStatus.isEmpty() ? uiText(R.string.root_checking) : rootStatus),
+                R.drawable.ic_cpu_20, false, new Runnable() {
+                    @Override public void run() { requestRoot(); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.common_settings),
+                R.drawable.ic_tune_24, false, new Runnable() {
+                    @Override public void run() { showSettings(); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(7, uiText(R.string.menu_floating_overlay),
+                R.drawable.ic_open_in_new_20, false, new Runnable() {
+                    @Override public void run() { toggleOverlay(); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.menu_clear_chat),
+                R.drawable.ic_delete_20, true, new Runnable() {
+                    @Override public void run() { confirmClear(); }
+                }));
+        AppPopupMenu.show(this, anchor, themePalette, items);
     }
 
     // ==================== transcript rendering ====================
@@ -4804,29 +4845,31 @@ public class MainActivity extends Activity {
     }
 
     private void showBubbleMoreMenu(View anchor, final String text, final int bubbleIndex) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 1, 1, uiText(R.string.action_switch_model));
-        pm.getMenu().add(0, 2, 2, uiText(R.string.action_branch_chat));
-        pm.getMenu().add(0, 3, 3, uiText(R.string.action_expand_canvas));
-        pm.getMenu().add(0, 4, 4, uiText(R.string.action_share_response));
-        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                int id = item.getItemId();
-                if (id == 1) pickModelAndRegenerate(bubbleIndex);
-                else if (id == 2) branchSessionAt(bubbleIndex);
-                else if (id == 3) openCanvasViewer(uiText(R.string.canvas_title_default), text, "", false);
-                else if (id == 4) {
-                    try {
-                        Intent send = new Intent(Intent.ACTION_SEND);
-                        send.setType("text/plain");
-                        send.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
-                        startActivity(Intent.createChooser(send, uiText(R.string.action_share_response)));
-                    } catch (Throwable ignored) { }
-                }
-                return true;
-            }
-        });
-        pm.show();
+        ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
+        items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.action_switch_model),
+                R.drawable.ic_refresh_20, false, new Runnable() {
+                    @Override public void run() { pickModelAndRegenerate(bubbleIndex); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.action_branch_chat),
+                R.drawable.ic_new_chat_24, false, new Runnable() {
+                    @Override public void run() { branchSessionAt(bubbleIndex); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.action_expand_canvas),
+                R.drawable.ic_expand_20, false, new Runnable() {
+                    @Override public void run() { openCanvasViewer(uiText(R.string.canvas_title_default), text, "", false); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.action_share_response),
+                R.drawable.ic_share_20, false, new Runnable() {
+                    @Override public void run() {
+                        try {
+                            Intent send = new Intent(Intent.ACTION_SEND);
+                            send.setType("text/plain");
+                            send.putExtra(Intent.EXTRA_TEXT, text == null ? "" : text);
+                            startActivity(Intent.createChooser(send, uiText(R.string.action_share_response)));
+                        } catch (Throwable ignored) { }
+                    }
+                }));
+        AppPopupMenu.show(this, anchor, themePalette, items);
     }
 
     private TextView compactMetaBtn(String symbol, int color, String a11y, View.OnClickListener listener) {
@@ -4967,16 +5010,40 @@ public class MainActivity extends Activity {
             beginReviewedRun(java.util.Collections.singletonList(clean), true);
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.code_run_confirm_title))
-                .setMessage(clean)
-                .setPositiveButton(uiText(R.string.code_run), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        beginReviewedRun(java.util.Collections.singletonList(clean), true);
-                    }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+        LinearLayout body = AppSheetDialog.buildModalContainer(
+                this, themePalette, uiText(R.string.code_run_confirm_title), null);
+        TextView cmdView = new TextView(this);
+        cmdView.setText("$ " + clean);
+        cmdView.setTextColor(themePalette.command);
+        cmdView.setTextSize(12.5f);
+        cmdView.setTypeface(Typeface.MONOSPACE);
+        cmdView.setTextIsSelectable(true);
+        cmdView.setPadding(dp(12), dp(10), dp(12), dp(10));
+        cmdView.setBackground(AppSheetDialog.roundBox(themePalette.codeBg, themePalette.border, dp(12)));
+        LinearLayout.LayoutParams cvLp = new LinearLayout.LayoutParams(-1, -2);
+        cvLp.setMargins(0, dp(10), 0, 0);
+        body.addView(cmdView, cvLp);
+
+        final Dialog[] dlgHolder = new Dialog[1];
+        LinearLayout btnRow = new LinearLayout(this);
+        btnRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams brLp = new LinearLayout.LayoutParams(-1, -2);
+        brLp.setMargins(0, dp(16), 0, 0);
+        TextView cancelBtn = AppSheetDialog.secondaryButton(this, themePalette, uiText(R.string.common_cancel), new View.OnClickListener() {
+            @Override public void onClick(View v) { if (dlgHolder[0] != null) dlgHolder[0].dismiss(); }
+        });
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, dp(44), 1f);
+        nlp.setMargins(0, 0, dp(8), 0);
+        btnRow.addView(cancelBtn, nlp);
+        TextView runBtn = AppSheetDialog.primaryButton(this, themePalette, uiText(R.string.code_run), new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
+                beginReviewedRun(java.util.Collections.singletonList(clean), true);
+            }
+        });
+        btnRow.addView(runBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+        body.addView(btnRow, brLp);
+        dlgHolder[0] = AppSheetDialog.showCustomSheet(this, themePalette, false, body, null, null);
     }
 
     private void copyMessage(String text) {
@@ -6636,11 +6703,12 @@ public class MainActivity extends Activity {
         infoBtn.setContentDescription(uiText(R.string.teamwork_info_title));
         infoBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new AlertDialog.Builder(MainActivity.this)
-                        .setTitle(uiText(R.string.teamwork_info_title))
-                        .setMessage(uiText(R.string.teamwork_info_body))
-                        .setPositiveButton(uiText(R.string.common_close), null)
-                        .show();
+                AppSheetDialog.showInfo(
+                        MainActivity.this,
+                        themePalette,
+                        uiText(R.string.teamwork_info_title),
+                        uiText(R.string.teamwork_info_body),
+                        uiText(R.string.common_close));
             }
         });
         teamRow.addView(infoBtn, infoLp);
@@ -6736,74 +6804,261 @@ public class MainActivity extends Activity {
                 uiText(R.string.thinking_auto)
         };
         int tMode = store == null ? 3 : Math.max(0, Math.min(3, store.thinking()));
-        String thinkingState = thinkingNames[tMode];
-        String reviewState = autoApprove ? uiText(R.string.chat_auto) : uiText(R.string.chat_review);
-        String tempState = temporaryChat ? uiText(R.string.state_on) : uiText(R.string.state_off);
-        String teamState = (store != null && store.agentTeamworkEnabled())
-                ? uiText(R.string.state_on) : uiText(R.string.state_off);
-        String agentModeState = explicitPlanMode
-                ? uiText(R.string.composer_mode_plan) : uiText(R.string.composer_mode_build);
         String wsDisplay = hasCustomWorkspace()
                 ? currentWorkspaceName() : uiText(R.string.workspace_default_label);
-        String[] items = new String[] {
-                uiText(R.string.composer_attach_file),
-                uiText(R.string.composer_thinking_effort, thinkingState),
-                uiText(R.string.composer_temp_chat, tempState),
-                uiText(R.string.composer_direct_shell),
-                uiText(R.string.composer_review_mode, reviewState),
-                uiText(R.string.composer_teamwork_mode, teamState),
-                uiText(R.string.composer_agent_mode, agentModeState),
-                uiText(R.string.composer_compact_context),
-                uiText(R.string.workspace_composer_item, wsDisplay)
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(16), dp(4), dp(16), dp(8));
+
+        final Dialog[] holder = new Dialog[1];
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.setPadding(dp(4), dp(2), 0, dp(12));
+        TextView hdrTitle = tv(17, FG, Typeface.BOLD);
+        hdrTitle.setText(uiText(R.string.composer_action_sheet_title));
+        hdr.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView closeX = tv(20, MUTED, Typeface.NORMAL);
+        closeX.setText("\u00d7");
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setBackground(circle(Color.TRANSPARENT));
+        closeX.setContentDescription(uiText(R.string.common_close));
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (holder[0] != null) holder[0].dismiss(); }
+        });
+        hdr.addView(closeX, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        sheet.addView(hdr);
+
+        // Quick action tiles row
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] qTitles = {
+                uiText(R.string.composer_quick_attach),
+                uiText(R.string.composer_quick_shell),
+                uiText(R.string.composer_quick_workspace)
         };
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.composer_action_sheet_title))
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
-                            openAttachPicker();
-                        } else if (which == 1) {
-                            if (store != null) {
-                                int nextThink = (store.thinking() + 1) % 4;
-                                store.save(store.temperature(), store.timeoutSec(),
-                                        store.autoRun(), nextThink, store.modelFallbackEnabled());
-                                toast(uiText(R.string.composer_thinking_effort, thinkingNames[nextThink]));
+        String[] qSubs = { "", "", wsDisplay };
+        int[] qIcons = { R.drawable.ic_file_20, R.drawable.ic_cpu_20, R.drawable.ic_folder_20 };
+        for (int i = 0; i < 3; i++) {
+            final int qi = i;
+            LinearLayout tile = new LinearLayout(this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setGravity(Gravity.CENTER_HORIZONTAL);
+            tile.setPadding(dp(10), dp(12), dp(10), dp(10));
+            tile.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 14));
+            ImageView iv = new ImageView(this);
+            iv.setImageResource(qIcons[i]);
+            iv.setImageTintList(ColorStateList.valueOf(ACCENT));
+            iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            tile.addView(iv, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView tl = tv(12, FG, Typeface.NORMAL);
+            tl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            tl.setText(qTitles[i]);
+            tl.setSingleLine(true);
+            tl.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
+            tlp.setMargins(0, dp(6), 0, 0);
+            tile.addView(tl, tlp);
+            if (!qSubs[i].isEmpty()) {
+                TextView sl = tv(10, MUTED, Typeface.NORMAL);
+                sl.setText(qSubs[i]);
+                sl.setSingleLine(true);
+                sl.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-2, -2);
+                slp.setMargins(0, dp(2), 0, 0);
+                tile.addView(sl, slp);
+            }
+            tile.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    if (qi == 0) {
+                        openAttachPicker();
+                    } else if (qi == 1) {
+                        if (input != null) {
+                            String curText = input.getText().toString();
+                            if (!curText.startsWith("$")) {
+                                input.setText(uiText(R.string.shell_prefix) + curText);
                             }
-                        } else if (which == 2) {
-                            toggleTemporaryChat();
-                        } else if (which == 3) {
-                            if (input != null) {
-                                String curText = input.getText().toString();
-                                if (!curText.startsWith("$")) {
-                                    input.setText(uiText(R.string.shell_prefix) + curText);
-                                }
-                                input.setSelection(input.getText().length());
-                                showComposerKeyboard();
-                            }
-                        } else if (which == 4) {
-                            if (store != null && !store.autoRun()) {
-                                toast(uiText(R.string.chat_automatic_off));
-                            } else if (autoApprove) {
-                                autoApprove = false;
-                                toast(uiText(R.string.chat_review_again));
-                            } else {
-                                confirmAutoApproval();
-                            }
-                        } else if (which == 5) {
-                            if (store != null) {
-                                boolean nextTeam = !store.agentTeamworkEnabled();
-                                requestToggleTeamwork(nextTeam, null, null);
-                            }
-                        } else if (which == 6) {
-                            setExplicitPlanMode(!explicitPlanMode);
-                        } else if (which == 7) {
-                            runManualCompaction("");
-                        } else if (which == 8) {
-                            showWorkspaceFolderDialog();
+                            input.setSelection(input.getText().length());
+                            showComposerKeyboard();
                         }
+                    } else {
+                        showWorkspaceFolderDialog();
                     }
-                })
-                .show();
+                }
+            });
+            LinearLayout.LayoutParams qtp = new LinearLayout.LayoutParams(0, dp(76), 1f);
+            if (i < 2) qtp.setMargins(0, 0, dp(8), 0);
+            quickRow.addView(tile, qtp);
+        }
+        LinearLayout.LayoutParams qrlp = new LinearLayout.LayoutParams(-1, -2);
+        qrlp.setMargins(0, 0, 0, dp(14));
+        sheet.addView(quickRow, qrlp);
+
+        // Session Controls section card
+        TextView ctrlLbl = sectionLabel(uiText(R.string.composer_section_controls));
+        LinearLayout.LayoutParams clblp = new LinearLayout.LayoutParams(-1, -2);
+        clblp.setMargins(dp(4), 0, 0, dp(6));
+        sheet.addView(ctrlLbl, clblp);
+
+        LinearLayout ctrlCard = settingsCard();
+
+        // Thinking effort segmented control
+        LinearLayout thinkBox = new LinearLayout(this);
+        thinkBox.setOrientation(LinearLayout.VERTICAL);
+        thinkBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView thinkLbl = tv(13, FG, Typeface.NORMAL);
+        thinkLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        thinkLbl.setText(uiText(R.string.composer_thinking_label));
+        LinearLayout.LayoutParams thlp = new LinearLayout.LayoutParams(-1, -2);
+        thlp.setMargins(0, 0, 0, dp(8));
+        thinkBox.addView(thinkLbl, thlp);
+        thinkBox.addView(segmentedTrack(thinkingNames, tMode, new SegmentedSelectListener() {
+            @Override public void onSelect(int idx) {
+                if (store != null) {
+                    store.save(store.temperature(), store.timeoutSec(),
+                            store.autoRun(), idx, store.modelFallbackEnabled());
+                }
+            }
+        }));
+        ctrlCard.addView(thinkBox);
+        ctrlCard.addView(cardDivider());
+
+        // Agent mode segmented control
+        LinearLayout modeBox = new LinearLayout(this);
+        modeBox.setOrientation(LinearLayout.VERTICAL);
+        modeBox.setPadding(dp(14), dp(12), dp(14), dp(12));
+        TextView modeLbl = tv(13, FG, Typeface.NORMAL);
+        modeLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        modeLbl.setText(uiText(R.string.composer_mode_label));
+        LinearLayout.LayoutParams mdlp = new LinearLayout.LayoutParams(-1, -2);
+        mdlp.setMargins(0, 0, 0, dp(8));
+        modeBox.addView(modeLbl, mdlp);
+        modeBox.addView(segmentedTrack(
+                new String[] { uiText(R.string.composer_mode_build), uiText(R.string.composer_mode_plan) },
+                explicitPlanMode ? 1 : 0,
+                new SegmentedSelectListener() {
+                    @Override public void onSelect(int idx) {
+                        setExplicitPlanMode(idx == 1);
+                    }
+                }));
+        ctrlCard.addView(modeBox);
+        ctrlCard.addView(cardDivider());
+
+        // Auto-approve switch row
+        final boolean[] ignoreAutoSwitch = { false };
+        LinearLayout autoRow = new LinearLayout(this);
+        autoRow.setOrientation(LinearLayout.HORIZONTAL);
+        autoRow.setGravity(Gravity.CENTER_VERTICAL);
+        autoRow.setPadding(dp(14), dp(10), dp(12), dp(10));
+        autoRow.setMinimumHeight(dp(48));
+        TextView autoLbl = tv(14, FG, Typeface.NORMAL);
+        autoLbl.setText(uiText(R.string.composer_approval_label));
+        autoRow.addView(autoLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        final Switch autoSw = new Switch(this);
+        autoSw.setChecked(autoApprove);
+        autoSw.setContentDescription(uiText(R.string.composer_approval_label));
+        autoSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
+                if (ignoreAutoSwitch[0]) return;
+                if (checked) {
+                    if (store != null && !store.autoRun()) {
+                        ignoreAutoSwitch[0] = true;
+                        autoSw.setChecked(false);
+                        ignoreAutoSwitch[0] = false;
+                        toast(uiText(R.string.chat_automatic_off));
+                        return;
+                    }
+                    ignoreAutoSwitch[0] = true;
+                    autoSw.setChecked(false);
+                    ignoreAutoSwitch[0] = false;
+                    if (holder[0] != null) holder[0].dismiss();
+                    confirmAutoApproval();
+                } else {
+                    autoApprove = false;
+                    styleAutoBtn();
+                    toast(uiText(R.string.chat_review_again));
+                }
+            }
+        });
+        autoRow.addView(autoSw, new LinearLayout.LayoutParams(-2, -2));
+        ctrlCard.addView(autoRow);
+        ctrlCard.addView(cardDivider());
+
+        // Teamwork switch row
+        final boolean[] ignoreTeamSwitch = { false };
+        LinearLayout teamRow = new LinearLayout(this);
+        teamRow.setOrientation(LinearLayout.HORIZONTAL);
+        teamRow.setGravity(Gravity.CENTER_VERTICAL);
+        teamRow.setPadding(dp(14), dp(10), dp(12), dp(10));
+        teamRow.setMinimumHeight(dp(48));
+        TextView teamLbl = tv(14, FG, Typeface.NORMAL);
+        teamLbl.setText(uiText(R.string.teamwork_toggle_label));
+        teamRow.addView(teamLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        final Switch teamSw = new Switch(this);
+        teamSw.setChecked(store != null && store.agentTeamworkEnabled());
+        teamSw.setContentDescription(uiText(R.string.teamwork_toggle_label));
+        teamSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
+                if (ignoreTeamSwitch[0]) return;
+                requestToggleTeamwork(checked, teamSw, ignoreTeamSwitch);
+            }
+        });
+        teamRow.addView(teamSw, new LinearLayout.LayoutParams(-2, -2));
+        ctrlCard.addView(teamRow);
+        ctrlCard.addView(cardDivider());
+
+        // Temporary chat switch row
+        LinearLayout tempRow = new LinearLayout(this);
+        tempRow.setOrientation(LinearLayout.HORIZONTAL);
+        tempRow.setGravity(Gravity.CENTER_VERTICAL);
+        tempRow.setPadding(dp(14), dp(10), dp(12), dp(10));
+        tempRow.setMinimumHeight(dp(48));
+        TextView tempLbl = tv(14, FG, Typeface.NORMAL);
+        tempLbl.setText(uiText(R.string.composer_temp_chat_label));
+        tempRow.addView(tempLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        Switch tempSw = new Switch(this);
+        tempSw.setChecked(temporaryChat);
+        tempSw.setContentDescription(uiText(R.string.composer_temp_chat_label));
+        tempSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
+                if (holder[0] != null) holder[0].dismiss();
+                toggleTemporaryChat();
+            }
+        });
+        tempRow.addView(tempSw, new LinearLayout.LayoutParams(-2, -2));
+        ctrlCard.addView(tempRow);
+
+        LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(-1, -2);
+        crlp.setMargins(0, 0, 0, dp(12));
+        sheet.addView(ctrlCard, crlp);
+
+        // Compact context button
+        LinearLayout compactCard = new LinearLayout(this);
+        compactCard.setOrientation(LinearLayout.HORIZONTAL);
+        compactCard.setGravity(Gravity.CENTER_VERTICAL);
+        compactCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        compactCard.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 14));
+        ImageView cmpIc = new ImageView(this);
+        cmpIc.setImageResource(R.drawable.ic_tune_24);
+        cmpIc.setImageTintList(ColorStateList.valueOf(MUTED));
+        LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(dp(18), dp(18));
+        cilp.setMargins(0, 0, dp(10), 0);
+        compactCard.addView(cmpIc, cilp);
+        TextView cmpLbl = tv(14, FG, Typeface.NORMAL);
+        cmpLbl.setText(uiText(R.string.composer_compact_context));
+        compactCard.addView(cmpLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        compactCard.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                runManualCompaction("");
+            }
+        });
+        sheet.addView(compactCard, new LinearLayout.LayoutParams(-1, -2));
+
+        holder[0] = AppSheetDialog.showCustomSheet(this, themePalette, true, sheet, null, null);
     }
 
     private void setExplicitPlanMode(boolean enabled) {
@@ -6872,11 +7127,9 @@ public class MainActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
         list.setPadding(dp(14), dp(12), dp(14), dp(14));
 
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setView(root)
-                .create();
+        final Dialog[] dialogHolder = new Dialog[1];
         closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dialog.dismiss(); }
+            @Override public void onClick(View v) { if (dialogHolder[0] != null) dialogHolder[0].dismiss(); }
         });
 
         String activeId = store.activeModelId();
@@ -6941,7 +7194,7 @@ public class MainActivity extends Activity {
 
             card.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    dialog.dismiss();
+                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
                     if (listener != null) listener.onPick(m);
                 }
             });
@@ -6954,10 +7207,7 @@ public class MainActivity extends Activity {
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
-        if (dialog.getWindow() != null) {
-            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
-        }
-        dialog.show();
+        dialogHolder[0] = AppSheetDialog.showCustomSheet(this, themePalette, false, root, null, null);
     }
 
     /** Lightweight picker stays in chat; it does not navigate away to model settings. */
@@ -7327,44 +7577,33 @@ public class MainActivity extends Activity {
     }
 
     private void showWorkspaceFolderDialog() {
-        final java.util.ArrayList<String> menuLabels = new java.util.ArrayList<>();
-        final java.util.ArrayList<Integer> actionKinds = new java.util.ArrayList<>(); // 0=SAF, 1=manual, 2=close
-
-        menuLabels.add(uiText(R.string.workspace_open_folder));
-        actionKinds.add(0);
-
-        menuLabels.add(uiText(R.string.workspace_enter_path));
-        actionKinds.add(1);
-
-        if (hasCustomWorkspace()) {
-            menuLabels.add(uiText(R.string.workspace_close_folder));
-            actionKinds.add(2);
-        }
-
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.workspace_title))
-                .setItems(menuLabels.toArray(new String[0]), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        int kind = actionKinds.get(which);
-                        if (kind == 0) {
-                            Intent treeIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
-                            treeIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                    | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-                            try {
-                                startActivityForResult(treeIntent, REQ_OPEN_WORKSPACE);
-                            } catch (Throwable t) {
-                                toast(uiText(R.string.attachment_no_picker, t));
-                            }
-                        } else if (kind == 1) {
-                            promptManualWorkspacePath();
-                        } else if (kind == 2) {
-                            closeWorkspaceFolder();
+        ArrayList<AppSheetDialog.SheetItem> items = new ArrayList<>();
+        items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.workspace_open_folder),
+                R.drawable.ic_folder_20, false, new Runnable() {
+                    @Override public void run() {
+                        Intent treeIntent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+                        treeIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+                        try {
+                            startActivityForResult(treeIntent, REQ_OPEN_WORKSPACE);
+                        } catch (Throwable t) {
+                            toast(uiText(R.string.attachment_no_picker, t));
                         }
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                }));
+        items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.workspace_enter_path),
+                R.drawable.ic_edit_20, false, new Runnable() {
+                    @Override public void run() { promptManualWorkspacePath(); }
+                }));
+        if (hasCustomWorkspace()) {
+            items.add(new AppSheetDialog.SheetItem(2, uiText(R.string.workspace_close_folder),
+                    R.drawable.ic_delete_20, true, new Runnable() {
+                        @Override public void run() { closeWorkspaceFolder(); }
+                    }));
+        }
+        String subtitle = hasCustomWorkspace() ? activeWorkspacePath() : "";
+        AppSheetDialog.showActionSheet(this, themePalette, uiText(R.string.workspace_title), subtitle, items);
     }
 
     private void openFolderInExplorer(String rawPath) {
@@ -7401,23 +7640,25 @@ public class MainActivity extends Activity {
     }
 
     private void promptManualWorkspacePath() {
-        final EditText pathInput = new EditText(this);
-        pathInput.setHint(uiText(R.string.workspace_path_hint));
+        final EditText pathInput = AppSheetDialog.styledInput(this, themePalette, uiText(R.string.workspace_path_hint));
         String curWs = activeWorkspacePath();
         if (!curWs.isEmpty()) pathInput.setText(curWs);
-        pathInput.setSingleLine(true);
-        pathInput.setTextColor(FG);
-        pathInput.setHintTextColor(MUTED);
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.workspace_enter_path))
-                .setView(pathInput)
-                .setPositiveButton(android.R.string.ok, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.workspace_enter_path),
+                null,
+                pathInput,
+                uiText(android.R.string.ok),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         openWorkspaceFolder(pathInput.getText().toString());
+                        return true;
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null);
     }
 
     private void openWorkspaceFolder(String rawPath) {
@@ -7442,11 +7683,16 @@ public class MainActivity extends Activity {
                 && !android.os.Environment.isExternalStorageManager()
                 && canonical.startsWith("/storage/emulated/0")
                 && !new java.io.File(canonical).canRead()) {
-            new AlertDialog.Builder(this)
-                    .setTitle(uiText(R.string.workspace_all_files_title))
-                    .setMessage(uiText(R.string.workspace_all_files_msg, canonical))
-                    .setPositiveButton(uiText(R.string.workspace_all_files_open), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
+            AppSheetDialog.showConfirm(
+                    this,
+                    themePalette,
+                    uiText(R.string.workspace_all_files_title),
+                    uiText(R.string.workspace_all_files_msg, canonical),
+                    uiText(R.string.workspace_all_files_open),
+                    false,
+                    uiText(R.string.common_cancel),
+                    new Runnable() {
+                        @Override public void run() {
                             try {
                                 Intent i = new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                                         android.net.Uri.parse("package:" + getPackageName()));
@@ -7457,9 +7703,9 @@ public class MainActivity extends Activity {
                                 } catch (Throwable ignored2) { }
                             }
                         }
-                    })
-                    .setNegativeButton(uiText(R.string.common_cancel), null)
-                    .show();
+                    },
+                    null,
+                    null);
         }
         final String label = WorkspaceRegistry.displayName(canonical);
         if (store != null) {
@@ -7525,14 +7771,19 @@ public class MainActivity extends Activity {
     }
 
     private void confirmDelete(final JSONObject s) {
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.chat_delete_title))
-                .setMessage(titleOf(s))
-                .setPositiveButton(uiText(R.string.common_delete), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { deleteSession(s.optString("id", "")); }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.chat_delete_title),
+                titleOf(s),
+                uiText(R.string.common_delete),
+                true,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() { deleteSession(s.optString("id", "")); }
+                },
+                null,
+                null);
     }
 
     private void confirmDeleteMany(final java.util.List<String> rawIds, final Runnable onDone) {
@@ -7561,16 +7812,19 @@ public class MainActivity extends Activity {
         } else {
             dialogMsg = uiText(R.string.history_bulk_delete_msg);
         }
-        new AlertDialog.Builder(this)
-                .setTitle(dialogTitle)
-                .setMessage(dialogMsg)
-                .setPositiveButton(uiText(R.string.common_delete), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        deleteSessions(new java.util.ArrayList<>(unique), onDone);
-                    }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                dialogTitle,
+                dialogMsg,
+                uiText(R.string.common_delete),
+                true,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() { deleteSessions(new java.util.ArrayList<>(unique), onDone); }
+                },
+                null,
+                null);
     }
 
     private void deleteSessions(java.util.Collection<String> ids, Runnable onDone) {
@@ -7635,17 +7889,20 @@ public class MainActivity extends Activity {
     private void renameDialog(final JSONObject s) {
         final boolean drawerWasVisible = sessionDrawerVisible();
         if (drawerWasVisible) sessionDrawer.dismiss();
-        final EditText e = new EditText(this);
+        final EditText e = AppSheetDialog.styledInput(this, themePalette, uiText(R.string.chat_chat_name));
         e.setText(titleOf(s));
-        e.setHint(uiText(R.string.chat_chat_name));
-        e.setTextColor(FG);
-        e.setHintTextColor(MUTED);
-        e.setSingleLine(true);
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.chat_rename_title))
-                .setView(e)
-                .setPositiveButton(uiText(R.string.common_rename), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        e.setSelection(e.getText().length());
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.chat_rename_title),
+                null,
+                e,
+                uiText(R.string.common_rename),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         String v = e.getText().toString().trim();
                         if (!v.isEmpty()) {
                             try { s.put("title", v); } catch (Throwable ignored) { }
@@ -7653,18 +7910,23 @@ public class MainActivity extends Activity {
                             renderTranscript();
                         }
                         if (drawerWasVisible) showChat(); else showHistory();
+                        return true;
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null);
     }
 
     private void confirmClear() {
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.chat_clear_title))
-                .setMessage(uiText(R.string.chat_clear_message))
-                .setPositiveButton(uiText(R.string.common_clear), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.chat_clear_title),
+                uiText(R.string.chat_clear_message),
+                uiText(R.string.common_clear),
+                true,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() {
                         synchronized (lock) {
                             try { cur.put("bubbles", new JSONArray()); } catch (Throwable ignored) { }
                         }
@@ -7675,9 +7937,9 @@ public class MainActivity extends Activity {
                         persist();
                         renderTranscript(true);
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null,
+                null);
     }
 
     private void persist() {
@@ -7957,23 +8219,21 @@ public class MainActivity extends Activity {
             msg.append("\n\n").append(uiText(R.string.chat_undo_shell_caveat));
         }
 
-        AlertDialog.Builder b = new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.chat_undo_title))
-                .setMessage(msg.toString())
-                .setPositiveButton(uiText(R.string.chat_undo_confirm_all), new android.content.DialogInterface.OnClickListener() {
-                    @Override public void onClick(android.content.DialogInterface d, int w) {
-                        executeUndoTurn(plan, false);
-                    }
-                })
-                .setNegativeButton(android.R.string.cancel, null);
-        if (fileCount > 0) {
-            b.setNeutralButton(uiText(R.string.chat_undo_confirm_files_only), new android.content.DialogInterface.OnClickListener() {
-                @Override public void onClick(android.content.DialogInterface d, int w) {
-                    executeUndoTurn(plan, true);
-                }
-            });
-        }
-        b.show();
+        AppSheetDialog.showThreeWay(
+                this,
+                themePalette,
+                uiText(R.string.chat_undo_title),
+                msg.toString(),
+                uiText(R.string.chat_undo_confirm_all),
+                false,
+                fileCount > 0 ? uiText(R.string.chat_undo_confirm_files_only) : null,
+                uiText(android.R.string.cancel),
+                new Runnable() {
+                    @Override public void run() { executeUndoTurn(plan, false); }
+                },
+                fileCount > 0 ? new Runnable() {
+                    @Override public void run() { executeUndoTurn(plan, true); }
+                } : null);
     }
 
     private void executeUndoTurn(final JSONObject plan, final boolean filesOnly) {
@@ -12181,89 +12441,173 @@ public class MainActivity extends Activity {
     }
 
     private void confirmAutoApproval() {
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.review_auto_title))
-                .setMessage(uiText(R.string.review_auto_message))
-                .setPositiveButton(uiText(R.string.review_enable_auto), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.review_auto_title),
+                uiText(R.string.review_auto_message),
+                uiText(R.string.review_enable_auto),
+                false,
+                uiText(R.string.review_keep),
+                new Runnable() {
+                    @Override public void run() {
                         autoApprove = true;
                         styleAutoBtn();
                         toast(uiText(R.string.toast_auto_enabled));
                     }
-                })
-                .setNegativeButton(uiText(R.string.review_keep), null)
-                .show();
+                },
+                null,
+                null);
     }
 
-    /** blocks the worker thread until the user taps a choice in the dialog */
+    /** blocks the worker thread until the user taps a choice in the Approval Sheet */
     private int askPermission(final String cat, final String cmd) {
         final java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
         final java.util.concurrent.atomic.AtomicInteger res =
                 new java.util.concurrent.atomic.AtomicInteger(PERM_DENY);
+        final java.util.concurrent.atomic.AtomicBoolean resolved =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
         final int ci = Math.max(0, java.util.Arrays.asList(CAT_KEYS).indexOf(cat));
         permLatch = latch;
         permResult = res;
         if (!appVisible) AgentService.permissionRequired(this, uiText(CAT_LABEL_RES[ci]), cmd);
         ui.post(new Runnable() {
             @Override public void run() {
-                LinearLayout box = new LinearLayout(MainActivity.this);
-                box.setOrientation(LinearLayout.VERTICAL);
-                box.setPadding(dp(20), dp(2), dp(20), dp(10));
+                LinearLayout sheet = new LinearLayout(MainActivity.this);
+                sheet.setOrientation(LinearLayout.VERTICAL);
+                sheet.setPadding(dp(18), dp(6), dp(18), dp(8));
+
+                // Category badge + title header
+                LinearLayout hdrRow = new LinearLayout(MainActivity.this);
+                hdrRow.setOrientation(LinearLayout.HORIZONTAL);
+                hdrRow.setGravity(Gravity.CENTER_VERTICAL);
+                TextView catPill = statusPill(uiText(CAT_LABEL_RES[ci]), themePalette.warn, themePalette.accentBg);
+                LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, -2);
+                cplp.setMargins(0, 0, dp(8), 0);
+                hdrRow.addView(catPill, cplp);
+                TextView hdrTitle = tv(17, FG, Typeface.BOLD);
+                hdrTitle.setText(uiText(R.string.review_permission_title, uiText(CAT_LABEL_RES[ci])));
+                hdrTitle.setSingleLine(true);
+                hdrTitle.setEllipsize(TextUtils.TruncateAt.END);
+                hdrRow.addView(hdrTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+                sheet.addView(hdrRow);
 
                 String why = lastAssistantSaid == null ? "" : lastAssistantSaid.trim();
-                if (why.length() > 220) why = why.substring(0, 220) + "\u2026";
+                if (why.length() > 240) why = why.substring(0, 240) + "\u2026";
                 if (!why.isEmpty()) {
                     TextView r = tv(13, FG, Typeface.NORMAL);
                     r.setText(why);
-                    box.addView(r, new LinearLayout.LayoutParams(-1, -2));
+                    r.setLineSpacing(dp(2), 1f);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+                    rlp.setMargins(0, dp(10), 0, 0);
+                    sheet.addView(r, rlp);
                 }
-                TextView msg = tv(12, MUTED, Typeface.NORMAL);
-                String line = safeCommandLine(cmd);
-                if (line.length() > 220) line = line.substring(0, 220) + "\u2026";
-                msg.setText(uiText(R.string.shell_command, line));
-                msg.setTypeface(Typeface.MONOSPACE);
-                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
-                mlp.setMargins(0, dp(6), 0, 0);
-                box.addView(msg, mlp);
 
-                final String[] labels = { uiText(R.string.review_allow_once), uiText(R.string.review_allow_chat),
-                        uiText(R.string.review_allow_always, CAT_KEYS[ci]), uiText(R.string.review_deny) };
-                final AlertDialog[] holder = new AlertDialog[1];
-                for (int i = 0; i < labels.length; i++) {
+                // Full scrollable command card with Copy button
+                final String fullCmd = safeCommandLine(cmd);
+                LinearLayout cmdCard = new LinearLayout(MainActivity.this);
+                cmdCard.setOrientation(LinearLayout.VERTICAL);
+                cmdCard.setBackground(AppSheetDialog.roundBox(themePalette.codeBg, themePalette.border, dp(12)));
+                LinearLayout cmdHdr = new LinearLayout(MainActivity.this);
+                cmdHdr.setOrientation(LinearLayout.HORIZONTAL);
+                cmdHdr.setGravity(Gravity.CENTER_VERTICAL);
+                cmdHdr.setBackground(AppSheetDialog.topRoundedBox(themePalette.codeHeaderBg, Color.TRANSPARENT, dp(12)));
+                cmdHdr.setPadding(dp(12), dp(6), dp(10), dp(6));
+                TextView cmdTag = tv(11, MUTED, Typeface.BOLD);
+                cmdTag.setText(uiText(R.string.review_command_label).toUpperCase(Locale.ROOT));
+                cmdHdr.addView(cmdTag, new LinearLayout.LayoutParams(0, -2, 1f));
+                final TextView copyCmdBtn = tv(11, ACCENT, Typeface.BOLD);
+                copyCmdBtn.setText(uiText(R.string.code_copy));
+                copyCmdBtn.setPadding(dp(8), dp(2), dp(8), dp(2));
+                copyCmdBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        copyMessage(fullCmd);
+                        copyCmdBtn.setText(uiText(R.string.code_copied));
+                        copyCmdBtn.setTextColor(OK);
+                    }
+                });
+                cmdHdr.addView(copyCmdBtn);
+                cmdCard.addView(cmdHdr);
+
+                final int maxCmdH = dp(140);
+                ScrollView cmdScroll = new ScrollView(MainActivity.this) {
+                    @Override protected void onMeasure(int wSpec, int hSpec) {
+                        super.onMeasure(wSpec, View.MeasureSpec.makeMeasureSpec(maxCmdH, View.MeasureSpec.AT_MOST));
+                    }
+                };
+                TextView msg = tv(12, themePalette.command, Typeface.NORMAL);
+                msg.setText(uiText(R.string.shell_command, fullCmd));
+                msg.setTypeface(Typeface.MONOSPACE);
+                msg.setTextIsSelectable(true);
+                msg.setPadding(dp(12), dp(10), dp(12), dp(10));
+                cmdScroll.addView(msg, new ScrollView.LayoutParams(-1, -2));
+                cmdCard.addView(cmdScroll, new LinearLayout.LayoutParams(-1, -2));
+
+                LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-1, -2);
+                mlp.setMargins(0, dp(12), 0, dp(14));
+                sheet.addView(cmdCard, mlp);
+
+                final Dialog[] holder = new Dialog[1];
+                final android.view.View.OnClickListener[] pickListeners = new android.view.View.OnClickListener[4];
+                for (int i = 0; i < 4; i++) {
                     final int choice = i;
-                    TextView b = tv(15, choice == PERM_DENY ? DANGER : FG,
-                            choice == PERM_DENY ? Typeface.NORMAL : Typeface.BOLD);
-                    b.setText(labels[i]);
-                    b.setGravity(Gravity.CENTER_VERTICAL);
-                    b.setPadding(dp(14), 0, dp(14), 0);
-                    b.setBackground(ripple(SURFACE, LINE, 12));
-                    b.setOnClickListener(new View.OnClickListener() {
-                        @Override public void onClick(View x) {
+                    pickListeners[i] = new View.OnClickListener() {
+                        @Override public void onClick(View v) {
                             res.set(choice);
                             if (choice == PERM_CHAT) store.setAllowChat(cat, cur == null ? "" : cur.optString("id", ""), true);
                             if (choice == PERM_ALWAYS) store.setAllowAlways(cat, true);
-                            latch.countDown();
+                            if (resolved.compareAndSet(false, true)) latch.countDown();
                             if (holder[0] != null) holder[0].dismiss();
                         }
-                    });
-                    setButtonA11y(b, labels[i]);
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(48));
-                    lp.setMargins(0, dp(8), 0, 0);
-                    box.addView(b, lp);
+                    };
                 }
 
-                AlertDialog dlg = new AlertDialog.Builder(MainActivity.this)
-                        .setTitle(uiText(R.string.review_permission_title, uiText(CAT_LABEL_RES[ci])))
-                        .setView(box)
-                        .create();
-                holder[0] = dlg;
-                dlg.setOnCancelListener(new DialogInterface.OnCancelListener() {
-                    @Override public void onCancel(DialogInterface d) {
-                        res.set(PERM_DENY);
-                        latch.countDown();
-                    }
-                });
-                dlg.show();
+                TextView allowOnceBtn = AppSheetDialog.primaryButton(
+                        MainActivity.this, themePalette, uiText(R.string.review_allow_once), pickListeners[PERM_ONCE]);
+                setButtonA11y(allowOnceBtn, uiText(R.string.review_allow_once));
+                sheet.addView(allowOnceBtn, new LinearLayout.LayoutParams(-1, dp(46)));
+
+                LinearLayout midRow = new LinearLayout(MainActivity.this);
+                midRow.setOrientation(LinearLayout.HORIZONTAL);
+                TextView allowChatBtn = AppSheetDialog.secondaryButton(
+                        MainActivity.this, themePalette, uiText(R.string.review_allow_chat), pickListeners[PERM_CHAT]);
+                setButtonA11y(allowChatBtn, uiText(R.string.review_allow_chat));
+                LinearLayout.LayoutParams clp1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+                clp1.setMargins(0, 0, dp(8), 0);
+                midRow.addView(allowChatBtn, clp1);
+                String alwaysLabel = uiText(R.string.review_allow_always, CAT_KEYS[ci]);
+                TextView allowAlwaysBtn = AppSheetDialog.secondaryButton(
+                        MainActivity.this, themePalette, alwaysLabel, pickListeners[PERM_ALWAYS]);
+                setButtonA11y(allowAlwaysBtn, alwaysLabel);
+                midRow.addView(allowAlwaysBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+                LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(-1, -2);
+                mrlp.setMargins(0, dp(8), 0, dp(8));
+                sheet.addView(midRow, mrlp);
+
+                TextView denyBtn = AppSheetDialog.dangerButton(
+                        MainActivity.this, themePalette, uiText(R.string.review_deny), pickListeners[PERM_DENY]);
+                setButtonA11y(denyBtn, uiText(R.string.review_deny));
+                sheet.addView(denyBtn, new LinearLayout.LayoutParams(-1, dp(44)));
+
+                holder[0] = AppSheetDialog.showCustomSheet(
+                        MainActivity.this,
+                        themePalette,
+                        true,
+                        sheet,
+                        new DialogInterface.OnCancelListener() {
+                            @Override public void onCancel(DialogInterface d) {
+                                res.set(PERM_DENY);
+                                if (resolved.compareAndSet(false, true)) latch.countDown();
+                            }
+                        },
+                        new DialogInterface.OnDismissListener() {
+                            @Override public void onDismiss(DialogInterface d) {
+                                if (resolved.compareAndSet(false, true)) {
+                                    res.set(PERM_DENY);
+                                    latch.countDown();
+                                }
+                            }
+                        });
             }
         });
         try { latch.await(); } catch (Throwable ignored) { }
@@ -12573,35 +12917,32 @@ public class MainActivity extends Activity {
                                        final boolean[] ignoreSwitchChange) {
         if (store == null) return;
         if (!nextEnabled && !messages.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle(uiText(R.string.teamwork_disable_confirm_title))
-                    .setMessage(uiText(R.string.teamwork_disable_confirm_body))
-                    .setNegativeButton(uiText(R.string.common_cancel), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
-                            if (optionalSwitch != null && ignoreSwitchChange != null) {
-                                ignoreSwitchChange[0] = true;
-                                optionalSwitch.setChecked(true);
-                                ignoreSwitchChange[0] = false;
-                            }
-                        }
-                    })
-                    .setOnCancelListener(new DialogInterface.OnCancelListener() {
-                        @Override public void onCancel(DialogInterface dialog) {
-                            if (optionalSwitch != null && ignoreSwitchChange != null) {
-                                ignoreSwitchChange[0] = true;
-                                optionalSwitch.setChecked(true);
-                                ignoreSwitchChange[0] = false;
-                            }
-                        }
-                    })
-                    .setPositiveButton(uiText(R.string.teamwork_disable_confirm_btn), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int which) {
+            final Runnable restoreSwitch = new Runnable() {
+                @Override public void run() {
+                    if (optionalSwitch != null && ignoreSwitchChange != null) {
+                        ignoreSwitchChange[0] = true;
+                        optionalSwitch.setChecked(true);
+                        ignoreSwitchChange[0] = false;
+                    }
+                }
+            };
+            AppSheetDialog.showConfirm(
+                    this,
+                    themePalette,
+                    uiText(R.string.teamwork_disable_confirm_title),
+                    uiText(R.string.teamwork_disable_confirm_body),
+                    uiText(R.string.teamwork_disable_confirm_btn),
+                    true,
+                    uiText(R.string.common_cancel),
+                    new Runnable() {
+                        @Override public void run() {
                             store.setAgentTeamworkEnabled(false);
                             updateSubtitle();
                             toast(uiText(R.string.teamwork_disabled_toast));
                         }
-                    })
-                    .show();
+                    },
+                    restoreSwitch,
+                    restoreSwitch);
             return;
         }
         store.setAgentTeamworkEnabled(nextEnabled);
@@ -13419,6 +13760,15 @@ public class MainActivity extends Activity {
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
     private int statusBarHeight() {
+        if (android.os.Build.VERSION.SDK_INT >= 30 && root != null) {
+            try {
+                WindowInsets wi = root.getRootWindowInsets();
+                if (wi != null) {
+                    int top = wi.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top;
+                    if (top > 0) return top;
+                }
+            } catch (Throwable ignored) { }
+        }
         int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
         return id > 0 ? getResources().getDimensionPixelSize(id) : dp(28);
     }
@@ -13587,6 +13937,7 @@ public class MainActivity extends Activity {
 
     private void showModels() {
         if (requireAppUnlock()) return;
+        refreshLocalLibraryUi = null;
         screen = 3;
         LinearLayout v = shell();
 
@@ -13695,16 +14046,16 @@ public class MainActivity extends Activity {
     }
 
     private void addDialog() {
-        final String[] opts = { uiText(R.string.models_add_menu_provider), uiText(R.string.models_add_menu_model) };
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.models_add_menu_title))
-                .setItems(opts, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        if (w == 0) providerDialog(null); else modelDialog(null);
-                    }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+        ArrayList<AppSheetDialog.SheetItem> items = new ArrayList<>();
+        items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.models_add_menu_provider),
+                R.drawable.ic_cpu_20, false, new Runnable() {
+                    @Override public void run() { providerDialog(null); }
+                }));
+        items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.models_add_menu_model),
+                R.drawable.ic_add_24, false, new Runnable() {
+                    @Override public void run() { modelDialog(null); }
+                }));
+        AppSheetDialog.showActionSheet(this, themePalette, uiText(R.string.models_add_menu_title), null, items);
     }
 
     private View providerCard(final JSONObject p) {
@@ -13765,17 +14116,16 @@ public class MainActivity extends Activity {
             ImageButton more = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
                     new View.OnClickListener() {
                         @Override public void onClick(View anchor) {
-                            PopupMenu pm = new PopupMenu(MainActivity.this, anchor);
-                            pm.getMenu().add(0, 1, 0, uiText(R.string.models_action_configure));
-                            pm.getMenu().add(0, 2, 1, uiText(R.string.common_delete));
-                            pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-                                @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                                    if (item.getItemId() == 1) providerDialog(p);
-                                    else if (item.getItemId() == 2) confirmDeleteProvider(p);
-                                    return true;
-                                }
-                            });
-                            pm.show();
+                            ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
+                            items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.models_action_configure),
+                                    R.drawable.ic_tune_24, false, new Runnable() {
+                                        @Override public void run() { providerDialog(p); }
+                                    }));
+                            items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.common_delete),
+                                    R.drawable.ic_delete_20, true, new Runnable() {
+                                        @Override public void run() { confirmDeleteProvider(p); }
+                                    }));
+                            AppPopupMenu.show(MainActivity.this, anchor, themePalette, items);
                         }
                     });
             LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
@@ -13882,28 +14232,29 @@ public class MainActivity extends Activity {
         ImageButton more = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
                 new View.OnClickListener() {
                     @Override public void onClick(View anchor) {
-                        PopupMenu pm = new PopupMenu(MainActivity.this, anchor);
+                        ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
                         if (!isActive && enabled) {
-                            pm.getMenu().add(0, 1, 0, uiText(R.string.models_action_use));
+                            items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.models_action_use),
+                                    R.drawable.ic_check_16, false, new Runnable() {
+                                        @Override public void run() { activateModel(m); }
+                                    }));
                         }
-                        pm.getMenu().add(0, 2, 1, uiText(R.string.models_action_test));
-                        pm.getMenu().add(0, 3, 2, uiText(R.string.models_action_configure));
-                        pm.getMenu().add(0, 4, 3, uiText(R.string.common_delete));
-                        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-                            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                                int id = item.getItemId();
-                                if (id == 1) activateModel(m);
-                                else if (id == 2) testModel(m, test, testState);
-                                else if (id == 3) {
-                                    if (isLocal) localModelConfigDialog(m);
-                                    else modelDialog(m);
-                                } else if (id == 4) {
-                                    confirmDeleteModel(m);
-                                }
-                                return true;
-                            }
-                        });
-                        pm.show();
+                        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.models_action_test),
+                                R.drawable.ic_refresh_20, false, new Runnable() {
+                                    @Override public void run() { testModel(m, test, testState); }
+                                }));
+                        items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.models_action_configure),
+                                R.drawable.ic_tune_24, false, new Runnable() {
+                                    @Override public void run() {
+                                        if (isLocal) localModelConfigDialog(m);
+                                        else modelDialog(m);
+                                    }
+                                }));
+                        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.common_delete),
+                                R.drawable.ic_delete_20, true, new Runnable() {
+                                    @Override public void run() { confirmDeleteModel(m); }
+                                }));
+                        AppPopupMenu.show(MainActivity.this, anchor, themePalette, items);
                     }
                 });
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
@@ -14098,7 +14449,6 @@ public class MainActivity extends Activity {
     private void providerDialog(final JSONObject existing) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), dp(4));
         final EditText name = softField(box, uiText(R.string.models_field_name), existing == null ? "" : existing.optString("name", ""), "DeepSeek / OpenAI / Local", false);
         final EditText url = softField(box, uiText(R.string.models_field_base_url), existing == null ? "" : existing.optString("baseUrl", ""), "https://api.deepseek.com", false);
         final EditText key = softField(box, uiText(R.string.models_field_api_key), existing == null ? "" : existing.optString("apiKey", ""), uiText(R.string.models_api_key_hint), true);
@@ -14144,22 +14494,23 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-1, -2);
         plp.setMargins(0, dp(14), 0, 0);
         box.addView(privacy, plp);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? uiText(R.string.models_add_provider) : uiText(R.string.models_edit_provider))
-                .setView(box)
-                .setPositiveButton(uiText(R.string.common_save), null)
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View x) {
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                existing == null ? uiText(R.string.models_add_provider) : uiText(R.string.models_edit_provider),
+                null,
+                box,
+                uiText(R.string.common_save),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         String nm = name.getText().toString().trim();
                         String u = url.getText().toString().trim();
                         if (!isProviderUrl(u)) {
                             url.setError(uiText(R.string.models_invalid_url));
                             url.requestFocus();
-                            return;
+                            return false;
                         }
                         try {
                             JSONArray ps = providers();
@@ -14179,21 +14530,19 @@ public class MainActivity extends Activity {
                                 JSONObject verifyP = findById(providers(), savedId);
                                 if (verifyP == null || verifyP.optString("apiKey", "").trim().isEmpty()) {
                                     toast(uiText(R.string.models_save_failed, "Keystore failed to persist API key"));
-                                    return;
+                                    return false;
                                 }
                             }
                             toast(uiText(R.string.models_provider_saved));
                         } catch (Throwable t) {
                             toast(uiText(R.string.models_save_failed, t));
-                            return;
+                            return false;
                         }
-                        dialog.dismiss();
                         refreshModelsPreservingScroll();
+                        return true;
                     }
-                });
-            }
-        });
-        dialog.show();
+                },
+                null);
     }
 
     private boolean isProviderUrl(String raw) {
@@ -14211,7 +14560,6 @@ public class MainActivity extends Activity {
         if (ps.length() == 0) { toast(uiText(R.string.models_add_provider_first)); providerDialog(null); return; }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), dp(4));
         final EditText name = softField(box, uiText(R.string.models_field_model_id), existing == null ? "" : existing.optString("name", ""), "deepseek-flash / gpt-4o-mini", false);
         final EditText label = softField(box, uiText(R.string.models_field_label), existing == null ? "" : existing.optString("label", ""), uiText(R.string.models_label_hint), false);
         TextView providerLabel = sectionLabel(uiText(R.string.models_provider_section));
@@ -14252,26 +14600,27 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams imageLp = new LinearLayout.LayoutParams(-1, -2);
         imageLp.setMargins(0, 0, 0, dp(8));
         box.addView(imageNote, imageLp);
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? uiText(R.string.models_add_model) : uiText(R.string.models_edit_model))
-                .setView(box)
-                .setPositiveButton(uiText(R.string.common_save), null)
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View x) {
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                existing == null ? uiText(R.string.models_add_model) : uiText(R.string.models_edit_model),
+                null,
+                box,
+                uiText(R.string.common_save),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         String n = name.getText().toString().trim();
                         if (n.isEmpty()) {
                             name.setError(uiText(R.string.models_required_model_id));
                             name.requestFocus();
-                            return;
+                            return false;
                         }
                         int sel = sp.getSelectedItemPosition();
                         if (sel < 0 || sel >= pids.size()) {
                             toast(uiText(R.string.models_pick_provider));
-                            return;
+                            return false;
                         }
                         try {
                             JSONArray ms = models();
@@ -14292,15 +14641,13 @@ public class MainActivity extends Activity {
                             toast(uiText(R.string.models_model_saved));
                         } catch (Throwable t) {
                             toast(uiText(R.string.models_save_failed, t));
-                            return;
+                            return false;
                         }
-                        dialog.dismiss();
                         refreshModelsPreservingScroll();
+                        return true;
                     }
-                });
-            }
-        });
-        dialog.show();
+                },
+                null);
     }
 
     private void confirmDeleteProvider(final JSONObject p) {
@@ -14310,11 +14657,16 @@ public class MainActivity extends Activity {
             JSONObject m = ms.optJSONObject(i);
             if (m != null && p.optString("id").equals(m.optString("providerId"))) n++;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.models_delete_provider_title))
-                .setMessage(p.optString("name", "") + (n > 0 ? uiText(R.string.models_delete_provider_models, n) : ""))
-                .setPositiveButton(uiText(R.string.common_delete), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.models_delete_provider_title),
+                p.optString("name", "") + (n > 0 ? uiText(R.string.models_delete_provider_models, n) : ""),
+                uiText(R.string.common_delete),
+                true,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() {
                         JSONArray ps = providers();
                         JSONArray outP = new JSONArray();
                         for (int i = 0; i < ps.length(); i++) {
@@ -14332,9 +14684,9 @@ public class MainActivity extends Activity {
                         ensureActiveStillValid();
                         refreshModelsPreservingScroll();
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null,
+                null);
     }
 
     private void confirmDeleteModel(final JSONObject m) {
@@ -14342,11 +14694,17 @@ public class MainActivity extends Activity {
             final String path = m.optString("localPath", "");
             final java.io.File f = path.isEmpty() ? null : new java.io.File(path);
             String sizeLabel = (f != null && f.isFile()) ? LocalModelCatalog.formatSizeGb(f.length()) : "0 MB";
-            new AlertDialog.Builder(this)
-                    .setTitle(uiText(R.string.models_delete_model_title))
-                    .setMessage(uiText(R.string.local_delete_file_msg, shortLabel(m), sizeLabel))
-                    .setPositiveButton(uiText(R.string.local_delete_with_file), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
+            AppSheetDialog.showThreeWay(
+                    this,
+                    themePalette,
+                    uiText(R.string.models_delete_model_title),
+                    uiText(R.string.local_delete_file_msg, shortLabel(m), sizeLabel),
+                    uiText(R.string.local_delete_with_file),
+                    true,
+                    uiText(R.string.local_delete_keep_file),
+                    uiText(R.string.common_cancel),
+                    new Runnable() {
+                        @Override public void run() {
                             LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
                             if (ep != null && path.equals(ep.modelPath)) LocalLlmManager.get().unload();
                             if (f != null && f.exists()) f.delete();
@@ -14354,23 +14712,26 @@ public class MainActivity extends Activity {
                             ensureActiveStillValid();
                             refreshModelsPreservingScroll();
                         }
-                    })
-                    .setNeutralButton(uiText(R.string.local_delete_keep_file), new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface d, int w) {
+                    },
+                    new Runnable() {
+                        @Override public void run() {
                             modelRepository.removeLocalModel(m.optString("id"));
                             ensureActiveStillValid();
                             refreshModelsPreservingScroll();
                         }
-                    })
-                    .setNegativeButton(uiText(R.string.common_cancel), null)
-                    .show();
+                    });
             return;
         }
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.models_delete_model_title))
-                .setMessage(shortLabel(m) + "  \u00b7  " + m.optString("name", ""))
-                .setPositiveButton(uiText(R.string.common_delete), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.models_delete_model_title),
+                shortLabel(m) + "  \u00b7  " + m.optString("name", ""),
+                uiText(R.string.common_delete),
+                true,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() {
                         JSONArray ms = models();
                         JSONArray out = new JSONArray();
                         for (int i = 0; i < ms.length(); i++) {
@@ -14381,9 +14742,9 @@ public class MainActivity extends Activity {
                         ensureActiveStillValid();
                         refreshModelsPreservingScroll();
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null,
+                null);
     }
 
     // ==================== local GGUF models UI ====================
@@ -14525,11 +14886,30 @@ public class MainActivity extends Activity {
     }
 
     private void showLocalModelLibrary() {
+        if (requireAppUnlock()) return;
+        screen = 4;
+        LinearLayout page = shell();
+
+        page.addView(subScreenTopBar(
+                uiText(R.string.local_library_title),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) {
+                        refreshLocalLibraryUi = null;
+                        showModels();
+                    }
+                },
+                actionChip(uiText(R.string.local_import_btn), uiText(R.string.local_import_btn),
+                        new View.OnClickListener() {
+                            @Override public void onClick(View x) { launchGgufFilePicker(); }
+                        })));
+
         final ScrollView sc = new ScrollView(this);
+        keepScrollActionsAboveSystemBars(sc);
         final LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(18), dp(10), dp(18), dp(10));
+        box.setPadding(dp(GUTTER), dp(10), dp(GUTTER), dp(28));
         sc.addView(box, new ScrollView.LayoutParams(-1, -2));
+        page.addView(sc, new LinearLayout.LayoutParams(-1, 0, 1));
 
         final java.io.File modelsDir = LocalModelStore.modelsDir(this);
         final String catalogJson = loadLocalCatalogJson();
@@ -14801,8 +15181,8 @@ public class MainActivity extends Activity {
                                     updateSubtitle();
                                     toast(uiText(R.string.models_active, shortLabel(m)));
                                 }
-                                if (localLibraryDialog != null) localLibraryDialog.dismiss();
-                                refreshModelsPreservingScroll();
+                                refreshLocalLibraryUi = null;
+                                showModels();
                             }
                         });
                         useBtn.setPadding(dp(14), 0, dp(14), 0);
@@ -14844,17 +15224,20 @@ public class MainActivity extends Activity {
                                 }
                                 if (fit.tier == LocalModelCatalog.FitTier.HEAVY
                                         || fit.tier == LocalModelCatalog.FitTier.UNSUPPORTED) {
-                                    new AlertDialog.Builder(MainActivity.this)
-                                            .setTitle(uiText(R.string.local_heavy_confirm_title))
-                                            .setMessage(uiText(R.string.local_heavy_confirm_msg,
-                                                    entry.name, LocalModelCatalog.formatSizeGb(entry.sizeBytes)))
-                                            .setPositiveButton(uiText(R.string.local_heavy_confirm_go), new DialogInterface.OnClickListener() {
-                                                @Override public void onClick(DialogInterface d, int w) {
-                                                    startCatalogDownload(entry);
-                                                }
-                                            })
-                                            .setNegativeButton(uiText(R.string.common_cancel), null)
-                                            .show();
+                                    AppSheetDialog.showConfirm(
+                                            MainActivity.this,
+                                            themePalette,
+                                            uiText(R.string.local_heavy_confirm_title),
+                                            uiText(R.string.local_heavy_confirm_msg,
+                                                    entry.name, LocalModelCatalog.formatSizeGb(entry.sizeBytes)),
+                                            uiText(R.string.local_heavy_confirm_go),
+                                            false,
+                                            uiText(R.string.common_cancel),
+                                            new Runnable() {
+                                                @Override public void run() { startCatalogDownload(entry); }
+                                            },
+                                            null,
+                                            null);
                                     return;
                                 }
                                 startCatalogDownload(entry);
@@ -14939,8 +15322,8 @@ public class MainActivity extends Activity {
                                     updateSubtitle();
                                     toast(uiText(R.string.models_active, shortLabel(m)));
                                 }
-                                if (localLibraryDialog != null) localLibraryDialog.dismiss();
-                                refreshModelsPreservingScroll();
+                                refreshLocalLibraryUi = null;
+                                showModels();
                             }
                         });
                         useBtn.setPadding(dp(14), 0, dp(14), 0);
@@ -14975,22 +15358,9 @@ public class MainActivity extends Activity {
         };
         refreshLocalLibraryUi.run();
 
-        AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.local_library_title))
-                .setView(sc)
-                .setNeutralButton(uiText(R.string.local_import_btn), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { launchGgufFilePicker(); }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
-        localLibraryDialog = dlg;
-        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface d) {
-                localLibraryDialog = null;
-                refreshLocalLibraryUi = null;
-            }
-        });
-        dlg.show();
+        root.removeAllViews();
+        root.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
+        root.requestApplyInsets();
     }
 
     private void deleteLocalModelFileAndEntry(final java.io.File modelsDir,
@@ -14999,11 +15369,16 @@ public class MainActivity extends Activity {
                                               final java.io.File targetFile) {
         final long sizeBytes = targetFile.isFile() ? targetFile.length() : 0L;
         final String sizeLabel = LocalModelCatalog.formatSizeGb(sizeBytes);
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.local_delete_confirm_title))
-                .setMessage(uiText(R.string.local_delete_confirm_msg, displayName, sizeLabel))
-                .setPositiveButton(uiText(R.string.local_delete_btn), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.local_delete_confirm_title),
+                uiText(R.string.local_delete_confirm_msg, displayName, sizeLabel),
+                uiText(R.string.local_delete_btn),
+                true,
+                uiText(R.string.common_cancel),
+                new Runnable() {
+                    @Override public void run() {
                         String absPath = targetFile.getAbsolutePath();
                         LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
                         if (ep != null && absPath.equals(ep.modelPath)) {
@@ -15029,9 +15404,9 @@ public class MainActivity extends Activity {
                         if (refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
                         if (screen == 3) refreshModelsPreservingScroll();
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null,
+                null);
     }
 
     private LinearLayout.LayoutParams localChipLayout() {
@@ -15142,6 +15517,7 @@ public class MainActivity extends Activity {
                             }
                             toast(uiText(R.string.local_import_done, imported.getName()));
                             if (screen == 3) showModels();
+                            else if (screen == 4 && refreshLocalLibraryUi != null) refreshLocalLibraryUi.run();
                         }
                     });
                 } catch (final Throwable t) {
@@ -15159,7 +15535,6 @@ public class MainActivity extends Activity {
     private void localModelConfigDialog(final JSONObject m) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(8), dp(20), dp(4));
 
         final EditText label = softField(box, uiText(R.string.models_field_label), m.optString("label", ""), "", false);
         final EditText ctx = softField(box, uiText(R.string.local_config_ctx),
@@ -15181,11 +15556,17 @@ public class MainActivity extends Activity {
         help.setText(uiText(R.string.local_config_tools_help));
         box.addView(help);
 
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.local_config_title))
-                .setView(box)
-                .setPositiveButton(uiText(R.string.common_save), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.local_config_title),
+                null,
+                box,
+                uiText(R.string.common_save),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
                         int c = 4096;
                         try { c = Math.max(1024, Math.min(32768, Integer.parseInt(ctx.getText().toString().trim()))); } catch (Throwable ignored) { }
                         int th = 0;
@@ -15205,10 +15586,10 @@ public class MainActivity extends Activity {
                                 refreshModelsPreservingScroll();
                             } catch (Throwable ignored) { }
                         }
+                        return true;
                     }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+                },
+                null);
     }
 
     // ==================== attachments ====================
@@ -15253,24 +15634,28 @@ public class MainActivity extends Activity {
     }
 
     private void openAttachPicker() {
-        final String[] opts = { uiText(R.string.attachment_image), uiText(R.string.attachment_file) };
-        new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.a11y_add_attachment))
-                .setItems(opts, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
-                        i.addCategory(Intent.CATEGORY_OPENABLE);
-                        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                        i.setType(w == 0 ? "image/*" : "*/*");
-                        try {
-                            startActivityForResult(i, REQ_ATTACH);
-                        } catch (Throwable t) {
-                            toast(uiText(R.string.attachment_no_picker, t));
-                        }
-                    }
-                })
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .show();
+        ArrayList<AppSheetDialog.SheetItem> items = new ArrayList<>();
+        items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.attachment_image),
+                R.drawable.ic_open_in_new_20, false, new Runnable() {
+                    @Override public void run() { launchAttachChooser("image/*"); }
+                }));
+        items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.attachment_file),
+                R.drawable.ic_file_20, false, new Runnable() {
+                    @Override public void run() { launchAttachChooser("*/*"); }
+                }));
+        AppSheetDialog.showActionSheet(this, themePalette, uiText(R.string.a11y_add_attachment), null, items);
+    }
+
+    private void launchAttachChooser(String mimeType) {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        i.setType(mimeType);
+        try {
+            startActivityForResult(i, REQ_ATTACH);
+        } catch (Throwable t) {
+            toast(uiText(R.string.attachment_no_picker, t));
+        }
     }
 
     /** Copy picked files into the app's attachments dir so the agent and AttachmentContentProvider can read them. */
@@ -15615,25 +16000,33 @@ public class MainActivity extends Activity {
     }
 
     private void showAttachmentImageMenu(View anchor, final String path, final String name) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        pm.getMenu().add(0, 1, 1, uiText(R.string.image_action_save_gallery));
-        pm.getMenu().add(0, 2, 2, uiText(R.string.image_action_share));
-        pm.getMenu().add(0, 3, 3, uiText(R.string.image_action_copy_full));
-        pm.getMenu().add(0, 4, 4, uiText(R.string.attachment_open_external));
-        pm.getMenu().add(0, 5, 5, uiText(R.string.image_action_info));
-        pm.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
-            @Override public boolean onMenuItemClick(android.view.MenuItem item) {
-                int id = item.getItemId();
-                if (id == 1) downloadAttachmentImage(path, name, null);
-                else if (id == 2) shareAttachmentImage(path, name);
-                else if (id == 3) copyAttachmentImage(path, name);
-                else if (id == 4) openAttachmentWithExternalApp(path, name, AttachmentHelper.detectMimeType(name), true);
-                else if (id == 5) com.aissistant.app.ui.render.ImageViewerDialog.showInfoDialog(
-                        MainActivity.this, path, name, themePalette);
-                return true;
-            }
-        });
-        pm.show();
+        ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
+        items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.image_action_save_gallery),
+                R.drawable.ic_download_20, false, new Runnable() {
+                    @Override public void run() { downloadAttachmentImage(path, name, null); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.image_action_share),
+                R.drawable.ic_share_20, false, new Runnable() {
+                    @Override public void run() { shareAttachmentImage(path, name); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.image_action_copy_full),
+                R.drawable.ic_copy_20, false, new Runnable() {
+                    @Override public void run() { copyAttachmentImage(path, name); }
+                }));
+        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.attachment_open_external),
+                R.drawable.ic_open_in_new_20, false, new Runnable() {
+                    @Override public void run() {
+                        openAttachmentWithExternalApp(path, name, AttachmentHelper.detectMimeType(name), true);
+                    }
+                }));
+        items.add(new AppPopupMenu.MenuItem(5, uiText(R.string.image_action_info),
+                R.drawable.ic_info_20, false, new Runnable() {
+                    @Override public void run() {
+                        com.aissistant.app.ui.render.ImageViewerDialog.showInfoDialog(
+                                MainActivity.this, path, name, themePalette);
+                    }
+                }));
+        AppPopupMenu.show(this, anchor, themePalette, items);
     }
 
     private void openAttachmentFile(String path, String name, String mimeType) {
@@ -15740,17 +16133,29 @@ public class MainActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(8), dp(16), dp(4));
+        box.setPadding(dp(16), dp(14), dp(16), dp(12));
 
-        final EditText search = new EditText(this);
-        search.setHint(uiText(R.string.mention_search_hint));
-        search.setHintTextColor(MUTED);
-        search.setTextColor(FG);
-        search.setSingleLine(true);
-        search.setTextSize(14);
-        search.setMinHeight(dp(48));
-        search.setPadding(dp(14), 0, dp(14), 0);
-        search.setBackground(round(BG, LINE, 12));
+        final Dialog[] dlgHolder = new Dialog[1];
+
+        LinearLayout pickerHdr = new LinearLayout(this);
+        pickerHdr.setOrientation(LinearLayout.HORIZONTAL);
+        pickerHdr.setGravity(Gravity.CENTER_VERTICAL);
+        pickerHdr.setPadding(dp(2), 0, 0, dp(10));
+        TextView pickerTitle = tv(17, FG, Typeface.BOLD);
+        pickerTitle.setText(uiText(R.string.mention_title));
+        pickerHdr.addView(pickerTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView closeX = tv(18, MUTED, Typeface.NORMAL);
+        closeX.setText("\u00d7");
+        closeX.setGravity(Gravity.CENTER);
+        closeX.setBackground(circle(Color.TRANSPARENT));
+        closeX.setContentDescription(uiText(R.string.common_cancel));
+        closeX.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (dlgHolder[0] != null) dlgHolder[0].dismiss(); }
+        });
+        pickerHdr.addView(closeX, new LinearLayout.LayoutParams(dp(36), dp(36)));
+        box.addView(pickerHdr);
+
+        final EditText search = AppSheetDialog.styledInput(this, themePalette, uiText(R.string.mention_search_hint));
         box.addView(search);
 
         final android.widget.ListView lv = new android.widget.ListView(this);
@@ -15842,11 +16247,6 @@ public class MainActivity extends Activity {
         box.addView(lv, llp);
         ui.postDelayed(new Runnable() { @Override public void run() { refill.run(); } }, 600);
 
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-                .setTitle(uiText(R.string.mention_title))
-                .setView(box)
-                .setNegativeButton(uiText(R.string.common_cancel), null)
-                .create();
         lv.setOnItemClickListener(new android.widget.AdapterView.OnItemClickListener() {
             @Override public void onItemClick(android.widget.AdapterView<?> p, View v, int pos, long id) {
                 if (pos < 0 || pos >= hits.size()) return;
@@ -15857,13 +16257,18 @@ public class MainActivity extends Activity {
                 } else {
                     e.insert(Math.min(Math.max(atIndex, 0), e.length()), "@" + pkg + " ");
                 }
-                dlg.dismiss();
+                if (dlgHolder[0] != null) dlgHolder[0].dismiss();
             }
         });
-        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
-            @Override public void onDismiss(DialogInterface x) { pickerOpen = false; }
-        });
-        dlg.show();
+        dlgHolder[0] = AppSheetDialog.showCustomSheet(
+                this,
+                themePalette,
+                false,
+                box,
+                null,
+                new DialogInterface.OnDismissListener() {
+                    @Override public void onDismiss(DialogInterface x) { pickerOpen = false; }
+                });
     }
 
     private GradientDrawable round(int fill, int stroke, int radius) {
@@ -15875,15 +16280,17 @@ public class MainActivity extends Activity {
     }
 
     private RippleDrawable ripple(int fill, int stroke, int radius) {
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), round(fill, stroke, radius), null);
+        int rippleColor = (themePalette == null || themePalette.dark) ? 0x33FFFFFF : 0x1F000000;
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), round(fill, stroke, radius), null);
     }
 
     /** a true circle that always fills the view bounds exactly (no corner-radius clamping quirks) */
     private RippleDrawable circle(int fill) {
+        int rippleColor = (themePalette == null || themePalette.dark) ? 0x33FFFFFF : 0x1F000000;
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
         g.setColor(fill);
-        return new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), g, null);
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), g, null);
     }
 
     /** Thin ambient top-bar shimmer signaling in-app model thinking (indigo/violet) vs tool execution (cyan/blue/mint). */

@@ -705,4 +705,13 @@
     <string name="settings_fast_ui_test_failed">Gagal: %1$s</string>
     <string name="settings_fast_ui_test_missing">Isi Base URL, Model, dan API Key terlebih dahulu.</string>
     <string name="chat_progress_fast_ui">Menjalankan navigasi UI cepat</string>
+    <string name="composer_quick_attach">Lampirkan</string>
+    <string name="composer_quick_shell">Shell $</string>
+    <string name="composer_quick_workspace">Workspace</string>
+    <string name="composer_section_controls">Kontrol sesi</string>
+    <string name="composer_thinking_label">Kedalaman berpikir</string>
+    <string name="composer_mode_label">Mode agen</string>
+    <string name="composer_approval_label">Otomatis setujui perintah berisiko</string>
+    <string name="composer_temp_chat_label">Chat sementara</string>
+    <string name="review_command_label">Perintah yang perlu ditinjau</string>
 </resources>

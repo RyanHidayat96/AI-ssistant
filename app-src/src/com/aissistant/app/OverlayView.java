@@ -21,6 +21,9 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.aissistant.app.data.Store;
+import com.aissistant.app.ui.theme.AppTheme;
+
 import java.util.ArrayList;
 
 /**
@@ -30,16 +33,16 @@ import java.util.ArrayList;
  */
 final class OverlayView {
 
-    private static final int SURFACE = Color.rgb(23, 25, 28);
-    private static final int TOOL_BG = Color.rgb(16, 17, 19);
-    private static final int LINE = Color.rgb(42, 45, 51);
-    private static final int FG = Color.rgb(231, 233, 236);
-    private static final int MUTED = Color.rgb(155, 161, 169);
-    private static final int ACCENT = Color.rgb(90, 110, 140);
-    private static final int COMMAND = Color.rgb(134, 239, 172);
-    private static final int OUTPUT = Color.rgb(203, 213, 225);
-    private static final int DANGER = Color.rgb(239, 68, 68);
-    private static final int ON_ACCENT = Color.rgb(14, 15, 17);
+    private final int SURFACE;
+    private final int TOOL_BG;
+    private final int LINE;
+    private final int FG;
+    private final int MUTED;
+    private final int ACCENT;
+    private final int COMMAND;
+    private final int OUTPUT;
+    private final int DANGER;
+    private final int ON_ACCENT;
     /*
      * Android 12+ applies an anti-tapjacking limit to a non-touchable application overlay.  This
      * value is only a transition fallback; strict runs detach the panel completely.  Keeping the
@@ -75,6 +78,18 @@ final class OverlayView {
 
     private OverlayView(Context ctx) {
         this.ctx = ctx;
+        Store store = new Store(ctx);
+        AppTheme.ThemePalette pal = AppTheme.ThemePalette.forMode(store.themeMode(), store.accentPreset());
+        this.SURFACE = pal.surfaceCard;
+        this.TOOL_BG = pal.toolBg;
+        this.LINE = pal.border;
+        this.FG = pal.fg;
+        this.MUTED = pal.muted;
+        this.ACCENT = pal.accent;
+        this.COMMAND = pal.command;
+        this.OUTPUT = pal.output;
+        this.DANGER = pal.danger;
+        this.ON_ACCENT = pal.onAccent;
         this.wm = (WindowManager) ctx.getSystemService(Context.WINDOW_SERVICE);
         android.content.SharedPreferences sp = ctx.getSharedPreferences("aissistant", Context.MODE_PRIVATE);
         panelW = sp.getInt("ovW", 0);
@@ -569,7 +584,7 @@ final class OverlayView {
         actionMode = next;
         if (next == 2) {
             actionBtn.setImageResource(R.drawable.ic_stop_20);
-            actionBtn.setImageTintList(ColorStateList.valueOf(ON_ACCENT));
+            actionBtn.setImageTintList(ColorStateList.valueOf(0xFFFFFFFF));
             actionBtn.setBackground(circle(DANGER));
             actionBtn.setAlpha(1f);
             actionBtn.setContentDescription(text(R.string.a11y_stop_run));
