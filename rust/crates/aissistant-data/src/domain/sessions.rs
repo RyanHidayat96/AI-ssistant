@@ -87,6 +87,70 @@ pub fn session_delete(
     })
 }
 
+pub fn session_delete_many(
+    sessions_json: &str,
+    current_id: Option<&str>,
+    delete_ids_json: &str,
+    untitled_title: &str,
+    fallback_new_id: &str,
+    now_ms: i64,
+) -> Value {
+    let sessions = match serde_json::from_str::<Value>(sessions_json) {
+        Ok(Value::Array(a)) => a,
+        _ => Vec::new(),
+    };
+    let delete_set: std::collections::HashSet<String> =
+        match serde_json::from_str::<Value>(delete_ids_json) {
+            Ok(Value::Array(a)) => a
+                .into_iter()
+                .filter_map(|v| v.as_str().map(str::trim).map(str::to_string))
+                .filter(|s| !s.is_empty())
+                .collect(),
+            _ => std::collections::HashSet::new(),
+        };
+    let was_current = current_id
+        .map(|c| !c.is_empty() && delete_set.contains(c))
+        .unwrap_or(false);
+
+    let before_count = sessions.iter().filter(|c| c.is_object()).count();
+    let mut remaining: Vec<Value> = sessions
+        .into_iter()
+        .filter(|c| {
+            c.is_object() && !delete_set.contains(c.get("id").and_then(Value::as_str).unwrap_or(""))
+        })
+        .collect();
+    let deleted_count = before_count.saturating_sub(remaining.len());
+
+    let mut created_fresh = false;
+    let next_id = if was_current || remaining.is_empty() {
+        if let Some(first) = remaining.first() {
+            first
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string()
+        } else {
+            created_fresh = true;
+            remaining.push(json!({
+                "id": fallback_new_id,
+                "title": untitled_title,
+                "updated": now_ms,
+                "bubbles": [],
+            }));
+            fallback_new_id.to_string()
+        }
+    } else {
+        current_id.unwrap_or("").to_string()
+    };
+
+    json!({
+        "sessions": remaining,
+        "next_id": next_id,
+        "created_fresh": created_fresh,
+        "deleted_count": deleted_count,
+    })
+}
+
 pub fn session_fork(
     source_json: &str,
     inclusive_end_index: i32,

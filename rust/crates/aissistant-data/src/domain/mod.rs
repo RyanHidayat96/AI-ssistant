@@ -103,6 +103,25 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 .to_string(),
             ))
         }
+        "sessionDeleteMany" => {
+            let sess: String = crate::codec::arg(args, 0)?;
+            let cur_id: Option<String> = crate::codec::arg(args, 1)?;
+            let del_ids_json: String = crate::codec::arg(args, 2)?;
+            let untitled: String = crate::codec::arg(args, 3)?;
+            let fresh_id: String = crate::codec::arg(args, 4)?;
+            let now: i64 = crate::codec::arg(args, 5)?;
+            Ok(Value::String(
+                sessions::session_delete_many(
+                    &sess,
+                    cur_id.as_deref(),
+                    &del_ids_json,
+                    &untitled,
+                    &fresh_id,
+                    now,
+                )
+                .to_string(),
+            ))
+        }
         "sessionFork" => {
             let src: String = crate::codec::arg(args, 0)?;
             let end_idx: i32 = crate::codec::arg(args, 1)?;
@@ -388,5 +407,44 @@ mod tests {
             ),
             "m_dahono_pro"
         );
+
+        let three = r#"[{"id":"s1"},{"id":"s2"},{"id":"s3"}]"#;
+        let del_inactive = sessions::session_delete_many(
+            three,
+            Some("s1"),
+            r#"["s2","s3",""]"#,
+            "New chat",
+            "fresh_1",
+            1000,
+        );
+        assert_eq!(del_inactive["deleted_count"], 2);
+        assert_eq!(del_inactive["next_id"], "s1");
+        assert_eq!(del_inactive["created_fresh"], false);
+        assert_eq!(del_inactive["sessions"].as_array().unwrap().len(), 1);
+
+        let del_active = sessions::session_delete_many(
+            three,
+            Some("s1"),
+            r#"["s1","s3"]"#,
+            "New chat",
+            "fresh_2",
+            1001,
+        );
+        assert_eq!(del_active["deleted_count"], 2);
+        assert_eq!(del_active["next_id"], "s2");
+        assert_eq!(del_active["created_fresh"], false);
+
+        let del_all = sessions::session_delete_many(
+            three,
+            Some("s1"),
+            r#"["s1","s2","s3"]"#,
+            "New chat",
+            "fresh_3",
+            1002,
+        );
+        assert_eq!(del_all["deleted_count"], 3);
+        assert_eq!(del_all["next_id"], "fresh_3");
+        assert_eq!(del_all["created_fresh"], true);
+        assert_eq!(del_all["sessions"].as_array().unwrap().len(), 1);
     }
 }

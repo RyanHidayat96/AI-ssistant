@@ -228,6 +228,11 @@ public class MainActivity extends Activity {
     /** Session navigation remains layered over chat; it must never replace an active transcript. */
     private PopupWindow sessionDrawer;
     private final java.util.HashSet<String> collapsedDrawerProjects = new java.util.HashSet<>();
+    private boolean drawerSelectMode = false;
+    private final java.util.LinkedHashSet<String> drawerSelectedIds = new java.util.LinkedHashSet<>();
+    private Runnable drawerRefreshAction;
+    private boolean historySelectMode = false;
+    private final java.util.LinkedHashSet<String> historySelectedIds = new java.util.LinkedHashSet<>();
     /** Current root state appears inside the overflow menu, keeping chat header compact. */
     private String rootStatus = "";
     private EditText input;
@@ -1419,12 +1424,84 @@ public class MainActivity extends Activity {
         return pill;
     }
 
+    private View selectionCheckBadge(boolean selected) {
+        FrameLayout box = new FrameLayout(this);
+        box.setBackground(selected
+                ? round(ACCENT, ACCENT, 6)
+                : round(Color.TRANSPARENT, themePalette.border, 6));
+        if (selected) {
+            ImageView tick = new ImageView(this);
+            tick.setImageResource(R.drawable.ic_check_16);
+            tick.setImageTintList(ColorStateList.valueOf(themePalette.onAccent));
+            box.addView(tick, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        lp.setMargins(0, 0, dp(10), 0);
+        box.setLayoutParams(lp);
+        return box;
+    }
+
+    private Button buildBulkDeleteButton(int count, View.OnClickListener onClick) {
+        Button btn = new Button(this);
+        btn.setText(uiText(R.string.history_bulk_delete_btn, count));
+        btn.setAllCaps(false);
+        btn.setTextSize(14);
+        btn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        btn.setTextColor(0xFFFFFFFF);
+        btn.setBackground(ripple(themePalette.danger, themePalette.danger, 12));
+        btn.setEnabled(count > 0);
+        btn.setAlpha(count > 0 ? 1.0f : 0.4f);
+        btn.setOnClickListener(onClick);
+        return btn;
+    }
+
+    private boolean allVisibleSelected(java.util.Collection<String> selectedIds, java.util.List<String> visibleIds) {
+        if (visibleIds == null || visibleIds.isEmpty()) return false;
+        for (String id : visibleIds) {
+            if (!selectedIds.contains(id)) return false;
+        }
+        return true;
+    }
+
+    private void toggleVisibleSelection(java.util.Set<String> selectedIds, java.util.List<String> visibleIds) {
+        if (visibleIds == null || visibleIds.isEmpty()) return;
+        if (allVisibleSelected(selectedIds, visibleIds)) {
+            selectedIds.removeAll(visibleIds);
+        } else {
+            selectedIds.addAll(visibleIds);
+        }
+    }
+
+    private int nonEmptySessionCount() {
+        int count = 0;
+        for (int i = 0; i < sessions.length(); i++) {
+            JSONObject s = sessions.optJSONObject(i);
+            if (s != null && bubblesOf(s).length() > 0) count++;
+        }
+        return count;
+    }
+
+    private void pruneSelectionToExisting(java.util.Set<String> selectedIds) {
+        java.util.HashSet<String> valid = new java.util.HashSet<>();
+        for (int i = 0; i < sessions.length(); i++) {
+            JSONObject s = sessions.optJSONObject(i);
+            if (s != null && bubblesOf(s).length() > 0) {
+                String id = s.optString("id", "");
+                if (!id.isEmpty()) valid.add(id);
+            }
+        }
+        selectedIds.retainAll(valid);
+    }
+
     private void openSessionDrawer() {
         if (requireAppUnlock()) return;
         if (sessionDrawer != null && sessionDrawer.isShowing()) {
             sessionDrawer.dismiss();
             return;
         }
+        drawerSelectMode = false;
+        drawerSelectedIds.clear();
+
         LinearLayout panelWrap = new LinearLayout(this);
         panelWrap.setOrientation(LinearLayout.HORIZONTAL);
 
@@ -1436,13 +1513,31 @@ public class MainActivity extends Activity {
         heading.setOrientation(LinearLayout.HORIZONTAL);
         heading.setGravity(Gravity.CENTER_VERTICAL);
         heading.setPadding(dp(16), statusBarHeight() + dp(10), dp(10), dp(10));
-        TextView title = tv(18, FG, Typeface.NORMAL);
+
+        final ImageButton exitSelectBtn = topBarIcon(R.drawable.ic_arrow_back_24, FG, uiText(R.string.a11y_exit_selection), null);
+        LinearLayout.LayoutParams exitLp = new LinearLayout.LayoutParams(dp(36), dp(36));
+        exitLp.setMargins(0, 0, dp(4), 0);
+        heading.addView(exitSelectBtn, exitLp);
+
+        final TextView title = tv(18, FG, Typeface.NORMAL);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setText(uiText(R.string.history_title));
         title.setSingleLine(true);
         heading.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        ImageButton create = topBarIcon(R.drawable.ic_new_chat_24, FG, uiText(R.string.history_new_chat),
+        final TextView selectAllBtn = tv(13, ACCENT, Typeface.NORMAL);
+        selectAllBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        selectAllBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+        selectAllBtn.setBackground(ripple(Color.TRANSPARENT, 0, 10));
+        selectAllBtn.setSingleLine(true);
+        heading.addView(selectAllBtn, new LinearLayout.LayoutParams(-2, -2));
+
+        final ImageButton bulkSelectBtn = topBarIcon(R.drawable.ic_delete_20, MUTED, uiText(R.string.history_select_chats), null);
+        LinearLayout.LayoutParams bsLp = new LinearLayout.LayoutParams(dp(40), dp(40));
+        bsLp.setMargins(0, 0, dp(2), 0);
+        heading.addView(bulkSelectBtn, bsLp);
+
+        final ImageButton create = topBarIcon(R.drawable.ic_new_chat_24, FG, uiText(R.string.history_new_chat),
                 new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         if (sessionDrawer != null) sessionDrawer.dismiss();
@@ -1470,21 +1565,11 @@ public class MainActivity extends Activity {
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         panel.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        final Runnable render = new Runnable() {
-            @Override public void run() { renderSessionDrawerRows(list, search.getText().toString()); }
-        };
-        render.run();
-        search.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
-            @Override public void onTextChanged(CharSequence value, int start, int before, int count) { }
-            @Override public void afterTextChanged(android.text.Editable value) { render.run(); }
-        });
-
         View botDiv = new View(this);
         botDiv.setBackgroundColor(themePalette.divider);
         panel.addView(botDiv, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1))));
 
-        LinearLayout footer = new LinearLayout(this);
+        final LinearLayout footer = new LinearLayout(this);
         footer.setOrientation(LinearLayout.HORIZONTAL);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setPadding(dp(16), dp(12), dp(12), navigationBarHeight() + dp(12));
@@ -1524,6 +1609,93 @@ public class MainActivity extends Activity {
         });
         panel.addView(footer);
 
+        final LinearLayout bulkFooter = new LinearLayout(this);
+        bulkFooter.setOrientation(LinearLayout.HORIZONTAL);
+        bulkFooter.setGravity(Gravity.CENTER_VERTICAL);
+        bulkFooter.setPadding(dp(14), dp(10), dp(14), navigationBarHeight() + dp(10));
+        final Button bulkDeleteBtn = buildBulkDeleteButton(0, null);
+        bulkFooter.addView(bulkDeleteBtn, new LinearLayout.LayoutParams(-1, dp(44)));
+        bulkFooter.setVisibility(View.GONE);
+        panel.addView(bulkFooter);
+
+        final java.util.ArrayList<String> visibleDrawerIds = new java.util.ArrayList<>();
+        final Runnable render = new Runnable() {
+            @Override public void run() {
+                pruneSelectionToExisting(drawerSelectedIds);
+                visibleDrawerIds.clear();
+                renderSessionDrawerRows(list, search.getText().toString(), visibleDrawerIds);
+                boolean hasSessions = nonEmptySessionCount() > 0;
+                if (!hasSessions && drawerSelectMode) {
+                    drawerSelectMode = false;
+                    drawerSelectedIds.clear();
+                }
+                if (drawerSelectMode) {
+                    exitSelectBtn.setVisibility(View.VISIBLE);
+                    title.setText(uiText(R.string.history_selected_count, drawerSelectedIds.size()));
+                    selectAllBtn.setVisibility(visibleDrawerIds.isEmpty() ? View.GONE : View.VISIBLE);
+                    boolean allVis = allVisibleSelected(drawerSelectedIds, visibleDrawerIds);
+                    selectAllBtn.setText(uiText(allVis ? R.string.history_deselect_all : R.string.history_select_all));
+                    bulkSelectBtn.setVisibility(View.GONE);
+                    create.setVisibility(View.GONE);
+                    footer.setVisibility(View.GONE);
+                    bulkFooter.setVisibility(View.VISIBLE);
+                    int selCount = drawerSelectedIds.size();
+                    bulkDeleteBtn.setText(uiText(R.string.history_bulk_delete_btn, selCount));
+                    bulkDeleteBtn.setEnabled(selCount > 0);
+                    bulkDeleteBtn.setAlpha(selCount > 0 ? 1.0f : 0.4f);
+                } else {
+                    exitSelectBtn.setVisibility(View.GONE);
+                    title.setText(uiText(R.string.history_title));
+                    selectAllBtn.setVisibility(View.GONE);
+                    bulkSelectBtn.setVisibility(hasSessions ? View.VISIBLE : View.GONE);
+                    create.setVisibility(View.VISIBLE);
+                    footer.setVisibility(View.VISIBLE);
+                    bulkFooter.setVisibility(View.GONE);
+                }
+            }
+        };
+        drawerRefreshAction = render;
+
+        exitSelectBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                drawerSelectMode = false;
+                drawerSelectedIds.clear();
+                render.run();
+            }
+        });
+        bulkSelectBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                drawerSelectMode = true;
+                drawerSelectedIds.clear();
+                render.run();
+            }
+        });
+        selectAllBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                toggleVisibleSelection(drawerSelectedIds, visibleDrawerIds);
+                render.run();
+            }
+        });
+        bulkDeleteBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (drawerSelectedIds.isEmpty()) return;
+                confirmDeleteMany(new java.util.ArrayList<>(drawerSelectedIds), new Runnable() {
+                    @Override public void run() {
+                        drawerSelectMode = false;
+                        drawerSelectedIds.clear();
+                        if (sessionDrawerVisible()) render.run();
+                    }
+                });
+            }
+        });
+
+        render.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) { }
+            @Override public void afterTextChanged(android.text.Editable value) { render.run(); }
+        });
+
         View rightEdge = new View(this);
         rightEdge.setBackgroundColor(themePalette.border);
         panelWrap.addView(panel, new LinearLayout.LayoutParams(0, -1, 1f));
@@ -1534,6 +1706,13 @@ public class MainActivity extends Activity {
         sessionDrawer.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         sessionDrawer.setOutsideTouchable(true);
         sessionDrawer.setElevation(dp(20));
+        sessionDrawer.setOnDismissListener(new PopupWindow.OnDismissListener() {
+            @Override public void onDismiss() {
+                drawerSelectMode = false;
+                drawerSelectedIds.clear();
+                drawerRefreshAction = null;
+            }
+        });
         sessionDrawer.showAtLocation(root, Gravity.START | Gravity.TOP, 0, 0);
         try {
             View container = sessionDrawer.getContentView().getRootView();
@@ -1547,7 +1726,8 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    private void renderSessionDrawerRows(final LinearLayout list, final String query) {
+    private void renderSessionDrawerRows(final LinearLayout list, final String query,
+                                         final java.util.List<String> visibleIdsOut) {
         list.removeAllViews();
         ArrayList<SessionItem> items = new ArrayList<>();
         // Queue rollout changes only composer dispatch. Session history must remain visible
@@ -1649,13 +1829,17 @@ public class MainActivity extends Activity {
                             } else {
                                 collapsedDrawerProjects.add(pg.workspacePath);
                             }
-                            renderSessionDrawerRows(list, query);
+                            if (drawerRefreshAction != null) drawerRefreshAction.run();
+                            else renderSessionDrawerRows(list, query, visibleIdsOut);
                         }
                     }));
                     if (!collapsed) {
                         for (SessionTimeGrouper.DrawerRow rowMeta : pg.rows) {
                             JSONObject session = findSession(rowMeta.item.id());
-                            if (session != null) list.addView(drawerConversationRow(session, rowMeta, true));
+                            if (session != null) {
+                                if (visibleIdsOut != null) visibleIdsOut.add(rowMeta.item.id());
+                                list.addView(drawerConversationRow(session, rowMeta, true));
+                            }
                         }
                     }
                 }
@@ -1681,7 +1865,10 @@ public class MainActivity extends Activity {
             } else {
                 for (SessionTimeGrouper.DrawerRow rowMeta : sections.conversations) {
                     JSONObject session = findSession(rowMeta.item.id());
-                    if (session != null) list.addView(drawerConversationRow(session, rowMeta, false));
+                    if (session != null) {
+                        if (visibleIdsOut != null) visibleIdsOut.add(rowMeta.item.id());
+                        list.addView(drawerConversationRow(session, rowMeta, false));
+                    }
                 }
             }
         }
@@ -1795,16 +1982,24 @@ public class MainActivity extends Activity {
 
     private View drawerConversationRow(final JSONObject session, SessionTimeGrouper.DrawerRow rowMeta,
                                        boolean indented) {
+        final String sid = session.optString("id", "");
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        boolean active = cur != null && session.optString("id", "").equals(cur.optString("id", ""));
-        row.setBackground(active
-                ? ripple(themePalette.surfaceCard, themePalette.border, 8)
-                : ripple(Color.TRANSPARENT, 0, 8));
+        boolean active = cur != null && sid.equals(cur.optString("id", ""));
+        final boolean selected = drawerSelectMode && drawerSelectedIds.contains(sid);
+        if (selected) {
+            row.setBackground(ripple(themePalette.surfaceCard, ACCENT, 8));
+        } else {
+            row.setBackground(active
+                    ? ripple(themePalette.surfaceCard, themePalette.border, 8)
+                    : ripple(Color.TRANSPARENT, 0, 8));
+        }
         row.setPadding(indented ? dp(28) : dp(10), dp(6), dp(2), dp(6));
 
-        if (rowMeta != null && rowMeta.item.isPinned()) {
+        if (drawerSelectMode) {
+            row.addView(selectionCheckBadge(selected));
+        } else if (rowMeta != null && rowMeta.item.isPinned()) {
             View pinDot = new View(this);
             pinDot.setBackground(round(ACCENT, Color.TRANSPARENT, 3));
             LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(dp(5), dp(5));
@@ -1834,22 +2029,37 @@ public class MainActivity extends Activity {
             row.addView(ageTv, alp);
         }
 
-        ImageButton actions = drawerActionIcon(
-                R.drawable.ic_more_horiz_20, FG, uiText(R.string.a11y_more_options), 38, 8,
-                new View.OnClickListener() {
-                    @Override public void onClick(View view) { showSessionActions(view, session); }
-                });
-        actions.setAlpha(0.8f);
-        row.addView(actions);
+        if (!drawerSelectMode) {
+            ImageButton actions = drawerActionIcon(
+                    R.drawable.ic_more_horiz_20, FG, uiText(R.string.a11y_more_options), 38, 8,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View view) { showSessionActions(view, session); }
+                    });
+            actions.setAlpha(0.8f);
+            row.addView(actions);
+        }
 
         row.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
+                if (drawerSelectMode) {
+                    if (drawerSelectedIds.contains(sid)) drawerSelectedIds.remove(sid);
+                    else drawerSelectedIds.add(sid);
+                    if (drawerRefreshAction != null) drawerRefreshAction.run();
+                    return;
+                }
                 if (sessionDrawer != null) sessionDrawer.dismiss();
-                openSession(session.optString("id", ""));
+                openSession(sid);
             }
         });
         row.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View view) {
+                if (!drawerSelectMode) {
+                    drawerSelectMode = true;
+                    drawerSelectedIds.clear();
+                    if (!sid.isEmpty()) drawerSelectedIds.add(sid);
+                    if (drawerRefreshAction != null) drawerRefreshAction.run();
+                    return true;
+                }
                 showSessionActions(view, session);
                 return true;
             }
@@ -1866,13 +2076,20 @@ public class MainActivity extends Activity {
         menu.getMenu().add(0, 2, 2, uiText(R.string.chat_export_session));
         boolean pinned = SessionMetadata.ensure(session).optBoolean("pinned", false);
         menu.getMenu().add(0, 3, 3, uiText(pinned ? R.string.chat_unpin_session : R.string.chat_pin_session));
-        menu.getMenu().add(0, 4, 4, uiText(R.string.common_delete));
+        menu.getMenu().add(0, 5, 4, uiText(R.string.history_select_chats));
+        menu.getMenu().add(0, 4, 5, uiText(R.string.common_delete));
         menu.setOnMenuItemClickListener(new PopupMenu.OnMenuItemClickListener() {
             @Override public boolean onMenuItemClick(android.view.MenuItem item) {
                 if (item.getItemId() == 1) renameDialog(session);
                 else if (item.getItemId() == 2) exportSession(session);
                 else if (item.getItemId() == 3) toggleSessionPin(session);
-                else confirmDelete(session);
+                else if (item.getItemId() == 5) {
+                    drawerSelectMode = true;
+                    drawerSelectedIds.clear();
+                    String sid = session.optString("id", "");
+                    if (!sid.isEmpty()) drawerSelectedIds.add(sid);
+                    if (drawerRefreshAction != null) drawerRefreshAction.run();
+                } else confirmDelete(session);
                 return true;
             }
         });
@@ -1896,10 +2113,48 @@ public class MainActivity extends Activity {
         if (requireAppUnlock()) return;
         screen = 1;
         LinearLayout v = shell();
+        pruneSelectionToExisting(historySelectedIds);
+        if (nonEmptySessionCount() == 0) {
+            historySelectMode = false;
+            historySelectedIds.clear();
+        }
 
-        v.addView(subScreenTopBar(uiText(R.string.history_title), new View.OnClickListener() {
-            @Override public void onClick(View x) { showChat(); }
-        }, null));
+        final Runnable[] rebuildHistory = new Runnable[1];
+        View trailingAction;
+        if (historySelectMode) {
+            TextView toggleAll = tv(13, ACCENT, Typeface.NORMAL);
+            toggleAll.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            toggleAll.setPadding(dp(10), dp(8), dp(10), dp(8));
+            toggleAll.setBackground(ripple(Color.TRANSPARENT, 0, 10));
+            toggleAll.setText(uiText(R.string.history_select_all));
+            trailingAction = toggleAll;
+        } else if (nonEmptySessionCount() > 0) {
+            trailingAction = topBarIcon(R.drawable.ic_delete_20, FG, uiText(R.string.history_select_chats),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View x) {
+                            historySelectMode = true;
+                            historySelectedIds.clear();
+                            showHistory();
+                        }
+                    });
+        } else {
+            trailingAction = null;
+        }
+
+        String barHeading = historySelectMode
+                ? uiText(R.string.history_selected_count, historySelectedIds.size())
+                : uiText(R.string.history_title);
+        v.addView(subScreenTopBar(barHeading, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (historySelectMode) {
+                    historySelectMode = false;
+                    historySelectedIds.clear();
+                    showHistory();
+                } else {
+                    showChat();
+                }
+            }
+        }, trailingAction));
 
         final EditText qbox = new EditText(this);
         LinearLayout qboxPill = searchBarPill(qbox, uiText(R.string.history_search_hint));
@@ -1929,17 +2184,25 @@ public class MainActivity extends Activity {
             }
         });
 
-        if (sorted.isEmpty()) {
-            TextView empty = tv(13, MUTED, Typeface.NORMAL);
-            empty.setText(uiText(R.string.history_empty));
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, dp(40), 0, 0);
-            list.addView(empty);
+        final Button actionBtn = new Button(this);
+        actionBtn.setAllCaps(false);
+        actionBtn.setTextSize(15);
+        actionBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        if (historySelectMode) {
+            actionBtn.setTextColor(0xFFFFFFFF);
+            actionBtn.setBackground(ripple(themePalette.danger, themePalette.danger, 14));
+        } else {
+            actionBtn.setTextColor(FG);
+            actionBtn.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
         }
+
         final LinearLayout listF = list;
-        java.util.ArrayList<JSONObject> sortedF = sorted;
-        Runnable fill = new Runnable() { public void run() {
+        final java.util.ArrayList<JSONObject> sortedF = sorted;
+        final java.util.ArrayList<String> visibleHistoryIds = new java.util.ArrayList<>();
+        final View headerToggleView = trailingAction;
+        final Runnable fill = new Runnable() { public void run() {
             listF.removeAllViews();
+            visibleHistoryIds.clear();
             String rawQuery = qbox.getText().toString().trim();
             String qq = rawQuery.toLowerCase(java.util.Locale.ENGLISH);
             boolean scoped = rawQuery.contains(":");
@@ -1955,7 +2218,9 @@ public class MainActivity extends Activity {
                             .toLowerCase(java.util.Locale.ENGLISH);
                     if (!hay.contains(qq)) continue;
                 }
-                listF.addView(sessionCard(s)); shown++;
+                String sid = s.optString("id", "");
+                if (!sid.isEmpty()) visibleHistoryIds.add(sid);
+                listF.addView(sessionCard(s, rebuildHistory[0])); shown++;
             }
             if (shown == 0) {
                 TextView e2 = tv(13, MUTED, Typeface.NORMAL);
@@ -1963,7 +2228,31 @@ public class MainActivity extends Activity {
                 e2.setGravity(Gravity.CENTER); e2.setPadding(0, dp(40), 0, 0);
                 listF.addView(e2);
             }
+            if (historySelectMode) {
+                int sel = historySelectedIds.size();
+                actionBtn.setText(uiText(R.string.history_bulk_delete_btn, sel));
+                actionBtn.setEnabled(sel > 0);
+                actionBtn.setAlpha(sel > 0 ? 1.0f : 0.4f);
+                if (headerToggleView instanceof TextView) {
+                    boolean allVis = allVisibleSelected(historySelectedIds, visibleHistoryIds);
+                    ((TextView) headerToggleView).setText(uiText(
+                            allVis ? R.string.history_deselect_all : R.string.history_select_all));
+                }
+            } else {
+                actionBtn.setText(uiText(R.string.history_new_chat));
+                actionBtn.setEnabled(true);
+                actionBtn.setAlpha(1.0f);
+            }
         } };
+        rebuildHistory[0] = fill;
+        if (historySelectMode && headerToggleView != null) {
+            headerToggleView.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View x) {
+                    toggleVisibleSelection(historySelectedIds, visibleHistoryIds);
+                    showHistory();
+                }
+            });
+        }
         fill.run();
         qbox.addTextChangedListener(new android.text.TextWatcher() {
             public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
@@ -1971,31 +2260,43 @@ public class MainActivity extends Activity {
             public void afterTextChanged(android.text.Editable e) { fill.run(); }
         });
 
-        Button ncBtn = new Button(this);
-        ncBtn.setText(uiText(R.string.history_new_chat));
-        ncBtn.setAllCaps(false);
-        ncBtn.setTextSize(15);
-        ncBtn.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        ncBtn.setTextColor(FG);
-        ncBtn.setBackground(ripple(ACCENT_BG, ACCENT_BG, 14));
-        ncBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { newChat(); }
+        actionBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                if (historySelectMode) {
+                    if (historySelectedIds.isEmpty()) return;
+                    confirmDeleteMany(new java.util.ArrayList<>(historySelectedIds), new Runnable() {
+                        @Override public void run() {
+                            historySelectMode = false;
+                            historySelectedIds.clear();
+                            showHistory();
+                        }
+                    });
+                } else {
+                    newChat();
+                }
+            }
         });
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(-1, dp(52));
         nlp.setMargins(dp(GUTTER), dp(8), dp(GUTTER), navigationBarHeight() + dp(12));
-        v.addView(ncBtn, nlp);
+        v.addView(actionBtn, nlp);
 
         root.removeAllViews();
         root.addView(v, new LinearLayout.LayoutParams(-1, 0, 1));
         root.requestApplyInsets();
     }
 
-    private View sessionCard(final JSONObject s) {
+    private View sessionCard(final JSONObject s, final Runnable onSelectionChanged) {
+        final String sid = s.optString("id", "");
+        final boolean selected = historySelectMode && historySelectedIds.contains(sid);
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.HORIZONTAL);
         card.setGravity(Gravity.CENTER_VERTICAL);
-        card.setBackground(ripple(SURFACE, LINE, 16));
+        card.setBackground(selected ? ripple(SURFACE, ACCENT, 16) : ripple(SURFACE, LINE, 16));
         card.setPadding(dp(14), dp(10), dp(6), dp(10));
+
+        if (historySelectMode) {
+            card.addView(selectionCheckBadge(selected));
+        }
 
         LinearLayout info = new LinearLayout(this);
         info.setOrientation(LinearLayout.VERTICAL);
@@ -2020,13 +2321,35 @@ public class MainActivity extends Activity {
         info.addView(meta, mlp);
         card.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
 
-        TextView remove = iconBtn("\u2715", new View.OnClickListener() {
-            @Override public void onClick(View x) { confirmDelete(s); }
-        });
-        setButtonA11y(remove, uiText(R.string.a11y_delete_chat, titleOf(s)));
-        card.addView(remove);
+        if (!historySelectMode) {
+            TextView remove = iconBtn("\u2715", new View.OnClickListener() {
+                @Override public void onClick(View x) { confirmDelete(s); }
+            });
+            setButtonA11y(remove, uiText(R.string.a11y_delete_chat, titleOf(s)));
+            card.addView(remove);
+        }
         card.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { openSession(s.optString("id", "")); }
+            @Override public void onClick(View x) {
+                if (historySelectMode) {
+                    if (historySelectedIds.contains(sid)) historySelectedIds.remove(sid);
+                    else historySelectedIds.add(sid);
+                    showHistory();
+                    return;
+                }
+                openSession(sid);
+            }
+        });
+        card.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View x) {
+                if (!historySelectMode) {
+                    historySelectMode = true;
+                    historySelectedIds.clear();
+                    if (!sid.isEmpty()) historySelectedIds.add(sid);
+                    showHistory();
+                    return true;
+                }
+                return false;
+            }
         });
         setButtonA11y(card, uiText(R.string.a11y_open_chat, titleOf(s)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
@@ -7202,6 +7525,86 @@ public class MainActivity extends Activity {
                 })
                 .setNegativeButton(uiText(R.string.common_cancel), null)
                 .show();
+    }
+
+    private void confirmDeleteMany(final java.util.List<String> rawIds, final Runnable onDone) {
+        final java.util.LinkedHashSet<String> unique = new java.util.LinkedHashSet<>();
+        if (rawIds != null) {
+            for (String raw : rawIds) {
+                if (raw == null) continue;
+                String trimmed = raw.trim();
+                if (!trimmed.isEmpty()) unique.add(trimmed);
+            }
+        }
+        if (unique.isEmpty()) return;
+        String activeId = cur == null ? "" : cur.optString("id", "");
+        if (busy && !activeId.isEmpty() && unique.contains(activeId)) {
+            toast(uiText(R.string.toast_busy_stop));
+            return;
+        }
+        final int count = unique.size();
+        String dialogTitle = count == 1
+                ? uiText(R.string.chat_delete_title)
+                : uiText(R.string.history_bulk_delete_title, count);
+        String dialogMsg;
+        if (count == 1) {
+            JSONObject single = findSession(unique.iterator().next());
+            dialogMsg = single != null ? titleOf(single) : uiText(R.string.history_bulk_delete_msg);
+        } else {
+            dialogMsg = uiText(R.string.history_bulk_delete_msg);
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(dialogTitle)
+                .setMessage(dialogMsg)
+                .setPositiveButton(uiText(R.string.common_delete), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        deleteSessions(new java.util.ArrayList<>(unique), onDone);
+                    }
+                })
+                .setNegativeButton(uiText(R.string.common_cancel), null)
+                .show();
+    }
+
+    private void deleteSessions(java.util.Collection<String> ids, Runnable onDone) {
+        java.util.LinkedHashSet<String> idSet = new java.util.LinkedHashSet<>();
+        if (ids != null) {
+            for (String raw : ids) {
+                if (raw == null) continue;
+                String trimmed = raw.trim();
+                if (!trimmed.isEmpty()) idSet.add(trimmed);
+            }
+        }
+        if (idSet.isEmpty()) return;
+        String activeId = cur == null ? "" : cur.optString("id", "");
+        if (busy && !activeId.isEmpty() && idSet.contains(activeId)) {
+            toast(uiText(R.string.toast_busy_stop));
+            return;
+        }
+        boolean wasActive = !activeId.isEmpty() && idSet.contains(activeId);
+        synchronized (lock) {
+            SessionRepository.State updated = sessionRepository.deleteMany(sessions, cur, idSet, NEW_CHAT_TITLE);
+            sessions = updated.sessions;
+            cur = updated.current;
+            if (wasActive) {
+                messages.clear();
+                clearMessageEdit();
+                pending.clear();
+                allowInChat.clear();
+                if (pendingBar != null) pendingBar.setVisibility(View.GONE);
+                rebuildModelMessages();
+                cloudAgentPromptWarm = false;
+            }
+        }
+        if (wasActive) {
+            refreshTopBarChips();
+            updateSubtitle();
+            if (input != null) input.setText("");
+            if (screen == 0) renderTranscript(true);
+        }
+        toast(uiText(R.string.history_bulk_deleted_toast, idSet.size()));
+        if (onDone != null) onDone.run();
+        else if (sessionDrawerVisible()) showChat();
+        else showHistory();
     }
 
     private void deleteSession(String id) {

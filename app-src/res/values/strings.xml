@@ -59,6 +59,15 @@
     <string name="history_empty">No chats yet.</string>
     <string name="history_empty_filter">No matching chats.</string>
     <string name="history_new_chat">New chat</string>
+    <string name="history_select_chats">Select chats</string>
+    <string name="history_selected_count">%1$d selected</string>
+    <string name="history_select_all">Select all</string>
+    <string name="history_deselect_all">Clear</string>
+    <string name="history_bulk_delete_btn">Delete (%1$d)</string>
+    <string name="history_bulk_delete_title">Delete %1$d chats?</string>
+    <string name="history_bulk_delete_msg">Selected chat history will be permanently deleted.</string>
+    <string name="history_bulk_deleted_toast">Deleted %1$d chats</string>
+    <string name="a11y_exit_selection">Exit selection</string>
     <string name="a11y_delete_chat">Delete chat %1$s</string>
     <string name="a11y_open_chat">Open chat %1$s</string>
     <string name="settings_manage_models">Manage models &amp; providers</string>

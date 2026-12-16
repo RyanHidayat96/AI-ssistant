@@ -4,6 +4,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import com.aissistant.core.NativeCore;
 
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -110,6 +112,54 @@ public final class SessionRepository {
             }
             boolean wasCurrent = current != null && id != null && id.equals(current.optString("id", ""));
             if (wasCurrent) {
+                String nextId = res.optString("next_id", "");
+                next = findById(remaining, nextId);
+                if (next == null && remaining.length() > 0) next = remaining.optJSONObject(0);
+            }
+        } catch (Throwable ignored) { }
+        if (next != null) store.setActiveId(next.optString("id", ""));
+        store.saveSessions(remaining.toString());
+        return new State(remaining, next);
+    }
+
+    public State deleteMany(JSONArray sessions, JSONObject current, Collection<String> ids, String untitledTitle) {
+        LinkedHashSet<String> uniqueIds = new LinkedHashSet<>();
+        if (ids != null) {
+            for (String raw : ids) {
+                if (raw == null) continue;
+                String trimmed = raw.trim();
+                if (!trimmed.isEmpty()) uniqueIds.add(trimmed);
+            }
+        }
+        if (uniqueIds.isEmpty()) {
+            return new State(sessions == null ? new JSONArray() : sessions, current);
+        }
+        if (journal != null) {
+            for (String id : uniqueIds) journal.delete(id);
+        }
+        long now = System.currentTimeMillis();
+        String freshId = nextId();
+        JSONArray remaining = new JSONArray();
+        JSONObject next = current;
+        try {
+            JSONArray idArr = new JSONArray();
+            for (String id : uniqueIds) idArr.put(id);
+            String currentId = current == null ? null : current.optString("id", "");
+            JSONObject res = new JSONObject(NativeCore.callString(
+                    "data.domain", "sessionDeleteMany",
+                    (sessions == null ? new JSONArray() : sessions).toString(),
+                    currentId,
+                    idArr.toString(),
+                    untitledTitle == null ? "" : untitledTitle,
+                    freshId,
+                    now));
+            JSONArray parsed = res.optJSONArray("sessions");
+            if (parsed != null) remaining = parsed;
+            if (res.optBoolean("created_fresh", false) && remaining.length() > 0) {
+                SessionMetadata.ensure(remaining.optJSONObject(remaining.length() - 1));
+            }
+            boolean wasCurrent = currentId != null && uniqueIds.contains(currentId);
+            if (wasCurrent || next == null) {
                 String nextId = res.optString("next_id", "");
                 next = findById(remaining, nextId);
                 if (next == null && remaining.length() > 0) next = remaining.optJSONObject(0);

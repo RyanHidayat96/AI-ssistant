@@ -59,6 +59,15 @@
     <string name="history_empty">Belum ada chat.</string>
     <string name="history_empty_filter">Tidak ada chat yang cocok.</string>
     <string name="history_new_chat">Chat baru</string>
+    <string name="history_select_chats">Pilih chat</string>
+    <string name="history_selected_count">%1$d dipilih</string>
+    <string name="history_select_all">Pilih semua</string>
+    <string name="history_deselect_all">Hapus pilihan</string>
+    <string name="history_bulk_delete_btn">Hapus (%1$d)</string>
+    <string name="history_bulk_delete_title">Hapus %1$d chat?</string>
+    <string name="history_bulk_delete_msg">Riwayat chat yang dipilih akan dihapus permanen.</string>
+    <string name="history_bulk_deleted_toast">%1$d chat dihapus</string>
+    <string name="a11y_exit_selection">Keluar dari mode pilih</string>
     <string name="a11y_delete_chat">Hapus chat %1$s</string>
     <string name="a11y_open_chat">Buka chat %1$s</string>
     <string name="settings_manage_models">Kelola model &amp; provider</string>

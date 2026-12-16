@@ -2,7 +2,9 @@ package com.aissistant.app;
 
 import com.aissistant.app.data.SessionExport;
 import com.aissistant.app.data.SessionMetadata;
+import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.SessionSearch;
+import com.aissistant.app.data.SessionStore;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -17,7 +19,42 @@ public final class SessionHistoryAndExportTest {
         testMetadata(session);
         testScopedSearch(session);
         testPortableExport(session);
+        testBulkDeleteSessions();
         System.out.println("SessionHistoryAndExportTest: PASS");
+    }
+
+    private static void testBulkDeleteSessions() {
+        final String[] saved = new String[]{"[]"};
+        final String[] activeId = new String[]{""};
+        SessionStore memStore = new SessionStore() {
+            @Override public String sessionsJson() { return saved[0]; }
+            @Override public void saveSessions(String json) { saved[0] = json; }
+            @Override public String activeId() { return activeId[0]; }
+            @Override public void setActiveId(String id) { activeId[0] = id; }
+            @Override public String legacyHistory() { return ""; }
+            @Override public void clearLegacyHistory() { }
+        };
+        SessionRepository repo = new SessionRepository(memStore, null);
+        JSONObject s1 = new JSONObject().put("id", "s1").put("title", "One").put("bubbles", new JSONArray());
+        JSONObject s2 = new JSONObject().put("id", "s2").put("title", "Two").put("bubbles", new JSONArray());
+        JSONObject s3 = new JSONObject().put("id", "s3").put("title", "Three").put("bubbles", new JSONArray());
+        JSONArray all = new JSONArray().put(s1).put(s2).put(s3);
+
+        SessionRepository.State noop = repo.deleteMany(all, s1, java.util.Collections.<String>emptyList(), "New chat");
+        check(noop.sessions.length() == 3 && "s1".equals(noop.current.optString("id")),
+                "empty bulk delete is a no-op");
+
+        SessionRepository.State partial = repo.deleteMany(all, s1, java.util.Arrays.asList("s1", "s3"), "New chat");
+        check(partial.sessions.length() == 1 && "s2".equals(partial.current.optString("id"))
+                        && "s2".equals(activeId[0]),
+                "bulk deleting active + another session activates remaining session");
+
+        SessionRepository.State wipe = repo.deleteMany(partial.sessions, partial.current,
+                java.util.Collections.singletonList("s2"), "New chat");
+        check(wipe.sessions.length() == 1 && wipe.current != null
+                        && !"s2".equals(wipe.current.optString("id"))
+                        && "New chat".equals(wipe.current.optString("title")),
+                "bulk deleting all remaining sessions creates a fresh empty session");
     }
 
     private static JSONObject sampleSession() {
