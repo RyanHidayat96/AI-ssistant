@@ -800,10 +800,10 @@ agent_tool_resolve() {
   ABI=$(getprop ro.product.cpu.abi 2>/dev/null || uname -m 2>/dev/null || echo unknown)
   HAS_PKG=none; [ -n "$RT" ] && { [ -x "$RT/bin/pkg" ] || [ -x "$RT/bin/apt-get" ]; } && HAS_PKG=termux
   HAS_XZ=no; { command -v xz >/dev/null 2>&1 || command -v unxz >/dev/null 2>&1; } && HAS_XZ=yes
-  if [ "$HAS_PKG" = termux ]; then
-    echo "tool=$N missing (abi=$ABI pkg_mgr=termux xz=$HAS_XZ); install persistently via 'agent_tool_pkg_install pkg <termux-pkg> $N' (find exact package name via 'agent_tool_pkg_search $N' if needed), OR via 'agent_tool_acquire_known $N' / search_reference + 'agent_tool_setup $N <ver> $ABI <https-url> auto [entry]'."
-  elif agent_tool_known_source "$N" "" >/dev/null 2>&1; then
+  if agent_tool_known_source "$N" "" >/dev/null 2>&1; then
     echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); curated portable route available: run 'agent_tool_acquire_known $N' (installs persistently into \$TOOLS)."
+  elif [ "$HAS_PKG" = termux ]; then
+    echo "tool=$N missing (abi=$ABI pkg_mgr=termux xz=$HAS_XZ); install persistently via 'agent_tool_pkg_install pkg <termux-pkg> $N' (find exact package name via 'agent_tool_pkg_search $N' if needed), OR search_reference + 'agent_tool_setup $N <ver> $ABI <https-url> auto [entry]'."
   else
     echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); install via 'agent_tool_pkg_install <pkg|pip|npm> <package> [bin]' (when runtime exists) OR find an official Android-compatible (Bionic / static-musl / JAR) HTTPS release via search_reference and run: agent_tool_setup $N <version> $ABI <https-url> auto [entry] (prefer .tar.gz/.zip/static binary when xz=no; saved persistently in \$TOOLS)."
   fi
@@ -859,10 +859,18 @@ _agent_termux_hybrid_install() {
   RC=$?
   if [ "$RC" -ne 0 ]; then
     printf '%s\n' "$DEB_URIS" >&2
-    return "$RC"
+    return 2
   fi
-  mkdir -p "$RT/var/cache/apt/archives" "$RT/var/cache/apt/archives/partial" 2>/dev/null || true
-  chown "$HTU:$HTU" "$RT/var/cache/apt/archives" "$RT/var/cache/apt/archives/partial" 2>/dev/null || true
+  HT_BASE="${RT%/files/usr}"
+  if [ "$HT_BASE" != "$RT" ] && [ -d "$HT_BASE/cache" ]; then
+    ARCH_DIR="$HT_BASE/cache/apt/archives"
+    mkdir -p "$ARCH_DIR" "$ARCH_DIR/partial" 2>/dev/null || true
+    chown "$HTU:$HTU" "$HT_BASE/cache/apt" "$ARCH_DIR" "$ARCH_DIR/partial" 2>/dev/null || true
+  else
+    ARCH_DIR="$RT/var/cache/apt/archives"
+    mkdir -p "$ARCH_DIR" "$ARCH_DIR/partial" 2>/dev/null || true
+    chown "$HTU:$HTU" "$RT/var/cache/apt" "$ARCH_DIR" "$ARCH_DIR/partial" 2>/dev/null || true
+  fi
   DL_ERR=0
   DL_COUNT=0
   printf '%s\n' "$DEB_URIS" > "$WD/.termux_uris.$$"
@@ -870,7 +878,7 @@ _agent_termux_hybrid_install() {
     DU="${DU#\'}"; DU="${DU%\'}"
     case "$DU" in http://*|https://*) ;; *) continue ;; esac
     [ -n "$DFN" ] || continue
-    DARCH="$RT/var/cache/apt/archives/$DFN"
+    DARCH="$ARCH_DIR/$DFN"
     CUR_SZ=0; [ -f "$DARCH" ] && CUR_SZ=$(wc -c < "$DARCH" 2>/dev/null || echo 0)
     if [ ! -s "$DARCH" ] || ! { [ -n "$DSZ" ] && [ "$CUR_SZ" -eq "$DSZ" ] 2>/dev/null; }; then
       if ! "$HCURL" -fsSL --retry 2 --max-time 180 -o "$DARCH.tmp" "$DU"; then
@@ -888,7 +896,7 @@ _agent_termux_hybrid_install() {
   rm -f "$WD/.termux_uris.$$"
   [ "$DL_ERR" -eq 0 ] || return 1
   echo "termux-fetch: staged $DL_COUNT archive(s) for $HPKG; installing offline..."
-  _agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y --no-download -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$HPKG'" 2>&1
+  _agent_termux_su "$HTU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; TP_BASE=\"\${TP%/files/usr}\"; if [ \"\$TP_BASE\" != \"\$TP\" ] && [ -d \"\$TP_BASE/cache\" ]; then TP_ARCH=\"\$TP_BASE/cache/apt/archives/\"; else TP_ARCH=\"\$TP/var/cache/apt/archives/\"; fi; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y --no-download -o Dir::Cache::archives=\"\$TP_ARCH\" -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$HPKG'" 2>&1
 }
 agent_tool_pkg_search() {
   [ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'usage: agent_tool_pkg_search <query>' >&2; return 2; }
@@ -940,10 +948,14 @@ agent_tool_pkg_install() {
       [ -n "$TU" ] || TU=$(stat -c %u "$RT" 2>/dev/null || echo "")
       OK=1
       if [ "$(id -u 2>/dev/null)" = 0 ] && [ -n "$TU" ] && [ "$TU" != 0 ]; then
-        if _agent_termux_hybrid_install "$TU" "$PKG"; then
+        _agent_termux_hybrid_install "$TU" "$PKG"
+        HRC=$?
+        if [ "$HRC" -eq 0 ]; then
           OK=0
-        else
+        elif [ "$HRC" -eq 127 ]; then
           _agent_termux_su "$TU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; if [ -x \"\$TP/bin/apt-get\" ]; then LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" update && LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$PKG'; else LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/pkg\" install -y '$PKG'; fi" 2>&1 && OK=0 || OK=1
+        else
+          OK=1
         fi
       else
         TLIB=$(rt_lib_path); TH="${RT%/usr}/home"; mkdir -p "$RT/tmp" 2>/dev/null || true
@@ -1617,6 +1629,7 @@ mod tests {
         assert!(ext.contains("_agent_termux_su()"));
         assert!(ext.contains("_agent_termux_hybrid_install()"));
         assert!(ext.contains("--no-download"));
+        assert!(ext.contains("Dir::Cache::archives="));
         assert!(ext.contains("nsenter -t 1 -m --"));
         assert!(ext.contains("github.com/baksmali/smali/releases/download/"));
         assert!(ext.contains("agent_tool_exec()"));
