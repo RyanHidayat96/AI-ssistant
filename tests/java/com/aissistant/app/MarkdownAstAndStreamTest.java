@@ -3,6 +3,7 @@ package com.aissistant.app;
 import com.aissistant.app.data.SessionRepository;
 import com.aissistant.app.data.SessionStore;
 import com.aissistant.app.runtime.LiveStreamBuffer;
+import com.aissistant.app.ui.render.InlineMarkdownParser;
 import com.aissistant.app.ui.render.MarkdownBlockParser;
 import com.aissistant.app.ui.theme.AppTheme;
 import org.json.JSONArray;
@@ -31,6 +32,7 @@ public final class MarkdownAstAndStreamTest {
 
     public static void run() throws Exception {
         testInterleavedMarkdownAst();
+        testEditorialAstListMathCalloutAndInline();
         testUtf16HighlightSpans();
         testThinkingDurationLabels();
         testThemePaletteContrast();
@@ -80,15 +82,63 @@ public final class MarkdownAstAndStreamTest {
         check("Thought for 1m 5s".equals(MarkdownBlockParser.formatThinkingDuration(65000L, false)), "done 1m 5s");
     }
 
+    private static void testEditorialAstListMathCalloutAndInline() {
+        String md = "Para one.\n\nPara two.\n\n1. First step\n2. Second step\n  - Nested detail\n- [x] Done item\n\n$$F = G \\frac{m_1 m_2}{r^2}$$\n\n> [!TIP]\n> Core gravity principle.\n\n| Symbol | Meaning |\n| :---: | ---: |\n| F | Force |";
+        List<MarkdownBlockParser.Block> blocks = MarkdownBlockParser.parseBlocks(md);
+        check(blocks.size() == 7, "Expected 7 editorial blocks, got " + blocks.size());
+        check(blocks.get(0).type == MarkdownBlockParser.BlockType.PROSE
+                && blocks.get(1).type == MarkdownBlockParser.BlockType.PROSE, "blank line splits paragraphs");
+        check(blocks.get(2).type == MarkdownBlockParser.BlockType.LIST
+                && blocks.get(2).ordered
+                && blocks.get(2).items.size() == 3
+                && blocks.get(2).items.get(2).depth == 1, "ordered list + nested item");
+        check(blocks.get(3).type == MarkdownBlockParser.BlockType.LIST
+                && !blocks.get(3).ordered
+                && Boolean.TRUE.equals(blocks.get(3).items.get(0).checked), "task checklist");
+        check(blocks.get(4).type == MarkdownBlockParser.BlockType.MATH
+                && blocks.get(4).tex.contains("\\frac{m_1 m_2}{r^2}"), "display math block");
+        check(blocks.get(5).type == MarkdownBlockParser.BlockType.QUOTE
+                && "tip".equals(blocks.get(5).callout)
+                && "Core gravity principle.".equals(blocks.get(5).text), "callout quote");
+        check(blocks.get(6).type == MarkdownBlockParser.BlockType.TABLE
+                && blocks.get(6).alignments.size() == 2
+                && "center".equals(blocks.get(6).alignments.get(0))
+                && "right".equals(blocks.get(6).alignments.get(1)), "table alignments");
+
+        String ast = MarkdownBlockParser.parseMathAst("F = G \\frac{m_1 m_2}{r^2}");
+        check(ast.contains("\"frac\"") && ast.contains("\"script\""), "math AST has frac & script: " + ast);
+        check("F = G(m\u2081m\u2082)/r\u00B2".equals(MarkdownBlockParser.formatInlineMath("F = G \\frac{m_1 m_2}{r^2}")),
+                "inline math formatting");
+
+        List<InlineMarkdownParser.Segment> segs = InlineMarkdownParser.parse("Law $E=mc^2$ vs price $100 to $200.");
+        boolean hasMath = false;
+        boolean currencyWrong = false;
+        for (InlineMarkdownParser.Segment s : segs) {
+            if (s.style == InlineMarkdownParser.Style.MATH && "E=mc^2".equals(s.text)) hasMath = true;
+            if (s.style == InlineMarkdownParser.Style.MATH && s.text.contains("100")) currencyWrong = true;
+        }
+        check(hasMath && !currencyWrong, "inline math parsed while currency stays literal TEXT");
+    }
+
     private static void testThemePaletteContrast() {
         AppTheme.ThemePalette oled = AppTheme.ThemePalette.forMode("oled", "emerald");
         AppTheme.ThemePalette light = AppTheme.ThemePalette.forMode("light", "indigo");
         check(oled.bg == 0xFF000000 && oled.dark, "OLED background must be #000000");
         check(light.bg == 0xFFFFFFFF && !light.dark, "Light background must be #FFFFFF");
+        check(AppTheme.isWcagAaCompliant(oled.fgStrong, oled.bg), "OLED fgStrong/bg contrast");
         check(AppTheme.isWcagAaCompliant(oled.fg, oled.bg), "OLED fg/bg contrast");
         check(AppTheme.isWcagAaCompliant(oled.muted, oled.bg), "OLED muted/bg contrast");
+        check(AppTheme.isWcagAaCompliant(light.fgStrong, light.bg), "Light fgStrong/bg contrast");
         check(AppTheme.isWcagAaCompliant(light.fg, light.bg), "Light fg/bg contrast");
         check(AppTheme.isWcagAaCompliant(light.muted, light.bg), "Light muted/bg contrast");
+        for (AppTheme.AccentPreset preset : AppTheme.AccentPreset.values()) {
+            AppTheme.ThemePalette dp = AppTheme.ThemePalette.forMode("oled", preset.id());
+            AppTheme.ThemePalette lp = AppTheme.ThemePalette.forMode("light", preset.id());
+            check(AppTheme.isWcagAaCompliant(dp.fgStrong, dp.surfaceUserBubble),
+                    "Dark user bubble contrast failed for " + preset.id());
+            check(AppTheme.isWcagAaCompliant(lp.fgStrong, lp.surfaceUserBubble),
+                    "Light user bubble contrast failed for " + preset.id());
+        }
     }
 
     private static void testLiveStreamBufferThinkingAndThrottle() {

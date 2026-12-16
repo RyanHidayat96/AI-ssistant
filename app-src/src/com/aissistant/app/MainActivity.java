@@ -8,12 +8,16 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Outline;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -22,10 +26,13 @@ import android.text.InputType;
 import android.text.SpannableString;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.style.BackgroundColorSpan;
+import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.RelativeSizeSpan;
+import android.text.style.ReplacementSpan;
 import android.text.style.StrikethroughSpan;
 import android.text.style.StyleSpan;
 import android.text.style.TypefaceSpan;
@@ -4069,7 +4076,7 @@ public class MainActivity extends Activity {
         boolean tool = "tool".equals(role);
         boolean note = "note".equals(role);
         boolean progress = ROLE_AGENT_PROGRESS.equals(role);
-        int topMargin = (prevRole == null || !prevRole.equals(role)) ? dp(14) : dp(6);
+        int topMargin = (prevRole == null || !prevRole.equals(role)) ? dp(18) : dp(8);
 
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
@@ -4324,7 +4331,7 @@ public class MainActivity extends Activity {
 
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(38));
         lp.gravity = user ? Gravity.END : Gravity.START;
-        lp.setMargins(user ? 0 : dp(2), 0, user ? dp(12) : 0, 0);
+        lp.setMargins(user ? 0 : dp(2), user ? dp(2) : dp(6), user ? dp(12) : 0, 0);
         row.addView(meta, lp);
     }
 
@@ -4625,7 +4632,7 @@ public class MainActivity extends Activity {
 
     private void appendInlineMarkdown(SpannableStringBuilder out, String line) {
         List<InlineMarkdownParser.Segment> segs = InlineMarkdownParser.parse(line);
-        for (InlineMarkdownParser.Segment seg : segs) {
+        for (final InlineMarkdownParser.Segment seg : segs) {
             int start = out.length();
             switch (seg.style) {
                 case BOLD:
@@ -4633,10 +4640,12 @@ public class MainActivity extends Activity {
                     if (out.length() > start) {
                         out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(),
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        out.setSpan(new ForegroundColorSpan(themePalette.fgStrong), start, out.length(),
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                     break;
                 case ITALIC:
-                    out.append(seg.text);
+                    appendInlineMarkdown(out, seg.text);
                     if (out.length() > start) {
                         out.setSpan(new StyleSpan(Typeface.ITALIC), start, out.length(),
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
@@ -4651,17 +4660,59 @@ public class MainActivity extends Activity {
                     break;
                 case CODE:
                     out.append(seg.text);
-                    styleCode(out, start, out.length());
+                    if (out.length() > start) {
+                        if (seg.text.length() <= 36 && !seg.text.contains("\n")) {
+                            out.setSpan(new InlineCodePillSpan(
+                                            themePalette.inlineCodeBg,
+                                            themePalette.inlineCodeBorder,
+                                            themePalette.codeFg,
+                                            dp(5),
+                                            dp(5)),
+                                    start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        } else {
+                            styleCode(out, start, out.length());
+                        }
+                    }
                     break;
                 case LINK:
                     out.append(seg.text);
                     if (out.length() > start) {
-                        out.setSpan(new ForegroundColorSpan(ACCENT), start, out.length(),
+                        final String linkUrl = seg.url;
+                        if (linkUrl != null && (linkUrl.startsWith("https://") || linkUrl.startsWith("http://"))) {
+                            out.setSpan(new ClickableSpan() {
+                                @Override public void onClick(View widget) {
+                                    try {
+                                        Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(linkUrl));
+                                        startActivity(intent);
+                                    } catch (Throwable ignored) { }
+                                }
+
+                                @Override public void updateDrawState(TextPaint ds) {
+                                    ds.setColor(ACCENT);
+                                    ds.setUnderlineText(true);
+                                }
+                            }, start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        } else {
+                            out.setSpan(new ForegroundColorSpan(ACCENT), start, out.length(),
+                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            out.setSpan(new UnderlineSpan(), start, out.length(),
+                                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        }
+                    }
+                    break;
+                case MATH: {
+                    String prettyMath = com.aissistant.app.ui.render.MarkdownBlockParser.formatInlineMath(seg.text);
+                    out.append(prettyMath);
+                    if (out.length() > start) {
+                        out.setSpan(new TypefaceSpan("serif"), start, out.length(),
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                        out.setSpan(new UnderlineSpan(), start, out.length(),
+                        out.setSpan(new StyleSpan(Typeface.ITALIC), start, out.length(),
+                                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                        out.setSpan(new ForegroundColorSpan(themePalette.fgStrong), start, out.length(),
                                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     }
                     break;
+                }
                 default:
                     out.append(seg.text);
                     break;
@@ -4669,11 +4720,67 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static final class InlineCodePillSpan extends ReplacementSpan {
+        private final int bgColor;
+        private final int borderColor;
+        private final int fgColor;
+        private final int padPx;
+        private final int radiusPx;
+
+        InlineCodePillSpan(int bgColor, int borderColor, int fgColor, int padPx, int radiusPx) {
+            this.bgColor = bgColor;
+            this.borderColor = borderColor;
+            this.fgColor = fgColor;
+            this.padPx = padPx;
+            this.radiusPx = radiusPx;
+        }
+
+        private float setupPaint(Paint src, Paint dst) {
+            dst.set(src);
+            dst.setTypeface(Typeface.MONOSPACE);
+            dst.setTextSize(src.getTextSize() * 0.88f);
+            return dst.getTextSize();
+        }
+
+        @Override
+        public int getSize(Paint paint, CharSequence text, int start, int end, Paint.FontMetricsInt fm) {
+            Paint work = new Paint();
+            setupPaint(paint, work);
+            return Math.round(work.measureText(text, start, end) + padPx * 2f);
+        }
+
+        @Override
+        public void draw(Canvas canvas, CharSequence text, int start, int end,
+                         float x, int top, int y, int bottom, Paint paint) {
+            Paint work = new Paint();
+            setupPaint(paint, work);
+            Paint.FontMetricsInt fmi = work.getFontMetricsInt();
+            float textWidth = work.measureText(text, start, end);
+            float rectTop = y + fmi.ascent - padPx * 0.25f;
+            float rectBottom = y + fmi.descent + padPx * 0.25f;
+            RectF rect = new RectF(x, rectTop, x + textWidth + padPx * 2f, rectBottom);
+
+            work.setStyle(Paint.Style.FILL);
+            work.setColor(bgColor);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, work);
+
+            work.setStyle(Paint.Style.STROKE);
+            work.setStrokeWidth(1f);
+            work.setColor(borderColor);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, work);
+
+            work.setStyle(Paint.Style.FILL);
+            work.setColor(fgColor);
+            canvas.drawText(text, start, end, x + padPx, y, work);
+        }
+    }
+
     private void styleCode(SpannableStringBuilder out, int start, int end) {
         if (start < 0 || end <= start) return;
         out.setSpan(new TypefaceSpan("monospace"), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         out.setSpan(new ForegroundColorSpan(CODE_FG), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-        out.setSpan(new BackgroundColorSpan(CODE_BG), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.setSpan(new BackgroundColorSpan(themePalette.inlineCodeBg), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        out.setSpan(new RelativeSizeSpan(0.90f), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
     }
 
     /** a stopped run becomes a button: tap = send "continue" */
@@ -8349,10 +8456,10 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView prose = tv(15, FG, Typeface.NORMAL);
+        TextView prose = tv(16, FG, Typeface.NORMAL);
         prose.setTextIsSelectable(true);
-        prose.setLineSpacing(dp(3), 1f);
-        prose.setPadding(dp(2), dp(4), dp(2), dp(2));
+        prose.setLineSpacing(dp(4), 1.12f);
+        prose.setPadding(dp(2), dp(6), dp(2), dp(4));
         prose.setVisibility(View.GONE);
 
         box.addView(thHeader, new LinearLayout.LayoutParams(-2, -2));

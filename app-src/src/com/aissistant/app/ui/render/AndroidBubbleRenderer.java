@@ -13,14 +13,17 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.Layout;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.style.ClickableSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.LineBackgroundSpan;
 import android.util.LruCache;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.widget.FrameLayout;
@@ -131,13 +134,13 @@ public final class AndroidBubbleRenderer {
         boolean isUser = item != null && item.isUser();
         boolean isToolCard = spec.isCardContainer;
         if (isUser) {
-            content.setPadding(dp(context, AppTheme.PADDING_BUBBLE_H_DP), dp(context, AppTheme.PADDING_BUBBLE_V_DP),
-                    dp(context, AppTheme.PADDING_BUBBLE_H_DP), dp(context, AppTheme.PADDING_BUBBLE_V_DP));
-            content.setBackground(shape(pal.surfaceUser, Color.TRANSPARENT,
+            content.setPadding(dp(context, 15), dp(context, 11),
+                    dp(context, 15), dp(context, 11));
+            content.setBackground(shape(pal.surfaceUserBubble, pal.surfaceUserBubbleBorder,
                     dp(context, spec.cornerRadiusTopLeft), dp(context, spec.cornerRadiusTopRight),
                     dp(context, spec.cornerRadiusBottomRight), dp(context, spec.cornerRadiusBottomLeft)));
             int maxUserWidth = Math.round(context.getResources().getDisplayMetrics().widthPixels * 0.82f);
-            int maxInnerWidth = maxUserWidth - dp(context, AppTheme.PADDING_BUBBLE_H_DP * 2);
+            int maxInnerWidth = maxUserWidth - dp(context, 30);
 
             JSONArray attachments = item.metadata() != null ? item.metadata().optJSONArray("attachments") : null;
             boolean hasAttachments = attachments != null && attachments.length() > 0;
@@ -147,9 +150,9 @@ public final class AndroidBubbleRenderer {
 
             String caption = item.rawText() == null ? "" : item.rawText();
             if (!caption.trim().isEmpty() || !hasAttachments) {
-                TextView userTv = text(context, caption, pal.fg, AppTheme.TEXT_SIZE_BODY_SP, Typeface.NORMAL);
+                TextView userTv = text(context, caption, pal.fgStrong, 15.5f, Typeface.NORMAL);
                 userTv.setTextIsSelectable(true);
-                userTv.setLineSpacing(dp(context, 2), 1f);
+                userTv.setLineSpacing(dp(context, 3), 1.08f);
                 userTv.setMaxWidth(maxInnerWidth);
                 LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-2, -2);
                 if (hasAttachments) tlp.setMargins(0, dp(context, 8), 0, 0);
@@ -349,20 +352,35 @@ public final class AndroidBubbleRenderer {
             MarkdownBlockParser.Block b = blocks.get(i);
             switch (b.type) {
                 case HEADING: {
-                    int sp = b.level <= 1 ? 19 : (b.level == 2 ? 17 : 15);
+                    float sp = b.level <= 1 ? 22f : (b.level == 2 ? 19f : (b.level == 3 ? 16.5f : 15.5f));
+                    int topDp = i == 0 ? 2 : (b.level <= 1 ? 20 : (b.level == 2 ? 22 : (b.level == 3 ? 16 : 12)));
+                    int botDp = b.level <= 2 ? 8 : 6;
                     CharSequence styled = formatter != null ? formatter.format(b.text) : b.text;
-                    TextView hv = text(context, styled, pal.fg, sp, Typeface.BOLD);
+                    TextView hv = text(context, styled, pal.fgStrong, sp, Typeface.BOLD);
+                    if (Build.VERSION.SDK_INT >= 21 && b.level <= 2) {
+                        hv.setLetterSpacing(-0.015f);
+                    }
                     hv.setTextIsSelectable(true);
-                    hv.setLineSpacing(dp(context, 2), 1f);
-                    parent.addView(hv, lp(-1, -2, 0, i == 0 ? 0 : dp(context, 8), 0, dp(context, 4)));
+                    hv.setLineSpacing(dp(context, 2), 1.05f);
+                    parent.addView(hv, lp(-1, -2, 0, dp(context, topDp), 0, dp(context, botDp)));
                     break;
                 }
                 case PROSE: {
                     CharSequence styled = formatter != null ? formatter.format(b.text) : b.text;
-                    TextView pv = text(context, styled, pal.fg, AppTheme.TEXT_SIZE_BODY_SP, Typeface.NORMAL);
+                    TextView pv = text(context, styled, pal.fg, 16f, Typeface.NORMAL);
                     pv.setTextIsSelectable(true);
-                    pv.setLineSpacing(dp(context, 3), 1f);
-                    parent.addView(pv, lp(-1, -2, 0, dp(context, 2), 0, dp(context, 4)));
+                    enableLinksWithoutBreakingSelection(pv);
+                    pv.setLineSpacing(dp(context, 4), 1.12f);
+                    parent.addView(pv, lp(-1, -2, 0, 0, 0, dp(context, 10)));
+                    break;
+                }
+                case LIST: {
+                    addList(context, parent, b, pal, formatter);
+                    break;
+                }
+                case MATH: {
+                    View mv = NativeMathView.create(context, b.tex, pal, copyHandler);
+                    parent.addView(mv, lp(-1, -2, 0, dp(context, 8), 0, dp(context, 12)));
                     break;
                 }
                 case CODE: {
@@ -370,17 +388,17 @@ public final class AndroidBubbleRenderer {
                     break;
                 }
                 case TABLE: {
-                    addTable(context, parent, b, pal, formatter);
+                    addTable(context, parent, b, pal, formatter, copyHandler);
                     break;
                 }
                 case QUOTE: {
-                    addQuote(context, parent, b.text, pal, formatter);
+                    addQuote(context, parent, b.text, b.callout, pal, formatter);
                     break;
                 }
                 case HR: {
                     View line = new View(context);
                     line.setBackgroundColor(pal.divider);
-                    parent.addView(line, lp(-1, Math.max(1, dp(context, 1)), 0, dp(context, 8), 0, dp(context, 8)));
+                    parent.addView(line, lp(-1, Math.max(1, dp(context, 1)), 0, dp(context, 16), 0, dp(context, 16)));
                     break;
                 }
             }
@@ -460,56 +478,154 @@ public final class AndroidBubbleRenderer {
 
         wrap.addView(header, new LinearLayout.LayoutParams(-2, -2));
         wrap.addView(detailWrap, new LinearLayout.LayoutParams(-1, -2));
-        parent.addView(wrap, lp(-1, -2, 0, 0, 0, dp(context, 8)));
+        parent.addView(wrap, lp(-1, -2, 0, 0, 0, dp(context, 12)));
     }
 
     private static void addBody(Context context, LinearLayout parent, CharSequence body, int color, int sp, int style) {
-        TextView tv = text(context, body, color, sp, style);
+        TextView tv = text(context, body, color, (float) sp, style);
         tv.setTextIsSelectable(true);
-        tv.setLineSpacing(dp(context, 3), 1f);
+        enableLinksWithoutBreakingSelection(tv);
+        tv.setLineSpacing(dp(context, 4), 1.12f);
         parent.addView(tv, new LinearLayout.LayoutParams(-1, -2));
     }
 
-    private static void addQuote(Context context, LinearLayout parent, String quoteText,
-                                 AppTheme.ThemePalette pal, TextFormatter formatter) {
-        LinearLayout box = new LinearLayout(context);
-        box.setOrientation(LinearLayout.HORIZONTAL);
-        box.setBackground(shape(pal.surfaceCard, Color.TRANSPARENT,
-                dp(context, 8), dp(context, 8), dp(context, 8), dp(context, 8)));
-        box.setPadding(dp(context, 8), dp(context, 8), dp(context, 12), dp(context, 8));
+    private static void addList(Context context,
+                                LinearLayout parent,
+                                MarkdownBlockParser.Block block,
+                                AppTheme.ThemePalette pal,
+                                TextFormatter formatter) {
+        if (block.items == null || block.items.isEmpty()) return;
+        LinearLayout listWrap = new LinearLayout(context);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
 
-        View bar = new View(context);
-        bar.setBackgroundColor(pal.accent);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(context, 3), -1);
-        blp.setMargins(0, dp(context, 2), dp(context, 10), dp(context, 2));
-        box.addView(bar, blp);
+        for (int idx = 0; idx < block.items.size(); idx++) {
+            MarkdownBlockParser.ListItem item = block.items.get(idx);
+            LinearLayout row = new LinearLayout(context);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.TOP);
 
-        CharSequence formatted = formatter != null ? formatter.format(quoteText) : quoteText;
-        TextView qv = text(context, formatted, pal.muted, AppTheme.TEXT_SIZE_BODY_SP - 1, Typeface.ITALIC);
-        qv.setTextIsSelectable(true);
-        qv.setLineSpacing(dp(context, 2), 1f);
-        box.addView(qv, new LinearLayout.LayoutParams(0, -2, 1f));
-        parent.addView(box, lp(-1, -2, 0, dp(context, 6), 0, dp(context, 6)));
+            int markerColor = item.checked != null
+                    ? (item.checked.booleanValue() ? pal.ok : pal.muted)
+                    : pal.listMarker;
+            float markerSp = block.ordered ? 15f : 16f;
+            int markerStyle = (block.ordered || item.checked != null) ? Typeface.BOLD : Typeface.NORMAL;
+            TextView markerTv = text(context, item.marker, markerColor, markerSp, markerStyle);
+            int minMarkerDp = block.ordered ? Math.max(24, item.marker.length() * 9 + 6) : 18;
+            markerTv.setGravity(block.ordered ? Gravity.END : Gravity.CENTER_HORIZONTAL);
+            markerTv.setLineSpacing(dp(context, 4), 1.12f);
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(context, minMarkerDp), -2);
+            mlp.rightMargin = dp(context, 8);
+            row.addView(markerTv, mlp);
+
+            CharSequence formatted = formatter != null ? formatter.format(item.text) : item.text;
+            TextView bodyTv = text(context, formatted, pal.fg, 16f, Typeface.NORMAL);
+            bodyTv.setTextIsSelectable(true);
+            enableLinksWithoutBreakingSelection(bodyTv);
+            bodyTv.setLineSpacing(dp(context, 4), 1.12f);
+            row.addView(bodyTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+            rlp.leftMargin = dp(context, item.depth * 16);
+            rlp.bottomMargin = (idx + 1 < block.items.size()) ? dp(context, 6) : 0;
+            listWrap.addView(row, rlp);
+        }
+
+        parent.addView(listWrap, lp(-1, -2, 0, dp(context, 2), 0, dp(context, 10)));
     }
 
-    private static void addTable(Context context, LinearLayout parent, MarkdownBlockParser.Block block,
-                                 AppTheme.ThemePalette pal, TextFormatter formatter) {
+    private static void addQuote(Context context, LinearLayout parent, String quoteText,
+                                 String calloutKind, AppTheme.ThemePalette pal, TextFormatter formatter) {
+        String cleanCallout = calloutKind == null ? "" : calloutKind.trim().toLowerCase(Locale.ROOT);
+        boolean isCallout = !cleanCallout.isEmpty();
+        int[] cColors = isCallout ? pal.calloutColors(cleanCallout) : new int[] { pal.quoteBg, pal.quoteBar };
+        int bgColor = cColors[0];
+        int barColor = cColors[1];
+
+        LinearLayout box = new LinearLayout(context);
+        box.setOrientation(LinearLayout.HORIZONTAL);
+        box.setBackground(shape(bgColor, Color.TRANSPARENT,
+                dp(context, 10), dp(context, 10), dp(context, 10), dp(context, 10)));
+        box.setPadding(dp(context, 12), dp(context, 12), dp(context, 14), dp(context, 12));
+
+        View bar = new View(context);
+        GradientDrawable barShape = shape(barColor, Color.TRANSPARENT,
+                dp(context, 2), dp(context, 2), dp(context, 2), dp(context, 2));
+        bar.setBackground(barShape);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(context, 4), -1);
+        blp.setMargins(0, dp(context, 2), dp(context, 12), dp(context, 2));
+        box.addView(bar, blp);
+
+        LinearLayout col = new LinearLayout(context);
+        col.setOrientation(LinearLayout.VERTICAL);
+        if (isCallout) {
+            TextView titleTv = text(context, cleanCallout.toUpperCase(Locale.ROOT), barColor, 12f, Typeface.BOLD);
+            LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+            tlp.bottomMargin = dp(context, 4);
+            col.addView(titleTv, tlp);
+        }
+
+        CharSequence formatted = formatter != null ? formatter.format(quoteText) : quoteText;
+        TextView qv = text(context, formatted, pal.fg, 15.5f, Typeface.NORMAL);
+        qv.setTextIsSelectable(true);
+        enableLinksWithoutBreakingSelection(qv);
+        qv.setLineSpacing(dp(context, 4), 1.10f);
+        col.addView(qv, new LinearLayout.LayoutParams(-1, -2));
+
+        box.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        parent.addView(box, lp(-1, -2, 0, dp(context, 8), 0, dp(context, 12)));
+    }
+
+    private static void addTable(final Context context, LinearLayout parent,
+                                 final MarkdownBlockParser.Block block,
+                                 final AppTheme.ThemePalette pal, TextFormatter formatter,
+                                 final CopyHandler copyHandler) {
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        int radius = dp(context, AppTheme.RADIUS_CARD_DP);
+        card.setBackground(shape(pal.surfaceCard, pal.tableBorder, radius, radius, radius, radius));
+        applyRoundedClip(card, radius);
+
+        if (copyHandler != null) {
+            LinearLayout topBar = new LinearLayout(context);
+            topBar.setOrientation(LinearLayout.HORIZONTAL);
+            topBar.setGravity(Gravity.CENTER_VERTICAL);
+            topBar.setBackgroundColor(pal.tableHeaderBg);
+            topBar.setPadding(dp(context, 14), dp(context, 4), dp(context, 8), dp(context, 4));
+            TextView labelTv = text(context,
+                    block.headers.size() + " cols \u00B7 " + block.rows.size() + " rows",
+                    pal.muted, 11f, Typeface.BOLD);
+            topBar.addView(labelTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+            final TextView copyBtn = headerAction(context, context.getString(R.string.code_copy), pal.accent);
+            copyBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    copyHandler.copy(toMarkdownTable(block));
+                    showCopiedFeedback(context, copyBtn, pal);
+                }
+            });
+            topBar.addView(copyBtn, new LinearLayout.LayoutParams(-2, dp(context, 30)));
+            card.addView(topBar);
+
+            View tSep = new View(context);
+            tSep.setBackgroundColor(pal.tableBorder);
+            card.addView(tSep, new LinearLayout.LayoutParams(-1, 1));
+        }
+
         HorizontalScrollView scroll = new HorizontalScrollView(context);
         scroll.setHorizontalScrollBarEnabled(true);
-        scroll.setBackground(shape(pal.surfaceCard, pal.tableBorder,
-                dp(context, AppTheme.RADIUS_CARD_DP), dp(context, AppTheme.RADIUS_CARD_DP),
-                dp(context, AppTheme.RADIUS_CARD_DP), dp(context, AppTheme.RADIUS_CARD_DP)));
+        scroll.setFillViewport(true);
 
         TableLayout table = new TableLayout(context);
-        table.setPadding(dp(context, 1), dp(context, 1), dp(context, 1), dp(context, 1));
+        table.setStretchAllColumns(true);
 
         TableRow headerRow = new TableRow(context);
         headerRow.setBackgroundColor(pal.tableHeaderBg);
         for (int c = 0; c < block.headers.size(); c++) {
             String rawH = block.headers.get(c);
             CharSequence formattedH = formatter != null ? formatter.format(rawH) : rawH;
-            TextView cell = text(context, formattedH, pal.fg, AppTheme.TEXT_SIZE_CAPTION_SP, Typeface.BOLD);
-            cell.setPadding(dp(context, 12), dp(context, 8), dp(context, 12), dp(context, 8));
+            TextView cell = text(context, formattedH, pal.fgStrong, 13f, Typeface.BOLD);
+            cell.setGravity(tableGravity(block.alignments, c));
+            cell.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
             cell.setTextIsSelectable(true);
             headerRow.addView(cell);
         }
@@ -526,16 +642,77 @@ public final class AndroidBubbleRenderer {
             for (int c = 0; c < block.headers.size(); c++) {
                 String val = c < rowCells.size() ? rowCells.get(c) : "";
                 CharSequence formattedC = formatter != null ? formatter.format(val) : val;
-                TextView cell = text(context, formattedC, pal.fg, AppTheme.TEXT_SIZE_CAPTION_SP, Typeface.NORMAL);
-                cell.setPadding(dp(context, 12), dp(context, 7), dp(context, 12), dp(context, 7));
+                TextView cell = text(context, formattedC, pal.fg, 13.5f, Typeface.NORMAL);
+                cell.setGravity(tableGravity(block.alignments, c));
+                cell.setPadding(dp(context, 14), dp(context, 10), dp(context, 14), dp(context, 10));
                 cell.setTextIsSelectable(true);
+                cell.setLineSpacing(dp(context, 2), 1.05f);
                 dataRow.addView(cell);
             }
             table.addView(dataRow);
         }
 
-        scroll.addView(table);
-        parent.addView(scroll, lp(-1, -2, 0, dp(context, 8), 0, dp(context, 8)));
+        scroll.addView(table, new HorizontalScrollView.LayoutParams(-2, -2));
+        card.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        parent.addView(card, lp(-1, -2, 0, dp(context, 8), 0, dp(context, 12)));
+    }
+
+    private static int tableGravity(List<String> alignments, int colIdx) {
+        if (alignments != null && colIdx >= 0 && colIdx < alignments.size()) {
+            String a = alignments.get(colIdx);
+            if ("center".equals(a)) return Gravity.CENTER_HORIZONTAL;
+            if ("right".equals(a)) return Gravity.END;
+        }
+        return Gravity.START;
+    }
+
+    private static String toMarkdownTable(MarkdownBlockParser.Block block) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("| ");
+        for (int i = 0; i < block.headers.size(); i++) {
+            if (i > 0) sb.append(" | ");
+            sb.append(block.headers.get(i));
+        }
+        sb.append(" |\n| ");
+        for (int i = 0; i < block.headers.size(); i++) {
+            if (i > 0) sb.append(" | ");
+            String a = i < block.alignments.size() ? block.alignments.get(i) : "left";
+            sb.append("center".equals(a) ? ":---:" : ("right".equals(a) ? "---:" : "---"));
+        }
+        sb.append(" |");
+        for (List<String> row : block.rows) {
+            sb.append("\n| ");
+            for (int c = 0; c < block.headers.size(); c++) {
+                if (c > 0) sb.append(" | ");
+                sb.append(c < row.size() ? row.get(c) : "");
+            }
+            sb.append(" |");
+        }
+        return sb.toString();
+    }
+
+    private static void enableLinksWithoutBreakingSelection(final TextView tv) {
+        if (tv == null) return;
+        tv.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) {
+                if (event.getAction() != MotionEvent.ACTION_UP) return false;
+                if (tv.getSelectionStart() != tv.getSelectionEnd()) return false;
+                CharSequence cs = tv.getText();
+                if (!(cs instanceof Spanned)) return false;
+                Layout layout = tv.getLayout();
+                if (layout == null) return false;
+                int x = (int) event.getX() - tv.getTotalPaddingLeft() + tv.getScrollX();
+                int y = (int) event.getY() - tv.getTotalPaddingTop() + tv.getScrollY();
+                int line = layout.getLineForVertical(y);
+                int off = layout.getOffsetForHorizontal(line, x);
+                ClickableSpan[] spans = ((Spanned) cs).getSpans(off, off, ClickableSpan.class);
+                if (spans != null && spans.length > 0) {
+                    spans[0].onClick(tv);
+                    return true;
+                }
+                return false;
+            }
+        });
     }
 
     private static void addCodeCard(final Context context,
@@ -723,7 +900,7 @@ public final class AndroidBubbleRenderer {
         return btn;
     }
 
-    private static TextView text(Context context, CharSequence value, int color, int sp, int style) {
+    private static TextView text(Context context, CharSequence value, int color, float sp, int style) {
         TextView view = new TextView(context);
         view.setText(value);
         view.setTextColor(color);
@@ -731,6 +908,10 @@ public final class AndroidBubbleRenderer {
         view.setTypeface(Typeface.DEFAULT, style);
         view.setIncludeFontPadding(false);
         return view;
+    }
+
+    private static TextView text(Context context, CharSequence value, int color, int sp, int style) {
+        return text(context, value, color, (float) sp, style);
     }
 
     private static LinearLayout.LayoutParams lp(int width, int height, int left, int top, int right, int bottom) {

@@ -19,7 +19,8 @@ public final class InlineMarkdownParser {
         ITALIC,
         STRIKE,
         CODE,
-        LINK
+        LINK,
+        MATH
     }
 
     public static final class Segment {

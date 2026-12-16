@@ -62,6 +62,15 @@ public final class FastUiDriverTest {
         });
         check(ping.ok && "fast-ui-1.0".equals(ping.servedModel), "ping should parse servedModel");
 
+        FastUiDriver.TestResult ping405 = FastUiDriver.testConnection(cfg, new FastUiDriver.HttpTransport() {
+            @Override public FastUiDriver.HttpResponse post(String url, Map<String, String> headers,
+                                                             String jsonBody, int timeoutMs) {
+                return new FastUiDriver.HttpResponse(405, "");
+            }
+        });
+        check(!ping405.ok && ping405.error.contains("HTTP 405") && ping405.error.contains("/v1/systemone"),
+                "405 should include structured UI-evaluation protocol hint: " + ping405.error);
+
         // 3. Multi-step loop: click -> fill -> done
         final List<String> actions = new ArrayList<>();
         final AtomicInteger screenStep = new AtomicInteger(0);

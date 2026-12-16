@@ -4,7 +4,7 @@ Use for questions that do not request a device, file, project, or target-state c
 
 1. Answer the exact question in the first sentence; define only unfamiliar terms needed to understand it.
 2. Separate stable facts, current facts, inference, and opinion. Gather a source only when freshness or precision changes the answer.
-3. Use short sections, bullets, an example, or a compact comparison when they improve mobile reading.
+3. Use clear `##` section headings, short 2-3 sentence paragraphs, bullets with `**bold lead-ins**`, `> ` callouts for core principles, `$$...$$` for key formulas, and compact tables when they improve mobile scannability.
 4. Name uncertainty only when it changes the recommendation or conclusion.
 5. Do not start shell, package, UI, or tool work merely to make a simple answer look active.
 6. For "what can you do" style questions, answer from the skill list and current capabilities directly - no device probing needed.
@@ -15,5 +15,5 @@ Use for questions that do not request a device, file, project, or target-state c
 
 ## Report
 - Direct answer first. Never use `Status:`, DONE, task-review sections, or a completion claim for an information reply.
-- Supporting detail only as needed. Keep a routine answer within one phone screen.
+- Supporting detail only as needed: keep simple one-fact answers brief, and structure richer multi-part explanations with crisp mobile sections instead of walls of text.
 - One factual next option only when useful; never end by asking routine permission.

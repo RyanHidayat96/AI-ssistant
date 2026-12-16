@@ -87,6 +87,55 @@ fn find_closing_single_boundary(chars: &[char], start: usize, delim: char) -> Op
     })
 }
 
+fn find_inline_math_end(chars: &[char], start: usize) -> Option<usize> {
+    if start >= chars.len() || chars[start].is_whitespace() {
+        return None;
+    }
+    let mut idx = start;
+    while idx < chars.len() {
+        let ch = chars[idx];
+        if ch == '\n' {
+            return None;
+        }
+        if ch == '$' && idx > start && chars[idx - 1] != '\\' {
+            if chars[idx - 1].is_whitespace() {
+                return None;
+            }
+            if idx + 1 < chars.len() && chars[idx + 1].is_ascii_digit() {
+                return None;
+            }
+            let inner: String = chars[start..idx].iter().collect();
+            let first = inner.chars().next().unwrap_or(' ');
+            // Reject currency ranges like "$100 and $200" unless unambiguous math expression
+            if first.is_ascii_digit()
+                && !inner.contains('\\')
+                && !inner.contains('^')
+                && !inner.contains('_')
+                && !inner.contains('=')
+            {
+                return None;
+            }
+            return Some(idx);
+        }
+        idx += 1;
+    }
+    None
+}
+
+fn find_inline_paren_math_end(chars: &[char], start: usize) -> Option<usize> {
+    let mut idx = start;
+    while idx + 1 < chars.len() {
+        if chars[idx] == '\n' {
+            return None;
+        }
+        if chars[idx] == '\\' && chars[idx + 1] == ')' {
+            return Some(idx);
+        }
+        idx += 1;
+    }
+    None
+}
+
 fn flush_plain(out: &mut Vec<SegmentJson>, plain: &mut String) {
     if !plain.is_empty() {
         out.push(SegmentJson {
@@ -115,10 +164,46 @@ pub fn parse_inline_markdown(line: Option<String>) -> Result<String, String> {
     while i < n {
         let c = chars[i];
 
-        // 1. Escaped delimiter \* \_ \` \~ \[ \]
-        if c == '\\' && i + 1 < n && is_markdown_punct(chars[i + 1]) {
+        // 1. Escaped delimiter \* \_ \` \~ \[ \] \$
+        if c == '\\' && i + 1 < n && (is_markdown_punct(chars[i + 1]) || chars[i + 1] == '$') {
             plain.push(chars[i + 1]);
             i += 2;
+            continue;
+        }
+
+        // 1b. Inline math \(...\)
+        if c == '\\'
+            && i + 1 < n
+            && chars[i + 1] == '('
+            && let Some(end) = find_inline_paren_math_end(&chars, i + 2)
+            && end > i + 2
+        {
+            flush_plain(&mut out, &mut plain);
+            let inner: String = chars[i + 2..end].iter().collect();
+            out.push(SegmentJson {
+                text: inner,
+                style: "MATH".to_string(),
+                url: String::new(),
+            });
+            i = end + 2;
+            continue;
+        }
+
+        // 1c. Inline math $...$ (ignoring $$ display delimiters and currency amounts like $100)
+        if c == '$'
+            && (i + 1 >= n || chars[i + 1] != '$')
+            && (i == 0 || !chars[i - 1].is_ascii_digit())
+            && let Some(end) = find_inline_math_end(&chars, i + 1)
+            && end > i + 1
+        {
+            flush_plain(&mut out, &mut plain);
+            let inner: String = chars[i + 1..end].iter().collect();
+            out.push(SegmentJson {
+                text: inner,
+                style: "MATH".to_string(),
+                url: String::new(),
+            });
+            i = end + 1;
             continue;
         }
 
@@ -922,6 +1007,25 @@ mod tests {
         assert_eq!(segs.len(), 1);
         assert_eq!(segs[0].style, "TEXT");
         assert_eq!(segs[0].text, "*lit* _under_ `code`");
+    }
+
+    #[test]
+    fn inline_markdown_parses_math_and_preserves_currency() {
+        let math_json = parse_inline_markdown(Some(
+            r"Rumus $E=mc^2$ dan \(F = G \frac{m_1 m_2}{r^2}\)".to_string(),
+        ))
+        .unwrap();
+        let segs: Vec<SegmentJson> = serde_json::from_str(&math_json).unwrap();
+        assert!(segs.iter().any(|s| s.style == "MATH" && s.text == "E=mc^2"));
+        assert!(
+            segs.iter()
+                .any(|s| s.style == "MATH" && s.text.contains(r"\frac{m_1 m_2}{r^2}"))
+        );
+
+        let cur_json =
+            parse_inline_markdown(Some("Harga $100 sampai $200 saja.".to_string())).unwrap();
+        let cur_segs: Vec<SegmentJson> = serde_json::from_str(&cur_json).unwrap();
+        assert!(cur_segs.iter().all(|s| s.style == "TEXT"));
     }
 
     #[test]

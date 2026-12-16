@@ -671,11 +671,11 @@
     <string name="chat_undo_nothing">Tidak ada perubahan untuk dibatalkan pada giliran ini.</string>
     <string name="settings_section_fast_ui">AKSELERATOR UI CEPAT</string>
     <string name="settings_fast_ui_enable">Aktifkan Akselerator UI Cepat</string>
-    <string name="settings_fast_ui_help">Mempercepat navigasi menu dan pengisian form bertahap di aplikasi lain memakai endpoint UI cepat khusus. Jika dimatikan atau belum lengkap, tugas UI berjalan dengan alur agen standar.</string>
+    <string name="settings_fast_ui_help">Mempercepat navigasi aplikasi bertahap memakai endpoint evaluasi UI terstruktur (/v1/systemone atau /v4/ai/evaluation-model, mis. model seri jev-*). Bukan untuk endpoint chat biasa; jika dimatikan atau belum lengkap, tugas UI berjalan memakai agen standar.</string>
     <string name="settings_fast_ui_base_url_label">Base URL</string>
     <string name="settings_fast_ui_base_url_hint">https://api.example.com/v1</string>
     <string name="settings_fast_ui_model_label">Model</string>
-    <string name="settings_fast_ui_model_hint">fast-ui-model</string>
+    <string name="settings_fast_ui_model_hint">mis. jev-1.13-free</string>
     <string name="settings_fast_ui_api_key_label">API Key</string>
     <string name="settings_fast_ui_api_key_hint">Tersimpan terenkripsi di Android Keystore</string>
     <string name="settings_fast_ui_test">TES</string>

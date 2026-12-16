@@ -56,14 +56,24 @@ public final class AppTheme {
         public final int bg;
         public final int drawer;
         public final int surfaceUser;
+        public final int surfaceUserBubble;
+        public final int surfaceUserBubbleBorder;
         public final int surfaceCard;
         public final int surfaceElevated;
         public final int toolBg;
         public final int border;
         public final int divider;
+        public final int fgStrong;
         public final int fg;
         public final int muted;
         public final int stamp;
+        public final int listMarker;
+        public final int mathBg;
+        public final int mathBorder;
+        public final int inlineCodeBg;
+        public final int inlineCodeBorder;
+        public final int quoteBg;
+        public final int quoteBar;
         public final int accent;
         public final int accentBg;
         public final int onAccent;
@@ -97,6 +107,9 @@ public final class AppTheme {
             this.accent = preset.color();
             this.accentBg = preset.surfaceTint(dark);
             this.onAccent = dark ? 0xFFFFFFFF : 0xFF111318;
+            this.surfaceUserBubble = preset.surfaceTint(dark);
+            this.surfaceUserBubbleBorder = (preset.color() & 0x00FFFFFF) | (dark ? 0x48000000 : 0x55000000);
+            this.quoteBar = preset.color();
             if (dark) {
                 this.bg = 0xFF000000;
                 this.drawer = 0xFF141414;
@@ -106,9 +119,16 @@ public final class AppTheme {
                 this.toolBg = 0xFF16181C;
                 this.border = 0xFF333333;
                 this.divider = 0xFF242424;
-                this.fg = 0xFFECECEC;
+                this.fgStrong = 0xFFFFFFFF;
+                this.fg = 0xFFE6E8ED;
                 this.muted = 0xFF9B9B9B;
                 this.stamp = 0xFF8E97A4;
+                this.listMarker = 0xFF9CA3AF;
+                this.mathBg = 0xFF111318;
+                this.mathBorder = 0xFF2B303B;
+                this.inlineCodeBg = 0xFF1F242D;
+                this.inlineCodeBorder = 0xFF343B48;
+                this.quoteBg = 0xFF14161B;
                 this.command = 0xFF86EFAC;
                 this.output = 0xFFCBD5E1;
                 this.codeBg = 0xFF16181D;
@@ -140,9 +160,16 @@ public final class AppTheme {
                 this.toolBg = 0xFFF2F4F7;
                 this.border = 0xFFD9DCE1;
                 this.divider = 0xFFE5E7EB;
-                this.fg = 0xFF111318;
+                this.fgStrong = 0xFF0B0F19;
+                this.fg = 0xFF1A1D24;
                 this.muted = 0xFF5F6672;
                 this.stamp = 0xFF6B7280;
+                this.listMarker = 0xFF64748B;
+                this.mathBg = 0xFFF5F7FA;
+                this.mathBorder = 0xFFDCE1E8;
+                this.inlineCodeBg = 0xFFEDF0F5;
+                this.inlineCodeBorder = 0xFFD5DCE4;
+                this.quoteBg = 0xFFF5F7FA;
                 this.command = 0xFF15803D;
                 this.output = 0xFF334155;
                 this.codeBg = 0xFFF6F8FA;
@@ -187,6 +214,24 @@ public final class AppTheme {
                 case "del": return diffDelFg;
                 case "hunk": return diffHunkFg;
                 default: return codeFg;
+            }
+        }
+
+        /** Returns [bgColor, accentFgColor] for callout blocks (note, tip, important, warning, caution). */
+        public int[] calloutColors(String kind) {
+            String k = kind == null ? "" : kind.trim().toLowerCase(Locale.ROOT);
+            switch (k) {
+                case "tip":
+                    return new int[] { dark ? 0xFF0D261D : 0xFFEBF9F3, ok };
+                case "important":
+                    return new int[] { dark ? 0xFF1E1938 : 0xFFF3EEFE, dark ? 0xFFA78BFA : 0xFF6D28D9 };
+                case "warning":
+                    return new int[] { dark ? 0xFF281D0A : 0xFFFEF7E6, warn };
+                case "caution":
+                    return new int[] { dark ? 0xFF2B1217 : 0xFFFEECEE, danger };
+                case "note":
+                default:
+                    return new int[] { dark ? 0xFF102130 : 0xFFEFF6FF, dark ? 0xFF60A5FA : 0xFF2563EB };
             }
         }
     }

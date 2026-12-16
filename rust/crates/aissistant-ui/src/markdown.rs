@@ -5,6 +5,15 @@ use serde_json::Value;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ListItem {
+    pub depth: u8,
+    pub marker: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub checked: Option<bool>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Block {
     Prose {
@@ -22,10 +31,21 @@ pub enum Block {
     },
     Table {
         headers: Vec<String>,
+        #[serde(default)]
+        alignments: Vec<String>,
         rows: Vec<Vec<String>>,
     },
     Quote {
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        callout: Option<String>,
+    },
+    List {
+        ordered: bool,
+        items: Vec<ListItem>,
+    },
+    Math {
+        tex: String,
     },
     Hr,
 }
@@ -149,6 +169,124 @@ fn is_table_separator_line(line: &str) -> bool {
     !cells.is_empty() && cells.iter().all(|c| is_table_separator_cell(c))
 }
 
+fn parse_table_alignments(line: &str, col_count: usize) -> Vec<String> {
+    let cells = split_table_cells(line.trim());
+    let mut out: Vec<String> = cells
+        .into_iter()
+        .map(|c| {
+            let t = c.trim();
+            let left = t.starts_with(':');
+            let right = t.ends_with(':');
+            if left && right {
+                "center".to_string()
+            } else if right {
+                "right".to_string()
+            } else {
+                "left".to_string()
+            }
+        })
+        .collect();
+    out.resize(col_count, "left".to_string());
+    if out.len() > col_count {
+        out.truncate(col_count);
+    }
+    out
+}
+
+#[derive(Debug, Clone)]
+struct ParsedListLine {
+    ordered: bool,
+    depth: u8,
+    marker: String,
+    checked: Option<bool>,
+    text: String,
+}
+
+fn parse_list_line(raw: &str) -> Option<ParsedListLine> {
+    let indent_spaces: usize = raw
+        .chars()
+        .take_while(|&c| c == ' ' || c == '\t')
+        .map(|c| if c == '\t' { 2 } else { 1 })
+        .sum();
+    let trimmed = raw.trim_start();
+    let depth = (indent_spaces / 2).min(4) as u8;
+
+    // Task checklist: - [ ] / - [x] / * [ ] / * [x]
+    for prefix in ["- [ ] ", "* [ ] ", "+ [ ] "] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            return Some(ParsedListLine {
+                ordered: false,
+                depth,
+                marker: "\u{2610}".to_string(),
+                checked: Some(false),
+                text: rest.trim_end().to_string(),
+            });
+        }
+    }
+    for prefix in ["- [x] ", "- [X] ", "* [x] ", "* [X] ", "+ [x] ", "+ [X] "] {
+        if let Some(rest) = trimmed.strip_prefix(prefix) {
+            return Some(ParsedListLine {
+                ordered: false,
+                depth,
+                marker: "\u{2713}".to_string(),
+                checked: Some(true),
+                text: rest.trim_end().to_string(),
+            });
+        }
+    }
+
+    // Unordered bullet: - / * / + (and avoid matching HR lines handled above)
+    if (trimmed.starts_with("- ") || trimmed.starts_with("* ") || trimmed.starts_with("+ "))
+        && !is_hr_line(trimmed.trim())
+    {
+        return Some(ParsedListLine {
+            ordered: false,
+            depth,
+            marker: match depth {
+                0 => "\u{2022}",
+                1 => "\u{25E6}",
+                _ => "\u{25AA}",
+            }
+            .to_string(),
+            checked: None,
+            text: trimmed[2..].trim_end().to_string(),
+        });
+    }
+
+    // Ordered list: 1. item or 1) item
+    let digits_len = trimmed.bytes().take_while(|b| b.is_ascii_digit()).count();
+    if digits_len > 0 && digits_len <= 4 && trimmed.len() > digits_len + 1 {
+        let sep = trimmed.as_bytes()[digits_len];
+        let after = trimmed.as_bytes()[digits_len + 1];
+        if (sep == b'.' || sep == b')') && (after == b' ' || after == b'\t') {
+            return Some(ParsedListLine {
+                ordered: true,
+                depth,
+                marker: trimmed[..=digits_len].to_string(),
+                checked: None,
+                text: trimmed[digits_len + 2..]
+                    .trim_start()
+                    .trim_end()
+                    .to_string(),
+            });
+        }
+    }
+
+    None
+}
+
+fn parse_callout_prefix(first_line: &str) -> Option<&'static str> {
+    let t = first_line.trim().to_ascii_uppercase();
+    match t.as_str() {
+        "[!NOTE]" => Some("note"),
+        "[!TIP]" => Some("tip"),
+        "[!IMPORTANT]" => Some("important"),
+        "[!WARNING]" => Some("warning"),
+        "[!CAUTION]" => Some("caution"),
+        _ => None,
+    }
+}
+
 fn looks_like_table_row(line: &str) -> bool {
     let t = line.trim();
     !t.is_empty() && t.contains('|')
@@ -218,7 +356,84 @@ pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
             continue;
         }
 
-        // 2. GFM Table (header + separator + data rows)
+        // 2. Display Math block ($$...$$ or \[...\])
+        if let Some(after) = trimmed.strip_prefix("$$") {
+            flush_prose(&mut blocks, &mut prose);
+            let inner_same_line = after.trim();
+            if let Some(inline_expr) = inner_same_line.strip_suffix("$$")
+                && !inline_expr.trim().is_empty()
+                && inner_same_line.len() >= 2
+            {
+                blocks.push(Block::Math {
+                    tex: inline_expr.trim().to_string(),
+                });
+                i += 1;
+                continue;
+            }
+            let mut math_lines = Vec::new();
+            if !inner_same_line.is_empty() {
+                math_lines.push(inner_same_line.to_string());
+            }
+            i += 1;
+            while i < lines.len() {
+                let raw_inner = lines[i].trim();
+                if let Some(before_close) = raw_inner.strip_suffix("$$") {
+                    if !before_close.trim().is_empty() {
+                        math_lines.push(before_close.trim().to_string());
+                    }
+                    i += 1;
+                    break;
+                }
+                if !raw_inner.is_empty() {
+                    math_lines.push(raw_inner.to_string());
+                }
+                i += 1;
+            }
+            let tex = math_lines.join(" ").trim().to_string();
+            if !tex.is_empty() {
+                blocks.push(Block::Math { tex });
+            }
+            continue;
+        }
+        if let Some(after) = trimmed.strip_prefix(r"\[") {
+            flush_prose(&mut blocks, &mut prose);
+            let inner_same_line = after.trim();
+            if let Some(inline_expr) = inner_same_line.strip_suffix(r"\]")
+                && !inline_expr.trim().is_empty()
+            {
+                blocks.push(Block::Math {
+                    tex: inline_expr.trim().to_string(),
+                });
+                i += 1;
+                continue;
+            }
+            let mut math_lines = Vec::new();
+            if !inner_same_line.is_empty() {
+                math_lines.push(inner_same_line.to_string());
+            }
+            i += 1;
+            while i < lines.len() {
+                let raw_inner = lines[i].trim();
+                if let Some(before_close) = raw_inner.strip_suffix(r"\]") {
+                    if !before_close.trim().is_empty() {
+                        math_lines.push(before_close.trim().to_string());
+                    }
+                    i += 1;
+                    break;
+                }
+                if !raw_inner.is_empty() {
+                    math_lines.push(raw_inner.to_string());
+                }
+                i += 1;
+            }
+            let tex = math_lines.join(" ").trim().to_string();
+            if !tex.is_empty() {
+                blocks.push(Block::Math { tex });
+            }
+            continue;
+        }
+
+        // 3. GFM Table (header + separator + data rows)
         if i + 1 < lines.len()
             && looks_like_table_row(line)
             && is_table_separator_line(lines[i + 1])
@@ -226,6 +441,7 @@ pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
             flush_prose(&mut blocks, &mut prose);
             let headers = split_table_cells(line);
             let col_count = headers.len().max(1);
+            let alignments = parse_table_alignments(lines[i + 1], col_count);
             let mut rows = Vec::new();
             i += 2;
             while i < lines.len() && looks_like_table_row(lines[i]) && !is_hr_line(lines[i].trim())
@@ -238,11 +454,15 @@ pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
                 rows.push(row);
                 i += 1;
             }
-            blocks.push(Block::Table { headers, rows });
+            blocks.push(Block::Table {
+                headers,
+                alignments,
+                rows,
+            });
             continue;
         }
 
-        // 3. Heading
+        // 4. Heading
         if let Some((level, text)) = parse_heading_line(trimmed_start) {
             flush_prose(&mut blocks, &mut prose);
             blocks.push(Block::Heading {
@@ -253,7 +473,7 @@ pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
             continue;
         }
 
-        // 4. Horizontal rule
+        // 5. Horizontal rule
         if is_hr_line(trimmed) {
             flush_prose(&mut blocks, &mut prose);
             blocks.push(Block::Hr);
@@ -261,7 +481,7 @@ pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
             continue;
         }
 
-        // 5. Blockquote (merge contiguous > lines)
+        // 6. Blockquote / GitHub-style Callout (merge contiguous > lines)
         if let Some(after) = trimmed_start.strip_prefix('>') {
             flush_prose(&mut blocks, &mut prose);
             let mut q_lines = Vec::new();
@@ -281,13 +501,97 @@ pub fn parse_blocks(markdown: Option<String>) -> Result<Vec<Block>, String> {
                     break;
                 }
             }
-            blocks.push(Block::Quote {
-                text: q_lines.join("\n"),
+            let callout = q_lines
+                .first()
+                .and_then(|first| parse_callout_prefix(first))
+                .map(|c| c.to_string());
+            if callout.is_some() {
+                q_lines.remove(0);
+            }
+            let text = q_lines.join("\n").trim().to_string();
+            blocks.push(Block::Quote { text, callout });
+            continue;
+        }
+
+        // 7. Structured List (unordered, ordered, nested, or task checklist)
+        if let Some(first_item) = parse_list_line(line) {
+            flush_prose(&mut blocks, &mut prose);
+            let list_ordered = first_item.ordered;
+            let mut items = vec![ListItem {
+                depth: first_item.depth,
+                marker: first_item.marker,
+                checked: first_item.checked,
+                text: first_item.text,
+            }];
+            i += 1;
+            while i < lines.len() {
+                let next = lines[i];
+                let next_trim = next.trim();
+                if next_trim.is_empty() {
+                    // Allow loose blank line between items if next non-blank line continues same list
+                    let mut look = i + 1;
+                    while look < lines.len() && lines[look].trim().is_empty() {
+                        look += 1;
+                    }
+                    if look < lines.len()
+                        && let Some(peek_item) = parse_list_line(lines[look])
+                        && peek_item.ordered == list_ordered
+                    {
+                        i = look;
+                        continue;
+                    }
+                    break;
+                }
+                if parse_fence_open(next.trim_start()).is_some()
+                    || parse_heading_line(next.trim_start()).is_some()
+                    || is_hr_line(next_trim)
+                    || next_trim.starts_with("$$")
+                    || next_trim.starts_with(r"\[")
+                    || next.trim_start().starts_with('>')
+                {
+                    break;
+                }
+                if let Some(next_item) = parse_list_line(next) {
+                    if next_item.ordered == list_ordered || next_item.depth > 0 {
+                        items.push(ListItem {
+                            depth: next_item.depth,
+                            marker: next_item.marker,
+                            checked: next_item.checked,
+                            text: next_item.text,
+                        });
+                        i += 1;
+                        continue;
+                    }
+                    break;
+                }
+                // Indented wrapped continuation line for current item
+                if (next.starts_with("  ") || next.starts_with('\t'))
+                    && let Some(last) = items.last_mut()
+                {
+                    if !last.text.is_empty() {
+                        last.text.push(' ');
+                    }
+                    last.text.push_str(next_trim);
+                    i += 1;
+                    continue;
+                }
+                break;
+            }
+            blocks.push(Block::List {
+                ordered: list_ordered,
+                items,
             });
             continue;
         }
 
-        // 6. Prose line
+        // 8. Blank line splits consecutive prose paragraphs for crisp vertical spacing
+        if trimmed.is_empty() {
+            flush_prose(&mut blocks, &mut prose);
+            i += 1;
+            continue;
+        }
+
+        // 9. Prose line
         prose.push(line.to_string());
         i += 1;
     }
@@ -1024,6 +1328,14 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 format_thinking_duration(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
             serde_json::to_value(out).map_err(|e| e.to_string())
         }
+        "parseMathAst" => {
+            let tex: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(crate::math::parse_math_ast_json(tex)?))
+        }
+        "formatInlineMath" => {
+            let tex: Option<String> = crate::codec::arg(args, 0)?;
+            Ok(Value::String(crate::math::format_inline_math(tex)?))
+        }
         _ => Err(format!("no function `{name}`")),
     }
 }
@@ -1043,9 +1355,11 @@ mod tests {
             matches!(&blocks[2], Block::Code { lang, shell: true, lines: 1, .. } if lang == "sh")
         );
         assert!(
-            matches!(&blocks[3], Block::Table { headers, rows } if headers.len() == 2 && rows.len() == 1)
+            matches!(&blocks[3], Block::Table { headers, rows, .. } if headers.len() == 2 && rows.len() == 1)
         );
-        assert!(matches!(&blocks[4], Block::Quote { text } if text == "quoted line"));
+        assert!(
+            matches!(&blocks[4], Block::Quote { text, callout: None } if text == "quoted line")
+        );
         assert!(matches!(&blocks[5], Block::Hr));
         assert!(matches!(&blocks[6], Block::Prose { text } if text == "Outro."));
     }
@@ -1156,5 +1470,27 @@ mod tests {
         .unwrap();
         assert!(asm_spans.iter().any(|&(_, _, k)| k == "cmt"));
         assert!(asm_spans.iter().any(|&(_, _, k)| k == "num"));
+    }
+
+    #[test]
+    fn parses_lists_display_math_callouts_alignments_and_paragraphs() {
+        let md = "First para.\n\nSecond para.\n\n1. One\n2. Two\n  - Sub\n- [x] Checked\n\n$$F = G \\frac{m_1 m_2}{r^2}$$\n\n> [!TIP]\n> Useful insight\n\n| Name | Align |\n| :---: | ---: |\n| A | 10 |";
+        let blocks = parse_blocks(Some(md.to_string())).unwrap();
+        assert_eq!(blocks.len(), 7, "blocks: {blocks:?}");
+        assert!(matches!(&blocks[0], Block::Prose { text } if text == "First para."));
+        assert!(matches!(&blocks[1], Block::Prose { text } if text == "Second para."));
+        assert!(
+            matches!(&blocks[2], Block::List { ordered: true, items } if items.len() == 3 && items[2].depth == 1)
+        );
+        assert!(
+            matches!(&blocks[3], Block::List { ordered: false, items } if items[0].checked == Some(true))
+        );
+        assert!(matches!(&blocks[4], Block::Math { tex } if tex == r"F = G \frac{m_1 m_2}{r^2}"));
+        assert!(
+            matches!(&blocks[5], Block::Quote { text, callout: Some(kind) } if kind == "tip" && text == "Useful insight")
+        );
+        assert!(
+            matches!(&blocks[6], Block::Table { alignments, .. } if alignments == &vec!["center".to_string(), "right".to_string()])
+        );
     }
 }

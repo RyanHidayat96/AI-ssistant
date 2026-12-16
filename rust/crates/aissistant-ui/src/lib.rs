@@ -8,6 +8,7 @@ mod codec;
 pub mod format;
 pub mod inline_markdown;
 pub mod markdown;
+pub mod math;
 pub mod table;
 pub mod theme;
 

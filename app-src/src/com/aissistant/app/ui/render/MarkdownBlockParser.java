@@ -24,7 +24,23 @@ public final class MarkdownBlockParser {
         CODE,
         TABLE,
         QUOTE,
+        LIST,
+        MATH,
         HR
+    }
+
+    public static final class ListItem {
+        public final int depth;
+        public final String marker;
+        public final Boolean checked;
+        public final String text;
+
+        public ListItem(int depth, String marker, Boolean checked, String text) {
+            this.depth = Math.max(0, depth);
+            this.marker = marker == null ? "\u2022" : marker;
+            this.checked = checked;
+            this.text = text == null ? "" : text;
+        }
     }
 
     public static final class Block {
@@ -36,10 +52,17 @@ public final class MarkdownBlockParser {
         public final int lineCount;
         public final boolean shell;
         public final List<String> headers;
+        public final List<String> alignments;
         public final List<List<String>> rows;
+        public final String callout;
+        public final boolean ordered;
+        public final List<ListItem> items;
+        public final String tex;
 
         private Block(BlockType type, String text, int level, String lang, String code,
-                      int lineCount, boolean shell, List<String> headers, List<List<String>> rows) {
+                      int lineCount, boolean shell, List<String> headers, List<String> alignments,
+                      List<List<String>> rows, String callout, boolean ordered,
+                      List<ListItem> items, String tex) {
             this.type = type;
             this.text = text == null ? "" : text;
             this.level = level;
@@ -48,35 +71,60 @@ public final class MarkdownBlockParser {
             this.lineCount = lineCount;
             this.shell = shell;
             this.headers = headers == null ? Collections.<String>emptyList() : headers;
+            this.alignments = alignments == null ? Collections.<String>emptyList() : alignments;
             this.rows = rows == null ? Collections.<List<String>>emptyList() : rows;
+            this.callout = callout == null ? "" : callout;
+            this.ordered = ordered;
+            this.items = items == null ? Collections.<ListItem>emptyList() : items;
+            this.tex = tex == null ? "" : tex;
         }
 
         public static Block prose(String text) {
-            return new Block(BlockType.PROSE, text, 0, "", "", 0, false, null, null);
+            return new Block(BlockType.PROSE, text, 0, "", "", 0, false, null, null, null, "", false, null, "");
         }
 
         public static Block heading(int level, String text) {
-            return new Block(BlockType.HEADING, text, level, "", "", 0, false, null, null);
+            return new Block(BlockType.HEADING, text, level, "", "", 0, false, null, null, null, "", false, null, "");
         }
 
         public static Block code(String lang, String code, int lineCount, boolean shell) {
             String cleanLang = (lang == null || lang.trim().isEmpty())
                     ? "text" : lang.trim().toLowerCase(Locale.ROOT);
-            return new Block(BlockType.CODE, "", 0, cleanLang, code, lineCount, shell, null, null);
+            return new Block(BlockType.CODE, "", 0, cleanLang, code, lineCount, shell, null, null, null, "", false, null, "");
         }
 
         public static Block table(List<String> headers, List<List<String>> rows) {
+            return table(headers, null, rows);
+        }
+
+        public static Block table(List<String> headers, List<String> alignments, List<List<String>> rows) {
             return new Block(BlockType.TABLE, "", 0, "", "", 0, false,
                     Collections.unmodifiableList(new ArrayList<>(headers)),
-                    Collections.unmodifiableList(new ArrayList<>(rows)));
+                    alignments == null ? Collections.<String>emptyList()
+                            : Collections.unmodifiableList(new ArrayList<>(alignments)),
+                    Collections.unmodifiableList(new ArrayList<>(rows)), "", false, null, "");
         }
 
         public static Block quote(String text) {
-            return new Block(BlockType.QUOTE, text, 0, "", "", 0, false, null, null);
+            return quote(text, "");
+        }
+
+        public static Block quote(String text, String callout) {
+            return new Block(BlockType.QUOTE, text, 0, "", "", 0, false, null, null, null, callout, false, null, "");
+        }
+
+        public static Block list(boolean ordered, List<ListItem> items) {
+            return new Block(BlockType.LIST, "", 0, "", "", 0, false, null, null, null, "", ordered,
+                    items == null ? Collections.<ListItem>emptyList()
+                            : Collections.unmodifiableList(new ArrayList<>(items)), "");
+        }
+
+        public static Block math(String tex) {
+            return new Block(BlockType.MATH, "", 0, "", "", 0, false, null, null, null, "", false, null, tex);
         }
 
         public static Block hr() {
-            return new Block(BlockType.HR, "", 0, "", "", 0, false, null, null);
+            return new Block(BlockType.HR, "", 0, "", "", 0, false, null, null, null, "", false, null, "");
         }
 
         public String headerLabel() {
@@ -182,6 +230,17 @@ public final class MarkdownBlockParser {
         return NativeCore.formatThinkingDuration(durationMs, active);
     }
 
+    public static String parseMathAst(String tex) {
+        if (tex == null || tex.trim().isEmpty()) return "";
+        return NativeCore.callString("ui.markdown", "parseMathAst", tex);
+    }
+
+    public static String formatInlineMath(String tex) {
+        if (tex == null || tex.trim().isEmpty()) return "";
+        String res = NativeCore.callString("ui.markdown", "formatInlineMath", tex);
+        return (res == null || res.isEmpty()) ? tex.trim() : res;
+    }
+
     private static List<Block> decodeBlocksJson(String json) throws Exception {
         if (json == null || json.isEmpty()) return Collections.emptyList();
         JSONArray arr = new JSONArray(json);
@@ -207,6 +266,11 @@ public final class MarkdownBlockParser {
                     if (h != null) {
                         for (int j = 0; j < h.length(); j++) headers.add(h.optString(j, ""));
                     }
+                    JSONArray a = obj.optJSONArray("alignments");
+                    List<String> alignments = new ArrayList<>();
+                    if (a != null) {
+                        for (int j = 0; j < a.length(); j++) alignments.add(a.optString(j, "left"));
+                    }
                     JSONArray r = obj.optJSONArray("rows");
                     List<List<String>> rows = new ArrayList<>();
                     if (r != null) {
@@ -219,11 +283,34 @@ public final class MarkdownBlockParser {
                             rows.add(Collections.unmodifiableList(row));
                         }
                     }
-                    out.add(Block.table(headers, rows));
+                    out.add(Block.table(headers, alignments, rows));
                     break;
                 }
                 case "quote":
-                    out.add(Block.quote(obj.optString("text", "")));
+                    out.add(Block.quote(obj.optString("text", ""), obj.optString("callout", "")));
+                    break;
+                case "list": {
+                    boolean ordered = obj.optBoolean("ordered", false);
+                    JSONArray arrItems = obj.optJSONArray("items");
+                    List<ListItem> items = new ArrayList<>();
+                    if (arrItems != null) {
+                        for (int j = 0; j < arrItems.length(); j++) {
+                            JSONObject li = arrItems.optJSONObject(j);
+                            if (li == null) continue;
+                            Boolean checked = li.has("checked") && !li.isNull("checked")
+                                    ? Boolean.valueOf(li.optBoolean("checked")) : null;
+                            items.add(new ListItem(
+                                    li.optInt("depth", 0),
+                                    li.optString("marker", "\u2022"),
+                                    checked,
+                                    li.optString("text", "")));
+                        }
+                    }
+                    out.add(Block.list(ordered, items));
+                    break;
+                }
+                case "math":
+                    out.add(Block.math(obj.optString("tex", "")));
                     break;
                 case "hr":
                     out.add(Block.hr());

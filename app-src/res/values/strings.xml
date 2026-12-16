@@ -671,11 +671,11 @@
     <string name="chat_undo_nothing">Nothing to undo on this turn.</string>
     <string name="settings_section_fast_ui">FAST UI ACCELERATOR</string>
     <string name="settings_fast_ui_enable">Enable Fast UI Accelerator</string>
-    <string name="settings_fast_ui_help">Accelerates multi-step app navigation and form fills using a dedicated fast UI endpoint. When disabled or incomplete, UI tasks run with the standard step-by-step agent loop.</string>
+    <string name="settings_fast_ui_help">Accelerates multi-step app navigation using a structured UI-evaluation endpoint (/v1/systemone or /v4/ai/evaluation-model, e.g. jev-* models). Not for standard chat-completions APIs; when disabled or incomplete, UI tasks fall back to the standard agent loop.</string>
     <string name="settings_fast_ui_base_url_label">Base URL</string>
     <string name="settings_fast_ui_base_url_hint">https://api.example.com/v1</string>
     <string name="settings_fast_ui_model_label">Model</string>
-    <string name="settings_fast_ui_model_hint">fast-ui-model</string>
+    <string name="settings_fast_ui_model_hint">e.g. jev-1.13-free</string>
     <string name="settings_fast_ui_api_key_label">API Key</string>
     <string name="settings_fast_ui_api_key_hint">Stored encrypted in Android Keystore</string>
     <string name="settings_fast_ui_test">TEST</string>

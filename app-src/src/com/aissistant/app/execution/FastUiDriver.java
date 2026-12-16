@@ -134,6 +134,11 @@ public final class FastUiDriver {
             String payload = pingReq.getJSONObject("body").toString();
             HttpResponse resp = tx.post(endpoint, buildHeaders(cfg.apiKey, backend, effModel), payload, cfg.stepTimeoutMs);
             long latency = Math.max(1L, System.currentTimeMillis() - started);
+            if (resp.status == 404 || resp.status == 405) {
+                return new TestResult(false, "", latency,
+                        "HTTP " + resp.status
+                                + ": endpoint does not support structured UI-evaluation (/v1/systemone or /v4/ai/evaluation-model), not standard /v1/chat/completions.");
+            }
             if (resp.status < 200 || resp.status >= 300) {
                 return new TestResult(false, "", latency, "HTTP " + resp.status + ": " + trimError(resp.body));
             }
