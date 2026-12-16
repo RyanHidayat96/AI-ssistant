@@ -454,6 +454,7 @@ public class MainActivity extends Activity {
     /** tool acquisition must first inspect persistent cache and registry */
     private boolean toolInventorySeen;
     private int manualToolDiscoveryRedirects;
+    private int manualToolAcquisitionRedirects;
     private volatile boolean targetA11yRestricted;
     private int uiProbeRedirects;
     private int observationGateRedirects;
@@ -470,6 +471,7 @@ public class MainActivity extends Activity {
         meaninglessProbeStreak = 0;
         toolInventorySeen = false;
         manualToolDiscoveryRedirects = 0;
+        manualToolAcquisitionRedirects = 0;
         targetA11yRestricted = false;
         uiProbeRedirects = 0;
         observationGateRedirects = 0;
@@ -10397,19 +10399,37 @@ public class MainActivity extends Activity {
                 || cmdLower.contains("agent_tool_resolve")
                 || cmdLower.contains("agent_tool_acquire")
                 || cmdLower.contains("agent_tool_setup")
+                || cmdLower.contains("agent_tool_pkg_search")
                 || cmdLower.contains("agent_tool_pkg_install")
                 || cmdLower.contains("agent_app_resolve")
                 || cmdLower.contains("agent_app_install")) {
             toolInventorySeen = true;
         }
-        boolean appendToolResolverTip = false;
         if (!toolInventorySeen && manualToolDiscoveryRedirects < 2
                 && !isRootModuleInspectionOnly(cmdLower)
-                && (ToolPolicy.manualToolRouteDiscovery(cmd)
-                        || isManualToolsDirListing(cmdLower)
-                        || ToolPolicy.toolAcquisitionAttempt(cmd))) {
+                && (ToolPolicy.manualToolRouteDiscovery(cmd) || isManualToolsDirListing(cmdLower))) {
             manualToolDiscoveryRedirects++;
-            appendToolResolverTip = true;
+            String blocked = "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not scan filesystems (`find /`, `which`, `ls $TOOLS`) manually before checking the persistent tool resolver. "
+                    + "Call `agent_tool_resolve <tool>` for each needed CLI tool (or `agent_app_resolve <app>` for Android apps) to check both device and persistent cache ($TOOLS) in one step. "
+                    + "Then install any missing tools persistently into `$TOOLS` via `agent_tool_pkg_install pkg <termux-pkg> <bin>` (find packages with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`), "
+                    + "`agent_tool_acquire_known <tool>`, or `agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]`.]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
+        }
+        if (manualToolAcquisitionRedirects < 2
+                && !cmdLower.contains("agent_tool_")
+                && !cmdLower.contains("agent_app_")
+                && ToolPolicy.toolAcquisitionAttempt(cmd)) {
+            manualToolAcquisitionRedirects++;
+            String blocked = "[RUNTIME NOT_EXECUTED: USE_PERSISTENT_TOOL_INSTALLER. Do not manually download or install tools into ephemeral $WD via raw curl/wget/apt/pkg. "
+                    + "Install persistently into `$TOOLS` so future sessions reuse them: "
+                    + "use `agent_tool_pkg_install pkg <termux-pkg> <bin>` (with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`; handles Termux UID-switch + shared libs automatically), "
+                    + "`agent_tool_acquire_known <tool>` (curated portable archives/fat-JARs), or "
+                    + "`agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]` (any official Android Bionic / static-musl / JAR HTTPS release; trusted release hosts accept `auto`).]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
         }
         if (touchesForeignTmp(cmd)) {
             String blocked = "[WORKSPACE ISOLATION: this command points outside this session workspace ("
@@ -10624,10 +10644,6 @@ public class MainActivity extends Activity {
         }
         String out = UntrustedDataBoundary.redactSensitiveData(
                 withRecovery(foldLong(AgentWindowFilter.hideSelfOverlays(raw, getPackageName())), cmd));
-        if (appendToolResolverTip) {
-            out = (out == null ? "" : out)
-                    + "\n[RUNTIME TIP: Use persistent $TOOLS helpers instead of manual probing or $WD downloads: call agent_tool_resolve <name>, then install persistently via agent_tool_pkg_install pkg <termux-pkg> <name> (find packages with agent_tool_pkg_search <query> when pkg_mgr=termux), agent_tool_acquire_known <name>, or agent_tool_setup <name> <ver> <abi> <https-url> auto [entry].]";
-        }
         if ((cmdLower.contains("agent_tool_setup") || cmdLower.contains("agent_tool_acquire_known")
                 || cmdLower.contains("agent_tool_register_shared") || cmdLower.contains("agent_tool_pkg_install")
                 || cmdLower.contains("agent_app_install"))

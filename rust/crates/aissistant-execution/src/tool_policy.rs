@@ -50,7 +50,7 @@ fn acq_tool_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?s-u)\b(?:jdk|java|python3?|node|apktool|jadx|smali|baksmali|frida|apksigner|zipalign|android-sdk|gradle|nmap|tcpdump)\b",
+            r"(?s-u)(?:\b(?:jdk|jre|openjdk|java|javac|python3?|node|npm|jq|apktool|jadx|smali|baksmali|frida|apksigner|zipalign|android-sdk|gradle|nmap|tcpdump|clang|gcc|rustc|cargo|golang|ffmpeg|sqlite3?|busybox)\b|\.(?:deb|apk|jar|tar\.(?:gz|xz|bz2)|tgz|txz)\b)",
         )
         .unwrap()
     })
@@ -267,6 +267,12 @@ pub fn manual_tool_route_discovery(cmd: Option<String>) -> Result<bool, String> 
     if raw_which_probe_re().is_match(&c) && acq_tool_re().is_match(&c) {
         return Ok(true);
     }
+    if c.contains("find /")
+        && (c.contains("-name") || c.contains("-iname"))
+        && (acq_tool_re().is_match(&c) || c.contains("*.jar") || c.contains("libjvm"))
+    {
+        return Ok(true);
+    }
     let runtime_or_cache = c.contains("/data_mirror/")
         || c.contains("/data/data/")
         || c.contains("/data/user/")
@@ -293,6 +299,9 @@ pub fn tool_acquisition_attempt(cmd: Option<String>) -> Result<bool, String> {
         return Ok(false);
     };
     let c = raw.to_lowercase();
+    if c.contains("agent_tool_") || c.contains("agent_app_") {
+        return Ok(false);
+    }
     let installer = installer_re().is_match(&c);
     let downloader = downloader_re().is_match(&c);
     if !installer && !downloader {
@@ -784,6 +793,29 @@ mod tests {
             ))
             .unwrap()
             .contains("INTEGRITY_REQUIRED")
+        );
+        assert!(
+            tool_acquisition_attempt(Some(
+                "curl -sL -o dl/jre8.tar.xz https://example.com/jre8.tar.xz".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !tool_acquisition_attempt(Some(
+                "curl -sL -o data.json https://example.com/data.json".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !tool_acquisition_attempt(Some(
+                "agent_tool_setup jq 1.7.1 arm64-v8a https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-arm64 auto"
+                    .into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            manual_tool_route_discovery(Some("find / -maxdepth 6 -name 'smali*.jar'".into()))
+                .unwrap()
         );
     }
 }
