@@ -5,11 +5,11 @@
 <h1 align="center">AI-ssistant</h1>
 
 <p align="center">
-  Android chat-first coding, inspection, and device-operations agent powered by a zero-AndroidX Java UI layer and a Rust JNI core.
+  On-device AI agent for Android with a Java UI layer and a Rust JNI core.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026--35)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26-35)" />
+  <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26+)" />
   <img src="https://img.shields.io/badge/Rust-1.97%2B%20%C2%B7%20JNI-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.97+ JNI" />
   <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a-4B5563?style=flat-square" alt="ABI arm64-v8a and armeabi-v7a" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square" alt="License GPL-3.0" /></a>
@@ -27,7 +27,7 @@
 
 ---
 
-AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models directly on Android, combining **Build** and **Plan (read-only)** agent modes, seamless **Non-Root ↔ Root** workspace parity, snapshot-backed editing, document/vision analysis, binary inspection, and optional Accessibility or root automation under explicit user control.
+AI-ssistant runs OpenAI-compatible cloud models or local `.gguf` models directly on Android. It handles project-scoped file editing, read-only planning, document and image analysis, binary inspection, and optional Accessibility or root automation, with workspaces and history preserved whether root access is enabled or not.
 
 <p align="center">
   <img src="docs/assets/screenshot-home.png" width="240" alt="New Chat screen" />
@@ -39,79 +39,61 @@ AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models d
 
 ## Features
 
-- **Cloud & On-Device Inference**
-  - Connects to any OpenAI-compatible endpoint with strict per-provider error cooldowns and refusal recovery (`ProviderCooldownStore`).
-  - Full-screen **Local Model Library** (`llama.cpp` GGUF runtime) with live hardware RAM/CPU/storage fit tiers, `All / Compatible / Downloaded` filters, resumable pause/resume downloads, local `.gguf` import, and an optional local OpenAI API server (`127.0.0.1:4891`).
-- **Coding, Planning & Workspace Sessions**
-  - **Build & Plan (read-only) Modes:** Switch between active execution/editing and read-only planning (`PLAN_READONLY`) that inspects the workspace and produces a structured implementation plan without modifying files or running commands until approved.
-  - **Seamless Non-Root ↔ Root Parity:** Unified workspace, runtime tool, and session storage so toggling between Non-Root and Root preserves chat history, projects, and tools; adaptive hybrid on-demand bootstrapping for portable CLI tools.
-  - **Snapshot-Backed Editing & Direct Shell:** Binds project directories (`WorkspaceRegistry`), applies fuzzy source edits (`FuzzyEditReplacer`), records pre-turn snapshots (`FileSnapshotStore`) for file or turn rewind, and supports `$ <command>` direct shell shortcuts.
-  - **Session Management:** Project-grouped drawer with latest-session resume, **bulk multi-select delete** across drawer and history, **Temporary Chat** (incognito, never persisted to disk), message branching/variant regeneration, and conversation export.
-- **Unified Mobile UX, Controls & Approvals**
-  - **Actions & Modes Sheet (`+`):** Quick **Attach**, **Shell `$`**, and **Workspace** tiles; live **Thinking effort** (`Off / Low / High / Auto`) and **Agent mode** controls; **Auto-approve**, **Agent teamwork**, **Temporary chat**, and manual `/compact` context compaction.
-  - **Structured Approvals & Command Inspector:** Approval bottom sheet with category badge, full scrollable monospace command preview + Copy, and granular choices (*Allow once / Allow in this chat / Always allow / Deny*); edge-to-edge full-screen Command & Canvas Inspector with metadata chips, syntax-highlighted Command & Output cards, per-card Copy, and `Wrap` / horizontal scroll toggle.
-  - **Themes, Languages & App Lock:** Zero-AndroidX **OLED Black & Light Mode** with Accent Color Presets across all sheets, popup menus, and floating overlays; **English & Indonesian** UI; PBKDF2 + biometric App Lock.
-- **Device Automation & Fast UI Accelerator**
-  - Optional Android Accessibility (`AgentA11y`), themed floating control overlay (`OverlayView`), and **translucent screen-edge status border with an instant floating Stop button** (`AgentBorder`), with own-window filtering (`AgentWindowFilter`).
-  - Optional typed UI decision mode (`FastUiDriver`) to accelerate multi-step screen navigation when configured.
-- **Multimodal & Document Pipeline**
-  - Supports up to 10 image/file attachments per turn with downscaled base64 vision payloads for image-capable models.
-  - Rust-native extraction (`aissistant-data`) parses PDF (`lopdf`), DOCX/XLSX (`zip`), CSV, JSON, logs, and source files directly on device; shares files cleanly via `AttachmentContentProvider` (`content://`) and saves generated images to gallery storage.
-- **Inspection & Modular Skills**
-  - Built-in `aissistant-inspect` inspection crate for APK/AXML, DEX bytecode, ELF/PCAP/ASAR/WASM analysis, and Frida hook templates.
-  - Extensible markdown skills (`app-src/assets/agent/skills/`) and multi-perspective agent teamwork mode.
+- **Cloud and local GGUF models.** Works with any OpenAI-compatible endpoint (with per-provider error cooldowns and refusal recovery) or runs local `.gguf` models on device via `llama.cpp`. Includes a full-screen model library sorted by device RAM fit, resumable downloads, local `.gguf` import, and an optional local API server on `127.0.0.1:4891`.
+- **Build and Plan modes.** Switch between active edits/commands and read-only planning (`Plan`), where the agent inspects the workspace and writes a plan without modifying files or running shell commands until approved.
+- **Workspaces, snapshots, and Non-Root / Root parity.** Bind any directory as a project workspace, apply source patches with per-turn file snapshots for rewind, run direct `$` shell commands, and bootstrap portable CLI tools on demand. Workspaces, tools, and chat history use a shared layout so switching between Non-Root and Root keeps your setup intact.
+- **Sessions and mobile controls.** Project-grouped history drawer, bulk delete, incognito temporary chats, response branching, and session export. The composer `+` menu switches thinking effort, agent mode, teamwork, auto-approve, and context compaction; risky actions open a scrollable command approval sheet with per-action or per-chat permission rules, and commands open in a full-screen viewer with syntax highlighting and line wrapping. Supports OLED dark/light themes, accent presets, English/Indonesian UI, and app lock.
+- **Documents and images.** Attach up to 10 files or images per message. On-device Rust parsers extract text from PDF, DOCX, XLSX, CSV, JSON, logs, and source files, while images are downscaled for vision models and saved to gallery storage when requested.
+- **Device automation and binary inspection.** Optional Android Accessibility service with a floating control overlay and a translucent screen-edge border plus Stop button, along with an optional fast UI driver for multi-step navigation. Includes built-in inspectors for APK/AXML, DEX, ELF, PCAP, ASAR, WASM, Frida templates, modular markdown skills, and multi-agent teamwork.
 
 ## Compatibility
 
 | Target | Support |
 | :--- | :--- |
-| **Android Version** | Android 8.0 – 15 (`minSdk 26`, `targetSdk 35`) |
+| **Android Version** | Android 8.0+ (`minSdk 26`, `targetSdk 35`) |
 | **ABIs** | `arm64-v8a`, `armeabi-v7a` |
-| **Non-Root** | Cloud & local GGUF chat, Build & Plan modes, project coding workspace, hybrid tool bootstrap, document/vision pipeline, binary inspection, Accessibility UI automation |
-| **Root** (Magisk / KernelSU / APatch) | All Non-Root features plus approval-gated privileged shell execution and system inspection, sharing the same workspace, tools, and history |
+| **Non-Root** | Cloud and local GGUF chat, Build and Plan modes, workspaces, on-demand CLI tools, file/vision parsing, binary inspection, Accessibility UI automation |
+| **Root** (Magisk / KernelSU / APatch) | Everything in Non-Root plus approval-gated privileged shell execution and system inspection, sharing the same workspace, tools, and history |
 
 ## Installation
 
-Download prebuilt signed APKs from the official [GitHub Releases](https://github.com/RyanHidayat96/AI-ssistant/releases) page.
+Download signed APKs from [GitHub Releases](https://github.com/RyanHidayat96/AI-ssistant/releases).
 
 > [!NOTE]
-> Only download builds from official GitHub Releases or compile directly from this repository. Do not install third-party repacks from unverified mirrors.
+> Install only builds published on the official releases page or compiled from this repository.
 
 ### Quick Start
 
-1. Install `AI-ssistant-v<version>.apk` on your Android device (`arm64-v8a` or `armeabi-v7a`).
-2. Open **Settings → Manage models & providers** to add an OpenAI-compatible API provider, or open **Local Model Library** to download/import a `.gguf` model matched to your device RAM.
-3. Optional: select a workspace folder from the drawer for coding tasks, or grant Accessibility / Overlay / Root access when prompted for device automation.
+1. Install `AI-ssistant-v<version>.apk` (`arm64-v8a` or `armeabi-v7a`).
+2. Open **Settings -> Manage models & providers** to add an OpenAI-compatible API key, or open **Local Model Library** to download or import a `.gguf` file.
+3. Optionally pick a workspace directory from the drawer for coding tasks, or grant Accessibility, Overlay, or Root permission when prompted for device automation.
 
 ## Permissions & Security
 
-AI-ssistant follows a least-privilege model: chat, coding, and local/cloud inference work without Accessibility, Overlay, or Root access.
+Chat, local inference, and coding workflows work without Accessibility, Overlay, or Root permissions.
 
 | Permission / Capability | Required | Purpose |
 | :--- | :--- | :--- |
-| `INTERNET`, `ACCESS_NETWORK_STATE` | Yes (Cloud / Download) | Requests to user-configured API endpoints and GGUF model downloads |
-| `FOREGROUND_SERVICE` / `POST_NOTIFICATIONS` | Optional | Keeps long-running agent tasks alive and notifies on completion or approval prompts |
-| `SYSTEM_ALERT_WINDOW` | Optional | Displays live floating task controls while automating other apps |
-| `AccessibilityService` (`AgentA11y`) | Optional | Reads screen hierarchy and performs UI actions in target apps (own overlay excluded) |
-| `MANAGE_EXTERNAL_STORAGE` / Storage | Optional | Reads/edits user-selected workspace projects and opens attached files |
-| `RECORD_AUDIO` | Optional | Voice-to-prompt dictation in the composer |
+| `INTERNET`, `ACCESS_NETWORK_STATE` | Cloud / downloads | Requests to configured API endpoints and GGUF downloads |
+| `FOREGROUND_SERVICE` / `POST_NOTIFICATIONS` | Optional | Keeps long-running tasks active and alerts on completion or approval prompts |
+| `SYSTEM_ALERT_WINDOW` | Optional | Floating controls and status border while automating other apps |
+| `AccessibilityService` | Optional | Screen hierarchy inspection and UI actions in other apps (own overlay excluded) |
+| `MANAGE_EXTERNAL_STORAGE` / Storage | Optional | Read/write access to selected workspace folders and attachments |
+| `RECORD_AUDIO` | Optional | Voice dictation in the chat input |
 | `USE_BIOMETRIC` / `USE_FINGERPRINT` | Optional | Biometric unlock when app lock is enabled |
-| `QUERY_ALL_PACKAGES` | Optional | Resolves launchable apps and external file viewers (`Open with`) |
-| `READ_CONTACTS`, `CALL_PHONE` | Optional | Device-assistant contact lookup and call intents when explicitly triggered |
-| Root (`su`) | Optional | Approval-gated root shell execution via `RootShell` |
+| `QUERY_ALL_PACKAGES` | Optional | Lists launchable apps and external viewers (`Open with`) |
+| `READ_CONTACTS`, `CALL_PHONE` | Optional | Contact lookup and call intents when explicitly asked |
+| Root (`su`) | Optional | Approval-gated root shell execution |
 
-### Security & Privacy Model
+- **Credentials:** API keys are stored encrypted via Android Keystore; app lock passwords use PBKDF2.
+- **Provider isolation:** Per-provider fallback and refusal recovery never forward conversation payloads to a different provider.
+- **Local storage:** Chat logs (JSONL), file snapshots, and temporary artifacts stay inside app-private storage or the selected workspace directory.
 
-- **Credential Protection:** API keys are encrypted via `AndroidKeystoreProviderSecretStore`; app lock verification uses PBKDF2 in `aissistant-platform`.
-- **Memory-Safe Core:** All 7 Rust domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` JNI FFI code is isolated to `aissistant-core`.
-- **Zero Cross-Provider Leakage:** Fallback cooldowns and refusal recovery never forward conversation payloads across different configured providers.
-- **Local Data Ownership:** Session logs (`SessionLog` JSONL), workspace snapshots, and scratch artifacts stay strictly inside app-private storage or your chosen workspace directory.
-
-See [SECURITY.md](SECURITY.md) for vulnerability reporting and full boundary details.
+See [SECURITY.md](SECURITY.md) for vulnerability reporting and security boundaries.
 
 ## Architecture
 
-The codebase splits Android platform/UI wiring in zero-AndroidX Java from deterministic runtime, execution, parsing, and security logic in Rust (`libaissistant_core.so`, dispatched via `com.aissistant.core.NativeCore`):
+UI and Android OS integrations live in a zero-AndroidX Java layer, calling into a Rust library (`libaissistant_core.so`) over `com.aissistant.core.NativeCore`:
 
 ```text
 app-src/src/com/aissistant/app/       Android UI, OS services, JNI facades, Media/Overlay/A11y bridges
@@ -128,7 +110,7 @@ rust/crates/
   aissistant-inspect     APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/WASM inspectors
 ```
 
-All 7 domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` FFI code is isolated to `aissistant-core`.
+The 7 domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` JNI FFI code is isolated to `aissistant-core`.
 
 ## Building from Source
 
@@ -202,15 +184,15 @@ deploy.cmd                   Build, install, permission grant, and launch helper
 
 ## Bug Reports & Contributing
 
-Before opening an issue on [GitHub Issues](https://github.com/RyanHidayat96/AI-ssistant/issues), verify you are on the latest release and include:
+Before opening an issue on [GitHub Issues](https://github.com/RyanHidayat96/AI-ssistant/issues), check that you are on the latest release and include:
 
 - APK version (`versionName`)
-- Device model, Android version, and ROM (e.g., Pixel, HyperOS/MIUI, One UI)
-- Operating mode (**Non-Root** or **Root** — Magisk / KernelSU / APatch)
-- Clear reproduction steps and relevant redacted `adb logcat` output
+- Device model, Android version, and ROM (for example Pixel, HyperOS/MIUI, One UI)
+- Operating mode (`Non-Root` or `Root` with Magisk / KernelSU / APatch)
+- Reproduction steps and redacted `adb logcat` output
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions and PR verification steps.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions and verification steps.
 
 ## License
 
-`AI-ssistant` is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE) for the full text.
+`AI-ssistant` is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [LICENSE](LICENSE).
