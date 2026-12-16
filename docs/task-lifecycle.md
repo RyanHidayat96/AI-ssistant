@@ -19,7 +19,10 @@ AI-ssistant implements a deterministic task lifecycle tailored for a single-devi
 
 `TaskStepController` records lifecycle facts only: phase, step counters, and recovery
 flags. It does not infer application-specific success, store tool output, or override the
-model's choice of action. Existing `TaskRunPolicy`, `RunGuard`, evidence archiving, and
-provider recovery remain responsible for their own limits.
+model's choice of action. Policy gates, **Plan (`PLAN_READONLY`) vs. Build** permissions,
+teamwork delegation, evidence tracking, and provider recovery remain responsible for
+their own limits.
 
-Unbounded parallel pure-tool batching, desktop channels, and external gateway hooks are intentionally avoided: Android UI actions and rooted shell commands can share state, so sequential execution is the safer default here.
+Unbounded parallel mutation across external apps or root shells is avoided because Android
+UI trees and shell commands share mutable device state; sequential execution with bounded
+batches stays predictable under Stop and process recovery.

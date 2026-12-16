@@ -1,20 +1,35 @@
-# Bounded on-device inspection layer
+# Binary and Package Inspection
 
-AI-ssistant runs a portable local binary and APK inspection layer inside the Android runtime without embedding desktop Node/MCP servers in the APK.
+Inspection features run inside the `aissistant-inspect` Rust crate with thin Java facades under `app-src/src/com/aissistant/app/inspect/` and `ApkInspector` (`com.aissistant.app.runtime.ApkInspector`). All static analysis happens on-device without spawning external desktop helper servers.
 
-## Implemented boundary
+## Supported analyzers
 
-- `InvestigationLedger` labels model-visible results as observations or unknowns, keeps the source action and evidence id, and adds a bounded next-decision prompt.
-- `AgentMemory` remains the durable evidence store; `list_evidence` pages compact provenance and `read_evidence` retrieves one omitted range while distinguishing historical retrieval from a fresh observation.
-- `TaskStepController` supplies the ordered baseline → inspect → prepare → act → verify lifecycle and recovery marker.
-- `AGENTS.md` and `binary-inspection.md` define provenance, inference, unknown, and six bounded workflow shapes.
+| Module (`rust/crates/aissistant-inspect/src/`) | Scope |
+| :--- | :--- |
+| `apk/mod.rs`, `apk/axml.rs`, `ApkInspector.java` | APK container checks, binary AndroidManifest (AXML) decoding, declared permissions, exported components, native library ABIs (`lib/<abi>/*.so`), and SHA-256 verification |
+| `dex.rs` | DEX bytecode class, method, and string scanning |
+| `extra/binary.rs` | ELF headers, sections, imports/exports, and Go/Rust/Flutter binary heuristics |
+| `extra/managed.rs` | Managed assembly and ASAR/WASM artifact inspection plus Frida hook script templates |
+| `extra/network.rs` | PCAP packet capture parsing and endpoint/protocol summaries |
+| `extra/artifact.rs`, `extra/ledger.rs` | Structured artifact extraction and evidence ledger attribution |
+| `engine.rs`, `registry.rs` | Inspect engine dispatch and schema registration exposed to the agent loop |
 
-The app intentionally does not ship Node.js, an MCP server, or desktop reverse-engineering engines. Those can be connected later through a separate desktop companion; the Android runtime uses its existing shell, Accessibility, artifact, and verification adapters.
+## Bundled agent skills
 
-## Acceptance
+Task guidance and investigation workflows live in `app-src/assets/agent/skills/`:
 
-1. Every non-historical tool result sent to the next model turn has a bounded evidence id and explicit limitation.
-2. A model can page evidence provenance before it loads a raw historical result.
-3. Failed or ambiguous effects are `UNKNOWN` until a fresh observation or verification reconciles them.
-4. Investigation skills route to one focused workflow and do not trigger every workflow automatically.
-5. Existing lifecycle, provider recovery, overlay, and Accessibility behavior remain unchanged.
+- `inspect-android-internals.md`
+- `inspect-binary-disassembly.md`
+- `inspect-decompiler-bridges.md`
+- `inspect-flutter-dart.md`
+- `inspect-frida-hooking.md`
+- `inspect-go-rust-reversing.md`
+- `inspect-investigation.md`
+- `inspect-network-pcap.md`
+- `inspect-reconstruction-ledger.md`
+
+## Operational limits
+
+- Inspection tools require explicit file paths or workspace-contained targets (`ToolWorkspace.isPathContained`).
+- Findings written to conversation history or reports are backed by concrete file paths, hashes, decoded manifests, or tool output rather than guessed symbol names.
+- Verification tests live in `tests/java/com/aissistant/app/` (`InspectionAndReviewWorkflowsTest`, `AndroidInspectEngineTest`, `BinaryInspectEngineTest`, `FridaInspectEngineTest`, `ManagedInspectEngineTest`, `ArtifactAndNetworkInspectTest`, `LedgerInspectTest`, `InspectRegistryAndModelTest`, `InspectToolLoopIntegrationTest`).

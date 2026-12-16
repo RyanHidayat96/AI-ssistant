@@ -1,30 +1,22 @@
 # Android Runtime Capability Matrix
 
-## Capability states
+AI-ssistant runs on Android 8.0+ (`minSdk 26`, `targetSdk 35`) in both **Non-Root** and **Root** (`Magisk`, `KernelSU`, `APatch`) environments. Chat, coding workspaces, document/image processing, and local GGUF inference require neither Accessibility nor Root access.
 
-Every runtime capability must expose `available`, `unavailable`, `validating`, `degraded`, or `failed`, with evidence timestamp, probe source, remediation, and expiry. A missing capability never becomes assumed truth in model context.
+## Mode comparison
 
-| Capability | Non-root baseline | Root variants | Current anchor | Required later proof |
-|---|---|---|---|---|
-| Model/provider network | Standard app network | Same | `AiClient`, `ProviderRetryPolicy` | Offline, 429, reconnect, manual retry. |
-| Durable execution | Foreground-capable service when needed | Same | `AgentService`, coordinator | Doze, process kill, notification permission. |
-| Shell command | App-UID or supported bridge | Magisk, KernelSU, APatch, other granted shell | `RootShell`, `ToolWorkspace` | Exact adapter/source/exit evidence. |
-| Reusable tool | App/tool workspace if valid | Shared root-visible only if validated | `ToolMemory`, `ToolSourceRegistry` | Source hash/version/reuse/cleanup. |
-| Accessibility observation/action | Requires user-enabled service | Same | `AgentA11y`, `AgentWindowFilter` | Bound/unbound, empty/custom UI, own-overlay filter. |
-| Overlay and border | Requires overlay grant | Same | `OverlayHub`, `AgentBorder` | Operation lease, user takeover, target switch. |
-| Screenshot/capture | Android and target restrictions apply | Same | capture adapter future | `FLAG_SECURE`, custom surface, redaction evidence. |
-| Storage/workspace | App-private and SAF where granted | Additional roots only if capability proves it | `ToolWorkspace` | Path containment, low storage, cleanup. |
-| Voice/STT | Microphone/runtime recognizer available | Same | `MainActivity` voice methods | Permission, audio focus, interruption, bilingual fallback. |
-| Notifications | Android channel/permission state | Same | `MainActivity`, `AgentService` | Denied/granted and background task status. |
+| Capability | Non-Root | Root (Magisk / KernelSU / APatch) | Notes |
+| :--- | :--- | :--- | :--- |
+| Cloud OpenAI-compatible chat & streaming | Supported | Supported | Encrypted key storage; per-provider cooldowns |
+| On-device GGUF inference (`llama.cpp`) | Supported | Supported | Hardware RAM tier detection; optional `127.0.0.1:4891` server |
+| Build and Plan (read-only) agent modes | Supported | Supported | Plan mode blocks file writes and shell execution |
+| Project workspace file read/patch/rewind | Supported | Supported | Pre-turn snapshots inside app-private storage |
+| On-demand CLI tool bootstrap | Supported (app sandbox) | Supported (shared paths) | Preserved when toggling between Non-Root and Root |
+| PDF, DOCX, XLSX, CSV, JSON, code extraction | Supported | Supported | Parsed natively in Rust (`aissistant-data`) |
+| APK, DEX, ELF, PCAP, ASAR, WASM inspection | Supported | Supported | Inspects user-selected files or accessible package APKs |
+| UI tree inspection and actions | Supported via Accessibility | Accessibility + `su` raw-input fallback | Requires `AgentA11y` enabled; own windows filtered |
+| Floating controls & translucent border + Stop | Supported (`SYSTEM_ALERT_WINDOW`) | Supported | Non-focusable border; dedicated clickable Stop button |
+| Privileged shell execution (`su`) | Not available | Supported (approval-gated) | Requires explicit confirmation unless Auto-approve is enabled |
 
-## Lifecycle inputs
+## Shared state across mode switches
 
-Later phases must test these independently: Activity recreation, configuration change, background/foreground, process kill, force stop, reboot policy, network switch, Doze/app standby, notification denial, battery restriction, low storage, low RAM, provider outage, Accessibility disconnect, overlay denial, and target-app user takeover.
-
-## Target-operation rules
-
-1. A target lease records target package/window, observation revision, intended action, focused field, action result, and last verified postcondition.
-2. AI-ssistant overlay, border, composer, and windows are excluded before target observation/action/evidence reaches model or tool loop.
-3. Border state follows target-operation lease, not generic thinking.
-4. Text injection verifies target package/window/focus immediately before action; it must not route into AI-ssistant composer.
-5. Secure/custom/Unity/no-node UI creates an explicit limitation evidence record, never a fabricated observation.
+Workspaces, chat logs, and runtime tool directories resolve through a shared layout rather than separate root-only paths. Moving from Root to Non-Root (or enabling root later) retains existing conversations, model settings, and compatible user-space tools; only commands that explicitly require `su` prompt for root elevation.

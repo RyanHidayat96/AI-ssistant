@@ -1,6 +1,6 @@
 # Provider request recovery
 
-AI-ssistant implements an independent Java provider recovery and durable cooldown subsystem for resilient inference turns.
+AI-ssistant implements provider recovery and durable cooldown tracking across Rust (`aissistant-platform`) and its Java client facade (`AiClient` / `ProviderCooldownStore`).
 
 ## Request lifecycle
 

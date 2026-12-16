@@ -1,14 +1,14 @@
-# ADR-0002: Serial Model and Tool Execution Loop
+# ADR-0002: Deterministic Model and Tool Execution Loop
 
 ## Status
-Accepted — Implemented and verified in Phase 2.
+Accepted
 
 ## Context
 Running unconstrained parallel model calls or unbounded tool iterations drains mobile battery, wastes API token quota, and risks runaway execution loops.
 
 ## Decision
-- Enforce an explicit 7-step serial cycle: assemble context, single model request, validate tool calls/plan, execute tool batch, persist results, evaluate token budget, continue/transition.
-- Enforce strict budgets: max 40 iterations, max 8 tools per turn, 15m wall-time limit, 32KB output limit, and 95k char context budget.
+- Coordinate the turn cycle in `aissistant-runtime`: assemble context, run model inference, validate tool calls/plan state, execute bounded tool calls (or enforce read-only gating in Plan mode), persist results, check budgets, and transition.
+- Enforce bounded iteration, tool-per-turn, wall-time, output truncation, and context character limits.
 - Use explicit transitions: `CONTINUE`, `WAIT`, `BLOCK`, `CANCEL`, `FINISH`.
 
 ## Consequences

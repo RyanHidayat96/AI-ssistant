@@ -1,18 +1,19 @@
-# ADR-0007: Code Review Discipline and Android APK Inspection Workflows
+# ADR-0007: On-Device Binary and Package Inspection Workflows
 
 ## Status
-Accepted — Implemented and verified in Phase 7.
+Accepted
 
 ## Context
-Code review and binary inspection require reproducible evidence, line-specific citations, and rigorous risk filtering to avoid pedantic noise.
+Android APK, DEX, native binary, and packet inspection needs deterministic static parsers that run on device without relying on external desktop inspection servers or hand-wavy model guesses.
 
 ## Decision
-- Enforce code-review discipline via `CodeReviewWorkflow`: base-commit discovery, targeted diff inspection, and 5-point threshold enforcement (meaningful impact, discrete/actionable, newly introduced, demonstrable regression risk, non-pedantic suggestion).
-- Implement `ApkInspector`: audit manifest attributes, permissions, exported components, signature status, native library ABIs (`lib/<abi>/*.so`), and DEX string discovery with SHA-256 hash evidence.
+- Implement core analyzers in `aissistant-inspect` (APK/AXML decoding, DEX scanning, ELF/binary analysis, PCAP inspection, managed/ASAR/WASM inspection, and Frida templates) backed by thin Java facades (`com.aissistant.app.runtime.ApkInspector` and `com.aissistant.app.inspect.*`).
+- Bind inspect outputs to concrete file paths, decoded manifests, permissions, exported components, native ABI listings (`lib/<abi>/*.so`), and SHA-256 digests.
+- Pair the tools with focused inspection skills under `app-src/assets/agent/skills/inspect-*.md`.
 
 ## Consequences
-- High-signal code reviews that surface genuine regressions.
-- Automated static security analysis of Android APK packages.
+- Self-contained static analysis for Android and native artifacts directly inside Non-Root and Root sessions.
+- Inspection reports cite observed hashes and paths rather than inferred symbol behavior.
 
 ## Evidence
-- Unit test: `InspectionAndReviewWorkflowsTest`
+- Unit tests: `InspectionAndReviewWorkflowsTest`, `AndroidInspectEngineTest`, `BinaryInspectEngineTest`, `FridaInspectEngineTest`, `ArtifactAndNetworkInspectTest`
