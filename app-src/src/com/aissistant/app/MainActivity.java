@@ -9019,7 +9019,9 @@ public class MainActivity extends Activity {
         if (!evidenceNote.isEmpty()) note = appendRuntimeNote(note, evidenceNote);
         // Restricted-namespace smell: an ls over /data that shows only a few folders means the target app
         // data is invisible from this shell view. Put the fix in the tool result, where the model reads it.
-        if (result != null && action != null && action.contains("ls") && action.contains("/data")
+        if (Boolean.TRUE.equals(RootShell.state()) && result != null && action != null
+                && action.contains("ls") && action.contains("/data")
+                && !action.contains("com.aissistant.app")
                 && result.contains("com.aissistant.app") && result.length() < 900) {
             note = note + "\n" + "[NAMESPACE: that listing is the restricted view - the app data you are hunting is invisible from here. Re-run the same command as: nsenter -t 1 -m -- <command>]";
         }

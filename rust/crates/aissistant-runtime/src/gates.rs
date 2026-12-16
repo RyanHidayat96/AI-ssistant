@@ -814,7 +814,7 @@ pub fn build_recovery_hints_for_mode(
     {
         h.push_str("- possible hardware, driver, service, or platform capability gap. Do not call it blocked yet. Query the exact relevant feature/interface and service state, test realistic compatible paths, then report a minimum external requirement only with that evidence.\n");
     }
-    if lo.contains("permission denied") {
+    if lo.contains("permission denied") || lo.contains("permission denial") {
         if has_root {
             h.push_str("- permission/context problem: retry the same read through init's namespace `nsenter -t 1 -m -- <cmd>` or with `su -M -c <cmd>` (global mount namespace)\n");
         } else if cmd_lo.contains("screencap") {
@@ -1344,5 +1344,17 @@ mod tests {
         )
         .unwrap();
         assert!(non_root_screencap.contains("take_screenshot"));
+
+        let non_root_denial = build_recovery_hints_for_mode(
+            Some("Permission Denial: reading provider requires android.permission.DUMP".into()),
+            Some("dumpsys package com.example".into()),
+            Some("/data/user/0/com.aissistant.app/files/agent-work/s1".into()),
+            Some(String::new()),
+            false,
+            false,
+        )
+        .unwrap();
+        assert!(!non_root_denial.contains("nsenter"));
+        assert!(non_root_denial.contains("non-root app sandbox"));
     }
 }
