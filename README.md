@@ -27,7 +27,7 @@
 
 ---
 
-AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models directly on Android, combining project workspace sessions, snapshot-backed file editing, document/vision analysis, binary inspection, and optional Accessibility or root automation under explicit user control.
+AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models directly on Android, combining **Build** and **Plan (read-only)** agent modes, seamless **Non-Root ↔ Root** workspace parity, snapshot-backed editing, document/vision analysis, binary inspection, and optional Accessibility or root automation under explicit user control.
 
 <p align="center">
   <img src="docs/assets/screenshot-home.png" width="240" alt="New Chat screen" />
@@ -41,13 +41,18 @@ AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models d
 
 - **Cloud & On-Device Inference**
   - Connects to any OpenAI-compatible endpoint with strict per-provider error cooldowns and refusal recovery (`ProviderCooldownStore`).
-  - Runs local GGUF models on-device (`llama.cpp` runtime) with automatic hardware RAM-fit tiers (`Optimal`, `Heavy`, etc.) and an optional local OpenAI API server (`127.0.0.1:4891`).
-- **Coding & Workspace Sessions**
-  - Binds project directories to scope file tools (`WorkspaceRegistry`) and groups chat history by project in the drawer, resuming the latest session on reopen.
-  - Applies fuzzy source edits (`FuzzyEditReplacer`), records pre-turn baselines in app-private snapshots (`FileSnapshotStore`) for file or turn rewind/undo, and supports `$ <command>` direct shell shortcuts.
-  - Bootstraps missing portable CLI tools on demand inside an isolated runtime directory when needed by coding tasks.
+  - Full-screen **Local Model Library** (`llama.cpp` GGUF runtime) with live hardware RAM/CPU/storage fit tiers, `All / Compatible / Downloaded` filters, resumable pause/resume downloads, local `.gguf` import, and an optional local OpenAI API server (`127.0.0.1:4891`).
+- **Coding, Planning & Workspace Sessions**
+  - **Build & Plan (read-only) Modes:** Switch between active execution/editing and read-only planning (`PLAN_READONLY`) that inspects the workspace and produces a structured implementation plan without modifying files or running commands until approved.
+  - **Seamless Non-Root ↔ Root Parity:** Unified workspace, runtime tool, and session storage so toggling between Non-Root and Root preserves chat history, projects, and tools; adaptive hybrid on-demand bootstrapping for portable CLI tools.
+  - **Snapshot-Backed Editing & Direct Shell:** Binds project directories (`WorkspaceRegistry`), applies fuzzy source edits (`FuzzyEditReplacer`), records pre-turn snapshots (`FileSnapshotStore`) for file or turn rewind, and supports `$ <command>` direct shell shortcuts.
+  - **Session Management:** Project-grouped drawer with latest-session resume, **bulk multi-select delete** across drawer and history, **Temporary Chat** (incognito, never persisted to disk), message branching/variant regeneration, and conversation export.
+- **Unified Mobile UX, Controls & Approvals**
+  - **Actions & Modes Sheet (`+`):** Quick **Attach**, **Shell `$`**, and **Workspace** tiles; live **Thinking effort** (`Off / Low / High / Auto`) and **Agent mode** controls; **Auto-approve**, **Agent teamwork**, **Temporary chat**, and manual `/compact` context compaction.
+  - **Structured Approvals & Command Inspector:** Approval bottom sheet with category badge, full scrollable monospace command preview + Copy, and granular choices (*Allow once / Allow in this chat / Always allow / Deny*); edge-to-edge full-screen Command & Canvas Inspector with metadata chips, syntax-highlighted Command & Output cards, per-card Copy, and `Wrap` / horizontal scroll toggle.
+  - **Themes, Languages & App Lock:** Zero-AndroidX **OLED Black & Light Mode** with Accent Color Presets across all sheets, popup menus, and floating overlays; **English & Indonesian** UI; PBKDF2 + biometric App Lock.
 - **Device Automation & Fast UI Accelerator**
-  - Optional Android Accessibility (`AgentA11y`) + floating control overlay (`OverlayView`) for multi-step UI tasks across apps, with own-window filtering (`AgentWindowFilter`).
+  - Optional Android Accessibility (`AgentA11y`), themed floating control overlay (`OverlayView`), and **translucent screen-edge status border with an instant floating Stop button** (`AgentBorder`), with own-window filtering (`AgentWindowFilter`).
   - Optional typed UI decision mode (`FastUiDriver`) to accelerate multi-step screen navigation when configured.
 - **Multimodal & Document Pipeline**
   - Supports up to 10 image/file attachments per turn with downscaled base64 vision payloads for image-capable models.
@@ -62,8 +67,8 @@ AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models d
 | :--- | :--- |
 | **Android Version** | Android 8.0 – 15 (`minSdk 26`, `targetSdk 35`) |
 | **ABIs** | `arm64-v8a`, `armeabi-v7a` |
-| **Standard Mode (Non-Root)** | Cloud & local GGUF chat, project coding workspace, document/vision pipeline, binary inspection, Accessibility UI automation |
-| **Rooted Mode** (Magisk / KernelSU / APatch) | All standard features plus approval-gated privileged shell execution and system inspection |
+| **Non-Root** | Cloud & local GGUF chat, Build & Plan modes, project coding workspace, hybrid tool bootstrap, document/vision pipeline, binary inspection, Accessibility UI automation |
+| **Root** (Magisk / KernelSU / APatch) | All Non-Root features plus approval-gated privileged shell execution and system inspection, sharing the same workspace, tools, and history |
 
 ## Installation
 
@@ -201,7 +206,7 @@ Before opening an issue on [GitHub Issues](https://github.com/RyanHidayat96/AI-s
 
 - APK version (`versionName`)
 - Device model, Android version, and ROM (e.g., Pixel, HyperOS/MIUI, One UI)
-- Operating mode (**Standard / Non-Root** or **Rooted** — Magisk / KernelSU / APatch)
+- Operating mode (**Non-Root** or **Root** — Magisk / KernelSU / APatch)
 - Clear reproduction steps and relevant redacted `adb logcat` output
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for code conventions and PR verification steps.
