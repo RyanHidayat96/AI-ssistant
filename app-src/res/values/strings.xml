@@ -675,7 +675,7 @@
     <string name="settings_fast_ui_base_url_label">Base URL</string>
     <string name="settings_fast_ui_base_url_hint">https://api.example.com/v1</string>
     <string name="settings_fast_ui_model_label">Model</string>
-    <string name="settings_fast_ui_model_hint">e.g. jev-1.13-free</string>
+    <string name="settings_fast_ui_model_hint">e.g. jev-1.13</string>
     <string name="settings_fast_ui_api_key_label">API Key</string>
     <string name="settings_fast_ui_api_key_hint">Stored encrypted in Android Keystore</string>
     <string name="settings_fast_ui_test">TEST</string>

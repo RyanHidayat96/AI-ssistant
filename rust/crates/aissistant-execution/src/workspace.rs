@@ -409,7 +409,7 @@ pub fn resolver_overrides() -> Result<String, String> {
         "  N=\"$1\"\n",
         "  P=$(command -v \"$N\" 2>/dev/null)\n",
         "  case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
-        "  if [ \"$N\" = java ]; then P=$(rt_java); [ -n \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; }; fi\n",
+        "  if [ \"$N\" = java ]; then P=$(rt_java 2>/dev/null); [ -n \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; }; fi\n",
         "  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n",
         "    [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n",
         "  done\n",
@@ -675,10 +675,21 @@ agent_tool_acquire() {
   mv "$TMP" "$OUT" && chmod 600 "$OUT"
   echo "downloaded=$OUT"; echo "sha256=$ACT"; echo "dir=$D"
 }
+agent_tool_known_source() {
+  N="$1"; V="$2"; case "$N" in
+    jadx) echo "https://github.com/skylot/jadx/releases/download/v${V:-1.5.1}/jadx-${V:-1.5.1}.zip" ;;
+    smali) echo "https://github.com/baksmali/smali/releases/download/${V:-3.0.10}/smali-${V:-3.0.10}-fat.jar" ;;
+    baksmali) echo "https://github.com/baksmali/smali/releases/download/${V:-3.0.10}/baksmali-${V:-3.0.10}-fat.jar" ;;
+    apktool) echo "https://github.com/iBotPeaches/Apktool/releases/download/v${V:-2.9.3}/apktool_${V:-2.9.3}.jar" ;;
+    uber-apk-signer) echo "https://github.com/patrickfav/uber-apk-signer/releases/download/v${V:-1.3.0}/uber-apk-signer-${V:-1.3.0}.jar" ;;
+    ecj) echo "https://repo1.maven.org/maven2/org/eclipse/jdt/ecj/${V:-3.39.0}/ecj-${V:-3.39.0}.jar" ;;
+    *) return 1 ;;
+  esac
+}
 agent_tool_acquire_known() {
   N="$1"; V="${2:-}"; ABI="${3:-$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)}"; SUM="${4:-auto}"
   agent_tool_part "$N" || return $?
-  if [ -z "$V" ]; then case "$N" in jadx) V=1.5.1 ;; smali|baksmali) V=2.5.2 ;; apktool) V=2.9.3 ;; uber-apk-signer) V=1.3.0 ;; ecj) V=3.39.0 ;; *) V=1.0.0 ;; esac; fi
+  if [ -z "$V" ]; then case "$N" in jadx) V=1.5.1 ;; smali|baksmali) V=3.0.10 ;; apktool) V=2.9.3 ;; uber-apk-signer) V=1.3.0 ;; ecj) V=3.39.0 ;; *) V=1.0.0 ;; esac; fi
   agent_tool_part "$V" && agent_tool_part "$ABI" || return $?
   P=$(agent_tool_find "$N" 2>/dev/null); case "$P" in /*) echo "cached_route=$P"; return 0 ;; esac
   URL=$(agent_tool_known_source "$N" "$V") || { echo "[TOOL ERROR: NO_CURATED_SOURCE - research official source via search_reference, then run: agent_tool_setup $N <ver> $ABI <https-url> auto]" >&2; return 2; }
@@ -741,7 +752,11 @@ agent_tool_setup() {
     chmod 644 "$J"; agent_tool_verify_artifact "$J" >/dev/null || { rm -f "$J"; echo "tool setup: downloaded archive failed verification" >&2; return 1; }
     agent_tool_register_shared "$N" "$V" "$ABI" "$J" java-jar
     RC=$?; [ "$RC" -eq 0 ] && agent_tool_record_provenance "$N" "$V" "$ABI" "$URL" "$ACT"
-    echo "installed_jar=$J"
+    mkdir -p "$TOOLS/bin"
+    WF="$TOOLS/bin/$ENTRY"
+    printf '#!/system/bin/sh\nJ=$(command -v java 2>/dev/null)\n[ -x "$J" ] || J="%s/bin/java"\n[ -x "$J" ] || J="%s/jdk/bin/java"\n[ -x "$J" ] || { echo "java runtime unavailable for archive tool" >&2; exit 127; }\nexec "$J" -jar "%s" "$@"\n' "$TOOLS" "$TOOLS" "$J" > "$WF"
+    chmod 755 "$WF"
+    echo "installed_jar=$J bin=$WF"
     return "$RC"
   fi
   echo "tool setup: entry $ENTRY not found under $D" >&2; return 1
@@ -763,6 +778,18 @@ agent_tool_find() {
   fi
   rt_find "$N"
 }
+agent_tool_exec() {
+  N="$1"; shift
+  P=$(agent_tool_find "$N") || { echo "$N: unavailable; run agent_tool_resolve $N" >&2; return 127; }
+  case "$P" in
+    *.jar)
+      J=$(agent_tool_find java 2>/dev/null || rt_java 2>/dev/null)
+      [ -x "$J" ] || { echo 'java runtime unavailable for archive tool' >&2; return 127; }
+      mkdir -p "$WD/tmp"
+      rt_exec "$J" -Djava.io.tmpdir="$WD/tmp" -jar "$P" "$@" ;;
+    *) rt_exec "$P" "$@" ;;
+  esac
+}
 agent_tool_resolve() {
   N="$1"; [ -n "$N" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }
   P=$(agent_tool_find "$N")
@@ -773,12 +800,42 @@ agent_tool_resolve() {
   ABI=$(getprop ro.product.cpu.abi 2>/dev/null || uname -m 2>/dev/null || echo unknown)
   HAS_PKG=none; [ -n "$RT" ] && { [ -x "$RT/bin/pkg" ] || [ -x "$RT/bin/apt-get" ]; } && HAS_PKG=termux
   HAS_XZ=no; { command -v xz >/dev/null 2>&1 || command -v unxz >/dev/null 2>&1; } && HAS_XZ=yes
-  if agent_tool_known_source "$N" "" >/dev/null 2>&1; then
+  if [ "$HAS_PKG" = termux ]; then
+    echo "tool=$N missing (abi=$ABI pkg_mgr=termux xz=$HAS_XZ); install persistently via 'agent_tool_pkg_install pkg <termux-pkg> $N' (find exact package name via 'agent_tool_pkg_search $N' if needed), OR via 'agent_tool_acquire_known $N' / search_reference + 'agent_tool_setup $N <ver> $ABI <https-url> auto [entry]'."
+  elif agent_tool_known_source "$N" "" >/dev/null 2>&1; then
     echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); curated portable route available: run 'agent_tool_acquire_known $N' (installs persistently into \$TOOLS)."
   else
     echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); install via 'agent_tool_pkg_install <pkg|pip|npm> <package> [bin]' (when runtime exists) OR find an official Android-compatible (Bionic / static-musl / JAR) HTTPS release via search_reference and run: agent_tool_setup $N <version> $ABI <https-url> auto [entry] (prefer .tar.gz/.zip/static binary when xz=no; saved persistently in \$TOOLS)."
   fi
   return 127
+}
+_agent_termux_su() {
+  TSU_UID="$1"; TSU_CMD="$2"
+  if command -v nsenter >/dev/null 2>&1; then
+    nsenter -t 1 -m -- su "$TSU_UID" -c "$TSU_CMD"
+  else
+    su "$TSU_UID" -c "$TSU_CMD"
+  fi
+}
+agent_tool_pkg_search() {
+  [ "$#" -eq 1 ] && [ -n "$1" ] || { echo 'usage: agent_tool_pkg_search <query>' >&2; return 2; }
+  Q="$1"; agent_tool_part "$Q" || return $?
+  [ -n "$RT" ] && { [ -x "$RT/bin/apt-cache" ] || [ -x "$RT/bin/pkg" ]; } || { echo '[TOOL ERROR: TERMUX_MISSING - Termux apt-cache/pkg unavailable on device]' >&2; return 127; }
+  TU=$(pm list packages -U com.termux 2>/dev/null | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | head -1)
+  [ -n "$TU" ] || TU=$(stat -c %u "$RT" 2>/dev/null || echo "")
+  if [ "$(id -u 2>/dev/null)" = 0 ] && [ -n "$TU" ] && [ "$TU" != 0 ]; then
+    if OUT=$(_agent_termux_su "$TU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; PREFIX=\"\$TP\" HOME=\"\$TH\" LD_LIBRARY_PATH=\"\$TP/lib\" PATH=\"\$TP/bin:\$PATH\" \"\$TP/bin/apt-cache\" search '$Q' 2>&1"); then
+      printf '%s\n' "$OUT" | head -20
+      return 0
+    fi
+  fi
+  TLIB=$(rt_lib_path)
+  OUT=$(LD_LIBRARY_PATH="$TLIB" "$RT/bin/apt-cache" -o Dir="$RT" -o Dir::State="$RT/var/lib/apt" -o Dir::Cache="$RT/var/cache/apt" -o Dir::Etc="$RT/etc/apt" search "$Q" 2>&1) || {
+    EC=$?
+    printf '%s\n' "$OUT" >&2
+    return "$EC"
+  }
+  printf '%s\n' "$OUT" | head -20
 }
 agent_tool_pkg_install() {
   [ "$#" -ge 2 ] && [ "$#" -le 3 ] || { echo 'usage: agent_tool_pkg_install <pkg|pip|npm> <package> [binary]' >&2; return 2; }
@@ -805,11 +862,82 @@ agent_tool_pkg_install() {
       echo "pkg_install: $PKG installed under $TOOLS/npm" >&2; return 0 ;;
     pkg)
       [ -n "$RT" ] && { [ -x "$RT/bin/pkg" ] || [ -x "$RT/bin/apt-get" ]; } || { echo '[TOOL ERROR: TERMUX_MISSING - Termux pkg/apt unavailable on device]' >&2; return 127; }
-      if [ -x "$RT/bin/pkg" ]; then PREFIX="$RT" PATH="$RT/bin:$PATH" "$RT/bin/pkg" install -y "$PKG" 2>&1 || return $?; else PREFIX="$RT" PATH="$RT/bin:$PATH" DEBIAN_FRONTEND=noninteractive "$RT/bin/apt-get" install -y "$PKG" 2>&1 || return $?; fi
       ABI=$(getprop ro.product.cpu.abi 2>/dev/null || echo unknown)
+      TU=$(pm list packages -U com.termux 2>/dev/null | sed -n 's/.*uid:\([0-9]*\).*/\1/p' | head -1)
+      [ -n "$TU" ] || TU=$(stat -c %u "$RT" 2>/dev/null || echo "")
+      OK=1
+      if [ "$(id -u 2>/dev/null)" = 0 ] && [ -n "$TU" ] && [ "$TU" != 0 ]; then
+        _agent_termux_su "$TU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; TH=\"\${TP%/usr}/home\"; mkdir -p \"\$TP/tmp\" 2>/dev/null; PREFIX=\"\$TP\" HOME=\"\$TH\" TMPDIR=\"\$TP/tmp\" PATH=\"\$TP/bin:\$PATH\" DEBIAN_FRONTEND=noninteractive; export PREFIX HOME TMPDIR PATH DEBIAN_FRONTEND; if [ -x \"\$TP/bin/apt-get\" ]; then LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" update && LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/apt-get\" install -y -o Dpkg::Options::=\"--force-confdef\" -o Dpkg::Options::=\"--force-confold\" '$PKG'; else LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/pkg\" install -y '$PKG'; fi" 2>&1 && OK=0 || OK=1
+      fi
+      if [ "$OK" -ne 0 ]; then
+        TLIB=$(rt_lib_path); TH="${RT%/usr}/home"; mkdir -p "$RT/tmp" 2>/dev/null || true
+        if [ -d /data/data/com.termux/files/usr/bin ] && [ -x "$RT/bin/pkg" ]; then
+          LD_LIBRARY_PATH="$TLIB" PREFIX="$RT" HOME="$TH" TMPDIR="$RT/tmp" PATH="$RT/bin:$PATH" DEBIAN_FRONTEND=noninteractive "$RT/bin/pkg" install -y "$PKG" 2>&1 && OK=0 || OK=1
+        elif [ -x "$RT/bin/apt-get" ]; then
+          LD_LIBRARY_PATH="$TLIB" PREFIX="$RT" HOME="$TH" TMPDIR="$RT/tmp" PATH="$RT/bin:$PATH" DEBIAN_FRONTEND=noninteractive "$RT/bin/apt-get" -o Dir="$RT" -o Dir::State="$RT/var/lib/apt" -o Dir::Cache="$RT/var/cache/apt" -o Dir::Etc="$RT/etc/apt" update 2>&1 && LD_LIBRARY_PATH="$TLIB" PREFIX="$RT" HOME="$TH" TMPDIR="$RT/tmp" PATH="$RT/bin:$PATH" DEBIAN_FRONTEND=noninteractive "$RT/bin/apt-get" -o Dir="$RT" -o Dir::State="$RT/var/lib/apt" -o Dir::Cache="$RT/var/cache/apt" -o Dir::Etc="$RT/etc/apt" install -y "$PKG" 2>&1 && OK=0 || OK=1
+        fi
+      fi
+      [ "$OK" -eq 0 ] || return 1
+      _wrap_termux_bin() {
+        WN="$1"; WT="$2"; EXTRA_LIB="${3:-}"; [ -x "$WT" ] || return 1
+        mkdir -p "$TOOLS/bin"
+        WF="$TOOLS/bin/$WN"
+        TL=$(rt_lib_path)
+        WLIB="${EXTRA_LIB:+$EXTRA_LIB:}$TL"
+        printf '#!/system/bin/sh\nLD_LIBRARY_PATH="%s${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "%s" "$@"\n' "$WLIB" "$WT" > "$WF"
+        chmod 755 "$WF"
+        agent_tool_register_shared "$WN" termux "$ABI" "$WF" termux-pkg
+      }
+      TLIB=$(rt_lib_path)
+      PKG_LIST=""
+      if [ "$(id -u 2>/dev/null)" = 0 ] && [ -n "$TU" ] && [ "$TU" != 0 ]; then
+        PKG_LIST=$(_agent_termux_su "$TU" "TP=/data/data/com.termux/files/usr; [ -d \"\$TP/bin\" ] || TP='$RT'; LD_LIBRARY_PATH=\"\$TP/lib\" \"\$TP/bin/dpkg\" -L '$PKG' 2>/dev/null")
+      fi
+      if [ -z "$PKG_LIST" ] && [ -x "$RT/bin/dpkg" ]; then
+        PKG_LIST=$(LD_LIBRARY_PATH="$TLIB" "$RT/bin/dpkg" --admindir="$RT/var/lib/dpkg" -L "$PKG" 2>/dev/null)
+      fi
+      EXTRA_LIBS=""; BIN_PATHS=""; JVM_HOME=""; WRAPPED=0
+      for F in $PKG_LIST; do
+        MP="$F"
+        if [ ! -e "$MP" ]; then
+          case "$F" in
+            /data/data/com.termux/files/usr/*) MP="$RT/${F#/data/data/com.termux/files/usr/}" ;;
+            /data/user/0/com.termux/files/usr/*) MP="$RT/${F#/data/user/0/com.termux/files/usr/}" ;;
+          esac
+        fi
+        case "$MP" in
+          */lib/jvm/*/bin/java) JVM_HOME="${MP%/bin/java}" ;;
+        esac
+        case "$MP" in
+          */lib/*.so|*/lib/jli/*.so)
+            LD="${MP%/*}"
+            case ":$EXTRA_LIBS:" in *":$LD:"*) ;; *) [ -d "$LD" ] && EXTRA_LIBS="${EXTRA_LIBS:+$EXTRA_LIBS:}$LD" ;; esac ;;
+          */bin/*)
+            [ -f "$MP" ] && [ -x "$MP" ] && BIN_PATHS="${BIN_PATHS}
+$MP" ;;
+        esac
+      done
+      [ -n "$JVM_HOME" ] && [ -d "$JVM_HOME" ] && ln -sfn "$JVM_HOME" "$TOOLS/jdk" 2>/dev/null || true
+      PRI=""
+      for F in $BIN_PATHS; do
+        BN="${F##*/}"
+        [ "$BN" = "$BIN" ] && { _wrap_termux_bin "$BN" "$F" "$EXTRA_LIBS" && PRI="$TOOLS/bin/$BN"; WRAPPED=$((WRAPPED+1)); break; }
+      done
+      for F in $BIN_PATHS; do
+        [ "$WRAPPED" -ge 24 ] && break
+        BN="${F##*/}"
+        [ "$BN" = "$BIN" ] && continue
+        _wrap_termux_bin "$BN" "$F" "$EXTRA_LIBS" && WRAPPED=$((WRAPPED+1)) || true
+      done
+      if [ "$WRAPPED" -eq 0 ]; then
+        XT=""
+        for C in "$RT/bin/$BIN" "$RT"/lib/*/bin/"$BIN" "$RT"/lib/*/*/bin/"$BIN"; do [ -x "$C" ] && { XT="$C"; break; }; done
+        [ -n "$XT" ] && _wrap_termux_bin "$BIN" "$XT" "$EXTRA_LIBS" && PRI="$TOOLS/bin/$BIN"
+      fi
+      [ -n "$PRI" ] && { echo "installed=$PRI"; return 0; }
       X=$(agent_tool_find "$BIN" 2>/dev/null)
-      [ -n "$X" ] && [ -x "$X" ] && { agent_tool_register_shared "$BIN" termux "$ABI" "$X" termux-pkg; echo "installed=$X"; return 0; }
-      echo "pkg_install: $PKG installed in Termux" >&2; return 0 ;;
+      [ -n "$X" ] && [ -x "$X" ] && { _wrap_termux_bin "$BIN" "$X" "$EXTRA_LIBS" && { echo "installed=$TOOLS/bin/$BIN"; return 0; }; echo "installed=$X"; return 0; }
+      echo "pkg_install: $PKG installed in Termux ($WRAPPED wrapped)" >&2; return 0 ;;
     *) echo 'usage: agent_tool_pkg_install <pkg|pip|npm> <package> [binary]' >&2; return 2 ;;
   esac
 }
@@ -1408,5 +1536,16 @@ mod tests {
         assert!(!script.contains("export LD_LIBRARY_PATH"));
         assert!(script.contains("rt_lib_path()"));
         assert!(script.contains("rt_exec()"));
+
+        let ext = lifecycle_extensions().unwrap();
+        assert!(ext.contains("_agent_termux_su()"));
+        assert!(ext.contains("nsenter -t 1 -m --"));
+        assert!(ext.contains("github.com/baksmali/smali/releases/download/"));
+        assert!(ext.contains("agent_tool_exec()"));
+        assert!(ext.contains("agent_tool_pkg_search()"));
+        assert!(ext.contains("agent_tool_pkg_search"));
+        assert!(ext.contains("dpkg"));
+        assert!(ext.contains("LD_LIBRARY_PATH="));
+        assert!(!ext.contains("openjdk-17"));
     }
 }

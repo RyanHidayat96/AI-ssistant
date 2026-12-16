@@ -770,15 +770,18 @@ pub fn build_recovery_hints(
         h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `inspect_dispatch`.\n");
     }
     if !missing.is_empty() {
-        if missing == "java" || missing == "javac" {
-            h.push_str(&format!(
-                "- `{missing}` is not installed on this device yet. Call `agent_tool_resolve {missing}` once. If missing and needed to compile/run code or JVM tools, acquire a portable Android-compatible build (Android Bionic OpenJDK or Termux `openjdk-17` or `ecj` JAR, matching `getprop ro.product.cpu.abi`) into `$TOOLS` via `agent_tool_pkg_install`, `agent_tool_acquire_known`, or `search_reference` + `agent_tool_setup` with `auto` on trusted release hosts; verify `--version` and resume (or pivot to native/structural inspection only if no compatible build exists).\n"
-            ));
-        } else {
-            h.push_str(&format!(
-                "- `{missing}` is not available on this device yet. Run `agent_tool_resolve {missing}` once. If missing and needed, install persistently into `$TOOLS` via `agent_tool_pkg_install` (when Termux/pip/npm exists), `agent_tool_acquire_known`, or find an official Android-compatible (Bionic / static-musl / JAR) HTTPS release via `search_reference` and run `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]` (or `agent_app_resolve`/`agent_app_install` for third-party Android apps); verify with `--version` and continue.\n"
-            ));
-        }
+        h.push_str(&format!(
+            "- `{missing}` is not available on this device yet. Call `agent_tool_resolve {missing}` ONCE (do NOT manually crawl `/data/data/com.termux`, `.recycle`, or `Packages.xz`; never run Termux `apt`/`pkg` as root or export global `LD_LIBRARY_PATH`). Use `agent_tool_pkg_search {missing}` + `agent_tool_pkg_install pkg <package> {missing}` when `pkg_mgr=termux`, or install persistently into `$TOOLS` via `agent_tool_acquire_known {missing}`, `agent_tool_pkg_install <pip|npm> <pkg> {missing}`, or `search_reference` + `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]`; verify `{missing}` once and continue.\n"
+        ));
+    }
+    if lo.contains("cannot link executable") {
+        h.push_str("- dynamic library lookup failed (`CANNOT LINK EXECUTABLE`): NEVER `export LD_LIBRARY_PATH` globally (that breaks `/system/bin` tools like `curl`). Run runtime binaries via `rt_exec <path>` or install via `agent_tool_pkg_install`, which creates self-contained `$TOOLS/bin/<tool>` wrappers.\n");
+    }
+    if lo.contains("disabled permanently for safety purposes")
+        || (lo.contains("as root")
+            && (lo.contains("termux") || lo.contains("apt") || lo.contains("pkg")))
+    {
+        h.push_str("- Termux `apt`/`pkg` blocks execution as root (UID 0). Call `agent_tool_pkg_install pkg <package> [binary]` instead; it automatically switches to Termux's UID, sets `LD_LIBRARY_PATH` per-command, and wraps installed binaries into `$TOOLS/bin/`.\n");
     }
     if lo.contains("no such device")
         || lo.contains("device not present")
@@ -1247,5 +1250,37 @@ mod tests {
             !is_raw_input_targeting_foreground(Some("am start com.a/.B && input tap 1 2".into()))
                 .unwrap()
         );
+
+        let missing_hint = build_recovery_hints(
+            Some("sh: rustc: inaccessible or not found".into()),
+            Some("rustc main.rs".into()),
+            Some("/tmp".into()),
+            Some("rustc".into()),
+            false,
+        )
+        .unwrap();
+        assert!(missing_hint.contains("agent_tool_resolve rustc"));
+        assert!(missing_hint.contains("agent_tool_pkg_search rustc"));
+        assert!(missing_hint.contains("agent_tool_pkg_install pkg"));
+
+        let link_hint = build_recovery_hints(
+            Some("CANNOT LINK EXECUTABLE \"curl\": library \"libz.so\" not found".into()),
+            Some("curl https://example.org".into()),
+            Some("/tmp".into()),
+            Some(String::new()),
+            false,
+        )
+        .unwrap();
+        assert!(link_hint.contains("NEVER `export LD_LIBRARY_PATH` globally"));
+
+        let root_pkg_hint = build_recovery_hints(
+            Some("Ability to run this command as root has been disabled permanently for safety purposes.".into()),
+            Some("apt-get install ffmpeg".into()),
+            Some("/tmp".into()),
+            Some(String::new()),
+            false,
+        )
+        .unwrap();
+        assert!(root_pkg_hint.contains("Termux `apt`/`pkg` blocks execution as root"));
     }
 }

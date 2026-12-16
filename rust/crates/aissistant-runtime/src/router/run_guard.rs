@@ -721,6 +721,19 @@ fn has_no_evidence(output: &str) -> bool {
 }
 
 fn is_success_claim(action: &str) -> bool {
+    if is_structured_non_shell_action(action) {
+        return false;
+    }
+    let has_shell_loop = (action.contains("for ") || action.contains("while "))
+        && (action.contains("; do") || action.contains(" do "));
+    if has_shell_loop {
+        let stripped = action
+            .replace("; done", " ")
+            .replace(" done;", " ")
+            .replace(" done ", " ");
+        let trimmed = stripped.strip_suffix(" done").unwrap_or(&stripped);
+        return success_claim_re().is_some_and(|re| re.is_match(trimmed));
+    }
     success_claim_re().is_some_and(|re| re.is_match(action))
 }
 
@@ -761,8 +774,43 @@ fn has_non_devnull_redirect(action: &str) -> bool {
     false
 }
 
+fn is_file_tool_action(action: &str) -> bool {
+    action.starts_with("write_file ")
+        || action.starts_with("edit_file ")
+        || action.starts_with("read_file ")
+        || action.starts_with("grep_files ")
+        || action.starts_with("glob_files ")
+}
+
+fn is_structured_non_shell_action(action: &str) -> bool {
+    is_file_tool_action(action)
+        || action.starts_with("search_reference ")
+        || action.starts_with("read_reference ")
+        || action.starts_with("read_evidence ")
+        || action.starts_with("list_evidence ")
+        || action.starts_with("save_checkpoint ")
+}
+
+fn is_non_target_match(m: &str) -> bool {
+    m == "com.termux"
+        || m.starts_with("com.termux.")
+        || m == "com.aissistant.app"
+        || m.starts_with("com.aissistant.")
+        || m.starts_with("/data/data/com.termux")
+        || m.starts_with("/data/user/0/com.termux")
+        || m.starts_with("/data_mirror/")
+        || m.starts_with("/data/local/ai-ssistant")
+        || m.starts_with("/data/adb/ai-ssistant")
+        || m.starts_with("/data/data/com.aissistant.app")
+        || m.starts_with("/data/user/0/com.aissistant.app")
+        || m.starts_with("/data/local/tmp/ai-ssistant")
+        || m.starts_with("/system/bin")
+        || m.starts_with("/system/xbin")
+        || m.starts_with("/vendor/bin")
+}
+
 fn is_mutation(action: &str) -> bool {
-    if action.is_empty() {
+    if action.is_empty() || is_structured_non_shell_action(action) {
         return false;
     }
     if mutation_re().is_some_and(|re| re.is_match(action)) {
@@ -772,10 +820,19 @@ fn is_mutation(action: &str) -> bool {
 }
 
 fn named_target(action: &str) -> String {
-    target_re()
-        .and_then(|re| re.find(action))
-        .map(|m| m.as_str().to_string())
-        .unwrap_or_default()
+    if is_file_tool_action(action) {
+        return String::new();
+    }
+    let Some(re) = target_re() else {
+        return String::new();
+    };
+    for m in re.find_iter(action) {
+        let s = m.as_str();
+        if !is_non_target_match(s) {
+            return s.to_string();
+        }
+    }
+    String::new()
 }
 
 fn short_text(text: &str) -> String {
@@ -957,5 +1014,83 @@ mod tests {
         assert!(has_non_devnull_redirect("echo hi > /tmp/out"));
         assert!(!has_non_devnull_redirect("ls 2>/dev/null"));
         assert!(!has_non_devnull_redirect("cat foo > /dev/null"));
+    }
+
+    #[test]
+    fn scope_check_ignores_termux_probes_and_structured_code_writes() {
+        let h = guard_new();
+        assert!(
+            guard_observe(
+                h,
+                Some("ls /data/data/com.termux/files/usr/bin/javac".into()),
+                Some("No such file".into()),
+                1000,
+            )
+            .is_empty()
+        );
+        assert!(
+            guard_observe(
+                h,
+                Some("ls /data/user/0/com.aissistant.app/files/agent-work/123".into()),
+                Some("ok".into()),
+                1050,
+            )
+            .is_empty()
+        );
+        for name in ["Engine.java", "Main.java", "SelfCheck.java"] {
+            let note = guard_observe(
+                h,
+                Some(format!(
+                    "write_file {{\"path\":\"/storage/emulated/0/MT2/fizzbuzz/{name}\",\"content\":\"if (divisor > 0) {{ List<String> out = new ArrayList<>(); }}\"}}"
+                )),
+                Some("Created".into()),
+                1100,
+            );
+            assert!(
+                !note.contains("RUNTIME SCOPE CHECK"),
+                "unexpected scope check for {name}: {note}"
+            );
+        }
+
+        let h2 = guard_new();
+        let _ = guard_observe(
+            h2,
+            Some("pull com.example.app apk".into()),
+            Some("ok".into()),
+            1000,
+        );
+        let _ = guard_observe(
+            h2,
+            Some("rm -rf /data/local/tmp/other".into()),
+            Some(String::new()),
+            1100,
+        );
+        let note2 = guard_observe(
+            h2,
+            Some("rm -rf /data/local/tmp/more".into()),
+            Some(String::new()),
+            1200,
+        );
+        assert!(note2.contains("RUNTIME SCOPE CHECK"));
+    }
+
+    #[test]
+    fn goal_check_ignores_shell_loop_done_and_structured_code() {
+        let h = guard_new();
+        let loop_note = guard_observe(
+            h,
+            Some("for p in pkg1 pkg2; do echo $p; done".into()),
+            Some("pkg1\npkg2".into()),
+            1000,
+        );
+        assert!(!loop_note.contains("RUNTIME GOAL CHECK"));
+
+        let code_note = guard_observe(
+            h,
+            Some("write_file {\"path\":\"/data/local/tmp/A.java\",\"content\":\"boolean done = true;\"}".into()),
+            Some("Created".into()),
+            1100,
+        );
+        assert!(!code_note.contains("RUNTIME GOAL CHECK"));
     }
 }

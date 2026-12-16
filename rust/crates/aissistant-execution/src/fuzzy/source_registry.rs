@@ -131,8 +131,17 @@ pub fn is_curated_parts(name: &str, version: &str, host: &str, path: &str) -> bo
                     )
         }
         "smali" | "baksmali" => {
-            h == "repo1.maven.org"
-                && path == format!("/maven2/org/smali/{n}/{version}/{n}-{version}.jar")
+            (h == "github.com"
+                && (path
+                    == format!(
+                        "/baksmali/smali/releases/download/{version}/{n}-{version}-fat.jar"
+                    )
+                    || path
+                        == format!(
+                            "/baksmali/smali/releases/download/{version}/{n}-{version}-fat-release.jar"
+                        )))
+                || (h == "repo1.maven.org"
+                    && path == format!("/maven2/org/smali/{n}/{version}/{n}-{version}.jar"))
         }
         "ecj" => {
             h == "repo1.maven.org"

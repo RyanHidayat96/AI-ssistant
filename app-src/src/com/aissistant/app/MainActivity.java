@@ -10303,12 +10303,12 @@ public class MainActivity extends Activity {
                   + " fi;"
                   + " [ -f \"$T/agent-tools.md\" ] || printf '# AI-ssistant shared tool registry\\n' > \"$T/agent-tools.md\";"
                   + " [ -f \"$T/tool-index.tsv\" ] || printf '# name\\tversion\\tabi\\texecutable\\tcontext\\n' > \"$T/tool-index.tsv\";"
-                  + " P=/data/data/com.termux/files/usr/bin;"
+                  + " P=\"\"; for D in /data/data/com.termux/files/usr/bin /data/user/0/com.termux/files/usr/bin /data_mirror/data_ce/null/0/com.termux/files/usr/bin; do [ -d \"$D\" ] && { P=\"$D\"; break; }; done;"
                   + " { printf '# kind\\tname\\tpath\\tlaunch_context\\n';"
                   + " for F in \"$T/jdk/bin/\"*; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'runtime\\t%s\\t%s\\tportable JDK on PATH; LD_LIBRARY_PATH=$T/tlib\\n' \"${F##*/}\" \"$F\"; done;"
                   + " for F in \"$T/bin/\"* \"$T/shared/\"*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'executable\\t%s\\t%s\\tPATH preloaded; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
                   + " for F in \"$T/\"*.jar \"$T/lib/\"*.jar \"$T/shared/\"*/*/*.jar \"$T/shared/\"*/*/*/lib/*.jar; do [ -f \"$F\" ] && printf 'java-archive\\t%s\\t%s\\tinvoke through java wrapper; verify once before use\\n' \"${F##*/}\" \"$F\"; done;"
-                  + " [ -d \"$P\" ] && for F in \"$P/\"python3 \"$P/\"node \"$P/\"apktool \"$P/\"smali \"$P/\"baksmali \"$P/\"apksigner \"$P/\"zipalign \"$P/\"frida-server; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'termux\\t%s\\t%s\\tTermux user-space; verify context before use\\n' \"${F##*/}\" \"$F\"; done;"
+                  + " [ -n \"$P\" ] && for F in \"$P/\"java \"$P/\"javac \"$P/\"python3 \"$P/\"node \"$P/\"apktool \"$P/\"smali \"$P/\"baksmali \"$P/\"apksigner \"$P/\"zipalign \"$P/\"frida-server; do [ -f \"$F\" ] && [ -x \"$F\" ] && printf 'termux\\t%s\\t%s\\tTermux user-space; verify context before use\\n' \"${F##*/}\" \"$F\"; done;"
                   + " } > \"$T/tool-candidates.tsv\";"
                   + " printf 'CACHE=%s\\n' \"$T\"";
             String out = RootShell.run(script, 25);
@@ -10403,9 +10403,11 @@ public class MainActivity extends Activity {
             toolInventorySeen = true;
         }
         boolean appendToolResolverTip = false;
-        if (!toolInventorySeen && manualToolDiscoveryRedirects < 1
+        if (!toolInventorySeen && manualToolDiscoveryRedirects < 2
                 && !isRootModuleInspectionOnly(cmdLower)
-                && (ToolPolicy.manualToolRouteDiscovery(cmd) || isManualToolsDirListing(cmdLower))) {
+                && (ToolPolicy.manualToolRouteDiscovery(cmd)
+                        || isManualToolsDirListing(cmdLower)
+                        || ToolPolicy.toolAcquisitionAttempt(cmd))) {
             manualToolDiscoveryRedirects++;
             appendToolResolverTip = true;
         }
@@ -10624,7 +10626,7 @@ public class MainActivity extends Activity {
                 withRecovery(foldLong(AgentWindowFilter.hideSelfOverlays(raw, getPackageName())), cmd));
         if (appendToolResolverTip) {
             out = (out == null ? "" : out)
-                    + "\n[RUNTIME TIP: Call agent_tool_resolve <name> to check device + persistent cache ($TOOLS) in one step; if missing, install a portable Android build into $TOOLS via agent_tool_acquire_known or agent_tool_setup <name> <ver> <abi> <https-url> auto [entry].]";
+                    + "\n[RUNTIME TIP: Use persistent $TOOLS helpers instead of manual probing or $WD downloads: call agent_tool_resolve <name>, then install persistently via agent_tool_pkg_install pkg <termux-pkg> <name> (find packages with agent_tool_pkg_search <query> when pkg_mgr=termux), agent_tool_acquire_known <name>, or agent_tool_setup <name> <ver> <abi> <https-url> auto [entry].]";
         }
         if ((cmdLower.contains("agent_tool_setup") || cmdLower.contains("agent_tool_acquire_known")
                 || cmdLower.contains("agent_tool_register_shared") || cmdLower.contains("agent_tool_pkg_install")
@@ -11932,11 +11934,14 @@ public class MainActivity extends Activity {
     private void refreshToolProbeNow() {
         String cache = toolsDir();
         String cmd = "echo probe_epoch_ms=" + System.currentTimeMillis()
-                + "; P=/data/data/com.termux/files/usr/bin; for b in java python3 node curl wget unzip zip tar dd "
+                + "; RT_DIR=\"\"; for D in /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr /data_mirror/data_ce/null/0/com.termux/files/usr; do { [ -x \"$D/bin/sh\" ] || [ -x \"$D/bin/bash\" ]; } && { RT_DIR=\"$D\"; break; }; done"
+                + "; P=\"${RT_DIR:+$RT_DIR/bin}\"; for b in java javac python3 node curl wget unzip zip tar dd "
                 + "sqlite3 strings xxd base64 openssl nc busybox toybox iw wpa_cli tcpdump nmap ffmpeg tesseract "
                 + "apktool jadx baksmali smali frida-server keytool apksigner zipalign; do c=$(command -v $b 2>/dev/null); "
-                + "[ -z \"$c\" ] && [ -x $P/$b ] && c=$P/$b; [ -n \"$c\" ] && echo \"$b=$c\"; done | tr '\\n' ' '; echo; "
-                + "root_manager() { if [ -d /data/adb/ksu ]; then echo KernelSU; elif [ -d /data/adb/magisk ]; then echo Magisk; elif [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then echo APatch; elif command -v su >/dev/null 2>&1; then echo su; else echo none; fi; }; echo \"android=$(getprop ro.build.version.release) root=$(root_manager)\"; "
+                + "[ -z \"$c\" ] && [ -n \"$P\" ] && [ -x \"$P/$b\" ] && c=\"$P/$b\"; [ -n \"$c\" ] && echo \"$b=$c\"; done | tr '\\n' ' '; echo; "
+                + "root_manager() { if [ -d /data/adb/ksu ]; then echo KernelSU; elif [ -d /data/adb/magisk ]; then echo Magisk; elif [ -d /data/adb/ap ] || [ -d /data/adb/apatch ]; then echo APatch; elif command -v su >/dev/null 2>&1; then echo su; else echo none; fi; }; "
+                + "PKG_MGR=none; [ -n \"$RT_DIR\" ] && { [ -x \"$RT_DIR/bin/pkg\" ] || [ -x \"$RT_DIR/bin/apt-get\" ]; } && PKG_MGR=termux; "
+                + "echo \"android=$(getprop ro.build.version.release) root=$(root_manager) pkg_mgr=$PKG_MGR\"; "
                 + "echo 'TOOL CANDIDATES (verify selected candidate once):'; "
                 + "[ -x " + cache + "/jdk/bin/java ] && echo 'runtime java=" + cache + "/jdk/bin/java (java wrapper sets LD_LIBRARY_PATH)'; "
                 + "for F in " + cache + "/bin/* " + cache + "/py/bin/* " + cache + "/npm/node_modules/.bin/* " + cache + "/shared/*/*/*; do [ -f \"$F\" ] && [ -x \"$F\" ] && echo \"executable ${F##*/}=$F (PATH preloaded; verify once)\"; done; "

@@ -491,25 +491,99 @@ pub fn focused_job_plan_satisfied(checkpoint: Option<String>) -> Result<bool, St
         && has(&["smaller", "bounded", "narrow", "why not", "cannot answer"]))
 }
 
-fn acq_setup_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?:^|[;&\n][ \t\n\x0B\x0C\r]*)agent_tool_setup[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?").unwrap()
-    })
-}
+fn parse_shell_statements(raw: &str) -> Vec<Vec<String>> {
+    let mut stmts: Vec<Vec<String>> = Vec::new();
+    let mut cur_stmt: Vec<String> = Vec::new();
+    let mut cur_tok = String::new();
+    let mut has_tok = false;
+    let mut in_redir = false;
+    let mut quote: Option<char> = None;
+    let mut chars = raw.chars().peekable();
 
-fn acq_known_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?:^|[;&\n][ \t\n\x0B\x0C\r]*)agent_tool_acquire_known[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?").unwrap()
-    })
-}
+    let flush_tok = |tok: &mut String, has: &mut bool, stmt: &mut Vec<String>, redir: &mut bool| {
+        if *has {
+            if !*redir {
+                stmt.push(std::mem::take(tok));
+            } else {
+                tok.clear();
+            }
+            *has = false;
+        }
+    };
+    let flush_stmt = |stmt: &mut Vec<String>, all: &mut Vec<Vec<String>>, redir: &mut bool| {
+        if !stmt.is_empty() {
+            all.push(std::mem::take(stmt));
+        }
+        *redir = false;
+    };
 
-fn acq_apk_re() -> &'static Regex {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| {
-        Regex::new(r"(?:^|[;&\n][ \t\n\x0B\x0C\r]*)agent_app_install[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+)(?:[ \t\n\x0B\x0C\r]+([^ \t\n\x0B\x0C\r]+))?").unwrap()
-    })
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('\'') => {
+                if ch == '\'' {
+                    quote = None;
+                } else {
+                    cur_tok.push(ch);
+                    has_tok = true;
+                }
+            }
+            Some('"') => {
+                if ch == '"' {
+                    quote = None;
+                } else if ch == '\\' {
+                    if let Some(nx) = chars.next() {
+                        cur_tok.push(nx);
+                    } else {
+                        cur_tok.push('\\');
+                    }
+                    has_tok = true;
+                } else {
+                    cur_tok.push(ch);
+                    has_tok = true;
+                }
+            }
+            Some(_) => {}
+            None => match ch {
+                '\'' | '"' => {
+                    quote = Some(ch);
+                    has_tok = true;
+                }
+                '\\' => {
+                    if let Some(nx) = chars.next() {
+                        cur_tok.push(nx);
+                        has_tok = true;
+                    }
+                }
+                ' ' | '\t' | '\r' | '\x0B' | '\x0C' => {
+                    flush_tok(&mut cur_tok, &mut has_tok, &mut cur_stmt, &mut in_redir);
+                }
+                ';' | '\n' | '|' | '&' => {
+                    if ch == '&' && chars.peek() == Some(&'>') {
+                        in_redir = true;
+                        flush_tok(&mut cur_tok, &mut has_tok, &mut cur_stmt, &mut in_redir);
+                        continue;
+                    }
+                    flush_tok(&mut cur_tok, &mut has_tok, &mut cur_stmt, &mut in_redir);
+                    if (ch == '|' || ch == '&') && chars.peek() == Some(&ch) {
+                        chars.next();
+                    }
+                    flush_stmt(&mut cur_stmt, &mut stmts, &mut in_redir);
+                }
+                '>' | '<' => {
+                    in_redir = true;
+                    cur_tok.clear();
+                    has_tok = false;
+                }
+                _ => {
+                    cur_tok.push(ch);
+                    has_tok = true;
+                }
+            },
+        }
+    }
+    flush_tok(&mut cur_tok, &mut has_tok, &mut cur_stmt, &mut in_redir);
+    flush_stmt(&mut cur_stmt, &mut stmts, &mut in_redir);
+    stmts
 }
 
 fn format_source_validation_error(raw_json: &str) -> Result<String, String> {
@@ -532,40 +606,63 @@ pub fn tool_acquisition_integrity_error(cmd: Option<String>) -> Result<String, S
     let Some(raw) = cmd.as_deref() else {
         return Ok(String::new());
     };
-    if let Some(caps) = acq_setup_re().captures(raw) {
-        let Some(sha) = caps.get(5) else {
-            return Ok(INTEGRITY_REQUIRED.to_string());
+    for tokens in parse_shell_statements(raw) {
+        let Some((head, args)) = tokens.split_first() else {
+            continue;
         };
-        let res = crate::fuzzy::source_registry::validate_json(
-            caps.get(1).map(|m| m.as_str().to_string()),
-            caps.get(2).map(|m| m.as_str().to_string()),
-            caps.get(4).map(|m| m.as_str().to_string()),
-            Some(sha.as_str().to_string()),
-        );
-        return format_source_validation_error(&res);
-    }
-    if let Some(caps) = acq_known_re().captures(raw) {
-        if let Some(sha) = caps.get(4) {
-            let s = sha.as_str().trim();
-            let valid_sha = s.eq_ignore_ascii_case("auto")
-                || (s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
-            if !valid_sha {
-                return Ok(INTEGRITY_REQUIRED.to_string());
-            }
+        let is_help = args.first().is_some_and(|a| a == "--help" || a == "-h");
+        if is_help {
+            continue;
         }
-        return Ok(String::new());
-    }
-    if let Some(caps) = acq_apk_re().captures(raw) {
-        let Some(sha) = caps.get(3) else {
-            return Ok(INTEGRITY_REQUIRED.to_string());
-        };
-        let res = crate::fuzzy::source_registry::validate_json(
-            caps.get(1).map(|m| m.as_str().to_string()),
-            Some("apk".to_string()),
-            caps.get(2).map(|m| m.as_str().to_string()),
-            Some(sha.as_str().to_string()),
-        );
-        return format_source_validation_error(&res);
+        match head.as_str() {
+            "agent_tool_setup" => {
+                if args.len() < 4 {
+                    continue;
+                }
+                if args.len() == 4 {
+                    return Ok(INTEGRITY_REQUIRED.to_string());
+                }
+                let res = crate::fuzzy::source_registry::validate_json(
+                    Some(args[0].clone()),
+                    Some(args[1].clone()),
+                    Some(args[3].clone()),
+                    Some(args[4].clone()),
+                );
+                let err = format_source_validation_error(&res)?;
+                if !err.is_empty() {
+                    return Ok(err);
+                }
+            }
+            "agent_tool_acquire_known" => {
+                if let Some(sha) = args.get(3) {
+                    let s = sha.trim();
+                    let valid_sha = s.eq_ignore_ascii_case("auto")
+                        || (s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
+                    if !valid_sha {
+                        return Ok(INTEGRITY_REQUIRED.to_string());
+                    }
+                }
+            }
+            "agent_app_install" => {
+                if args.len() < 2 {
+                    continue;
+                }
+                if args.len() == 2 {
+                    return Ok(INTEGRITY_REQUIRED.to_string());
+                }
+                let res = crate::fuzzy::source_registry::validate_json(
+                    Some(args[0].clone()),
+                    Some("apk".to_string()),
+                    Some(args[1].clone()),
+                    Some(args[2].clone()),
+                );
+                let err = format_source_validation_error(&res)?;
+                if !err.is_empty() {
+                    return Ok(err);
+                }
+            }
+            _ => {}
+        }
     }
     Ok(String::new())
 }
@@ -657,6 +754,36 @@ mod tests {
         assert_eq!(
             tool_acquisition_integrity_error(Some("agent_tool_acquire_known jadx".into())).unwrap(),
             ""
+        );
+        assert_eq!(
+            tool_acquisition_integrity_error(Some(
+                "agent_tool_acquire_known smali 2>&1 | tail -40".into()
+            ))
+            .unwrap(),
+            ""
+        );
+        assert_eq!(
+            tool_acquisition_integrity_error(Some(
+                "agent_tool_setup --help 2>&1 | head -30".into()
+            ))
+            .unwrap(),
+            ""
+        );
+        assert_eq!(
+            tool_acquisition_integrity_error(Some(
+                "agent_tool_setup python3 3.12.16 x86_64 \"https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-musl-install_only.tar.gz\" auto python3 2>&1 | tail -20"
+                    .into()
+            ))
+            .unwrap(),
+            ""
+        );
+        assert!(
+            tool_acquisition_integrity_error(Some(
+                "agent_app_install org.example.app \"https://downloads.example.org/app.apk\" auto"
+                    .into()
+            ))
+            .unwrap()
+            .contains("INTEGRITY_REQUIRED")
         );
     }
 }
