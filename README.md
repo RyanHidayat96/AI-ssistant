@@ -46,14 +46,14 @@ AI-ssistant runs cloud OpenAI-compatible models or local on-device GGUF models d
   - Binds project directories to scope file tools (`WorkspaceRegistry`) and groups chat history by project in the drawer, resuming the latest session on reopen.
   - Applies fuzzy source edits (`FuzzyEditReplacer`), records pre-turn baselines in app-private snapshots (`FileSnapshotStore`) for file or turn rewind/undo, and supports `$ <command>` direct shell shortcuts.
   - Bootstraps missing portable CLI tools on demand inside an isolated runtime directory when needed by coding tasks.
-- **Device Automation & Jev UI Driver**
+- **Device Automation & Fast UI Accelerator**
   - Optional Android Accessibility (`AgentA11y`) + floating control overlay (`OverlayView`) for multi-step UI tasks across apps, with own-window filtering (`AgentWindowFilter`).
-  - Optional Jev typed UI decision mode (`JevUiDriver`) to accelerate multi-step screen navigation when configured.
+  - Optional typed UI decision mode (`FastUiDriver`) to accelerate multi-step screen navigation when configured.
 - **Multimodal & Document Pipeline**
   - Supports up to 10 image/file attachments per turn with downscaled base64 vision payloads for image-capable models.
   - Rust-native extraction (`aissistant-data`) parses PDF (`lopdf`), DOCX/XLSX (`zip`), CSV, JSON, logs, and source files directly on device; shares files cleanly via `AttachmentContentProvider` (`content://`) and saves generated images to gallery storage.
 - **Inspection & Modular Skills**
-  - Built-in `aissistant-rea` inspection crate for APK/AXML, DEX bytecode, ELF/PCAP/ASAR/WASM analysis, and Frida hook templates.
+  - Built-in `aissistant-inspect` inspection crate for APK/AXML, DEX bytecode, ELF/PCAP/ASAR/WASM analysis, and Frida hook templates.
   - Extensible markdown skills (`app-src/assets/agent/skills/`) and multi-perspective agent teamwork mode.
 
 ## Compatibility
@@ -120,7 +120,7 @@ rust/crates/
   aissistant-platform    HTTP client helpers, provider retry/cooldown, hygiene, PBKDF2 lock, rollouts
   aissistant-data        model/session repositories, PDF/DOCX/XLSX/search, exports, attachments, workspace
   aissistant-ui          Markdown AST, syntax highlighting, drawer grouping, WCAG palettes
-  aissistant-rea         APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/WASM inspectors
+  aissistant-inspect     APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/WASM inspectors
 ```
 
 All 7 domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` FFI code is isolated to `aissistant-core`.
@@ -191,7 +191,7 @@ deploy.cmd                   Build, install, permission grant, and launch helper
 - [Operational Runbook](docs/operational-runbook.md)
 - [Provider Recovery & Cooldowns](docs/provider-recovery.md)
 - [Data Ownership, Retention & Export](docs/data-ownership-retention-and-export.md)
-- [REA Investigation Guide](docs/rea-investigation.md)
+- [Binary & APK Inspection Guide](docs/binary-inspection.md)
 - [Release Migration & Provenance](docs/release-migration-and-provenance.md)
 - [Architecture Decision Records (`docs/adr/`)](docs/adr/)
 

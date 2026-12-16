@@ -6,7 +6,7 @@ This runbook provides complete operational procedures for installing, configurin
 
 ## 1. System Overview and Architecture
 
-AI-ssistant is an autonomous, uncensored mobile agent runtime designed for rooted Android environments. It ports the reasoning, planning, and task execution disciplines of OpenAI Codex into an Android-native architecture:
+AI-ssistant is an autonomous, uncensored mobile agent runtime designed for rooted Android environments. It implements structured reasoning, planning, and task execution disciplines inside an Android-native architecture:
 
 - **Durable Event-Sourced State (`com.aissistant.app.data.run.*`)**: Run records, plans, events, tool invocations, and evidence handles are written atomically to disk (`.tmp` $\rightarrow$ `sync()` $\rightarrow$ atomic rename to `.json`) with automatic `.bak` backups.
 - **Serial Execution Loop (`com.aissistant.app.runtime.*`)**: Strict 7-step loop enforcing one model turn per step, tool batch bounds, wall-time limits, and decision-focused investigation stops.
@@ -174,7 +174,7 @@ Verify that release APK excludes reference material:
 python -c "
 import zipfile
 z = zipfile.ZipFile('release/AI-ssistant-v1.115.0.apk')
-forbidden = ['.exe', '.dll', '.asar', 'codex-brain', 'node_modules', 'Test.class']
+forbidden = ['.exe', '.dll', '.asar', 'node_modules', 'Test.class']
 found = [n for n in z.namelist() if any(f in n for f in forbidden)]
 assert not found, f'Forbidden artifacts found: {found}'
 print('Package hygiene verified: 0 desktop or test artifacts.')

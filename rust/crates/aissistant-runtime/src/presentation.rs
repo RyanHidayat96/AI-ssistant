@@ -8,7 +8,7 @@ pub const KIND_EDIT: &str = "edit";
 pub const KIND_SHELL: &str = "shell";
 pub const KIND_SEARCH: &str = "search";
 pub const KIND_UI: &str = "ui";
-pub const KIND_REA: &str = "rea";
+pub const KIND_INSPECT: &str = "inspect";
 pub const KIND_TEAM: &str = "team";
 pub const KIND_SUBAGENT: &str = "subagent";
 pub const KIND_OTHER: &str = "other";
@@ -761,7 +761,7 @@ pub fn summarize_shell_json(cmd: Option<String>) -> String {
     json!([arr[0], arr[1], arr[2]]).to_string()
 }
 
-pub fn humanize_rea_op(op: Option<String>, progressive: bool) -> String {
+pub fn humanize_inspect_op(op: Option<String>, progressive: bool) -> String {
     let key = op.unwrap_or_default().trim().to_lowercase();
     match key.as_str() {
         "inspect_android_package" | "inspect_adb_package" | "android_inspect" => if progressive {
@@ -869,7 +869,7 @@ fn short_class_name(cls: &str) -> String {
     c
 }
 
-fn compact_rea_target(target: &str) -> String {
+fn compact_inspect_target(target: &str) -> String {
     let t = target.trim();
     if t.is_empty() {
         return String::new();
@@ -887,7 +887,7 @@ fn compact_rea_target(target: &str) -> String {
     compact(t, 40)
 }
 
-fn semantic_rea_target(args: &Map<String, Value>, fallback_target: &str) -> String {
+fn semantic_inspect_target(args: &Map<String, Value>, fallback_target: &str) -> String {
     let opts = args.get("options").and_then(Value::as_object);
     let cls = pick_non_empty(opts, args, &["class", "class_name", "className"]);
     let method = pick_non_empty(
@@ -908,12 +908,12 @@ fn semantic_rea_target(args: &Map<String, Value>, fallback_target: &str) -> Stri
     if !method.is_empty() {
         return compact(&method, 40);
     }
-    compact_rea_target(fallback_target)
+    compact_inspect_target(fallback_target)
 }
 
 fn humanize_snake_case(s: &str, progressive: bool) -> String {
     let trimmed = s.trim();
-    let clean = trimmed.strip_prefix("rea_").unwrap_or(trimmed);
+    let clean = trimmed.strip_prefix("mcp__inspect__").unwrap_or(trimmed);
     if clean.is_empty() {
         return if progressive { "Working" } else { "Action" }.to_string();
     }
@@ -1315,7 +1315,7 @@ pub fn from_tool_call_json(
                 &cap_preview(&result, 2000),
             )
         }
-        _ if name == "rea_dispatch" || name.starts_with("rea_") => {
+        _ if name == "inspect_dispatch" || name.starts_with("mcp__inspect__") => {
             let op = {
                 let o = first_non_empty_opt(&args, &["op", "tool"]);
                 if o.is_empty() { name.clone() } else { o }
@@ -1336,8 +1336,8 @@ pub fn from_tool_call_json(
             } else {
                 format!("{op} · {}", basename_of_str(&target))
             };
-            let clean_verb = humanize_rea_op(Some(op.clone()), false);
-            let clean_target = semantic_rea_target(&args, &target);
+            let clean_verb = humanize_inspect_op(Some(op.clone()), false);
+            let clean_target = semantic_inspect_target(&args, &target);
             let raw_cmd = if clean_target.is_empty() {
                 op
             } else {
@@ -1345,11 +1345,11 @@ pub fn from_tool_call_json(
             };
             make_entry(
                 &name,
-                "REA",
+                "Inspect",
                 &compact(&label, 52),
                 &target,
                 "",
-                KIND_REA,
+                KIND_INSPECT,
                 ok,
                 exit_code,
                 duration_ms,
@@ -1758,7 +1758,7 @@ pub fn in_flight_label(tool_name: Option<String>, args_json: Option<String>) -> 
                 format!("Fast UI · {}", compact(&pkg, 28))
             }
         }
-        _ if name == "rea_dispatch" || name.starts_with("rea_") => {
+        _ if name == "inspect_dispatch" || name.starts_with("mcp__inspect__") => {
             let op = {
                 let o = first_non_empty_opt(&args, &["op", "tool"]);
                 if o.is_empty() { name.clone() } else { o }
@@ -1774,8 +1774,8 @@ pub fn in_flight_label(tool_name: Option<String>, args_json: Option<String>) -> 
                     "method",
                 ],
             );
-            let verb = humanize_rea_op(Some(op), true);
-            let clean_target = semantic_rea_target(&args, &target);
+            let verb = humanize_inspect_op(Some(op), true);
+            let clean_target = semantic_inspect_target(&args, &target);
             if clean_target.is_empty() {
                 format!("{verb}…")
             } else {
@@ -1975,7 +1975,7 @@ pub(crate) fn dispatch(
         "summarizeShell" => Ok(serde_json::Value::String(summarize_shell_json(
             crate::codec::arg(args, 0)?,
         ))),
-        "humanizeReaOp" => Ok(serde_json::Value::String(humanize_rea_op(
+        "humanizeInspectOp" => Ok(serde_json::Value::String(humanize_inspect_op(
             crate::codec::arg(args, 0)?,
             crate::codec::arg(args, 1)?,
         ))),
@@ -2015,7 +2015,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shell_boilerplate_cp_echo_and_rea_summaries_match() {
+    fn shell_boilerplate_cp_echo_and_inspect_summaries_match() {
         let json_str = from_tool_call_json(
             Some("run_shell".to_string()),
             Some(r#"{"command":"export PATH=/system/bin; unset LD_LIBRARY_PATH; WD=/data/local/tmp/w; mkdir -p $WD; cd $WD; unzip -o -q base.apk 'classes*.dex'"}"#.to_string()),
@@ -2042,9 +2042,9 @@ mod tests {
         assert_eq!(echo_ls.display_verb, "Browse");
         assert_eq!(echo_ls.display_target, ".tools");
 
-        let rea_m: EntryDto = serde_json::from_str(
+        let inspect_m: EntryDto = serde_json::from_str(
             &from_tool_call_json(
-                Some("rea_dispatch".to_string()),
+                Some("inspect_dispatch".to_string()),
                 Some(r#"{"tool":"inspect_android_method","target":"/tmp/base.apk","options":{"class":"com.example.vip.VipManager","method":"k"}}"#.to_string()),
                 Some("found=true".to_string()),
                 80,
@@ -2052,8 +2052,8 @@ mod tests {
             .unwrap(),
         )
         .unwrap();
-        assert_eq!(rea_m.display_verb, "Disassemble method");
-        assert_eq!(rea_m.display_target, "VipManager.k");
+        assert_eq!(inspect_m.display_verb, "Disassemble method");
+        assert_eq!(inspect_m.display_target, "VipManager.k");
 
         assert_eq!(format_duration_label(1350), "1.4s");
     }

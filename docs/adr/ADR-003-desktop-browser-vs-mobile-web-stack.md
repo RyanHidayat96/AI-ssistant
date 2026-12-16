@@ -6,7 +6,7 @@ Accepted — Phase 0 architecture decision.
 
 ## Context
 
-Codex browser/Chrome plugins assume desktop browser channels, extensions, and desktop process resources. AI-ssistant currently has bounded public-reference retrieval through `ReferenceReader`; it does not ship a desktop Chromium, Playwright, or a complete Chrome DevTools Protocol implementation.
+Desktop browser plugins assume desktop browser channels, extensions, and desktop process resources. AI-ssistant currently has bounded public-reference retrieval through `ReferenceReader`; it does not ship a desktop Chromium, Playwright, or a complete Chrome DevTools Protocol implementation.
 
 ## Decision
 
@@ -21,6 +21,5 @@ Reference retrieval works independently of browser automation. Unsupported inter
 
 ## Evidence
 
-- `docs/codex-brain-inventory.json`
 - `app-src/src/com/aissistant/app/ReferenceReader.java`
 - `app-src/assets/agent/skills/browser-and-web.md`

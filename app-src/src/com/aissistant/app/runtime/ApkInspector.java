@@ -13,7 +13,7 @@ import java.util.TreeSet;
 
 /**
  * Thin JNI facade delegating APK/AXML inspection, split-APK discovery, and Markdown
- * report formatting to native Rust crate {@code aissistant-rea}.
+ * report formatting to native Rust crate {@code aissistant-inspect}.
  */
 public final class ApkInspector {
 
@@ -87,7 +87,7 @@ public final class ApkInspector {
                 payload.put("declared_permissions", new JSONArray(declaredPermissions));
                 payload.put("exported_components", new JSONArray(exportedComponents));
                 payload.put("discovered_strings", new JSONArray(discoveredStrings));
-                return NativeCore.callString("rea.apk", "formatMarkdown", payload.toString());
+                return NativeCore.callString("inspect.apk", "formatMarkdown", payload.toString());
             } catch (RuntimeException e) {
                 throw e;
             } catch (Exception e) {
@@ -102,7 +102,7 @@ public final class ApkInspector {
         if (apkFile == null || !apkFile.isFile()) {
             throw new IllegalArgumentException("Valid APK file is required");
         }
-        String raw = NativeCore.callString("rea.apk", "inspectApk", apkFile.getAbsolutePath());
+        String raw = NativeCore.callString("inspect.apk", "inspectApk", apkFile.getAbsolutePath());
         JSONObject obj = new JSONObject(raw);
         Set<String> abis = new TreeSet<>(jsonArrayToList(obj.optJSONArray("supported_abis")));
         return new ApkReport(
@@ -127,7 +127,7 @@ public final class ApkInspector {
     public static List<File> findSiblingSplitApks(File baseApk) {
         if (baseApk == null) return Collections.emptyList();
         List<String> paths = NativeCore.callStringList(
-                "rea.apk", "findSiblingSplitApks", baseApk.getAbsolutePath());
+                "inspect.apk", "findSiblingSplitApks", baseApk.getAbsolutePath());
         List<File> out = new ArrayList<>(paths.size());
         for (String p : paths) {
             if (p != null && !p.isEmpty()) out.add(new File(p));

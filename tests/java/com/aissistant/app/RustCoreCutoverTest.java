@@ -17,17 +17,17 @@ import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.OverlayHub;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
-import com.aissistant.app.rea.ReaToolRegistry;
-import com.aissistant.app.rea.adapter.ReaToolAdapter;
-import com.aissistant.app.rea.engine.ReaAndroidEngine;
-import com.aissistant.app.rea.engine.ReaArtifactEngine;
-import com.aissistant.app.rea.engine.ReaBinaryEngine;
-import com.aissistant.app.rea.engine.ReaFridaEngine;
-import com.aissistant.app.rea.engine.ReaLedgerEngine;
-import com.aissistant.app.rea.engine.ReaManagedEngine;
-import com.aissistant.app.rea.engine.ReaNetworkEngine;
-import com.aissistant.app.rea.model.EvidenceBundle;
-import com.aissistant.app.rea.model.ReconstructionLedger;
+import com.aissistant.app.inspect.InspectToolRegistry;
+import com.aissistant.app.inspect.adapter.InspectToolAdapter;
+import com.aissistant.app.inspect.engine.AndroidInspectEngine;
+import com.aissistant.app.inspect.engine.ArtifactInspectEngine;
+import com.aissistant.app.inspect.engine.BinaryInspectEngine;
+import com.aissistant.app.inspect.engine.FridaInspectEngine;
+import com.aissistant.app.inspect.engine.LedgerInspectEngine;
+import com.aissistant.app.inspect.engine.ManagedInspectEngine;
+import com.aissistant.app.inspect.engine.NetworkInspectEngine;
+import com.aissistant.app.inspect.model.EvidenceBundle;
+import com.aissistant.app.inspect.model.ReconstructionLedger;
 import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.AgentRunCoordinator;
 import com.aissistant.app.runtime.AgentTeamBoard;
@@ -119,16 +119,16 @@ public final class RustCoreCutoverTest {
             String hex = AppLock.deriveHex("secret", "00112233", "PBKDF2WithHmacSHA256", 10000);
             check(hex.length() == 64, "deriveHex expected 64 hex chars");
         });
-        // 5. rea-rs
-        verifyUnit("rea.registry", () -> {
-            check(ReaToolRegistry.totalToolCount() == 209, "totalToolCount");
+        // 5. inspect-rs
+        verifyUnit("inspect.registry", () -> {
+            check(InspectToolRegistry.totalToolCount() == 209, "totalToolCount");
         });
-        // 6. rea-adapter-rs
-        verifyUnit("rea.adapter", () -> {
-            check(ReaToolAdapter.launchesTargetApp("rea_start_adb_activity"), "launchesTargetApp");
+        // 6. inspect-adapter-rs
+        verifyUnit("inspect.adapter", () -> {
+            check(InspectToolAdapter.launchesTargetApp("mcp__inspect__start_adb_activity"), "launchesTargetApp");
             try {
-                ReaToolAdapter adp = new ReaToolAdapter();
-                check("rea_dispatch".equals(adp.toolDefinition().getJSONObject("function").optString("name")),
+                InspectToolAdapter adp = new InspectToolAdapter();
+                check("inspect_dispatch".equals(adp.toolDefinition().getJSONObject("function").optString("name")),
                         "adapterToolDefinition");
                 check("UNAVAILABLE".equals(adp.executeDirect("start_adb_activity", "com.t/.A", null).optString("status")),
                         "adapterExecuteDirect");
@@ -136,19 +136,19 @@ public final class RustCoreCutoverTest {
                 throw new AssertionError(e);
             }
         });
-        // 7. rea-model-rs
-        verifyUnit("rea.model", () -> {
+        // 7. inspect-model-rs
+        verifyUnit("inspect.model", () -> {
             check(ReconstructionLedger.computeCoveragePercentage(4, 2, 0, 0) == 50.0, "coverage");
         });
-        // 8. rea-engine-rs
-        verifyUnit("rea.engine", () -> {
-            check(ReaAndroidEngine.isValidPackageName("com.example.app"), "pkg");
-            check("aarch64".equals(ReaBinaryEngine.decodeElfMachineName(0xB7)), "elf");
-            check(ReaFridaEngine.templateScript("ssl_unpinning").contains("TrustManager"), "frida");
-            check("type".equals(ReaManagedEngine.wasmSectionNameById(1)), "wasm");
-            ReaFridaEngine fe = new ReaFridaEngine();
+        // 8. inspect-engine-rs
+        verifyUnit("inspect.engine", () -> {
+            check(AndroidInspectEngine.isValidPackageName("com.example.app"), "pkg");
+            check("aarch64".equals(BinaryInspectEngine.decodeElfMachineName(0xB7)), "elf");
+            check(FridaInspectEngine.templateScript("ssl_unpinning").contains("TrustManager"), "frida");
+            check("type".equals(ManagedInspectEngine.wasmSectionNameById(1)), "wasm");
+            FridaInspectEngine fe = new FridaInspectEngine();
             check(fe.listDevices().length() >= 1, "fridaListDevices");
-            ReaAndroidEngine ae = new ReaAndroidEngine(cmd -> "settings_ok");
+            AndroidInspectEngine ae = new AndroidInspectEngine(cmd -> "settings_ok");
             check("settings_ok".equals(ae.readSetting("global", "adb_enabled")), "androidBuildSettingCmd");
         });
         // 9. runtime-policy-rs (ADR-002 Layer 2)
@@ -185,7 +185,7 @@ public final class RustCoreCutoverTest {
         });
         // 14. runtime-plancard-rs
         verifyUnit("runtime.plan_card", () -> {
-            check(PlanCardRenderer.renderReaCard("rea_x", "target", "ok").contains("target"), "planCard");
+            check(PlanCardRenderer.renderInspectCard("inspect_x", "target", "ok").contains("target"), "planCard");
         });
         // 15. data-evidence-rs
         verifyUnit("data.evidence", () -> {
@@ -305,14 +305,14 @@ public final class RustCoreCutoverTest {
                     "formatThinkingDuration");
         });
         // 30. runtime-apk-rs
-        verifyUnit("rea.apk", () -> {
+        verifyUnit("inspect.apk", () -> {
             check(ApkInspector.findSiblingSplitApks(new java.io.File("nonexistent.apk")).isEmpty(),
                     "runtime-apk-rs findSiblingSplitApks");
         });
-        // 31. rea-dex-rs
-        verifyUnit("rea.dex", () -> {
-            int dexCount = NativeCore.callInt("rea.dex", "countDexEntries", "nonexistent.apk");
-            check(dexCount == 0, "rea-dex-rs countDexEntries");
+        // 31. inspect-dex-rs
+        verifyUnit("inspect.dex", () -> {
+            int dexCount = NativeCore.callInt("inspect.dex", "countDexEntries", "nonexistent.apk");
+            check(dexCount == 0, "inspect-dex-rs countDexEntries");
         });
         // 32. ui-markdown-inline-rs
         verifyUnit("ui.inline_markdown", () -> {
@@ -404,27 +404,27 @@ public final class RustCoreCutoverTest {
                 throw new AssertionError(e);
             }
         });
-        // 38. rea-extra-engines-rs
-        verifyUnit("rea.extra", () -> {
-            ReaLedgerEngine le = new ReaLedgerEngine();
-            JSONObject built = le.buildReconstructionObligationLedger("com.cutover.rea", null);
-            check("com.cutover.rea".equals(built.optString("target")), "ledger build target");
-            check(!le.evaluateReconstructionCoverage("com.cutover.rea").optBoolean("is_complete"), "ledger coverage");
-            le.buildCallPath("com.cutover.rea", "entry", "terminal", null);
-            check(le.getCallGraph("com.cutover.rea").optInt("total_edges") == 1, "call graph edges");
-            EvidenceBundle eb = new EvidenceBundle("b_cutover", "com.cutover.rea", 1000L, "test");
+        // 38. inspect-extra-engines-rs
+        verifyUnit("inspect.extra", () -> {
+            LedgerInspectEngine le = new LedgerInspectEngine();
+            JSONObject built = le.buildReconstructionObligationLedger("com.cutover.inspect", null);
+            check("com.cutover.inspect".equals(built.optString("target")), "ledger build target");
+            check(!le.evaluateReconstructionCoverage("com.cutover.inspect").optBoolean("is_complete"), "ledger coverage");
+            le.buildCallPath("com.cutover.inspect", "entry", "terminal", null);
+            check(le.getCallGraph("com.cutover.inspect").optInt("total_edges") == 1, "call graph edges");
+            EvidenceBundle eb = new EvidenceBundle("b_cutover", "com.cutover.inspect", 1000L, "test");
             eb.addObservation("cmd", "obs", "");
             check(eb.observations().size() == 1, "bundle observation");
-            ReaManagedEngine me = new ReaManagedEngine(cmd -> "users sessions\n");
+            ManagedInspectEngine me = new ManagedInspectEngine(cmd -> "users sessions\n");
             check(me.inspectEvmInterface("0x63a9059cbb1461003b").optInt("selectors_count") == 1, "managedInspectEvm");
-            check(NativeCore.callString("rea.extra", "managedParseSqliteTables", "users sessions").contains("users"),
+            check(NativeCore.callString("inspect.extra", "managedParseSqliteTables", "users sessions").contains("users"),
                     "managedParseSqliteTables");
-            ReaBinaryEngine be = new ReaBinaryEngine();
+            BinaryInspectEngine be = new BinaryInspectEngine();
             be.setBookmark(0x1234L, "WAVE13");
             check("WAVE13".equals(be.listBookmarks().get(0x1234L)), "binaryBookmark");
-            ReaArtifactEngine ae = new ReaArtifactEngine();
+            ArtifactInspectEngine ae = new ArtifactInspectEngine();
             check(ae.inspectArtifact(null).length() == 0, "artifact null safe");
-            ReaNetworkEngine ne = new ReaNetworkEngine();
+            NetworkInspectEngine ne = new NetworkInspectEngine();
             check(ne.inspectPcapCapture(null).length() == 0, "network null safe");
             check("STARTED".equals(ne.startLiveCapture("any", "tcp", 5, null).optString("status")),
                     "networkCapturePlan");

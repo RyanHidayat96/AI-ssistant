@@ -6,7 +6,7 @@ Accepted — Phase 0 architecture decision.
 
 ## Context
 
-The Codex snapshot contains document, PDF, presentation, and spreadsheet guidance. It does not justify bundling desktop Office, TeX, or converter runtimes into a mobile APK. These workflows vary by file format, architecture, installed tools, free storage, and device memory.
+Desktop document, PDF, presentation, and spreadsheet suites do not justify bundling desktop Office, TeX, or converter runtimes into a mobile APK. These workflows vary by file format, architecture, installed tools, free storage, and device memory.
 
 ## Decision
 
@@ -21,6 +21,5 @@ Availability is per adapter and device, never implied by a skill being listed. U
 
 ## Evidence
 
-- `docs/codex-brain-inventory.json`
-- `docs/codex-brain-behavior-map.md`
+- `docs/android-runtime-capability-matrix.md`
 - `app-src/src/com/aissistant/app/execution/ToolWorkspace.java`

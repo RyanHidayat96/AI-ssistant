@@ -75,60 +75,53 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
     public boolean agentTeamworkEnabled() { return sp.getBoolean("agentTeamworkEnabled", false); }
     public void setAgentTeamworkEnabled(boolean enabled) { sp.edit().putBoolean("agentTeamworkEnabled", enabled).apply(); }
 
-    // ---- fast UI accelerator (Jev / TypeSafe System One) --------------------------------
-    public static final String JEV_PRESET_OPENCODE_URL = "https://opencode.ai/inference/systemone";
-    public static final String JEV_PRESET_OPENCODE_MODEL = "jev-1.13-free";
-    public static final String JEV_PRESET_TYPESAFE_URL = "https://api.typesafe.ai";
-    public static final String JEV_PRESET_TYPESAFE_MODEL = "jev-latest";
-    public static final String JEV_PRESET_GATEWAY_URL = "https://ai-gateway.vercel.sh";
-    public static final String JEV_PRESET_GATEWAY_MODEL = "typesafe-ai/jev";
+    // ---- fast UI accelerator ------------------------------------------------------------
+    public boolean fastUiEnabled() { return sp.getBoolean("fastUiEnabled", false); }
+    public void setFastUiEnabled(boolean enabled) { sp.edit().putBoolean("fastUiEnabled", enabled).apply(); }
 
-    public boolean jevEnabled() { return sp.getBoolean("jevEnabled", false); }
-    public void setJevEnabled(boolean enabled) { sp.edit().putBoolean("jevEnabled", enabled).apply(); }
-
-    public String jevBaseUrl() {
-        String v = sp.getString("jevBaseUrl", JEV_PRESET_OPENCODE_URL);
-        return v == null ? JEV_PRESET_OPENCODE_URL : v.trim();
+    public String fastUiBaseUrl() {
+        String v = sp.getString("fastUiBaseUrl", "");
+        return v == null ? "" : v.trim();
     }
-    public void setJevBaseUrl(String url) {
-        sp.edit().putString("jevBaseUrl", url == null ? "" : url.trim()).apply();
+    public void setFastUiBaseUrl(String url) {
+        sp.edit().putString("fastUiBaseUrl", url == null ? "" : url.trim()).apply();
     }
 
-    public String jevModel() {
-        String v = sp.getString("jevModel", JEV_PRESET_OPENCODE_MODEL);
-        return v == null ? JEV_PRESET_OPENCODE_MODEL : v.trim();
+    public String fastUiModel() {
+        String v = sp.getString("fastUiModel", "");
+        return v == null ? "" : v.trim();
     }
-    public void setJevModel(String model) {
-        sp.edit().putString("jevModel", model == null ? "" : model.trim()).apply();
+    public void setFastUiModel(String model) {
+        sp.edit().putString("fastUiModel", model == null ? "" : model.trim()).apply();
     }
 
-    public String jevApiKey() {
-        String ref = sp.getString("jevApiKeyRef", "");
+    public String fastUiApiKey() {
+        String ref = sp.getString("fastUiApiKeyRef", "");
         if (ref == null || ref.trim().isEmpty()) return "";
         String val = readProviderSecret(ref);
         return val == null ? "" : val;
     }
 
-    public void setJevApiKey(String key) {
-        String oldRef = sp.getString("jevApiKeyRef", "");
+    public void setFastUiApiKey(String key) {
+        String oldRef = sp.getString("fastUiApiKeyRef", "");
         String clean = key == null ? "" : key.trim();
         if (clean.isEmpty()) {
             if (oldRef != null && !oldRef.isEmpty()) deleteProviderSecret(oldRef);
-            sp.edit().remove("jevApiKeyRef").apply();
+            sp.edit().remove("fastUiApiKeyRef").apply();
             return;
         }
-        String nextRef = putProviderSecret("jev_accelerator", clean);
-        sp.edit().putString("jevApiKeyRef", nextRef == null ? "" : nextRef).apply();
+        String nextRef = putProviderSecret("fast_ui_accelerator", clean);
+        sp.edit().putString("fastUiApiKeyRef", nextRef == null ? "" : nextRef).apply();
         if (oldRef != null && !oldRef.isEmpty() && !oldRef.equals(nextRef)) {
             deleteProviderSecret(oldRef);
         }
     }
 
-    public boolean isJevReady() {
-        return jevEnabled()
-                && !jevBaseUrl().trim().isEmpty()
-                && !jevModel().trim().isEmpty()
-                && !jevApiKey().trim().isEmpty();
+    public boolean isFastUiReady() {
+        return fastUiEnabled()
+                && !fastUiBaseUrl().trim().isEmpty()
+                && !fastUiModel().trim().isEmpty()
+                && !fastUiApiKey().trim().isEmpty();
     }
     public String recentWorkspacesJson() { return sp.getString("recentWorkspacesJson", "[]"); }
     public void setRecentWorkspacesJson(String json) { sp.edit().putString("recentWorkspacesJson", json == null ? "[]" : json).apply(); }

@@ -60,19 +60,19 @@ final class AgentPrompt {
     }
 
     static String buildLocalFencedAgent(String workDir, boolean rootGranted, boolean a11yReady,
-                                        boolean includeUi, boolean includeRea,
+                                        boolean includeUi, boolean includeInspect,
                                         String taskPolicy, String deviceFacts, String userPersonalization) {
-        return buildLocalFencedAgent(workDir, rootGranted, a11yReady, includeUi, includeRea,
+        return buildLocalFencedAgent(workDir, rootGranted, a11yReady, includeUi, includeInspect,
                 taskPolicy, deviceFacts, "", userPersonalization);
     }
 
     static String buildLocalFencedAgent(String workDir, boolean rootGranted, boolean a11yReady,
-                                        boolean includeUi, boolean includeRea,
+                                        boolean includeUi, boolean includeInspect,
                                         String taskPolicy, String deviceFacts, String knownTools,
                                         String userPersonalization) {
         return NativeCore.callString(
                 "agent.domain", "promptBuildLocalFencedAgent",
-                workDir, rootGranted, a11yReady, includeUi, includeRea,
+                workDir, rootGranted, a11yReady, includeUi, includeInspect,
                 taskPolicy, deviceFacts, knownTools, userPersonalization);
     }
 

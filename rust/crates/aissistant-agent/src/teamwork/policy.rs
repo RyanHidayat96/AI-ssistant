@@ -96,8 +96,8 @@ pub fn check_teammate_tool_guard(
         .filter(|s| !s.trim().is_empty() && s.trim() != "null")
         .and_then(|s| serde_json::from_str(s).ok());
 
-    let blocked = if tname == "rea_dispatch" {
-        let rea_op = args
+    let blocked = if tname == "inspect_dispatch" {
+        let inspect_op = args
             .as_ref()
             .and_then(|a| {
                 a.get("tool")
@@ -106,14 +106,14 @@ pub fn check_teammate_tool_guard(
             })
             .unwrap_or("")
             .to_lowercase();
-        rea_op.contains("install")
-            || rea_op.contains("patch")
-            || rea_op.contains("start_adb")
-            || rea_op.contains("stop_adb")
-            || rea_op.contains("frida")
-            || rea_op.contains("reboot")
-            || rea_op.contains("delete")
-            || rea_op.contains("write")
+        inspect_op.contains("install")
+            || inspect_op.contains("patch")
+            || inspect_op.contains("start_adb")
+            || inspect_op.contains("stop_adb")
+            || inspect_op.contains("frida")
+            || inspect_op.contains("reboot")
+            || inspect_op.contains("delete")
+            || inspect_op.contains("write")
     } else if matches!(
         tname,
         "edit_file" | "write_file" | "revert_file" | "act_app" | "scroll_app"
@@ -189,7 +189,7 @@ mod tests {
             check_teammate_tool_guard(
                 true,
                 Some("explore".into()),
-                Some("rea_dispatch".into()),
+                Some("inspect_dispatch".into()),
                 Some(r#"{"tool":"inspect_android_class"}"#.into())
             )
             .is_empty()
@@ -199,7 +199,7 @@ mod tests {
             check_teammate_tool_guard(
                 true,
                 Some("explore".into()),
-                Some("rea_dispatch".into()),
+                Some("inspect_dispatch".into()),
                 Some(r#"{"tool":"install_adb_package"}"#.into())
             )
             .contains("TEAM_READONLY")

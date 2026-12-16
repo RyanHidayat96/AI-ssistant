@@ -90,7 +90,7 @@ fn action_for(tool_name: &str, args: &Value) -> String {
             .unwrap_or("")
             .to_string();
     }
-    if tool_name == "rea_dispatch" {
+    if tool_name == "inspect_dispatch" {
         return args
             .get("tool")
             .and_then(Value::as_str)

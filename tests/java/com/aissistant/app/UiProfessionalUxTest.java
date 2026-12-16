@@ -36,7 +36,7 @@ public final class UiProfessionalUxTest {
 
     public static void run() throws Exception {
         testToolPresentationCodingAndShell();
-        testToolPresentationUiReaAndTeamwork();
+        testToolPresentationUiInspectAndTeamwork();
         testToolPresentationInternalDirectiveFilter();
         testRunActivitySummaryLocalFileToolsChangedFiles();
         testMarkdownCacheAndExtendedHighlights();
@@ -90,10 +90,10 @@ public final class UiProfessionalUxTest {
                 "cp distinguishes base apk: " + cpBase.displayHeadline());
         check("Copy".equals(cpSplit.displayVerb()) && "app-split.apk".equals(cpSplit.displayTarget()),
                 "cp distinguishes split apk: " + cpSplit.displayHeadline());
-        check(ToolPresentation.inFlightLabel("rea_dispatch",
+        check(ToolPresentation.inFlightLabel("inspect_dispatch",
                 new JSONObject().put("op", "inspect_android_package").put("path", "/tmp/sample.apk"))
                 .equals("Inspecting APK \u00B7 sample.apk"),
-                "inFlightLabel humanizes REA ops cleanly");
+                "inFlightLabel humanizes inspection ops cleanly");
 
         ToolPresentation.Entry chainedCp = ToolPresentation.fromToolCall("run_shell",
                 new JSONObject().put("command", "cp -f $B/base.apk app-base.apk;ls -la"),
@@ -101,19 +101,19 @@ public final class UiProfessionalUxTest {
         check("Copy".equals(chainedCp.displayVerb()) && "app-base.apk".equals(chainedCp.displayTarget()),
                 "unspaced semicolon splits shell tokens cleanly: " + chainedCp.displayHeadline());
 
-        ToolPresentation.Entry reaCls = ToolPresentation.fromToolCall("rea_dispatch",
+        ToolPresentation.Entry inspectCls = ToolPresentation.fromToolCall("inspect_dispatch",
                 new JSONObject().put("tool", "inspect_android_class").put("target", "/tmp/base.apk")
                         .put("options", new JSONObject().put("class", "com.example.vip.SubscriptionInfo")),
                 "found=true", 100L);
-        check("Inspect class".equals(reaCls.displayVerb()) && "SubscriptionInfo".equals(reaCls.displayTarget()),
-                "REA inspect_android_class surfaces class name: " + reaCls.displayHeadline());
+        check("Inspect class".equals(inspectCls.displayVerb()) && "SubscriptionInfo".equals(inspectCls.displayTarget()),
+                "inspect_android_class surfaces class name: " + inspectCls.displayHeadline());
 
-        ToolPresentation.Entry reaMethod = ToolPresentation.fromToolCall("rea_dispatch",
+        ToolPresentation.Entry inspectMethod = ToolPresentation.fromToolCall("inspect_dispatch",
                 new JSONObject().put("tool", "inspect_android_method").put("target", "/tmp/base.apk")
                         .put("options", new JSONObject().put("class", "com.example.vip.VipManager").put("method", "k")),
                 "found=true", 80L);
-        check("Disassemble method".equals(reaMethod.displayVerb()) && "VipManager.k".equals(reaMethod.displayTarget()),
-                "REA inspect_android_method surfaces Class.method: " + reaMethod.displayHeadline());
+        check("Disassemble method".equals(inspectMethod.displayVerb()) && "VipManager.k".equals(inspectMethod.displayTarget()),
+                "inspect_android_method surfaces Class.method: " + inspectMethod.displayHeadline());
 
         ToolPresentation.Entry echoLs = ToolPresentation.fromToolCall("run_shell",
                 new JSONObject().put("command", "echo \"== .tools ==\"; ls -la .tools"),
@@ -122,14 +122,14 @@ public final class UiProfessionalUxTest {
                 "leading echo banner skipped cleanly before ls: " + echoLs.displayHeadline());
     }
 
-    private static void testToolPresentationUiReaAndTeamwork() throws Exception {
+    private static void testToolPresentationUiInspectAndTeamwork() throws Exception {
         ToolPresentation.Entry ui = ToolPresentation.fromToolCall(
                 "scroll_app", new JSONObject().put("direction", "forward").put("duration_ms", 3000), "steps=6 ok=true", 3050L);
         check(ToolPresentation.KIND_UI.equals(ui.kind) && ui.headline().contains("forward"), "scroll ui entry");
 
-        ToolPresentation.Entry rea = ToolPresentation.fromToolCall(
-                "rea_dispatch", new JSONObject().put("op", "android_inspect").put("path", "/tmp/sample.apk"), "pkg=ok", 250L);
-        check(ToolPresentation.KIND_REA.equals(rea.kind) && rea.headline().contains("android_inspect"), "rea entry");
+        ToolPresentation.Entry inspectEntry = ToolPresentation.fromToolCall(
+                "inspect_dispatch", new JSONObject().put("op", "android_inspect").put("path", "/tmp/sample.apk"), "pkg=ok", 250L);
+        check(ToolPresentation.KIND_INSPECT.equals(inspectEntry.kind) && inspectEntry.headline().contains("android_inspect"), "inspect entry");
 
         ToolPresentation.Entry tm = ToolPresentation.fromToolCall(
                 "spawn_teammate", new JSONObject().put("name", "explorer").put("role", "explore"), "Spawned teammate", 12L);

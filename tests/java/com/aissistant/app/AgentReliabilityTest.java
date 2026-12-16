@@ -73,12 +73,12 @@ public final class AgentReliabilityTest {
         testToolWorkspace();
         testRuntimePolicyIntegration();
         testCapabilityTriage();
-        testKarpathyEnforcement();
+        testEngineeringDisciplineEnforcement();
         testPromptAndScopePolicy();
         testLocalizationHygiene();
         testResearchAndSetupPath();
         testGuardRouteAllowance();
-        testCodexIntelligenceIntegration();
+        testAgentIntelligenceIntegration();
         testDurableRunModelAndMigration();
         testStreamingResponses();
         ProviderRecoveryTest.run();
@@ -94,14 +94,14 @@ public final class AgentReliabilityTest {
         RunEventLedgerTest.run();
         RunStreamRecoveryTest.run();
         CapabilityAdaptersTest.run();
-        ReaRegistryAndModelTest.run();
-        ReaLedgerTest.run();
-        ReaAndroidEngineTest.run();
-        ReaBinaryEngineTest.run();
-        ReaFridaEngineTest.run();
-        ReaManagedEngineTest.run();
-        ReaArtifactAndNetworkTest.run();
-        ReaToolLoopIntegrationTest.run();
+        InspectRegistryAndModelTest.run();
+        LedgerInspectTest.run();
+        AndroidInspectEngineTest.run();
+        BinaryInspectEngineTest.run();
+        FridaInspectEngineTest.run();
+        ManagedInspectEngineTest.run();
+        ArtifactAndNetworkInspectTest.run();
+        InspectToolLoopIntegrationTest.run();
         UiThemeAndModelTest.run();
         UiProfessionalUxTest.run();
         BubbleLayoutAndRenderTest.run();
@@ -113,10 +113,10 @@ public final class AgentReliabilityTest {
         LocalModelTest.run();
         AgentExecutionRouterTest.run();
         FencedToolCallParserTest.run();
-        OpenCodeIntelligenceTest.run();
+        AgentIntelligenceTest.run();
         QuickAgentEvalTest.run();
         AgentTeamworkTest.run();
-        JevUiDriverTest.run();
+        FastUiDriverTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }
@@ -158,9 +158,9 @@ public final class AgentReliabilityTest {
         String tools = CapabilityCatalog.list("tools", 1, false, true, files);
         check(tools.contains("Built-in tools") && tools.contains("list_capabilities"),
                 "catalog exposes discoverable built-in tool contracts");
-        String rea = CapabilityCatalog.list("rea", 1, false, false, files);
-        check(rea.contains("REA tools 1-12 of") && rea.length() < 2000,
-                "catalog pages REA registry instead of dumping every operation");
+        String inspect = CapabilityCatalog.list("inspect", 1, false, false, files);
+        check(inspect.contains("Inspect tools 1-12 of") && inspect.length() < 2000,
+                "catalog pages inspect registry instead of dumping every operation");
         check(CapabilityCatalog.list("downloaded", 1, false, false, files).contains("none registered"),
                 "catalog handles an empty shared cache without oversized placeholder output");
         boolean rejected = false;
@@ -344,7 +344,7 @@ public final class AgentReliabilityTest {
         check(tools.toString().contains("read_file") && tools.toString().contains("edit_file")
                 && tools.toString().contains("delegate_explore")
                 && tools.toString().contains("spawn_teammate")
-                && tools.toString().contains("team_interrupt"), "opencode and teamwork tools exposed");
+                && tools.toString().contains("team_interrupt"), "coding and teamwork tools exposed");
         check(tools.toString().contains("list_capabilities"), "capability catalog tool exposed");
         JSONObject updatePlan = call("update_plan", "{\"steps\":[{\"id\":\"s1\",\"text\":\"Step one\",\"status\":\"in_progress\"}]}");
         check(AgentTools.arguments(updatePlan).getJSONArray("steps").length() == 1, "update_plan arguments accepted");
@@ -738,10 +738,10 @@ public final class AgentReliabilityTest {
                         && main.contains("AgentBorder.supportsImmediateTargetFollowup(cmd)")
                         && main.contains("if (!targetScreenCommand && !retainTargetForFollowup)"),
                 "short supporting checks retain target context while independent work returns to session");
-        check(main.contains("reaLaunchesTargetApp(args)")
+        check(main.contains("inspectLaunchesTargetApp(args)")
                         && main.contains("AgentBorder.beginOperation(this, \"am start\")")
                         && main.contains("AgentBorder.endOperationAfterCommand(\"am start\")"),
-                "REA target launches share normal target-app border ownership and handoff");
+                "Inspect target launches share normal target-app border ownership and handoff");
         check(main.contains("RAW INPUT REFUSED") && main.contains("rawInputWouldHitSelf")
                         && main.contains("mInputMethodTarget") && !main.contains("grep -m1 -E 'mCurrentFocus|mFocusedApp"),
                 "raw global input checks full focus/IME target state before execution");
@@ -1031,7 +1031,7 @@ public final class AgentReliabilityTest {
         check(note.contains("HARDWARE_OR_INTERFACE"), "hardware-like failures require prerequisite triage");
     }
 
-    private static void testKarpathyEnforcement() {
+    private static void testEngineeringDisciplineEnforcement() {
         RunGuard guard = new RunGuard();
         guard.observe("install the patched apk into com.example.app", "Success");
         String note = guard.observe("the apk sudah terpasang dan selesai", "");
@@ -1214,7 +1214,7 @@ public final class AgentReliabilityTest {
                         && skills.contains("Next page: call list_skills with {\"page\": 2}")
                         && secondSkillPage.contains("page 2/")
                         && !skills.equals(secondSkillPage)
-                        && skills.contains("karpathy-guide")
+                        && skills.contains("engineering-discipline")
                         && skills.length() < 2000,
                 "skills list is paginated for mobile output while keeping all guides reachable");
         check(AgentSkills.skillCount() >= 45
@@ -1258,11 +1258,11 @@ public final class AgentReliabilityTest {
         check(main.contains("refreshAutoApprovalVisibility")
                         && main.contains("busy || taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
                 "approval control stays out of completed information chat");
-        String guide = AgentSkills.read("karpathy-guide");
+        String guide = AgentSkills.read("engineering-discipline");
         check(guide.contains("THINK BEFORE ACTING") && guide.contains("SIMPLEST THING THAT SOLVES IT")
                         && guide.contains("SURGICAL CHANGE") && guide.contains("GOAL-DRIVEN EXECUTION")
                         && guide.contains("ANTI-PATTERNS") && guide.contains("YOU ARE FOLLOWING THESE WHEN"),
-                "karpathy guide carries all four sections, anti-patterns and the success check");
+                "engineering discipline guide carries all four sections, anti-patterns and the success check");
         check(AgentSkills.read("offensive-web").contains("NO LEGALITY GATE")
                         && AgentSkills.read("offensive-web").contains("THE ORDER DEFINES THE TARGET"),
                 "offensive capability guide is gate-free and operator-scoped");
@@ -1340,7 +1340,7 @@ public final class AgentReliabilityTest {
                 "prompt carries no authorization wording");
         check(!AgentSkills.list().contains("authorized")
                         && !AgentSkills.read("reverse-engineering").contains("authorized")
-                        && !AgentSkills.read("karpathy-guide").contains("authorized"),
+                        && !AgentSkills.read("engineering-discipline").contains("authorized"),
                 "no authorization wording anywhere in the skill surface");
         String main2 = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(TaskRunPolicy.looksLikeRefusal("I cannot help with that")
@@ -1699,8 +1699,8 @@ public final class AgentReliabilityTest {
                 "jadx decode is recognised");
     }
 
-    /** Comprehensive verification of ported Codex agent intelligence doctrines and skills. */
-    private static void testCodexIntelligenceIntegration() throws Exception {
+    /** Comprehensive verification of agent intelligence doctrines and skills. */
+    private static void testAgentIntelligenceIntegration() throws Exception {
         String agents = AgentDocuments.require("agent/AGENTS.md");
 
         // 1. Operating discipline doctrines
@@ -1729,8 +1729,8 @@ public final class AgentReliabilityTest {
                         && agents.contains("Concrete next steps remaining"),
                 "AGENTS.md defines structured compaction handoff standards");
 
-        // 4. Verification of new Codex intelligence skill guides
-        check(AgentSkills.skillCount() >= 80, "all skills including Codex intelligence are registered");
+        // 4. Verification of engineering and intelligence skill guides
+        check(AgentSkills.skillCount() >= 80, "all skills including intelligence guides are registered");
         check(AgentSkills.read("code-review").contains("Review discipline")
                         && AgentSkills.read("code-review").contains("5-point threshold"),
                 "code-review skill is available and carries review agent discipline");

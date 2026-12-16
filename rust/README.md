@@ -12,7 +12,7 @@ Layer 0   crates/aissistant-platform    AiClient helpers, hygiene, retry/cooldow
           crates/aissistant-execution   Shell shaping, tool policy, root shell, fuzzy editor/snapshots, storage maintenance
           crates/aissistant-ui          Markdown AST/syntax highlighter, inline parser, tables, code cards, format, WCAG theme
           crates/aissistant-data        Evidence, plans, run repo, sessions, search, exports, model repo, local GGUF catalog
-          crates/aissistant-rea         APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/EVM/WASM, coverage ledgers
+          crates/aissistant-inspect     APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/EVM/WASM, coverage ledgers
 ```
 
 - **Safety**: All 7 domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` FFI code is confined solely to `aissistant-core`.

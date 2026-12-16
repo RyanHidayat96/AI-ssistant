@@ -98,7 +98,7 @@ public final class AgentTeamCoordinator {
     private final AgentTeamBoard board;
     private final int maxConcurrency;
     private final boolean forceReadOnly;
-    private final boolean includeReaTools;
+    private final boolean includeInspectTools;
     private final boolean isFencedText;
     private final ModelCaller modelCaller;
     private final ToolExecutor toolExecutor;
@@ -109,13 +109,13 @@ public final class AgentTeamCoordinator {
     private volatile boolean cancelled = false;
 
     public AgentTeamCoordinator(AgentTeamBoard board, int maxConcurrency, boolean forceReadOnly,
-                                boolean includeReaTools, boolean isFencedText,
+                                boolean includeInspectTools, boolean isFencedText,
                                 ModelCaller modelCaller, ToolExecutor toolExecutor,
                                 StatusListener statusListener) {
         this.board = board;
         this.maxConcurrency = Math.max(1, Math.min(MAX_CLOUD_CONCURRENCY, maxConcurrency));
         this.forceReadOnly = forceReadOnly;
-        this.includeReaTools = includeReaTools;
+        this.includeInspectTools = includeInspectTools;
         this.isFencedText = isFencedText;
         this.modelCaller = modelCaller;
         this.toolExecutor = toolExecutor;
@@ -449,7 +449,7 @@ public final class AgentTeamCoordinator {
         JSONArray tools = null;
         if (!isFencedText) {
             try {
-                tools = AgentTools.definitionsForTeammate(handle.role, mode, includeReaTools);
+                tools = AgentTools.definitionsForTeammate(handle.role, mode, includeInspectTools);
             } catch (Exception ignored) { }
         }
 

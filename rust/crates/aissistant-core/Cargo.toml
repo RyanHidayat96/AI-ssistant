@@ -14,7 +14,7 @@ aissistant-agent = { path = "../aissistant-agent" }
 aissistant-data = { path = "../aissistant-data" }
 aissistant-execution = { path = "../aissistant-execution" }
 aissistant-platform = { path = "../aissistant-platform" }
-aissistant-rea = { path = "../aissistant-rea" }
+aissistant-inspect = { path = "../aissistant-inspect" }
 aissistant-runtime = { path = "../aissistant-runtime" }
 aissistant-ui = { path = "../aissistant-ui" }
 jni.workspace = true

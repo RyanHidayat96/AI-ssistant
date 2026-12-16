@@ -9,15 +9,15 @@ pub fn is_known(name: Option<String>) -> Result<bool, String> {
     };
     Ok(matches!(
         flag,
-        "codex_ledger_v2"
-            | "codex_progressive_history_v2"
-            | "codex_activity_ui_v2"
-            | "codex_queue_v2"
-            | "codex_context_v2"
-            | "codex_tool_registry_v2"
-            | "codex_target_lease_v2"
-            | "codex_export_v2"
-            | "codex_diagnostics_v2"
+        "runtime_ledger_v2"
+            | "runtime_progressive_history_v2"
+            | "runtime_activity_ui_v2"
+            | "runtime_queue_v2"
+            | "runtime_context_v2"
+            | "runtime_tool_registry_v2"
+            | "runtime_target_lease_v2"
+            | "runtime_export_v2"
+            | "runtime_diagnostics_v2"
     ))
 }
 
@@ -46,7 +46,7 @@ mod tests {
 
     #[test]
     fn known_flags_match() {
-        assert!(is_known(Some("codex_ledger_v2".into())).unwrap());
+        assert!(is_known(Some("runtime_ledger_v2".into())).unwrap());
         assert!(!is_known(None).unwrap());
         assert!(!default_enabled(Some("unknown".into())).unwrap());
     }

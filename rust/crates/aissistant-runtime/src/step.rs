@@ -19,22 +19,20 @@ fn normalize_policy(text: Option<&str>) -> String {
     }
 }
 
-fn normalize_rea_tool(name: Option<&str>) -> String {
+fn normalize_inspect_tool(name: Option<&str>) -> String {
     let Some(raw) = name else {
         return String::new();
     };
     let s = java_trim(raw);
-    if let Some(rest) = s.strip_prefix("mcp__rea__") {
-        rest.to_string()
-    } else if let Some(rest) = s.strip_prefix("rea_") {
+    if let Some(rest) = s.strip_prefix("mcp__inspect__") {
         rest.to_string()
     } else {
         s.to_string()
     }
 }
 
-fn is_rea_system_mutation(action: Option<&str>) -> bool {
-    let norm = normalize_rea_tool(action);
+fn is_inspect_system_mutation(action: Option<&str>) -> bool {
+    let norm = normalize_inspect_tool(action);
     matches!(
         norm.as_str(),
         "install_adb_package"
@@ -128,8 +126,8 @@ pub fn may_have_side_effect(
         Some(s) if !s.is_empty() => s,
         _ => "tool",
     };
-    if name == "rea_dispatch" {
-        return Ok(is_rea_system_mutation(action.as_deref()));
+    if name == "inspect_dispatch" {
+        return Ok(is_inspect_system_mutation(action.as_deref()));
     }
     if name == "run_shell" {
         let phase = shell_phase_local(action.as_deref());

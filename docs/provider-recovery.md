@@ -1,8 +1,6 @@
 # Provider request recovery
 
-AI-ssistant applies the recovery patterns inspected in the locally installed Hermes source
-(agent/retry_utils.py, agent/turn_recovery.py, and agent/fallback_cooldown.py).
-The implementation is independent Java code with no Hermes dependency.
+AI-ssistant implements an independent Java provider recovery and durable cooldown subsystem for resilient inference turns.
 
 ## Request lifecycle
 

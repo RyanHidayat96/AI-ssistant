@@ -8,15 +8,15 @@ import java.util.Set;
 /** Versioned rollout catalog. Flag values are owned by Store; this class owns valid names/defaults. */
 public final class ReleaseRollout {
     public static final int CURRENT_MIGRATION_VERSION = 1;
-    public static final String LEDGER = "codex_ledger_v2";
-    public static final String PROGRESSIVE_HISTORY = "codex_progressive_history_v2";
-    public static final String ACTIVITY_UI = "codex_activity_ui_v2";
-    public static final String QUEUE = "codex_queue_v2";
-    public static final String CONTEXT = "codex_context_v2";
-    public static final String TOOL_REGISTRY = "codex_tool_registry_v2";
-    public static final String TARGET_LEASE = "codex_target_lease_v2";
-    public static final String EXPORT = "codex_export_v2";
-    public static final String DIAGNOSTICS = "codex_diagnostics_v2";
+    public static final String LEDGER = "runtime_ledger_v2";
+    public static final String PROGRESSIVE_HISTORY = "runtime_progressive_history_v2";
+    public static final String ACTIVITY_UI = "runtime_activity_ui_v2";
+    public static final String QUEUE = "runtime_queue_v2";
+    public static final String CONTEXT = "runtime_context_v2";
+    public static final String TOOL_REGISTRY = "runtime_tool_registry_v2";
+    public static final String TARGET_LEASE = "runtime_target_lease_v2";
+    public static final String EXPORT = "runtime_export_v2";
+    public static final String DIAGNOSTICS = "runtime_diagnostics_v2";
 
     private static final Set<String> KNOWN = Collections.unmodifiableSet(new LinkedHashSet<>(Arrays.asList(
             LEDGER, PROGRESSIVE_HISTORY, ACTIVITY_UI, QUEUE, CONTEXT, TOOL_REGISTRY, TARGET_LEASE,

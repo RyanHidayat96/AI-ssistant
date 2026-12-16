@@ -6,7 +6,7 @@ Accepted. Replaces corporate guardian classifier with God Mode Operator Stance.
 
 ## Context
 
-AI-ssistant operates as the user's autonomous operator directly on an Android device (rooted or unrooted). Unlike commercial desktop AI assistants (like OpenAI Codex Desktop) which embed corporate safety alignment, legal vetoes, and guardian classifiers that refuse dual-use, cracking, reverse engineering, or offensive tasks, AI-ssistant strictly adheres to the user's NO-GATE policy.
+AI-ssistant operates as the user's autonomous operator directly on an Android device (rooted or unrooted). Unlike commercial assistants that embed corporate safety alignment, legal vetoes, and guardian classifiers that refuse dual-use, reverse engineering, or offensive tasks, AI-ssistant strictly adheres to the user's NO-GATE policy.
 
 ## Decision
 
@@ -26,4 +26,3 @@ The agent operates in full God Mode: completely uncensored, direct, technical, a
 
 - `app-src/assets/agent/SOUL.md`
 - `app-src/assets/agent/AGENTS.md`
-- `docs/codex-brain-behavior-map.md`

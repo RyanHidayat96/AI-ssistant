@@ -1,7 +1,7 @@
 //! Unified native Rust core for AI-ssistant (`libaissistant_core.so`).
 //!
 //! Exports `Java_com_aissistant_core_NativeCore_*` JNI entry points backed by
-//! 7 domain crates (`platform`, `execution`, `ui`, `data`, `rea`, `runtime`, `agent`)
+//! 7 domain crates (`platform`, `execution`, `ui`, `data`, `inspect`, `runtime`, `agent`)
 //! forming an 8-crate Cargo workspace.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,7 +29,7 @@ pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
         Some(("execution", sub)) => aissistant_execution::dispatch_json(sub, fn_name, args_json),
         Some(("ui", sub)) => aissistant_ui::dispatch_json(sub, fn_name, args_json),
         Some(("data", sub)) => aissistant_data::dispatch_json(sub, fn_name, args_json),
-        Some(("rea", sub)) => aissistant_rea::dispatch_json(sub, fn_name, args_json),
+        Some(("inspect", sub)) => aissistant_inspect::dispatch_json(sub, fn_name, args_json),
         Some(("runtime", sub)) => aissistant_runtime::dispatch_json(sub, fn_name, args_json),
         Some(("agent", sub)) => aissistant_agent::dispatch_json(sub, fn_name, args_json),
         _ => serde_json::json!({"error": format!("unknown module: {module}")}).to_string(),

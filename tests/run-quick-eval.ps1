@@ -65,7 +65,7 @@ try {
     (Join-Path $Root "app-src\src\com\aissistant\app\data\run\Evidence.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\run\ToolContract.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\data\run\ToolInvocation.java"),
-    (Join-Path $Root "app-src\src\com\aissistant\app\rea\ReaToolRegistry.java"),
+    (Join-Path $Root "app-src\src\com\aissistant\app\inspect\InspectToolRegistry.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelCatalog.java"),
     (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelFiles.java"),
     (Join-Path $Root "tests\java\android\util\Log.java"),

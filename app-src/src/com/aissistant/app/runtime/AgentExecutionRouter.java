@@ -48,7 +48,7 @@ public final class AgentExecutionRouter {
         LOCAL_MINIMAL,
         DEBUG,
         OPS,
-        REA
+        INSPECT
     }
 
     public enum AgentMode {
@@ -75,7 +75,7 @@ public final class AgentExecutionRouter {
         public final AgentMode agentMode;
         public final ModelFamily modelFamily;
         public final boolean includeUiTools;
-        public final boolean includeReaTools;
+        public final boolean includeInspectTools;
         public final boolean needsDeviceProbe;
         public final boolean needsSkills;
         public final boolean warnSmallLocalNoTools;
@@ -86,28 +86,28 @@ public final class AgentExecutionRouter {
         public final double temperatureCap;
 
         public ExecutionProfile(ModelTier tier, TurnIntent intent, PromptProfile promptProfile,
-                                ToolSubset toolSubset, boolean includeUiTools, boolean includeReaTools,
+                                ToolSubset toolSubset, boolean includeUiTools, boolean includeInspectTools,
                                 boolean needsDeviceProbe, boolean needsSkills,
                                 boolean warnSmallLocalNoTools, int effectiveCtxTokens,
                                 int maxOutputTokens, int thinkingOverride,
                                 double temperatureFloor, double temperatureCap) {
             this(tier, intent, promptProfile, toolSubset,
                     toolSubset == ToolSubset.NONE ? ToolDispatchMode.NONE : ToolDispatchMode.NATIVE_JSON,
-                    includeUiTools, includeReaTools, needsDeviceProbe, needsSkills,
+                    includeUiTools, includeInspectTools, needsDeviceProbe, needsSkills,
                     warnSmallLocalNoTools, effectiveCtxTokens, maxOutputTokens,
                     thinkingOverride, temperatureFloor, temperatureCap);
         }
 
         public ExecutionProfile(ModelTier tier, TurnIntent intent, PromptProfile promptProfile,
                                 ToolSubset toolSubset, ToolDispatchMode toolDispatchMode,
-                                boolean includeUiTools, boolean includeReaTools,
+                                boolean includeUiTools, boolean includeInspectTools,
                                 boolean needsDeviceProbe, boolean needsSkills,
                                 boolean warnSmallLocalNoTools, int effectiveCtxTokens,
                                 int maxOutputTokens, int thinkingOverride,
                                 double temperatureFloor, double temperatureCap) {
             this(tier, intent, promptProfile, toolSubset, toolDispatchMode,
                     AgentMode.BUILD, ModelFamily.GENERIC,
-                    includeUiTools, includeReaTools, needsDeviceProbe, needsSkills,
+                    includeUiTools, includeInspectTools, needsDeviceProbe, needsSkills,
                     warnSmallLocalNoTools, effectiveCtxTokens, maxOutputTokens,
                     thinkingOverride, temperatureFloor, temperatureCap);
         }
@@ -115,7 +115,7 @@ public final class AgentExecutionRouter {
         public ExecutionProfile(ModelTier tier, TurnIntent intent, PromptProfile promptProfile,
                                 ToolSubset toolSubset, ToolDispatchMode toolDispatchMode,
                                 AgentMode agentMode, ModelFamily modelFamily,
-                                boolean includeUiTools, boolean includeReaTools,
+                                boolean includeUiTools, boolean includeInspectTools,
                                 boolean needsDeviceProbe, boolean needsSkills,
                                 boolean warnSmallLocalNoTools, int effectiveCtxTokens,
                                 int maxOutputTokens, int thinkingOverride,
@@ -128,7 +128,7 @@ public final class AgentExecutionRouter {
             this.agentMode = agentMode == null ? AgentMode.BUILD : agentMode;
             this.modelFamily = modelFamily == null ? ModelFamily.GENERIC : modelFamily;
             this.includeUiTools = includeUiTools;
-            this.includeReaTools = includeReaTools;
+            this.includeInspectTools = includeInspectTools;
             this.needsDeviceProbe = needsDeviceProbe;
             this.needsSkills = needsSkills;
             this.warnSmallLocalNoTools = warnSmallLocalNoTools;
@@ -169,7 +169,7 @@ public final class AgentExecutionRouter {
         public ExecutionProfile withAgentMode(AgentMode nextMode) {
             if (nextMode == null || nextMode == this.agentMode) return this;
             return new ExecutionProfile(tier, intent, promptProfile, toolSubset, toolDispatchMode,
-                    nextMode, modelFamily, includeUiTools, includeReaTools, needsDeviceProbe,
+                    nextMode, modelFamily, includeUiTools, includeInspectTools, needsDeviceProbe,
                     needsSkills, warnSmallLocalNoTools, effectiveCtxTokens, maxOutputTokens,
                     thinkingOverride, temperatureFloor, temperatureCap);
         }
@@ -226,7 +226,7 @@ public final class AgentExecutionRouter {
                     AgentMode.valueOf(o.getString("agentMode")),
                     ModelFamily.valueOf(o.getString("modelFamily")),
                     o.optBoolean("includeUiTools", false),
-                    o.optBoolean("includeReaTools", false),
+                    o.optBoolean("includeInspectTools", false),
                     o.optBoolean("needsDeviceProbe", false),
                     o.optBoolean("needsSkills", false),
                     o.optBoolean("warnSmallLocalNoTools", false),

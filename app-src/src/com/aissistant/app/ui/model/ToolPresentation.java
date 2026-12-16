@@ -14,7 +14,7 @@ public final class ToolPresentation {
     public static final String KIND_SHELL = "shell";
     public static final String KIND_SEARCH = "search";
     public static final String KIND_UI = "ui";
-    public static final String KIND_REA = "rea";
+    public static final String KIND_INSPECT = "inspect";
     public static final String KIND_TEAM = "team";
     public static final String KIND_SUBAGENT = "subagent";
     public static final String KIND_OTHER = "other";
@@ -227,9 +227,9 @@ public final class ToolPresentation {
         }
     }
 
-    public static String humanizeReaOp(String op, boolean progressive) {
+    public static String humanizeInspectOp(String op, boolean progressive) {
         return NativeCore.callString(
-                "runtime.presentation", "humanizeReaOp", op, progressive);
+                "runtime.presentation", "humanizeInspectOp", op, progressive);
     }
 
     public static String shortenAndroidPaths(String text) {

@@ -19,7 +19,7 @@ fn re_pattern_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?s).*\b(?:decompile|apktool|jadx|baksmali|smali|il2cpp|libil2cpp|frida|pcap|wireshark|ghidra|radare2?|objdump|readelf|dexdump|disassembl\w*|reverse\s+engineer\w*|reversing|repack|resign|crack\w*|bypass\w*|hook\w*|inject\w*|spoof\w*|tamper\w*|unpin\w*|ssl\s+pin\w*|entitlement|licence\s+bypass|license\s+bypass|rea_dispatch|xposed|lsposed|zygisk|mod\s+apk|patch\s+apk|audit\s+apk)\b.*",
+            r"(?s).*\b(?:decompile|apktool|jadx|baksmali|smali|il2cpp|libil2cpp|frida|pcap|wireshark|ghidra|radare2?|objdump|readelf|dexdump|disassembl\w*|reverse\s+engineer\w*|reversing|repack|resign|crack\w*|bypass\w*|hook\w*|inject\w*|spoof\w*|tamper\w*|unpin\w*|ssl\s+pin\w*|entitlement|licence\s+bypass|license\s+bypass|inspect_dispatch|xposed|lsposed|zygisk|mod\s+apk|patch\s+apk|audit\s+apk)\b.*",
         )
         .ok()
     })
@@ -400,7 +400,7 @@ fn build_profile_json(
     agent_mode: &str,
     model_family: &str,
     include_ui: bool,
-    include_rea: bool,
+    include_inspect: bool,
     needs_device_probe: bool,
     needs_skills: bool,
     warn_small_local_no_tools: bool,
@@ -419,7 +419,7 @@ fn build_profile_json(
         "agentMode": agent_mode,
         "modelFamily": model_family,
         "includeUiTools": include_ui,
-        "includeReaTools": include_rea,
+        "includeInspectTools": include_inspect,
         "needsDeviceProbe": needs_device_probe,
         "needsSkills": needs_skills,
         "warnSmallLocalNoTools": warn_small_local_no_tools,
@@ -482,7 +482,7 @@ pub fn resolve_json_with_workspace(
     let low = user_text.as_deref().unwrap_or("").to_lowercase();
     let include_ui = intent == "DEVICE_OPS"
         || crate::policy::requires_ui_baseline_for_task(user_text).unwrap_or(false);
-    let include_rea = intent == "REVERSE_ENG"
+    let include_inspect = intent == "REVERSE_ENG"
         || (intent == "DEVICE_DEBUG"
             && (low.contains("apk")
                 || low.contains(".so")
@@ -720,7 +720,7 @@ pub fn resolve_json_with_workspace(
         }
         _ => {
             let base_subset = if intent == "REVERSE_ENG" {
-                "REA"
+                "INSPECT"
             } else if intent == "DEVICE_OPS" {
                 "OPS"
             } else {
@@ -738,7 +738,7 @@ pub fn resolve_json_with_workspace(
                         &agent_mode,
                         &model_family,
                         include_ui,
-                        include_rea,
+                        include_inspect,
                         true,
                         false,
                         false,
@@ -758,7 +758,7 @@ pub fn resolve_json_with_workspace(
                         &agent_mode,
                         &model_family,
                         include_ui,
-                        include_rea,
+                        include_inspect,
                         true,
                         false,
                         false,
@@ -780,7 +780,7 @@ pub fn resolve_json_with_workspace(
                         &agent_mode,
                         &model_family,
                         include_ui,
-                        include_rea,
+                        include_inspect,
                         true,
                         true,
                         false,
@@ -800,7 +800,7 @@ pub fn resolve_json_with_workspace(
                         &agent_mode,
                         &model_family,
                         include_ui,
-                        include_rea,
+                        include_inspect,
                         true,
                         false,
                         false,
@@ -821,7 +821,7 @@ pub fn resolve_json_with_workspace(
                     &agent_mode,
                     &model_family,
                     include_ui,
-                    include_rea,
+                    include_inspect,
                     true,
                     true,
                     false,

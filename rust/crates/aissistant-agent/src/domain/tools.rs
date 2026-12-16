@@ -126,7 +126,7 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
         "type": "function",
         "function": {
             "name": "drive_app_fast",
-            "description": "Fast multi-step UI navigation/clicking/form-filling loop on a target Android app using the configured Jev System One accelerator (~0.4s/step). Prefer this over repeated observe_app + act_app turns for multi-step UI flows (menus, searches, toggles, known-value forms). Stops and returns the latest Accessibility snapshot on done, sensitive actions (login/payment/delete), low confidence, or non-accessibility screens so you can verify or continue with observe_app/act_app/scroll_app.",
+            "description": "Fast multi-step UI navigation/clicking/form-filling loop on a target Android app using the configured Fast UI Accelerator (~0.4s/step). Prefer this over repeated observe_app + act_app turns for multi-step UI flows (menus, searches, toggles, known-value forms). Stops and returns the latest Accessibility snapshot on done, sensitive actions (login/payment/delete), low confidence, or non-accessibility screens so you can verify or continue with observe_app/act_app/scroll_app.",
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -161,11 +161,11 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
         "type": "function",
         "function": {
             "name": "list_capabilities",
-            "description": "Browse compact capability catalog. Paginates bundled skills, built-in tools, REA operations, and reusable downloaded tools; overview includes current root and Accessibility availability.",
+            "description": "Browse compact capability catalog. Paginates bundled skills, built-in tools, inspection operations, and reusable downloaded tools; overview includes current root and Accessibility availability.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "category": { "type": "string", "description": "overview, skills, tools, rea, downloaded, or device. Defaults to overview." },
+                    "category": { "type": "string", "description": "overview, skills, tools, inspect, downloaded, or device. Defaults to overview." },
                     "page": { "type": "integer", "minimum": 1, "description": "Optional page number for paged categories; defaults to 1." }
                 },
                 "required": [],
@@ -284,16 +284,16 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
             }
         }
     }));
-    // rea_dispatch
+    // inspect_dispatch
     list.push(json!({
         "type": "function",
         "function": {
-            "name": "rea_dispatch",
-            "description": "Execute on-device REA reverse engineering tools: Android package audit, ELF/DEX disassembly, Frida dynamic hooks, Flutter/Go/WASM analysis, PCAP packet dissection, and reconstruction ledger.",
+            "name": "inspect_dispatch",
+            "description": "Execute on-device inspection tools: Android package audit, ELF/DEX disassembly, Frida dynamic hooks, Flutter/Go/WASM analysis, PCAP packet dissection, and reconstruction ledger.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tool": { "type": "string", "description": "REA tool name (e.g. inspect_android_package, search_android_classes, inspect_android_class, inspect_android_method, trace_android_references, project_android_application_graph, open_binary, instrument_with_frida, build_reconstruction_obligation_ledger)" },
+                    "tool": { "type": "string", "description": "Inspection tool name (e.g. inspect_android_package, search_android_classes, inspect_android_class, inspect_android_method, trace_android_references, project_android_application_graph, open_binary, instrument_with_frida, build_reconstruction_obligation_ledger)" },
                     "target": { "type": "string", "description": "APK/DEX/binary file path, installed package name, or symbol" },
                     "options": { "type": "object", "description": "Structured options (e.g. {\"class\":\"pkg.Cls\",\"method\":\"foo\",\"query\":\"...\",\"script\":\"...\",\"duration_sec\":8})" }
                 },
@@ -472,21 +472,21 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
 pub struct ToolScope<'a> {
     pub subset: &'a str,
     pub include_ui: bool,
-    pub include_rea: bool,
+    pub include_inspect: bool,
     pub agent_mode: &'a str,
     pub allow_subagent: bool,
     pub enable_teamwork: bool,
-    pub enable_jev: bool,
+    pub enable_fast_ui: bool,
 }
 
 pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Value {
     let subset = scope.subset;
     let include_ui = scope.include_ui;
-    let include_rea = scope.include_rea;
+    let include_inspect = scope.include_inspect;
     let agent_mode = scope.agent_mode;
     let allow_subagent = scope.allow_subagent;
     let enable_teamwork = scope.enable_teamwork;
-    let enable_jev = scope.enable_jev;
+    let enable_fast_ui = scope.enable_fast_ui;
     if subset.is_empty() || subset == "NONE" {
         return Value::Array(Vec::new());
     }
@@ -522,12 +522,12 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
             ]);
             if include_ui {
                 allow.extend(["observe_app", "act_app", "scroll_app"]);
-                if enable_jev {
+                if enable_fast_ui {
                     allow.insert("drive_app_fast");
                 }
             }
-            if include_rea {
-                allow.insert("rea_dispatch");
+            if include_inspect {
+                allow.insert("inspect_dispatch");
             }
         }
         "DEBUG" => {
@@ -548,8 +548,8 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
             if include_ui {
                 allow.insert("observe_app");
             }
-            if include_rea {
-                allow.insert("rea_dispatch");
+            if include_inspect {
+                allow.insert("inspect_dispatch");
             }
         }
         "OPS" => {
@@ -574,18 +574,18 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
             ]);
             if include_ui {
                 allow.extend(["observe_app", "act_app", "scroll_app"]);
-                if enable_jev {
+                if enable_fast_ui {
                     allow.insert("drive_app_fast");
                 }
             }
-            if include_rea {
-                allow.insert("rea_dispatch");
+            if include_inspect {
+                allow.insert("inspect_dispatch");
             }
         }
-        "REA" => {
+        "INSPECT" => {
             allow.extend([
                 "run_shell",
-                "rea_dispatch",
+                "inspect_dispatch",
                 "read_file",
                 "edit_file",
                 "write_file",
@@ -637,7 +637,7 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
 
     let all = tools_definitions(reference_hosts);
     if unrestricted {
-        if enable_jev && include_ui && agent_mode != "PLAN_READONLY" {
+        if enable_fast_ui && include_ui && agent_mode != "PLAN_READONLY" {
             return all;
         }
         let Value::Array(items) = all else {
@@ -661,7 +661,7 @@ pub fn tools_definitions_for_teammate(
     reference_hosts: &str,
     role: &str,
     mode: &str,
-    include_rea: bool,
+    include_inspect: bool,
 ) -> Value {
     let mut allow = HashSet::<&'static str>::from([
         "run_shell",
@@ -677,8 +677,8 @@ pub fn tools_definitions_for_teammate(
     let read_only = mode == "PLAN_READONLY"
         || role.eq_ignore_ascii_case("explore")
         || role.eq_ignore_ascii_case("reviewer");
-    if include_rea {
-        allow.insert("rea_dispatch");
+    if include_inspect {
+        allow.insert("inspect_dispatch");
     }
     if !read_only {
         allow.extend(["edit_file", "write_file", "revert_file"]);
@@ -865,8 +865,10 @@ pub fn tools_effect_class(tool_name: Option<&str>, action: Option<&str>) -> Stri
         "save_checkpoint" | "save_learning" | "update_plan" | "edit_file" | "write_file"
         | "revert_file" | "team_task_create" | "team_task_update" | "team_message"
         | "spawn_teammate" | "team_interrupt" => "WORKSPACE_MUTATION".into(),
-        "rea_dispatch" => aissistant_rea::registry::effect_class_for(action.map(str::to_string))
-            .unwrap_or_else(|_| "READ_ONLY".into()),
+        "inspect_dispatch" => {
+            aissistant_inspect::registry::effect_class_for(action.map(str::to_string))
+                .unwrap_or_else(|_| "READ_ONLY".into())
+        }
         _ => "READ_ONLY".into(),
     }
 }
@@ -883,18 +885,18 @@ pub fn tools_contract_for(tool_name: Option<&str>, action: Option<&str>) -> Valu
         remediation =
             "Check command arguments, workspace path, and tool availability before retrying.";
     } else if name == "drive_app_fast" {
-        source = "android-accessibility-jev";
+        source = "android-accessibility-fast-ui";
         timeout_ms = 60_000;
         remediation = "Inspect the returned trace and snapshot, then continue with observe_app/act_app/scroll_app.";
     } else if matches!(name, "observe_app" | "act_app" | "scroll_app") {
         source = "android-accessibility";
         timeout_ms = 15_000;
         remediation = "Obtain a fresh target snapshot and use its current node id.";
-    } else if name == "rea_dispatch" {
-        source = "rea-registry";
+    } else if name == "inspect_dispatch" {
+        source = "inspect-registry";
         timeout_ms = 60_000;
         remediation =
-            "Check REA capability availability and use a bounded target-specific operation.";
+            "Check inspection capability availability and use a bounded target-specific operation.";
     } else if matches!(name, "read_reference" | "search_reference") {
         source = "public-https";
         timeout_ms = 20_000;

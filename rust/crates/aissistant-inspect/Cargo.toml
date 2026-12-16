@@ -1,0 +1,17 @@
+[package]
+name = "aissistant-inspect"
+description = "Binary and package inspection engines: APK/AXML, DEX bytecode, Frida templates, ELF/PCAP/ASAR/EVM/WASM, and coverage ledgers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+zip.workspace = true
+
+[lints]
+workspace = true

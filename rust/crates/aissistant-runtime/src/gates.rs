@@ -767,7 +767,7 @@ pub fn build_recovery_hints(
             || lo.contains("exit 127")
             || lo.contains("not found]"))
     {
-        h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `rea_dispatch`.\n");
+        h.push_str("- a command path is unavailable. Run `agent_tool_resolve <tool>` once; if missing, install via `agent_tool_pkg_install` or `search_reference` + `agent_tool_setup`, or pivot to available on-device Android inspection tools / `inspect_dispatch`.\n");
     }
     if !missing.is_empty() {
         if missing == "java" || missing == "javac" {

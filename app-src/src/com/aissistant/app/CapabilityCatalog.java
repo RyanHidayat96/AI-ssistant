@@ -1,6 +1,6 @@
 package com.aissistant.app;
 
-import com.aissistant.app.rea.ReaToolRegistry;
+import com.aissistant.app.inspect.InspectToolRegistry;
 import org.json.JSONArray;
 import com.aissistant.core.NativeCore;
 
@@ -21,17 +21,17 @@ final class CapabilityCatalog {
         if (page < 1) throw new IllegalArgumentException("Capability page must be at least 1");
         if ("overview".equals(category)) {
             return NativeCore.callString("agent.capability", "capOverview",
-                    AgentSkills.skillCount(), toolRows().size(), ReaToolRegistry.totalToolCount(),
+                    AgentSkills.skillCount(), toolRows().size(), InspectToolRegistry.totalToolCount(),
                     ToolMemory.count(filesDir), hasRoot, accessibilityReady);
         }
         if ("skills".equals(category)) return AgentSkills.list(page);
         if ("tools".equals(category)) return page("Built-in tools", toolRows(), page);
-        if ("rea".equals(category)) return page("REA tools", reaRows(), page);
+        if ("inspect".equals(category)) return page("Inspect tools", inspectRows(), page);
         if ("downloaded".equals(category)) return ToolMemory.list(filesDir, page);
         if ("device".equals(category)) {
             return NativeCore.callString("agent.capability", "capDevice", hasRoot, accessibilityReady);
         }
-        throw new IllegalArgumentException("Unknown capability category. Use overview, skills, tools, rea, downloaded, or device");
+        throw new IllegalArgumentException("Unknown capability category. Use overview, skills, tools, inspect, downloaded, or device");
     }
 
     /** Compatibility view before source/provenance registry rollout. No downloaded-tool probing. */
@@ -46,13 +46,13 @@ final class CapabilityCatalog {
         return NativeCore.callStringList("agent.capability", "capToolRows", definitions.toString());
     }
 
-    private static List<String> reaRows() {
-        List<String> names = new ArrayList<>(ReaToolRegistry.allToolNames());
+    private static List<String> inspectRows() {
+        List<String> names = new ArrayList<>(InspectToolRegistry.allToolNames());
         Collections.sort(names);
         List<String> rows = new ArrayList<>(names.size());
         for (String name : names) {
-            rows.add("- " + name + " [" + ReaToolRegistry.clusterFor(name) + ", "
-                    + ReaToolRegistry.effectClassFor(name) + "]");
+            rows.add("- " + name + " [" + InspectToolRegistry.clusterFor(name) + ", "
+                    + InspectToolRegistry.effectClassFor(name) + "]");
         }
         return rows;
     }

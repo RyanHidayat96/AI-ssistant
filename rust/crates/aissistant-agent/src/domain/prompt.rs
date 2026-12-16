@@ -106,7 +106,7 @@ pub fn prompt_build_local_fenced_agent(
     root_granted: bool,
     a11y_ready: bool,
     include_ui: bool,
-    include_rea: bool,
+    include_inspect: bool,
     task_policy: Option<&str>,
     device_facts: Option<&str>,
     known_tools: Option<&str>,
@@ -156,10 +156,10 @@ pub fn prompt_build_local_fenced_agent(
     prompt.push_str(
         "To inspect or edit workspace files cleanly, output a ```tool JSON block with `read_file`, `grep_files`, or `edit_file`.\n",
     );
-    if include_rea {
+    if include_inspect {
         prompt.push_str(
-            "To inspect/hook binaries via REA, output:\n```tool\n\
-             {\"tool\":\"rea_dispatch\",\"tool_name\":\"<tool>\"}\n```\n",
+            "To inspect or hook binaries on device, output:\n```tool\n\
+             {\"tool\":\"inspect_dispatch\",\"tool_name\":\"<tool>\"}\n```\n",
         );
     }
     prompt.push_str(

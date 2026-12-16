@@ -5,7 +5,7 @@ members = [
     "crates/aissistant-execution",
     "crates/aissistant-ui",
     "crates/aissistant-data",
-    "crates/aissistant-rea",
+    "crates/aissistant-inspect",
     "crates/aissistant-runtime",
     "crates/aissistant-agent",
     "crates/aissistant-core",

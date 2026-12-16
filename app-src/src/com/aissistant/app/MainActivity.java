@@ -318,10 +318,10 @@ public class MainActivity extends Activity {
     private final RunGuard runGuard = new RunGuard();
     /** Persistent factual task state and full evidence for the active session. */
     private AgentMemory taskMemory;
-    /** REA shell work goes through same verified root door as every other device operation. */
-    private final com.aissistant.app.rea.adapter.ReaToolAdapter reaAdapter =
-            new com.aissistant.app.rea.adapter.ReaToolAdapter(
-                    new com.aissistant.app.rea.engine.ReaAndroidEngine.CommandExecutor() {
+    /** Inspection shell work goes through the same verified root door as every other device operation. */
+    private final com.aissistant.app.inspect.adapter.InspectToolAdapter inspectAdapter =
+            new com.aissistant.app.inspect.adapter.InspectToolAdapter(
+                    new com.aissistant.app.inspect.engine.AndroidInspectEngine.CommandExecutor() {
                         @Override public String execute(String command) {
                             if (!Boolean.TRUE.equals(RootShell.state())) return RootShell.NO_ROOT_HINT;
                             return RootShell.run(command, 30);
@@ -339,7 +339,7 @@ public class MainActivity extends Activity {
     /** hard safety valve across every duplicate command in one run */
     private int repeatGuardTotal = 0;
     private static final int REPEAT_CACHE_AFTER = 2;
-    /** Codex-like: cache duplicate output, then steer; stop only after repeated ignored redirects. */
+    /** Anti-loop guard: cache duplicate output, then steer; stop only after repeated ignored redirects. */
     private static final int REPEAT_SAME_COMMAND_STOP_AFTER = 3;
     /** App lifecycle reset probes are common during Android testing; tolerate more before stopping. */
     private static final int REPEAT_LIFECYCLE_RESET_STOP_AFTER = 5;
@@ -2401,131 +2401,94 @@ public class MainActivity extends Activity {
         agCardLp.setMargins(0, 0, 0, dp(18));
         panel.addView(agentCard, agCardLp);
 
-        // 3b. Fast UI Accelerator (Jev / TypeSafe System One) Card
-        LinearLayout.LayoutParams jevHeaderLp = new LinearLayout.LayoutParams(-1, -2);
-        jevHeaderLp.setMargins(dp(4), 0, 0, dp(6));
-        panel.addView(sectionLabel(uiText(R.string.settings_section_jev)), jevHeaderLp);
+        // 3b. Fast UI Accelerator Card
+        LinearLayout.LayoutParams fastUiHeaderLp = new LinearLayout.LayoutParams(-1, -2);
+        fastUiHeaderLp.setMargins(dp(4), 0, 0, dp(6));
+        panel.addView(sectionLabel(uiText(R.string.settings_section_fast_ui)), fastUiHeaderLp);
 
-        LinearLayout jevCard = settingsCard();
-        final Switch jevSwitch = new Switch(this);
-        jevSwitch.setChecked(store.jevEnabled());
-        jevCard.addView(settingToggleRow(uiText(R.string.settings_jev_enable),
-                uiText(R.string.settings_jev_help),
-                store.jevEnabled(),
+        LinearLayout fastUiCard = settingsCard();
+        final Switch fastUiSwitch = new Switch(this);
+        fastUiSwitch.setChecked(store.fastUiEnabled());
+        fastUiCard.addView(settingToggleRow(uiText(R.string.settings_fast_ui_enable),
+                uiText(R.string.settings_fast_ui_help),
+                store.fastUiEnabled(),
                 new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(android.widget.CompoundButton button, boolean checked) {
-                        jevSwitch.setChecked(checked);
-                        store.setJevEnabled(checked);
+                        fastUiSwitch.setChecked(checked);
+                        store.setFastUiEnabled(checked);
                     }
                 }));
-        jevCard.addView(cardDivider());
+        fastUiCard.addView(cardDivider());
 
-        LinearLayout jevFields = new LinearLayout(this);
-        jevFields.setOrientation(LinearLayout.VERTICAL);
-        jevFields.setPadding(dp(16), dp(10), dp(16), dp(14));
+        LinearLayout fastUiFields = new LinearLayout(this);
+        fastUiFields.setOrientation(LinearLayout.VERTICAL);
+        fastUiFields.setPadding(dp(16), dp(10), dp(16), dp(14));
 
-        LinearLayout presetRow = new LinearLayout(this);
-        presetRow.setOrientation(LinearLayout.HORIZONTAL);
-        presetRow.setGravity(Gravity.CENTER_VERTICAL);
-        TextView presetLabel = tv(11, MUTED, Typeface.BOLD);
-        presetLabel.setText(uiText(R.string.settings_jev_presets_label));
-        LinearLayout.LayoutParams plLblLp = new LinearLayout.LayoutParams(-2, -2);
-        plLblLp.setMargins(0, 0, dp(8), 0);
-        presetRow.addView(presetLabel, plLblLp);
+        final EditText fastUiUrl = softField(fastUiFields, uiText(R.string.settings_fast_ui_base_url_label),
+                store.fastUiBaseUrl(), uiText(R.string.settings_fast_ui_base_url_hint), false);
+        fastUiUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
 
-        final EditText[] jevInputs = new EditText[3]; // [0]=url, [1]=model, [2]=key
-        String[][] jevPresets = {
-                { "OpenCode", Store.JEV_PRESET_OPENCODE_URL, Store.JEV_PRESET_OPENCODE_MODEL },
-                { "TypeSafe", Store.JEV_PRESET_TYPESAFE_URL, Store.JEV_PRESET_TYPESAFE_MODEL },
-                { "Vercel GW", Store.JEV_PRESET_GATEWAY_URL, Store.JEV_PRESET_GATEWAY_MODEL }
-        };
-        for (final String[] pr : jevPresets) {
-            TextView chip = tv(11, ACCENT, Typeface.BOLD);
-            chip.setText(pr[0]);
-            chip.setPadding(dp(10), dp(5), dp(10), dp(5));
-            chip.setBackground(ripple(TOOL_BG, LINE, 10));
-            chip.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (jevInputs[0] != null) jevInputs[0].setText(pr[1]);
-                    if (jevInputs[1] != null) jevInputs[1].setText(pr[2]);
-                }
-            });
-            LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(-2, -2);
-            chLp.setMargins(0, 0, dp(6), 0);
-            presetRow.addView(chip, chLp);
-        }
-        LinearLayout.LayoutParams prRowLp = new LinearLayout.LayoutParams(-1, -2);
-        prRowLp.setMargins(0, 0, 0, dp(6));
-        jevFields.addView(presetRow, prRowLp);
+        final EditText fastUiModel = softField(fastUiFields, uiText(R.string.settings_fast_ui_model_label),
+                store.fastUiModel(), uiText(R.string.settings_fast_ui_model_hint), false);
 
-        final EditText jevUrl = softField(jevFields, uiText(R.string.settings_jev_base_url_label),
-                store.jevBaseUrl(), uiText(R.string.settings_jev_base_url_hint), false);
-        jevUrl.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        jevInputs[0] = jevUrl;
+        final EditText fastUiKey = softField(fastUiFields, uiText(R.string.settings_fast_ui_api_key_label),
+                store.fastUiApiKey(), uiText(R.string.settings_fast_ui_api_key_hint), true);
 
-        final EditText jevModel = softField(jevFields, uiText(R.string.settings_jev_model_label),
-                store.jevModel(), uiText(R.string.settings_jev_model_hint), false);
-        jevInputs[1] = jevModel;
-
-        final EditText jevKey = softField(jevFields, uiText(R.string.settings_jev_api_key_label),
-                store.jevApiKey(), uiText(R.string.settings_jev_api_key_hint), true);
-        jevInputs[2] = jevKey;
-
-        jevUrl.addTextChangedListener(new android.text.TextWatcher() {
+        fastUiUrl.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable s) {
-                store.setJevBaseUrl(s == null ? "" : s.toString());
+                store.setFastUiBaseUrl(s == null ? "" : s.toString());
             }
         });
-        jevModel.addTextChangedListener(new android.text.TextWatcher() {
+        fastUiModel.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable s) {
-                store.setJevModel(s == null ? "" : s.toString());
+                store.setFastUiModel(s == null ? "" : s.toString());
             }
         });
-        jevKey.addTextChangedListener(new android.text.TextWatcher() {
+        fastUiKey.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable s) {
-                store.setJevApiKey(s == null ? "" : s.toString());
+                store.setFastUiApiKey(s == null ? "" : s.toString());
             }
         });
 
-        LinearLayout jevTestRow = new LinearLayout(this);
-        jevTestRow.setOrientation(LinearLayout.HORIZONTAL);
-        jevTestRow.setGravity(Gravity.CENTER_VERTICAL);
-        final TextView jevTestBtn = actionChip(uiText(R.string.settings_jev_test), uiText(R.string.settings_jev_test), null);
-        final TextView jevTestStatus = tv(11, MUTED, Typeface.NORMAL);
-        jevTestStatus.setSingleLine(false);
-        jevTestBtn.setOnClickListener(new View.OnClickListener() {
+        LinearLayout fastUiTestRow = new LinearLayout(this);
+        fastUiTestRow.setOrientation(LinearLayout.HORIZONTAL);
+        fastUiTestRow.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView fastUiTestBtn = actionChip(uiText(R.string.settings_fast_ui_test), uiText(R.string.settings_fast_ui_test), null);
+        final TextView fastUiTestStatus = tv(11, MUTED, Typeface.NORMAL);
+        fastUiTestStatus.setSingleLine(false);
+        fastUiTestBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                final String u = jevUrl.getText() == null ? "" : jevUrl.getText().toString().trim();
-                final String m = jevModel.getText() == null ? "" : jevModel.getText().toString().trim();
-                final String k = jevKey.getText() == null ? "" : jevKey.getText().toString().trim();
+                final String u = fastUiUrl.getText() == null ? "" : fastUiUrl.getText().toString().trim();
+                final String m = fastUiModel.getText() == null ? "" : fastUiModel.getText().toString().trim();
+                final String k = fastUiKey.getText() == null ? "" : fastUiKey.getText().toString().trim();
                 if (u.isEmpty() || m.isEmpty() || k.isEmpty()) {
-                    jevTestStatus.setTextColor(themePalette.danger);
-                    jevTestStatus.setText(uiText(R.string.settings_jev_test_missing));
+                    fastUiTestStatus.setTextColor(themePalette.danger);
+                    fastUiTestStatus.setText(uiText(R.string.settings_fast_ui_test_missing));
                     return;
                 }
-                jevTestBtn.setEnabled(false);
-                jevTestStatus.setTextColor(MUTED);
-                jevTestStatus.setText(uiText(R.string.settings_jev_testing));
+                fastUiTestBtn.setEnabled(false);
+                fastUiTestStatus.setTextColor(MUTED);
+                fastUiTestStatus.setText(uiText(R.string.settings_fast_ui_testing));
                 new Thread(new Runnable() {
                     @Override public void run() {
-                        final com.aissistant.app.execution.JevUiDriver.TestResult tr =
-                                com.aissistant.app.execution.JevUiDriver.testConnection(
-                                        new com.aissistant.app.execution.JevUiDriver.Config(u, m, k), null);
+                        final com.aissistant.app.execution.FastUiDriver.TestResult tr =
+                                com.aissistant.app.execution.FastUiDriver.testConnection(
+                                        new com.aissistant.app.execution.FastUiDriver.Config(u, m, k), null);
                         ui.post(new Runnable() {
                             @Override public void run() {
-                                jevTestBtn.setEnabled(true);
+                                fastUiTestBtn.setEnabled(true);
                                 if (tr.ok) {
-                                    jevTestStatus.setTextColor(themePalette.ok);
-                                    jevTestStatus.setText(uiText(R.string.settings_jev_test_ok, tr.servedModel, tr.latencyMs));
+                                    fastUiTestStatus.setTextColor(themePalette.ok);
+                                    fastUiTestStatus.setText(uiText(R.string.settings_fast_ui_test_ok, tr.servedModel, tr.latencyMs));
                                 } else {
-                                    jevTestStatus.setTextColor(themePalette.danger);
-                                    jevTestStatus.setText(uiText(R.string.settings_jev_test_failed, tr.error));
+                                    fastUiTestStatus.setTextColor(themePalette.danger);
+                                    fastUiTestStatus.setText(uiText(R.string.settings_fast_ui_test_failed, tr.error));
                                 }
                             }
                         });
@@ -2535,16 +2498,16 @@ public class MainActivity extends Activity {
         });
         LinearLayout.LayoutParams jtBtnLp = new LinearLayout.LayoutParams(-2, dp(36));
         jtBtnLp.setMargins(0, 0, dp(10), 0);
-        jevTestRow.addView(jevTestBtn, jtBtnLp);
-        jevTestRow.addView(jevTestStatus, new LinearLayout.LayoutParams(0, -2, 1f));
+        fastUiTestRow.addView(fastUiTestBtn, jtBtnLp);
+        fastUiTestRow.addView(fastUiTestStatus, new LinearLayout.LayoutParams(0, -2, 1f));
         LinearLayout.LayoutParams jtrLp = new LinearLayout.LayoutParams(-1, -2);
         jtrLp.setMargins(0, dp(10), 0, 0);
-        jevFields.addView(jevTestRow, jtrLp);
+        fastUiFields.addView(fastUiTestRow, jtrLp);
 
-        jevCard.addView(jevFields);
-        LinearLayout.LayoutParams jevCardLp = new LinearLayout.LayoutParams(-1, -2);
-        jevCardLp.setMargins(0, 0, 0, dp(18));
-        panel.addView(jevCard, jevCardLp);
+        fastUiCard.addView(fastUiFields);
+        LinearLayout.LayoutParams fastUiCardLp = new LinearLayout.LayoutParams(-1, -2);
+        fastUiCardLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(fastUiCard, fastUiCardLp);
 
         // 4. Personalization Card
         LinearLayout.LayoutParams persHeaderLp = new LinearLayout.LayoutParams(-1, -2);
@@ -7452,7 +7415,7 @@ public class MainActivity extends Activity {
     }
 
     /**
-     * Codex-style branch: replace the selected user turn only when its revision is submitted.
+     * Turn-edit branching: replace the selected user turn only when its revision is submitted.
      * Later transcript, provider context, task checkpoint, and durable log are removed together.
      */
     private boolean applyMessageEditBranch() {
@@ -8829,7 +8792,7 @@ public class MainActivity extends Activity {
         return current + "\n" + added;
     }
 
-    /** Hermes-style durability boundary: record pending state before a target-changing tool runs. */
+    /** Durability boundary: record pending state before a target-changing tool runs. */
     private String persistTaskStepBeforeEffect(TaskStepController steps, String toolName, String action) {
         if (!TaskStepController.mayHaveSideEffect(toolName, action)) return "";
         try {
@@ -8875,16 +8838,16 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** Runtime policy needs underlying REA operation, while transcript keeps full dispatch input. */
+    /** Runtime policy needs underlying inspection operation, while transcript keeps full dispatch input. */
     private static String lifecycleAction(String toolName, JSONObject args, String fallback) {
-        if ("rea_dispatch".equals(toolName) && args != null) {
-            String reaTool = args.optString("tool", "").trim();
-            if (!reaTool.isEmpty()) return reaTool;
+        if ("inspect_dispatch".equals(toolName) && args != null) {
+            String inspectTool = args.optString("tool", "").trim();
+            if (!inspectTool.isEmpty()) return inspectTool;
         }
         return fallback == null ? "" : fallback;
     }
 
-    private com.aissistant.app.runtime.adapter.DeviceCapabilities reaCapabilities() {
+    private com.aissistant.app.runtime.adapter.DeviceCapabilities inspectCapabilities() {
         boolean root = Boolean.TRUE.equals(RootShell.state());
         com.aissistant.app.runtime.adapter.DeviceCapabilities caps =
                 com.aissistant.app.runtime.adapter.DeviceCapabilities.probe(root, AgentA11y.ready(), false, false);
@@ -8899,9 +8862,9 @@ public class MainActivity extends Activity {
         return caps;
     }
 
-    /** REA target launches share the same visible ownership lifecycle as ordinary shell launches. */
-    private static boolean reaLaunchesTargetApp(JSONObject args) {
-        return args != null && com.aissistant.app.rea.adapter.ReaToolAdapter.launchesTargetApp(
+    /** Inspection target launches share the same visible ownership lifecycle as ordinary shell launches. */
+    private static boolean inspectLaunchesTargetApp(JSONObject args) {
+        return args != null && com.aissistant.app.inspect.adapter.InspectToolAdapter.launchesTargetApp(
                 args.optString("tool", args.optString("name", "")));
     }
 
@@ -8919,7 +8882,7 @@ public class MainActivity extends Activity {
             boolean blockedMutation = "edit_file".equals(name) || "write_file".equals(name)
                     || "revert_file".equals(name) || "act_app".equals(name) || "scroll_app".equals(name)
                     || "drive_app_fast".equals(name)
-                    || (("run_shell".equals(name) || "rea_dispatch".equals(name))
+                    || (("run_shell".equals(name) || "inspect_dispatch".equals(name))
                     && TaskStepController.mayHaveSideEffect(name, requestedAction));
             if (blockedMutation) {
                 return "[RUNTIME BLOCKED: PLAN_READONLY mode permits read, inspect, and search tools only; do not mutate state.]";
@@ -9008,22 +8971,22 @@ public class MainActivity extends Activity {
             return result;
         }
         if ("drive_app_fast".equals(name)) {
-            if (store == null || !store.isJevReady()) {
+            if (store == null || !store.isFastUiReady()) {
                 return "[drive_app_fast unavailable: Fast UI Accelerator is disabled or missing Base URL / Model / API Key in Settings. Use observe_app, act_app, and scroll_app instead.]";
             }
             final String requestedPkg = args.optString("package", "").trim();
             final String goal = args.optString("goal", "").trim();
             final JSONObject valuesObj = args.optJSONObject("values");
             final int maxSteps = args.optInt("max_steps", 12);
-            com.aissistant.app.execution.JevUiDriver.Config cfg =
-                    new com.aissistant.app.execution.JevUiDriver.Config(
-                            store.jevBaseUrl(), store.jevModel(), store.jevApiKey(),
+            com.aissistant.app.execution.FastUiDriver.Config cfg =
+                    new com.aissistant.app.execution.FastUiDriver.Config(
+                            store.fastUiBaseUrl(), store.fastUiModel(), store.fastUiApiKey(),
                             maxSteps, 45_000L, 12_000);
-            com.aissistant.app.execution.JevUiDriver.UiBridge bridge =
-                    new com.aissistant.app.execution.JevUiDriver.UiBridge() {
-                        @Override public com.aissistant.app.execution.JevUiDriver.Observation observe(String pkg) {
-                            AgentA11y.ObservedSnapshot s = AgentA11y.observeForJev(pkg);
-                            return new com.aissistant.app.execution.JevUiDriver.Observation(
+            com.aissistant.app.execution.FastUiDriver.UiBridge bridge =
+                    new com.aissistant.app.execution.FastUiDriver.UiBridge() {
+                        @Override public com.aissistant.app.execution.FastUiDriver.Observation observe(String pkg) {
+                            AgentA11y.ObservedSnapshot s = AgentA11y.observeForFastUi(pkg);
+                            return new com.aissistant.app.execution.FastUiDriver.Observation(
                                     s.ok, s.restricted, s.packageName, s.rawObserveText, s.structuredJson, s.windowId);
                         }
                         @Override public String act(String pkg, String nodeId, String action, String text) {
@@ -9052,7 +9015,7 @@ public class MainActivity extends Activity {
                             AgentA11y.waitForUiSettle(pkg, sinceElapsed, quietMs, maxWaitMs);
                         }
                     };
-            String result = com.aissistant.app.execution.JevUiDriver.runLoop(
+            String result = com.aissistant.app.execution.FastUiDriver.runLoop(
                     requestedPkg, goal, valuesObj, cfg, bridge, null);
             String pkgKey = packageKey(requestedPkg);
             if (!pkgKey.isEmpty() && (result.contains("status=done") || result.contains("LATEST SCREEN SNAPSHOT:"))) {
@@ -9111,14 +9074,13 @@ public class MainActivity extends Activity {
             return taskMemory.readEvidence(evId, evOff);
         }
         if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
-        if ("rea_dispatch".equals(name) || name.startsWith("rea_")) {
-            // REA launches used to call RootShell through the adapter without telling the UI that
-            // target-app ownership had moved.  Use the identical lifecycle as `am start`; stop
-            // and analysis-only REA operations deliberately do not claim target-screen control.
-            boolean borderOperation = reaLaunchesTargetApp(args) && Boolean.TRUE.equals(RootShell.state());
+        if ("inspect_dispatch".equals(name) || name.startsWith("mcp__inspect__")) {
+            // Inspection launches share the identical lifecycle as `am start`; stop and
+            // analysis-only inspection operations deliberately do not claim target-screen control.
+            boolean borderOperation = inspectLaunchesTargetApp(args) && Boolean.TRUE.equals(RootShell.state());
             if (borderOperation) AgentBorder.beginOperation(this, "am start");
             try {
-                return reaAdapter.execute(args, reaCapabilities());
+                return inspectAdapter.execute(args, inspectCapabilities());
             } finally {
                 if (borderOperation) AgentBorder.endOperationAfterCommand("am start");
             }
@@ -10772,11 +10734,11 @@ public class MainActivity extends Activity {
         if (targetA11yRestricted || uiProbeRedirects >= 1) return "";
         if (!TaskRunPolicy.shouldRouteUiProbeToAccessibility(runTaskText, AgentA11y.ready(), command)) return "";
         uiProbeRedirects++;
-        boolean jevReady = store != null && store.isJevReady();
-        if (jevReady) {
+        boolean fastUiReady = store != null && store.isFastUiReady();
+        if (fastUiReady) {
             String pkg = mentionedTargetPackage();
             String msg = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_OBSERVATION_REQUIRED. This is an interactive "
-                    + "target-app task and Fast UI Accelerator (Jev) is ENABLED. Do not use shell UI probes or launch intents. "
+                    + "target-app task and Fast UI Accelerator is ENABLED. Do not use shell UI probes or launch intents. "
                     + "Call drive_app_fast FIRST with target package, concrete multi-step goal, and any known search/form text in values; "
                     + "use observe_app/act_app/scroll_app only if drive_app_fast escalates or for final verification.]";
             if (activeFencedTextMode) {
@@ -11481,10 +11443,10 @@ public class MainActivity extends Activity {
     private JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
         if (profile == null) return tools();
         boolean teamOn = store != null && store.agentTeamworkEnabled();
-        boolean jevOn = store != null && store.isJevReady();
+        boolean fastUiOn = store != null && store.isFastUiReady();
         try {
             return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools,
-                    profile.includeReaTools, profile.agentMode, true, teamOn, jevOn);
+                    profile.includeInspectTools, profile.agentMode, true, teamOn, fastUiOn);
         } catch (Exception error) {
             throw new IllegalStateException("Tool registry invalid", error);
         }
@@ -11503,7 +11465,7 @@ public class MainActivity extends Activity {
                 || execProfile.tier == AgentExecutionRouter.ModelTier.LOCAL_MEDIUM);
         boolean forceReadOnly = execProfile != null
                 && execProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY;
-        boolean includeRea = execProfile != null && execProfile.includeReaTools;
+        boolean includeInspect = execProfile != null && execProfile.includeInspectTools;
         boolean isFenced = execProfile != null
                 && execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT;
         int concurrency = isLocal
@@ -11562,7 +11524,7 @@ public class MainActivity extends Activity {
 
         activeTeamBoard = board;
         activeTeamCoordinator = new com.aissistant.app.runtime.AgentTeamCoordinator(
-                board, concurrency, forceReadOnly, includeRea, isFenced, caller, exec, statusCb);
+                board, concurrency, forceReadOnly, includeInspect, isFenced, caller, exec, statusCb);
     }
 
     private String dispatchTeamworkTool(String name, JSONObject args) throws Exception {
@@ -12024,7 +11986,7 @@ public class MainActivity extends Activity {
                         + "with spawn_teammate (explore/worker/verifier; set inherit_context=true when they need Lead context), steer running or wake idle teammates "
                         + "via team_message, interrupt stray turns via team_interrupt, wait via team_wait, and synthesize the verified result.]");
             }
-            if (store != null && store.isJevReady() && profile.includeUiTools && AgentA11y.ready()) {
+            if (store != null && store.isFastUiReady() && profile.includeUiTools && AgentA11y.ready()) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
                 userPrefs.append("[FAST UI ACCELERATOR ENABLED: Prefer drive_app_fast(package, goal, values) as your FIRST UI action "
                         + "for multi-step app navigation, search, taps, and form fills (~0.4s/step); put known search queries or field inputs in values. "
@@ -12057,7 +12019,7 @@ public class MainActivity extends Activity {
                     Boolean.TRUE.equals(RootShell.state()),
                     AgentA11y.ready(),
                     profile.includeUiTools,
-                    profile.includeReaTools,
+                    profile.includeInspectTools,
                     taskPolicy.systemInstruction(),
                     compactFacts,
                     compactTools,

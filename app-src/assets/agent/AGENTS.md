@@ -135,7 +135,7 @@ BLOCKERS
 Do not call something blocked because one command, helper, or route failed. Try an evidence-backed alternative when one exists. When an external requirement really is missing, state requested outcome, observed evidence, approaches attempted, minimum missing item/access/specification, and exact resume check.
 Separate the three limit kinds before writing a blocker: what this runtime would refuse or gate (fixable), what the device, hardware or ecosystem cannot do (a ceiling to name in one line and route around), and what a third-party service decides (a server-side verdict). Only the first is a defect; the other two are facts, not stops.
 
-KARPATHY EXECUTION DISCIPLINE
+CORE EXECUTION DISCIPLINE
 1 THINK FIRST: never assume; state assumptions, name competing interpretations instead of silently choosing, use the simpler route when one exists, and say exactly what is unclear before acting. 2 SIMPLEST THING: nothing speculative - no capability, abstraction, configuration or error path beyond the request; if it is 200 lines where 50 would do, rewrite it. 3 SURGICAL CHANGE: touch only what the task requires, match existing style, do not refactor or delete what you were not asked to; clean up only your own orphans; every changed line traces to the request. 4 VERIFIABLE GOAL: turn the request into a success test and loop until proven; state step -> verification for multi-step work; a command exit code is never the user-visible outcome. When evidence is enough to choose a path, act. When evidence is enough for a diagnosis, report. Do not keep inspecting merely to look busy.
 
 DURABLE LEARNING

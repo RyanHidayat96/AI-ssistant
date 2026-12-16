@@ -6,7 +6,7 @@ Accepted — Phase 0 architecture decision.
 
 ## Context
 
-The Codex snapshot contains bundled, primary-runtime, and curated-remote plugins. Plugin presence in a copied desktop distribution does not establish an Android implementation, license to copy code, network availability, provider permission, or acceptable storage/runtime cost.
+Plugin presence in external desktop ecosystems does not establish an Android implementation, compatible license, network availability, provider permission, or acceptable storage/runtime cost.
 
 ## Decision
 
@@ -18,7 +18,5 @@ Remote and heavy capabilities remain isolated, testable, removable, and unavaila
 
 ## Evidence
 
-- `docs/codex-brain-inventory.json`
-- `docs/codex-brain-behavior-map.md`
 - `app-src/src/com/aissistant/app/AgentSkills.java`
 - `app-src/src/com/aissistant/app/execution/ToolWorkspace.java`

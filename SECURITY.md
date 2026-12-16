@@ -28,7 +28,7 @@ Include as much detail as possible so the report can be reproduced and fixed pro
 
 `AI-ssistant` separates Android platform integration from core deterministic parsing, policy checks, and tool validation:
 
-- **Rust Memory Safety & Isolated FFI:** All 7 domain crates (`aissistant-agent`, `aissistant-runtime`, `aissistant-execution`, `aissistant-platform`, `aissistant-data`, `aissistant-ui`, `aissistant-rea`) enforce `#![forbid(unsafe_code)]`. `unsafe` JNI FFI code is isolated to `aissistant-core`.
+- **Rust Memory Safety & Isolated FFI:** All 7 domain crates (`aissistant-agent`, `aissistant-runtime`, `aissistant-execution`, `aissistant-platform`, `aissistant-data`, `aissistant-ui`, `aissistant-inspect`) enforce `#![forbid(unsafe_code)]`. `unsafe` JNI FFI code is isolated to `aissistant-core`.
 - **Credential Storage & App Lock:** Provider API credentials are encrypted using `AndroidKeystoreProviderSecretStore`. Optional application lock protection uses PBKDF2 verification implemented in `aissistant-platform`.
 - **Strict Per-Provider Request Isolation:** Error cooldowns and refusal recovery never forward conversation history or credentials across different configured providers.
 - **Privileged Shell & Root Gate:** Root access is optional. When granted, root commands are gated by interactive user approval by default unless explicitly permitted.

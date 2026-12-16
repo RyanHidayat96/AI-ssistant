@@ -248,8 +248,8 @@ public final class AgentTeamworkTest {
         final AtomicInteger turnIdx = new AtomicInteger(0);
         final AtomicInteger execCalled = new AtomicInteger(0);
 
-        // Role=explore must allow team_task_create, block recursive spawn_teammate/team_interrupt AND block edit_file + mutating rea_dispatch,
-        // while permitting static inspect rea_dispatch and benign uname -m.
+        // Role=explore must allow team_task_create, block recursive spawn_teammate/team_interrupt AND block edit_file + mutating inspect_dispatch,
+        // while permitting static inspect_dispatch and benign uname -m.
         AgentTeamCoordinator coord = new AgentTeamCoordinator(
                 board, 2, false, true, false,
                 new AgentTeamCoordinator.ModelCaller() {
@@ -277,22 +277,22 @@ public final class AgentTeamworkTest {
                             check(msgDump.contains("TEAM_GUARD") && msgDump.contains("TEAM_READONLY")
                                             && msgDump.contains("aarch64-ok"),
                                     "teammate sees guard errors for recursive spawn/mutation and allows benign uname -m");
-                            JSONArray reaCalls = new JSONArray()
+                            JSONArray inspectCalls = new JSONArray()
                                     .put(new JSONObject().put("id", "c5").put("type", "function")
-                                            .put("function", new JSONObject().put("name", "rea_dispatch")
+                                            .put("function", new JSONObject().put("name", "inspect_dispatch")
                                                     .put("arguments", "{\"tool\":\"inspect_android_class\",\"target\":\"/tmp/a.apk\"}")))
                                     .put(new JSONObject().put("id", "c6").put("type", "function")
-                                            .put("function", new JSONObject().put("name", "rea_dispatch")
+                                            .put("function", new JSONObject().put("name", "inspect_dispatch")
                                                     .put("arguments", "{\"tool\":\"install_adb_package\",\"target\":\"/tmp/a.apk\"}")))
                                     .put(new JSONObject().put("id", "c7").put("type", "function")
                                             .put("function", new JSONObject().put("name", "team_task_create")
                                                     .put("arguments", "{\"title\":\"Sub finding\",\"description\":\"Created by teammate\"}")));
-                            return new AgentTeamCoordinator.ModelTurn(true, "", reaCalls, "");
+                            return new AgentTeamCoordinator.ModelTurn(true, "", inspectCalls, "");
                         }
                         String msgDump = messages.toString();
-                        check(msgDump.contains("rea-ro-ok") && msgDump.contains("install_adb_package")
+                        check(msgDump.contains("inspect-ro-ok") && msgDump.contains("install_adb_package")
                                         && msgDump.contains("Created task"),
-                                "teammate allows read-only REA and team_task_create while blocking mutating REA");
+                                "teammate allows read-only inspection and team_task_create while blocking mutating inspection");
                         return new AgentTeamCoordinator.ModelTurn(true, "read-only audit finished", null, "");
                     }
                 },
@@ -302,8 +302,8 @@ public final class AgentTeamworkTest {
                         if ("run_shell".equals(toolName) && "uname -m".equals(args.optString("command"))) {
                             return "aarch64-ok";
                         }
-                        if ("rea_dispatch".equals(toolName) && "inspect_android_class".equals(args.optString("tool"))) {
-                            return "rea-ro-ok";
+                        if ("inspect_dispatch".equals(toolName) && "inspect_android_class".equals(args.optString("tool"))) {
+                            return "inspect-ro-ok";
                         }
                         execCalled.incrementAndGet();
                         return "unexpected execution";
@@ -467,7 +467,7 @@ public final class AgentTeamworkTest {
     }
 
     private static void testToolGatingParserAndStepController() throws Exception {
-        check(AgentTools.definitions().length() == 31, "all 31 tools registered (23 + 7 teamwork + 1 jev)");
+        check(AgentTools.definitions().length() == 31, "all 31 tools registered (23 + 7 teamwork + 1 fast_ui)");
 
         JSONArray codingOff = AgentTools.definitionsFor(
                 AgentExecutionRouter.ToolSubset.CODING, false, false,
@@ -494,17 +494,17 @@ public final class AgentTeamworkTest {
                 "explore", AgentExecutionRouter.AgentMode.BUILD, true));
         List<String> workerMate = toolNames(AgentTools.definitionsForTeammate(
                 "worker", AgentExecutionRouter.AgentMode.BUILD, true));
-        check(exploreMate.contains("read_file") && exploreMate.contains("rea_dispatch")
+        check(exploreMate.contains("read_file") && exploreMate.contains("inspect_dispatch")
                         && exploreMate.contains("team_task_create")
                         && !exploreMate.contains("edit_file")
                         && !exploreMate.contains("spawn_teammate")
                         && !exploreMate.contains("team_interrupt"),
-                "explore teammate gets read-only rea_dispatch & team_task_create while excluding write tools & recursive spawn/interrupt");
-        check(workerMate.contains("edit_file") && workerMate.contains("rea_dispatch")
+                "explore teammate gets read-only inspect_dispatch & team_task_create while excluding write tools & recursive spawn/interrupt");
+        check(workerMate.contains("edit_file") && workerMate.contains("inspect_dispatch")
                         && workerMate.contains("team_task_create")
                         && !workerMate.contains("spawn_teammate")
                         && !workerMate.contains("team_interrupt"),
-                "worker teammate has edit/rea/task_create tools and no recursive spawn/interrupt");
+                "worker teammate has edit/inspect/task_create tools and no recursive spawn/interrupt");
 
         JSONArray fenced = FencedToolCallParser.extractToolCalls(
                 "```tool\n{\"tool\":\"spawn_teammate\",\"name\":\"w1\",\"role\":\"explore\",\"brief\":\"scan\",\"inherit_context\":true}\n```\n"

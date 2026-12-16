@@ -1,4 +1,4 @@
-//! Plan and REA summary card rendering.
+//! Plan and inspection summary card rendering.
 
 use serde_json::Value;
 
@@ -6,8 +6,8 @@ fn java_trim(s: &str) -> &str {
     s.trim_matches(|c: char| c <= '\u{0020}')
 }
 
-/// Port of `renderReaCard` (`app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java:122`).
-pub fn render_rea_card(
+/// Port of `renderInspectCard` (`app-src/src/com/aissistant/app/runtime/PlanCardRenderer.java`).
+pub fn render_inspect_card(
     tool_name: Option<String>,
     target: Option<String>,
     summary: Option<String>,
@@ -17,7 +17,7 @@ pub fn render_rea_card(
         Some(t) => t.to_uppercase(),
         None => "TOOL".to_string(),
     };
-    sb.push_str("🔬 **REA [");
+    sb.push_str("🔬 **Inspect [");
     sb.push_str(&label);
     sb.push_str("]**");
     if let Some(t) = target.as_deref()
@@ -39,8 +39,8 @@ pub fn render_rea_card(
 
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
-        "renderReaCard" => {
-            let out = render_rea_card(
+        "renderInspectCard" => {
+            let out = render_inspect_card(
                 crate::codec::arg(args, 0)?,
                 crate::codec::arg(args, 1)?,
                 crate::codec::arg(args, 2)?,

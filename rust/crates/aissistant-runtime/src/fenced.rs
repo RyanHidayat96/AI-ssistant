@@ -21,7 +21,7 @@ const KNOWN_TOOLS: &[&str] = &[
     "read_reference",
     "list_skills",
     "list_capabilities",
-    "rea_dispatch",
+    "inspect_dispatch",
     "read_file",
     "edit_file",
     "write_file",

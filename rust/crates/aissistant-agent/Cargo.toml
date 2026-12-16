@@ -7,7 +7,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-aissistant-rea = { path = "../aissistant-rea" }
+aissistant-inspect = { path = "../aissistant-inspect" }
 aissistant-runtime = { path = "../aissistant-runtime" }
 regex.workspace = true
 serde.workspace = true

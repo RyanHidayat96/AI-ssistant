@@ -4,8 +4,8 @@ import org.json.JSONObject;
 import java.util.Set;
 
 /**
- * Interface for non-core tool adapters ported from Codex plugins.
- * Exposed dynamically based on device prerequisites and executed using Android native APIs.
+ * Interface for non-core tool adapters exposed dynamically based on device prerequisites
+ * and executed using Android native APIs.
  */
 public interface ToolAdapter {
 

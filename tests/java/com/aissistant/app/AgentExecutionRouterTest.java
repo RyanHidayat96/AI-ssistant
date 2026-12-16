@@ -90,18 +90,18 @@ public final class AgentExecutionRouterTest {
                         && names(codingTools).contains("edit_file")
                         && names(codingTools).contains("grep_files")
                         && !names(codingTools).contains("act_app")
-                        && !names(codingTools).contains("rea_dispatch"),
-                "CODING includes file tools and excludes UI & REA tools");
+                        && !names(codingTools).contains("inspect_dispatch"),
+                "CODING includes file tools and excludes UI & inspect tools");
         JSONArray debugNoUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.DEBUG, false, false);
         check(debugNoUi.length() == 12 && !names(debugNoUi).contains("observe_app"), "DEBUG without UI excludes observe_app");
         JSONArray opsWithUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.OPS, true, false);
         check(names(opsWithUi).contains("observe_app") && names(opsWithUi).contains("act_app")
                         && names(opsWithUi).contains("read_file"),
                 "OPS with UI includes observe_app/act_app and file tools");
-        JSONArray reaTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.REA, false, true);
-        check(reaTools.length() == 17 && names(reaTools).contains("rea_dispatch")
-                        && names(reaTools).contains("read_file"),
-                "REA exposes rea_dispatch and file tools");
+        JSONArray inspectTools = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.INSPECT, false, true);
+        check(inspectTools.length() == 17 && names(inspectTools).contains("inspect_dispatch")
+                        && names(inspectTools).contains("read_file"),
+                "INSPECT exposes inspect_dispatch and file tools");
 
         JSONArray minimalWithUi = AgentTools.definitionsFor(AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL, true, false);
         check(names(minimalWithUi).contains("observe_app") && names(minimalWithUi).contains("scroll_app")

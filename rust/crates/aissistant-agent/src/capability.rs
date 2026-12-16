@@ -14,7 +14,7 @@ fn ws_regex() -> &'static Regex {
 pub fn cap_overview(
     skill_count: i32,
     tool_count: i32,
-    rea_count: i32,
+    inspect_count: i32,
     downloaded_count: i32,
     has_root: bool,
     accessibility_ready: bool,
@@ -29,10 +29,10 @@ pub fn cap_overview(
         "Capability catalog:\n\
          - skills: {skill_count} bundled guides, paged\n\
          - tools: {tool_count} built-in tool contracts, paged\n\
-         - rea: {rea_count} registered REA operations, paged\n\
+         - inspect: {inspect_count} registered inspection operations, paged\n\
          - downloaded: {downloaded_count} reusable local tool routes, paged\n\
          - device: root={root_state}, accessibility={a11y_state}\n\
-         Use list_capabilities with category and page. Example: {{\"category\":\"rea\",\"page\":1}}."
+         Use list_capabilities with category and page. Example: {{\"category\":\"inspect\",\"page\":1}}."
     ))
 }
 
@@ -118,8 +118,8 @@ pub fn cap_page(title: String, rows_json: String, page: i32) -> Result<String, S
         out.push('\n');
     }
     if page_usize < pages {
-        let cat = if title.starts_with("REA") {
-            "rea"
+        let cat = if title.starts_with("Inspect") {
+            "inspect"
         } else {
             "tools"
         };

@@ -8,14 +8,14 @@ Use when behaviour must be understood from an executable artefact, runtime state
 4. Read bounded, line-numbered slices. Separate static inference from runtime observation and independently verify claimed behaviour before relying on it.
 5. When a decoder branch fails repeatedly, pivot to a different evidence source (logcat, UI state, a second tool) rather than expanding bulk output.
 
-## Fast On-Device REA Engine (`rea_dispatch`)
-The primary on-device reverse engineering capability is `rea_dispatch`. It runs natively in Java inside AI-ssistant without external dependencies:
+## Fast On-Device Inspection Engine (`inspect_dispatch`)
+The primary on-device analysis capability is `inspect_dispatch`. It runs natively inside AI-ssistant without external dependencies:
 - Android & DEX: `inspect_android_package`, `search_android_classes` (scans all DEX files for keywords like `Vip`, `License`, `Auth`), `inspect_android_class`, `inspect_android_method`.
 - Native & Binary: `inspect_macho`, `inspect_binary_layout`, `read_function_instructions`, `inspect_with_objdump`.
-- Dynamic Hooking: `rea_dispatch` with `instrument_with_frida` (built-in SSL unpinning, keystore dump, root audit templates).
+- Dynamic Hooking: `inspect_dispatch` with `instrument_with_frida` (built-in SSL unpinning, keystore dump, root audit templates).
 - Managed Runtimes: `inspect_dart_aot`, `inspect_go_binary`, `inspect_rust_binary`, `inspect_wasm_artifact`, `inspect_sqlite_database`.
 - Network: `inspect_pcap_capture`, `inspect_packet_fields`.
-Use `rea_dispatch` first for rapid reconnaissance and symbol discovery, then use shell tools (`apktool`, `smali_patch_boolean`, `apksigner`) when repacking or patching bytecode.
+Use `inspect_dispatch` first for rapid reconnaissance and symbol discovery, then use shell tools (`apktool`, `smali_patch_boolean`, `apksigner`) when repacking or patching bytecode.
 
 ## Static map
 - Java/Kotlin logic: jadx (`-d` output dir, `--no-res` for speed on huge APKs) or baksmali for exact bytecode; read the smali when the Java view loses a construct.

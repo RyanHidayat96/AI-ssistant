@@ -8,11 +8,11 @@ Use for Android/iOS target analysis, app patching, rooting, instrumentation, or 
 
 ## Ladder (cheapest reversible step first)
 1. Target identity & extraction: `pm path <pkg>` -> pull `<pkg>-base.apk`, `md5sum` it, record metadata.
-2. Fast On-Device REA Analysis (`rea_dispatch`):
+2. Fast On-Device Analysis (`inspect_dispatch`):
    - `inspect_android_package` for manifest, permissions, and exported components without aapt2.
    - `search_android_classes` to immediately locate target classes (VIP, billing, auth, entitlement) across multidex.
    - `inspect_android_class` to view class methods, fields, and bytecode signatures directly in memory.
-3. Dynamic Hooking: `rea_dispatch` with `instrument_with_frida` for runtime bypassing or unpinning.
+3. Dynamic Hooking: `inspect_dispatch` with `instrument_with_frida` for runtime bypassing or unpinning.
 4. Static Patch & Repack: apktool decode -> edit smali via `smali_patch_boolean <file> <method> [val]` (or manual awk/sed) -> `apktool b` -> `zipalign` -> `apksigner sign` -> `pm install -r -d`. Keep the untouched base APK for rollback.
 5. Instrument: frida-server matching device ABI, `frida -U -f <pkg> -l hook.js`, objection for scripted flows. Kill and delete the server at run end (see stealth-and-cover-tracks).
 6. Kernel/ROM: KernelSU/Magisk/APatch modules, `zygisk-detach`, deny-list entries, property spoofing, mount-namespace scope.

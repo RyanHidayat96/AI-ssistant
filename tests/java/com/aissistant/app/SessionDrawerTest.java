@@ -31,7 +31,7 @@ public final class SessionDrawerTest {
         testTimeBucketCategorization();
         testChronologicalGrouping();
         testSessionSearchFiltering();
-        testAntigravityProjectAndConversationSections();
+        testWorkspaceProjectAndConversationSections();
         testAttachmentHelperAndMultiTurnSnapshot();
         System.out.println("SessionDrawerTest: PASS");
     }
@@ -110,7 +110,7 @@ public final class SessionDrawerTest {
         check(emptyFilter.size() == 3, "Empty query returns all sessions");
     }
 
-    private static void testAntigravityProjectAndConversationSections() {
+    private static void testWorkspaceProjectAndConversationSections() {
         long now = Instant.parse("2026-12-15T12:00:00Z").toEpochMilli();
         JSONObject projRaw = new JSONObject();
         try {

@@ -187,10 +187,10 @@ public class AgentA11y extends AccessibilityService {
     }
 
     static String observe(String packageName) {
-        return observeForJev(packageName).rawObserveText;
+        return observeForFastUi(packageName).rawObserveText;
     }
 
-    static ObservedSnapshot observeForJev(String packageName) {
+    static ObservedSnapshot observeForFastUi(String packageName) {
         if (cancelled) {
             return new ObservedSnapshot(false, false, packageName, "[observe_app stopped: cancelled]", "{}");
         }

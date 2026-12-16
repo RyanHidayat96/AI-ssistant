@@ -8,7 +8,7 @@ import com.aissistant.core.NativeCore;
 
 /**
  * Thin JNI facade over Rust {@code aissistant-agent} tool schemas (including {@code run_shell},
- * {@code observe_app}, {@code search_reference}, {@code rea_dispatch}, file and team tools),
+ * {@code observe_app}, {@code search_reference}, {@code inspect_dispatch}, file and team tools),
  * argument validation, and execution contracts.
  */
 public final class AgentTools {
@@ -20,46 +20,46 @@ public final class AgentTools {
     }
 
     public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
-                                    boolean includeUi, boolean includeRea) throws Exception {
-        return definitionsFor(subset, includeUi, includeRea,
+                                    boolean includeUi, boolean includeInspect) throws Exception {
+        return definitionsFor(subset, includeUi, includeInspect,
                 AgentExecutionRouter.AgentMode.BUILD, true, false, false);
     }
 
     public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
-                                    boolean includeUi, boolean includeRea,
+                                    boolean includeUi, boolean includeInspect,
                                     AgentExecutionRouter.AgentMode agentMode,
                                     boolean allowSubagent) throws Exception {
-        return definitionsFor(subset, includeUi, includeRea, agentMode, allowSubagent, false, false);
+        return definitionsFor(subset, includeUi, includeInspect, agentMode, allowSubagent, false, false);
     }
 
     public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
-                                    boolean includeUi, boolean includeRea,
+                                    boolean includeUi, boolean includeInspect,
                                     AgentExecutionRouter.AgentMode agentMode,
                                     boolean allowSubagent, boolean enableTeamwork) throws Exception {
-        return definitionsFor(subset, includeUi, includeRea, agentMode, allowSubagent, enableTeamwork, false);
+        return definitionsFor(subset, includeUi, includeInspect, agentMode, allowSubagent, enableTeamwork, false);
     }
 
     public static JSONArray definitionsFor(AgentExecutionRouter.ToolSubset subset,
-                                    boolean includeUi, boolean includeRea,
+                                    boolean includeUi, boolean includeInspect,
                                     AgentExecutionRouter.AgentMode agentMode,
                                     boolean allowSubagent, boolean enableTeamwork,
-                                    boolean enableJev) throws Exception {
+                                    boolean enableFastUi) throws Exception {
         String sub = subset == null ? "" : subset.name();
         String mode = agentMode == null ? "BUILD" : agentMode.name();
         return new JSONArray(NativeCore.callString(
                 "agent.domain", "toolsDefinitionsFor",
-                ReferenceReader.HOSTS, sub, includeUi, includeRea, mode, allowSubagent, enableTeamwork, enableJev));
+                ReferenceReader.HOSTS, sub, includeUi, includeInspect, mode, allowSubagent, enableTeamwork, enableFastUi));
     }
 
     public static JSONArray definitionsForTeammate(String role,
                                                    AgentExecutionRouter.AgentMode mode,
-                                                   boolean includeRea) throws Exception {
+                                                   boolean includeInspect) throws Exception {
         return new JSONArray(NativeCore.callString(
                 "agent.domain", "toolsDefinitionsForTeammate",
                 ReferenceReader.HOSTS,
                 role == null ? "worker" : role,
                 mode == null ? "BUILD" : mode.name(),
-                includeRea));
+                includeInspect));
     }
 
     static JSONObject arguments(JSONObject call) throws Exception {

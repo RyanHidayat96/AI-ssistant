@@ -738,7 +738,7 @@ fn format_compact_age_and_dot(
     }
 }
 
-/// Groups session descriptors into Antigravity-style `projects` and standalone `conversations`
+/// Groups session descriptors into workspace-grouped `projects` and standalone `conversations`
 /// with compact age labels (`●` dot for `<24h`/active/running, `1d`/`7d`/`1mo` otherwise).
 pub fn group_drawer_sections_json(
     items_json: Option<String>,

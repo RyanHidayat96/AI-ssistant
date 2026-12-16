@@ -118,11 +118,11 @@ public final class PlanCardRenderer {
     }
 
     /**
-     * Renders a mobile card for REA reverse engineering findings.
+     * Renders a mobile card for inspection findings.
      */
-    public static String renderReaCard(String toolName, String target, String summary) {
+    public static String renderInspectCard(String toolName, String target, String summary) {
         return NativeCore.callString(
-                "runtime.plan_card", "renderReaCard",
+                "runtime.plan_card", "renderInspectCard",
                 toolName == null ? "TOOL" : toolName,
                 target == null ? "" : target,
                 summary == null ? "" : summary);

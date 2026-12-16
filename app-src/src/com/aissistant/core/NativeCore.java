@@ -9,7 +9,7 @@ import java.util.Map;
  * Unified JNI bridge to the compact Rust native workspace ({@code libaissistant_core.so}).
  * Exposes typed zero-JSON fast paths for hot predicates and reflection-safe JSON dispatch
  * across the 7 Rust domain crates ({@code platform}, {@code execution}, {@code ui}, {@code data},
- * {@code rea}, {@code runtime}, {@code agent}).
+ * {@code inspect}, {@code runtime}, {@code agent}).
  */
 public final class NativeCore {
     private static final boolean LOADED;

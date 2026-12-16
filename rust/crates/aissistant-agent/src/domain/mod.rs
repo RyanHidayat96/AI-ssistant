@@ -22,22 +22,22 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let hosts: String = crate::codec::arg(args, 0)?;
             let subset: Option<String> = crate::codec::arg(args, 1)?;
             let ui: bool = crate::codec::arg(args, 2)?;
-            let rea: bool = crate::codec::arg(args, 3)?;
+            let inspect: bool = crate::codec::arg(args, 3)?;
             let mode: Option<String> = crate::codec::arg(args, 4)?;
             let subagent: bool = crate::codec::arg(args, 5)?;
             let teamwork: bool = crate::codec::arg(args, 6)?;
-            let jev = args.get(7).and_then(Value::as_bool).unwrap_or(false);
+            let fast_ui = args.get(7).and_then(Value::as_bool).unwrap_or(false);
             Ok(Value::String(
                 tools::tools_definitions_for(
                     &hosts,
                     &tools::ToolScope {
                         subset: subset.as_deref().unwrap_or(""),
                         include_ui: ui,
-                        include_rea: rea,
+                        include_inspect: inspect,
                         agent_mode: mode.as_deref().unwrap_or("BUILD"),
                         allow_subagent: subagent,
                         enable_teamwork: teamwork,
-                        enable_jev: jev,
+                        enable_fast_ui: fast_ui,
                     },
                 )
                 .to_string(),
@@ -47,13 +47,13 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let hosts: String = crate::codec::arg(args, 0)?;
             let role: Option<String> = crate::codec::arg(args, 1)?;
             let mode: Option<String> = crate::codec::arg(args, 2)?;
-            let rea: bool = crate::codec::arg(args, 3)?;
+            let inspect: bool = crate::codec::arg(args, 3)?;
             Ok(Value::String(
                 tools::tools_definitions_for_teammate(
                     &hosts,
                     role.as_deref().unwrap_or("worker"),
                     mode.as_deref().unwrap_or("BUILD"),
-                    rea,
+                    inspect,
                 )
                 .to_string(),
             ))
@@ -343,7 +343,7 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let root: bool = crate::codec::arg(args, 1)?;
             let a11y: bool = crate::codec::arg(args, 2)?;
             let ui: bool = crate::codec::arg(args, 3)?;
-            let rea: bool = crate::codec::arg(args, 4)?;
+            let inspect: bool = crate::codec::arg(args, 4)?;
             let policy: Option<String> = crate::codec::arg(args, 5)?;
             let facts: Option<String> = crate::codec::arg(args, 6)?;
             let known: Option<String> = crate::codec::arg(args, 7)?;
@@ -353,7 +353,7 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 root,
                 a11y,
                 ui,
-                rea,
+                inspect,
                 policy.as_deref(),
                 facts.as_deref(),
                 known.as_deref(),

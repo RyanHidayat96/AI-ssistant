@@ -41,14 +41,14 @@ the new shape.
 
 | Flag | Owner | Source schema/behavior | Target schema/behavior | Compatibility and rollback |
 |---|---|---|---|---|
-| `codex_ledger_v2` | `data.run` | Current `RunRecord` and compact `RunEvent` | Canonical event IDs, epoch, causation, blob references | Keep v1 reader/projector; disable v2 projection, never delete v1. |
-| `codex_progressive_history_v2` | UI/history | Full transcript projection | Bounded cursor-paged history | Disable to render retained transcript directly; never delete bubbles. |
-| `codex_activity_ui_v2` | ui/runtime | Current bubbles and activity summary | Stable event-projected live/final cards | Legacy bubble rendering remains selectable. |
-| `codex_queue_v2` | runtime/ui | Current pending/injected queue | Durable intent dispatcher/task center | Current queue remains source until acknowledged migration. |
-| `codex_context_v2` | runtime | Direct transcript context | Bounded context packet | Disable to keep legacy trimming while preserving source transcript. |
-| `codex_tool_registry_v2` | execution | Static tool inventory | Shared source/provenance registry | Disable registry projection; never remove installed shared tool. |
-| `codex_target_lease_v2` | accessibility/overlay | Current border/window filters | Durable target-operation lease | Existing border filter stays active; disable lease projection only. |
-| `codex_diagnostics_v2` | data/runtime | Current logs/audit snippets | Redacted audit, health, quota, repair diagnostics | Diagnostics can stop writing without touching run/session truth. |
-| `codex_export_v2` | data/session | Existing session export | Versioned JSON bundle and inert import | Keep v1 exporter/importer for supported retention window. |
+| `runtime_ledger_v2` | `data.run` | Current `RunRecord` and compact `RunEvent` | Canonical event IDs, epoch, causation, blob references | Keep v1 reader/projector; disable v2 projection, never delete v1. |
+| `runtime_progressive_history_v2` | UI/history | Full transcript projection | Bounded cursor-paged history | Disable to render retained transcript directly; never delete bubbles. |
+| `runtime_activity_ui_v2` | ui/runtime | Current bubbles and activity summary | Stable event-projected live/final cards | Legacy bubble rendering remains selectable. |
+| `runtime_queue_v2` | runtime/ui | Current pending/injected queue | Durable intent dispatcher/task center | Current queue remains source until acknowledged migration. |
+| `runtime_context_v2` | runtime | Direct transcript context | Bounded context packet | Disable to keep legacy trimming while preserving source transcript. |
+| `runtime_tool_registry_v2` | execution | Static tool inventory | Shared source/provenance registry | Disable registry projection; never remove installed shared tool. |
+| `runtime_target_lease_v2` | accessibility/overlay | Current border/window filters | Durable target-operation lease | Existing border filter stays active; disable lease projection only. |
+| `runtime_diagnostics_v2` | data/runtime | Current logs/audit snippets | Redacted audit, health, quota, repair diagnostics | Diagnostics can stop writing without touching run/session truth. |
+| `runtime_export_v2` | data/session | Existing session export | Versioned JSON bundle and inert import | Keep v1 exporter/importer for supported retention window. |
 
 No future flag may be made default until its repository migration, renderer projection, JVM regression suite, Android lifecycle fixture, and rollback proof are recorded.

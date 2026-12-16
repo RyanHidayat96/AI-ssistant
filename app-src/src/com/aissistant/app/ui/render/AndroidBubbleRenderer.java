@@ -205,7 +205,7 @@ public final class AndroidBubbleRenderer {
         return content;
     }
 
-    /** Semantic mobile card for expanded tool calls (coding diffs, shell debug, UI, REA, teamwork). */
+    /** Semantic mobile card for expanded tool calls (coding diffs, shell debug, UI, inspect, teamwork). */
     public static View createToolRow(final Context context,
                                      final ToolPresentation.Entry entry,
                                      final String rawText,
@@ -269,7 +269,7 @@ public final class AndroidBubbleRenderer {
                     String content = info.hasDiff ? ToolPresentation.extractDiffBody(raw) : raw;
                     String lang = info.hasDiff ? "diff" : (ToolPresentation.KIND_SHELL.equals(info.kind) ? "log" : "text");
                     boolean isCode = info.hasDiff || ToolPresentation.KIND_FILE.equals(info.kind)
-                            || ToolPresentation.KIND_SHELL.equals(info.kind) || ToolPresentation.KIND_REA.equals(info.kind);
+                            || ToolPresentation.KIND_SHELL.equals(info.kind) || ToolPresentation.KIND_INSPECT.equals(info.kind);
                     expandHandler.expand(info.headline(), content, lang, isCode);
                 }
             });

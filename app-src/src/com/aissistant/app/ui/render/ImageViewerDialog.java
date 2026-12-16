@@ -33,7 +33,7 @@ import com.aissistant.app.ui.theme.AppTheme;
 import java.io.File;
 
 /**
- * Gemini Mobile-style fullscreen immersive image viewer:
+ * Fullscreen immersive image viewer:
  * pinch/double-tap zoom, swipe-down dismiss, translucent top metadata bar,
  * floating bottom action pill (Download, Share, Copy, Open), and image info sheet.
  */

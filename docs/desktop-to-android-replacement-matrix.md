@@ -21,7 +21,7 @@
 
 ## Non-portability decisions
 
-- No browser, Rust gateway, Node/CUA runtime, desktop terminal, Codex binary, session payload, or credentials are packaged into AI-ssistant.
+- No browser, Rust gateway, desktop runtime, desktop terminal, external binary, session payload, or credentials are packaged into AI-ssistant.
 - Android replaces browser owner/viewer roles with local profile ownership and Android platform permission state. Remote multi-user hosting is not silently implied.
 - `WorkManager` is only for deferred idempotent maintenance. It is not an interactive target-operation executor.
 - Android accessibility/capture limitations are evidence states. They are not treated as successful observation/action.

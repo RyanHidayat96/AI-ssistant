@@ -6,7 +6,7 @@ Accepted — Phase 0 architecture decision.
 
 ## Context
 
-Codex desktop computer use depends on Windows UI Automation and desktop input/capture facilities. Android exposes a different model through `AccessibilityService`; target content can be semantic, custom-rendered, unavailable, or filtered by platform policy. AI-ssistant also owns overlays and borders that must never become agent targets.
+Desktop computer use depends on desktop UI Automation and OS-level input/capture facilities. Android exposes a different model through `AccessibilityService`; target content can be semantic, custom-rendered, unavailable, or filtered by platform policy. AI-ssistant also owns overlays and borders that must never become agent targets.
 
 ## Decision
 
@@ -22,7 +22,6 @@ Overlay isolation is a tested invariant, not an unconditional guarantee. Custom 
 
 ## Evidence
 
-- `docs/codex-brain-inventory.json`
 - `app-src/src/com/aissistant/app/AgentA11y.java`
 - `app-src/src/com/aissistant/app/AgentWindowFilter.java`
 - `tests/java/com/aissistant/app/AgentReliabilityTest.java`

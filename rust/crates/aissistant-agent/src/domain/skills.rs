@@ -18,7 +18,7 @@ fn is_foundation_guide(id: &str) -> bool {
     matches!(
         id,
         "task-triage"
-            | "karpathy-guide"
+            | "engineering-discipline"
             | "evidence-report"
             | "response-and-formatting"
             | "operating-contract"
@@ -132,7 +132,7 @@ pub fn skills_rank_for_task(
         let keywords = item.get("keywords").and_then(Value::as_str).unwrap_or("");
         let mut s = score(&norm_task, keywords);
         if include_foundation_boosts {
-            if id == "task-triage" || id == "karpathy-guide" {
+            if id == "task-triage" || id == "engineering-discipline" {
                 s += 3;
             }
             if id == "evidence-report" || id == "response-and-formatting" {

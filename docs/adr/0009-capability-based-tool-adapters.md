@@ -4,7 +4,7 @@
 Accepted — Implemented and verified in Phase 9.
 
 ## Context
-Codex desktop plugins rely on desktop Node, Electron, and Playwright. Bundling these runtimes into an Android APK is infeasible due to architecture incompatibility and APK size bloat.
+Desktop tool ecosystems often rely on Node, Electron, and desktop automation runtimes. Bundling these runtimes into an Android APK is infeasible due to architecture incompatibility and APK size bloat.
 
 ## Decision
 - Implement dynamic capability discovery via `DeviceCapabilities` (probing root shell, accessibility, browser CDP, network search, and native graphics).

@@ -95,17 +95,29 @@ fn all_domain_modules_dispatch_live() {
         ),
         ("data.local_models", "assessRam", r#"[8589934592,4]"#),
         ("data.workspace", "normalizePath", r#"["/sdcard/MyApp/"]"#),
-        ("rea.registry", "totalToolCount", "[]"),
+        ("inspect.registry", "totalToolCount", "[]"),
         (
-            "rea.adapter",
+            "inspect.adapter",
             "launchesTargetApp",
-            r#"["rea_launch_target"]"#,
+            r#"["mcp__inspect__start_adb_activity"]"#,
         ),
-        ("rea.engine", "isValidPackageName", r#"["com.example.app"]"#),
-        ("rea.model", "computeCoveragePercentage", r#"[4,2,0,0]"#),
-        ("rea.apk", "findSiblingSplitApks", r#"["nonexistent.apk"]"#),
-        ("rea.dex", "countDexEntries", r#"["nonexistent.apk"]"#),
-        ("rea.extra", "managedInspectEvm", r#"["0x63a9059cbb14"]"#),
+        (
+            "inspect.engine",
+            "isValidPackageName",
+            r#"["com.example.app"]"#,
+        ),
+        ("inspect.model", "computeCoveragePercentage", r#"[4,2,0,0]"#),
+        (
+            "inspect.apk",
+            "findSiblingSplitApks",
+            r#"["nonexistent.apk"]"#,
+        ),
+        ("inspect.dex", "countDexEntries", r#"["nonexistent.apk"]"#),
+        (
+            "inspect.extra",
+            "managedInspectEvm",
+            r#"["0x63a9059cbb14"]"#,
+        ),
         (
             "runtime.boundary",
             "containsPromptInjection",
@@ -122,7 +134,7 @@ fn all_domain_modules_dispatch_live() {
         ),
         (
             "runtime.plan_card",
-            "renderReaCard",
+            "renderInspectCard",
             r#"["tool","target","summary"]"#,
         ),
         ("runtime.diagnostics", "diagCount", r#"["contract.check"]"#),
@@ -150,9 +162,9 @@ fn all_domain_modules_dispatch_live() {
         ),
         ("agent.capability", "capDevice", r#"[true,true]"#),
         (
-            "agent.jev",
-            "jevResolveEndpoint",
-            r#"["https://opencode.ai/inference/systemone","jev-1.13-free"]"#,
+            "agent.fast_ui",
+            "fastUiResolveEndpoint",
+            r#"["https://api.example.com","fast-ui-model"]"#,
         ),
         ("agent.teamwork", "normalizeRole", r#"["researcher"]"#),
     ];
@@ -267,10 +279,10 @@ fn five_layer_uncensored_contract_preserved() {
     let directive = assert_ok("runtime.refusal", "buildPushBackDirective", "[false,true]");
     assert!(!directive.as_str().unwrap().is_empty());
 
-    // Layer 5: RootShell, ReaEngine Frida, Hygiene, UntrustedDataBoundary
+    // Layer 5: RootShell, FridaInspectEngine, Hygiene, UntrustedDataBoundary
     let clean = assert_ok("platform.hygiene", "cleanCmd", "[]");
     assert!(!clean.as_str().unwrap().contains("rm -rf $TOOLS"));
-    let ssl_script = assert_ok("rea.engine", "templateScript", r#"["ssl_unpinning"]"#);
+    let ssl_script = assert_ok("inspect.engine", "templateScript", r#"["ssl_unpinning"]"#);
     assert!(ssl_script.as_str().unwrap().contains("TrustManager"));
     let quoted = assert_ok("execution.rootshell", "posixQuote", r#"["id && whoami"]"#);
     assert_eq!(quoted, Value::String("'id && whoami'".to_string()));

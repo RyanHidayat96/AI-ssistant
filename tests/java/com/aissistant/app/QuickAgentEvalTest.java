@@ -206,7 +206,7 @@ public final class QuickAgentEvalTest {
                 "/plan resolves PLAN_READONLY");
 
         JSONArray planTools = AgentTools.definitionsFor(
-                planProf.toolSubset, planProf.includeUiTools, planProf.includeReaTools, planProf.agentMode, true);
+                planProf.toolSubset, planProf.includeUiTools, planProf.includeInspectTools, planProf.agentMode, true);
         List<String> names = toolNames(planTools);
         check(names.contains("read_file") && names.contains("glob_files") && names.contains("grep_files")
                         && !names.contains("edit_file") && !names.contains("write_file")
@@ -292,14 +292,14 @@ public final class QuickAgentEvalTest {
                 TaskRunPolicy.Mode.REPAIR, false, false, 4096);
         check(reProf.intent == AgentExecutionRouter.TurnIntent.REVERSE_ENG
                         && reProf.thinkingOverride == 2
-                        && reProf.includeReaTools,
-                "RE task routes to REVERSE_ENG with high thinking & REA tools");
+                        && reProf.includeInspectTools,
+                "RE task routes to REVERSE_ENG with high thinking & inspect tools");
 
         JSONArray reTools = AgentTools.definitionsFor(
-                reProf.toolSubset, reProf.includeUiTools, reProf.includeReaTools, reProf.agentMode, true);
+                reProf.toolSubset, reProf.includeUiTools, reProf.includeInspectTools, reProf.agentMode, true);
         List<String> names = toolNames(reTools);
-        check(names.contains("rea_dispatch") && names.contains("delegate_explore") && names.contains("read_file"),
-                "RE toolset includes rea_dispatch, delegate_explore, read_file");
+        check(names.contains("inspect_dispatch") && names.contains("delegate_explore") && names.contains("read_file"),
+                "RE toolset includes inspect_dispatch, delegate_explore, read_file");
 
         String subSys = SubagentPrompt.buildExplorePrompt("native-libs");
         check(subSys.contains("READ-ONLY") && subSys.contains("NEVER modify"),
@@ -376,7 +376,7 @@ public final class QuickAgentEvalTest {
                     AgentExecutionRouter.familyCalibrationHint(prof.modelFamily));
         }
         JSONArray tools = AgentTools.definitionsFor(
-                prof.toolSubset, prof.includeUiTools, prof.includeReaTools, prof.agentMode, true);
+                prof.toolSubset, prof.includeUiTools, prof.includeInspectTools, prof.agentMode, true);
         JSONObject item = new JSONObject();
         item.put("id", id);
         item.put("intent", prof.intent.name());
