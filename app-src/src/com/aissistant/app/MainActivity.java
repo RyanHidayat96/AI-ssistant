@@ -9,6 +9,7 @@ import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -37,6 +38,7 @@ import android.view.animation.AlphaAnimation;
 import android.view.animation.Animation;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.BaseAdapter;
 import android.widget.Button;
@@ -5714,13 +5716,28 @@ public class MainActivity extends Activity {
         v.setGravity(Gravity.CENTER_HORIZONTAL);
         v.setPadding(dp(8), dp(28), dp(8), dp(12));
 
-        TextView badge = tv(18, ON_ACCENT, Typeface.BOLD);
-        badge.setText("\u2726");
-        badge.setGravity(Gravity.CENTER);
-        badge.setBackground(circle(ACCENT));
-        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(44), dp(44));
-        badgeLp.setMargins(0, 0, 0, dp(12));
-        v.addView(badge, badgeLp);
+        FrameLayout badgeWrap = new FrameLayout(this);
+        final int badgeRadius = dp(14);
+        badgeWrap.setOutlineProvider(new ViewOutlineProvider() {
+            @Override public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), badgeRadius);
+            }
+        });
+        badgeWrap.setClipToOutline(true);
+
+        ImageView badgeImg = new ImageView(this);
+        badgeImg.setImageResource(R.drawable.ic_brand_logo);
+        badgeImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        badgeImg.setContentDescription(getString(R.string.app_name));
+        badgeWrap.addView(badgeImg, new FrameLayout.LayoutParams(-1, -1));
+
+        View badgeBorder = new View(this);
+        badgeBorder.setBackground(round(0x00000000, themePalette.border, 14));
+        badgeWrap.addView(badgeBorder, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(dp(52), dp(52));
+        badgeLp.setMargins(0, 0, 0, dp(14));
+        v.addView(badgeWrap, badgeLp);
 
         TextView t = tv(21, FG, Typeface.BOLD);
         t.setGravity(Gravity.CENTER);
