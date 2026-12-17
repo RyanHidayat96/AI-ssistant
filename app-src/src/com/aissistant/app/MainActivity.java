@@ -10444,7 +10444,10 @@ public class MainActivity extends Activity {
                                         contextOverflowRetries >= 2);
                             }
                             int baseMaxOut = modelOutputBudget(finalTurn, thinkNow);
-                            int effectiveThink = forceDisableThinkingThisTurn ? 0 : execProfile.effectiveThinking(thinkNow);
+                            int effectiveThink = forceDisableThinkingThisTurn
+                                    ? 0
+                                    : ((thinkBase == 1 || thinkBase == 2)
+                                    ? thinkNow : execProfile.effectiveThinking(thinkNow));
                             double effectiveTemp = execProfile.effectiveTemperature(store.temperature() / 100.0);
                             int effectiveMaxOut = isLocal
                                     ? (finalTurn
@@ -13138,10 +13141,16 @@ public class MainActivity extends Activity {
         boolean isLocalProf = profile.usesBoundedLocalBudget();
         boolean teamOn = !isLocalProf && store != null && store.agentTeamworkEnabled();
         boolean fastUiOn = store != null && store.isFastUiReady();
+        boolean uiRequested = includeOptionalTools && profile.includeUiTools;
+        if (isLocalProf && uiRequested) {
+            boolean screenshotRequested = runTaskText != null
+                    && runTaskText.toLowerCase(Locale.US).contains("screenshot");
+            uiRequested = AgentA11y.ready() || screenshotRequested;
+        }
         try {
             return AgentTools.definitionsFor(
                     profile.toolSubset,
-                    includeOptionalTools && profile.includeUiTools,
+                    uiRequested,
                     includeOptionalTools && profile.includeInspectTools,
                     profile.agentMode,
                     !isLocalProf,
@@ -13704,6 +13713,7 @@ public class MainActivity extends Activity {
                         + "Do not output executable shell scripts to create files right now; end briefly by asking if the user approves the plan and wants to switch to Build mode to execute it.]");
             }
             if (store != null && store.agentTeamworkEnabled()
+                    && !profile.usesBoundedLocalBudget()
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.NONE
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.WEB_ONLY
                     && profile.toolSubset != AgentExecutionRouter.ToolSubset.LOCAL_MINIMAL) {
@@ -13790,8 +13800,17 @@ public class MainActivity extends Activity {
                     : AgentSkills.contextForTask(runTaskText));
             String knownTools = liveFacts ? ToolMemory.summary(getFilesDir(), Boolean.TRUE.equals(RootShell.state())) : "";
             if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_AGENT) {
-                prompt = AgentPrompt.buildLocal(workDir(), liveFacts ? store.toolProbe() : "", facts,
-                        taskPolicy.systemInstruction(), learnings, selectedSkills, knownTools, userPrefsStr);
+                prompt = AgentPrompt.buildLocalNativeAgent(
+                        workDir(),
+                        Boolean.TRUE.equals(RootShell.state()),
+                        AgentA11y.ready(),
+                        liveFacts ? store.toolProbe() : "",
+                        facts,
+                        taskPolicy.systemInstruction(),
+                        learnings,
+                        selectedSkills,
+                        knownTools,
+                        userPrefsStr);
             } else {
                 if (profile.tier == AgentExecutionRouter.ModelTier.CLOUD_FULL) {
                     cloudAgentPromptWarm = true;

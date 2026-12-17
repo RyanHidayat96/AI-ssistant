@@ -194,7 +194,7 @@ public final class LocalModelTest {
         check("m-cloud".equals(mem.activeModelId()), "active selection falls back to remaining cloud model");
     }
 
-    private static void testCompactLocalPromptPreservesAdr002() {
+    private static void testCompactLocalPromptPreservesAdr002() throws Exception {
         String longNoise = "X".repeat(2500);
         String full = AgentPrompt.build("/tmp/wd", longNoise, longNoise, "TASK POLICY",
                 longNoise, longNoise, longNoise, longNoise);
@@ -203,6 +203,40 @@ public final class LocalModelTest {
         String head = AgentDocuments.joinRequired("agent/SOUL.md", "agent/CORE.md");
         check(local.startsWith(head), "local prompt keeps SOUL.md + CORE.md verbatim (ADR-002)");
         check(local.length() < full.length(), "local prompt stays more compact than cloud prompt");
+
+        String nativeLocal = AgentPrompt.buildLocalNativeAgent(
+                "/storage/emulated/0/MT2", true, false, longNoise, longNoise, "TASK POLICY",
+                longNoise, longNoise, longNoise, longNoise);
+        String soulOnly = AgentDocuments.require("agent/SOUL.md");
+        check(nativeLocal.startsWith(soulOnly), "local native prompt keeps SOUL.md verbatim (ADR-002)");
+        check(nativeLocal.length() < 7500 && nativeLocal.length() < local.length(),
+                "local native prompt stays compact (<7500 chars & <buildLocal), got " + nativeLocal.length());
+
+        String nativeLocalCoding = AgentPrompt.buildLocalNativeAgent(
+                "/storage/emulated/0/MT2", true, false, "",
+                "Live device probes deferred: not needed for this request.",
+                "TASK POLICY", "", "", "", "");
+        JSONObject medTools = new JSONObject()
+                .put("id", "local-qwen35-4b").put("providerId", ModelRepository.LOCAL_PROVIDER_ID)
+                .put("name", "Qwen3.5-4B-SOMPOA-heresy-v2.Q4_K_M.gguf")
+                .put("localPath", "/models/qwen35.gguf").put("sizeBytes", 2_740_000_000L)
+                .put("ctxSize", 8192).put("toolsEnabled", true);
+        AgentExecutionRouter.ExecutionProfile prof = AgentExecutionRouter.resolve(
+                medTools, null, "gas", TaskRunPolicy.Mode.REPAIR, false, false, 8192, true);
+        JSONArray tools = AgentTools.definitionsFor(
+                prof.toolSubset, prof.includeUiTools, prof.includeInspectTools,
+                prof.agentMode, false, false, false);
+        int histBudget8k = prof.historyCharBudget(nativeLocalCoding.length(), tools.toString().length());
+        check(nativeLocalCoding.length() < 5000 && histBudget8k > 4000,
+                "8K local coding turn with native prompt (" + nativeLocalCoding.length()
+                        + ") + LOCAL_MINIMAL tools (" + tools.toString().length()
+                        + ") must keep >4000 chars history budget, got " + histBudget8k);
+        JSONObject medTools16k = new JSONObject(medTools.toString()).put("ctxSize", 16384);
+        AgentExecutionRouter.ExecutionProfile prof16k = AgentExecutionRouter.resolve(
+                medTools16k, null, "gas", TaskRunPolicy.Mode.REPAIR, false, false, 16384, true);
+        int histBudget16k = prof16k.historyCharBudget(nativeLocalCoding.length(), tools.toString().length());
+        check(histBudget16k > 18000,
+                "16K local coding turn must keep >18000 chars history budget, got " + histBudget16k);
     }
 
     private static void testLocalLlamaSseTimingsAndTools() throws Exception {

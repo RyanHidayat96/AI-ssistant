@@ -361,6 +361,32 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 user_pref.as_deref(),
             )))
         }
+        "promptBuildLocalNativeAgent" => {
+            let soul: String = crate::codec::arg(args, 0)?;
+            let wd: Option<String> = crate::codec::arg(args, 1)?;
+            let root: bool = crate::codec::arg(args, 2)?;
+            let a11y: bool = crate::codec::arg(args, 3)?;
+            let probe: Option<String> = crate::codec::arg(args, 4)?;
+            let facts: Option<String> = crate::codec::arg(args, 5)?;
+            let policy: Option<String> = crate::codec::arg(args, 6)?;
+            let learnings: Option<String> = crate::codec::arg(args, 7)?;
+            let skills_txt: Option<String> = crate::codec::arg(args, 8)?;
+            let known: Option<String> = crate::codec::arg(args, 9)?;
+            let user_pref: Option<String> = crate::codec::arg(args, 10)?;
+            Ok(Value::String(prompt::prompt_build_local_native_agent(
+                &soul,
+                wd.as_deref(),
+                root,
+                a11y,
+                probe.as_deref(),
+                facts.as_deref(),
+                policy.as_deref(),
+                learnings.as_deref(),
+                skills_txt.as_deref(),
+                known.as_deref(),
+                user_pref.as_deref(),
+            )))
+        }
         "promptBuildCrossSessionRecall" => {
             let sessions: String = crate::codec::arg(args, 0)?;
             let exclude: Option<String> = crate::codec::arg(args, 1)?;

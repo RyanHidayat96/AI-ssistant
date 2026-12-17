@@ -535,7 +535,9 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
             allow.extend([
                 "run_shell",
                 "read_file",
+                "write_file",
                 "edit_file",
+                "glob_files",
                 "grep_files",
                 "read_skill",
                 "list_evidence",

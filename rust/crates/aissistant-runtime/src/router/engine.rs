@@ -269,7 +269,13 @@ pub fn classify_intent_with_workspace(
         crate::policy::requires_ui_baseline_for_task(Some(raw.to_string())).unwrap_or(false);
 
     if mode == "REPAIR" {
-        if !has_device && !effective_has_attachment && !needs_ui && has_code {
+        if !has_device
+            && !effective_has_attachment
+            && !needs_ui
+            && (has_code
+                || (has_custom_workspace
+                    && action_confirmation_re().is_some_and(|re| re.is_match(&low))))
+        {
             return "CODING_REVIEW".to_string();
         }
         return "DEVICE_OPS".to_string();
@@ -693,7 +699,7 @@ pub fn resolve_json_with_workspace(
                             "LOCAL_CODING"
                         },
                         if local_tools_enabled {
-                            "CODING"
+                            "LOCAL_MINIMAL"
                         } else {
                             "NONE"
                         },
@@ -707,11 +713,11 @@ pub fn resolve_json_with_workspace(
                         false,
                         false,
                         false,
-                        true,
+                        false,
                         false,
                         ctx_tokens,
                         2048,
-                        1,
+                        0,
                         0.0,
                         0.30,
                     )
@@ -790,12 +796,13 @@ pub fn resolve_json_with_workspace(
                     )
                 }
             } else if tier == "LOCAL_MEDIUM" {
+                let local_think = if intent == "REVERSE_ENG" { 1 } else { 0 };
                 if local_tools_enabled {
                     build_profile_json(
                         &tier,
                         &intent,
                         "LOCAL_AGENT",
-                        base_subset,
+                        "LOCAL_MINIMAL",
                         "NATIVE_JSON",
                         &agent_mode,
                         &model_family,
@@ -806,7 +813,7 @@ pub fn resolve_json_with_workspace(
                         false,
                         ctx_tokens,
                         2048,
-                        1,
+                        local_think,
                         0.0,
                         0.30,
                     )
@@ -826,7 +833,7 @@ pub fn resolve_json_with_workspace(
                         false,
                         ctx_tokens,
                         2048,
-                        1,
+                        local_think,
                         0.0,
                         0.30,
                     )
@@ -1025,5 +1032,50 @@ mod tests {
         assert_eq!(greeting_casual_budget["intent"], "CASUAL_CHAT");
         assert_eq!(greeting_casual_budget["toolSubset"], "NONE");
         assert!(greeting_casual_budget["maxOutputTokens"].as_i64().unwrap() >= 1024);
+
+        let med_tools = r#"{"id":"local-qwen35-4b","providerId":"local-gguf-provider","name":"Qwen3.5-4B-SOMPOA-heresy-v2.Q4_K_M.gguf","localPath":"/models/qwen35.gguf","sizeBytes":2740000000,"toolsEnabled":true}"#;
+        let med_gas_repair: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(med_tools.into()),
+            None,
+            Some("gas".into()),
+            Some("REPAIR".into()),
+            false,
+            false,
+            8192,
+            true,
+        ))
+        .unwrap();
+        assert_eq!(med_gas_repair["intent"], "CODING_REVIEW");
+        assert_eq!(med_gas_repair["toolSubset"], "LOCAL_MINIMAL");
+        assert_eq!(med_gas_repair["includeUiTools"], false);
+        assert_eq!(med_gas_repair["thinkingOverride"], 0);
+
+        let med_ops: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(med_tools.into()),
+            None,
+            Some("cek baterai hp".into()),
+            Some("DIAGNOSIS".into()),
+            false,
+            false,
+            8192,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(med_ops["toolSubset"], "LOCAL_MINIMAL");
+        assert_eq!(med_ops["thinkingOverride"], 0);
+
+        let med_re: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(med_tools.into()),
+            None,
+            Some("decompile apk target".into()),
+            Some("REPAIR".into()),
+            false,
+            false,
+            8192,
+            false,
+        ))
+        .unwrap();
+        assert_eq!(med_re["includeInspectTools"], true);
+        assert_eq!(med_re["thinkingOverride"], 1);
     }
 }

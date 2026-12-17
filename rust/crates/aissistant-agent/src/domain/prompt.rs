@@ -178,6 +178,71 @@ pub fn prompt_build_local_fenced_agent(
     prompt
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn prompt_build_local_native_agent(
+    soul_doc: &str,
+    work_dir: Option<&str>,
+    root_granted: bool,
+    a11y_ready: bool,
+    tool_probe: Option<&str>,
+    device_facts: Option<&str>,
+    task_policy: Option<&str>,
+    durable_learnings: Option<&str>,
+    selected_skills: Option<&str>,
+    known_tool_memory: Option<&str>,
+    user_personalization: Option<&str>,
+) -> String {
+    let wd = work_dir
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("$WD");
+    let mut prompt = String::with_capacity(5000);
+    let trimmed_soul = soul_doc.trim_end();
+    if !trimmed_soul.is_empty() {
+        prompt.push_str(trimmed_soul);
+        prompt.push_str("\n\n");
+    }
+    prompt.push_str(&format!("SESSION WORKSPACE: {wd}\n"));
+    if is_custom_workspace_path(wd) {
+        prompt.push_str(
+            "ACTIVE PROJECT WORKSPACE: User opened this folder; inspect and edit files here directly with glob_files, read_file, grep_files, write_file, edit_file, or run_shell.\n",
+        );
+    }
+    prompt.push_str("\nCAPABILITIES:\n");
+    prompt.push_str(if root_granted {
+        "- ROOT: GRANTED (uid=0; run_shell already executes as root, do not prefix su).\n"
+    } else {
+        "- ROOT: UNAVAILABLE (app sandbox; run_shell is unprivileged, never use su or other apps' /data/data).\n"
+    });
+    prompt.push_str(if a11y_ready {
+        "- ACCESSIBILITY: READY (observe_app/act_app/scroll_app available).\n"
+    } else {
+        "- ACCESSIBILITY: OFF.\n"
+    });
+    prompt.push_str(
+        "\nEXECUTION RULES:\n\
+         - Call the provided JSON function tools directly; never fabricate TOOL OUTPUT or prefix `adb shell`.\n\
+         - Take one concrete step at a time, check `agent_tool_resolve <tool>` or `agent_app_resolve <app>` before installing tools/apps, and verify file or command results independently before reporting done.\n\
+         - Respond concisely in the user's language and report only observed outcomes.\n",
+    );
+
+    append_section(&mut prompt, "TOOL INVENTORY SNAPSHOT", tool_probe, 300);
+    append_section(&mut prompt, "DEVICE FACTS", device_facts, 350);
+    append_section(&mut prompt, "", task_policy, 300);
+    append_section(&mut prompt, "", selected_skills, 550);
+    append_section(&mut prompt, "", known_tool_memory, 350);
+    if let Some(learnings) = durable_learnings.map(str::trim).filter(|s| !s.is_empty()) {
+        let title = if learnings.starts_with("DURABLE LEARNINGS") {
+            ""
+        } else {
+            "DURABLE LEARNINGS"
+        };
+        append_section(&mut prompt, title, Some(learnings), 250);
+    }
+    append_section(&mut prompt, "USER PREFERENCES", user_personalization, 350);
+    prompt
+}
+
 pub fn prompt_build_cross_session_recall(
     sessions_json: &str,
     exclude_session_id: Option<&str>,
@@ -420,5 +485,24 @@ mod tests {
         );
         assert!(!fenced_scratch.contains("ACTIVE PROJECT WORKSPACE:"));
         assert!(fenced_scratch.len() < 1400);
+
+        let noise = "X".repeat(2500);
+        let soul = "IDENTITY\nYou are AI-ssistant.";
+        let native_local = prompt_build_local_native_agent(
+            soul,
+            Some("/storage/emulated/0/MT2"),
+            true,
+            false,
+            Some(&noise),
+            Some(&noise),
+            Some(&noise),
+            Some(&noise),
+            Some(&noise),
+            Some(&noise),
+            Some(&noise),
+        );
+        assert!(native_local.starts_with(soul));
+        assert!(native_local.contains("ACTIVE PROJECT WORKSPACE:"));
+        assert!(native_local.len() < 5500);
     }
 }

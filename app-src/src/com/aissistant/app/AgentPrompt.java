@@ -44,6 +44,17 @@ final class AgentPrompt {
                 selectedSkills, knownToolMemory, userPersonalization, true);
     }
 
+    static String buildLocalNativeAgent(String workDir, boolean rootGranted, boolean a11yReady,
+                                          String toolProbe, String deviceFacts, String taskPolicy,
+                                          String durableLearnings, String selectedSkills,
+                                          String knownToolMemory, String userPersonalization) {
+        String soulDoc = AgentDocuments.require("agent/SOUL.md");
+        return NativeCore.callString(
+                "agent.domain", "promptBuildLocalNativeAgent",
+                soulDoc, workDir, rootGranted, a11yReady, toolProbe, deviceFacts,
+                taskPolicy, durableLearnings, selectedSkills, knownToolMemory, userPersonalization);
+    }
+
     static String buildLocalChat(String userPersonalization) {
         return NativeCore.callString(
                 "agent.domain", "promptBuildLocalChat", userPersonalization);
