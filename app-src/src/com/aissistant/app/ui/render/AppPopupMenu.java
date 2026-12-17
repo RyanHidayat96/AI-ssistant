@@ -1,6 +1,9 @@
 package com.aissistant.app.ui.render;
 
+import android.app.Activity;
+import android.app.Dialog;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -9,6 +12,8 @@ import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.PopupWindow;
@@ -54,6 +59,7 @@ public final class AppPopupMenu {
                                    final AppTheme.ThemePalette palette,
                                    final List<MenuItem> items) {
         if (context == null || anchor == null || items == null || items.isEmpty()) return null;
+        if (!anchor.isAttachedToWindow() || anchor.getWindowToken() == null) return null;
         final AppTheme.ThemePalette pal = palette != null
                 ? palette : AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, AppTheme.AccentPreset.EMERALD.id());
 
@@ -71,6 +77,13 @@ public final class AppPopupMenu {
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setOutsideTouchable(true);
         popup.setElevation(dp(context, 10));
+        final Runnable[] dismissRef = new Runnable[] {
+                new Runnable() {
+                    @Override public void run() {
+                        try { popup.dismiss(); } catch (Throwable ignored) { }
+                    }
+                }
+        };
 
         for (int i = 0; i < items.size(); i++) {
             final MenuItem item = items.get(i);
@@ -127,7 +140,7 @@ public final class AppPopupMenu {
 
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    popup.dismiss();
+                    if (dismissRef[0] != null) dismissRef[0].run();
                     if (item.onClick != null) item.onClick.run();
                 }
             });
@@ -140,7 +153,7 @@ public final class AppPopupMenu {
         int measuredH = card.getMeasuredHeight();
 
         int[] loc = new int[2];
-        anchor.getLocationInWindow(loc);
+        anchor.getLocationOnScreen(loc);
         int x = loc[0] + anchor.getWidth() - menuW;
         x = Math.max(dp(context, 12), Math.min(screenW - menuW - dp(context, 12), x));
 
@@ -149,8 +162,58 @@ public final class AppPopupMenu {
         int y = (yBelow + measuredH <= screenH - dp(context, 16) || yAbove < dp(context, 24))
                 ? yBelow : yAbove;
 
-        popup.showAtLocation(anchor, Gravity.TOP | Gravity.START, x, y);
+        try {
+            popup.showAtLocation(anchor, Gravity.TOP | Gravity.START, x, y);
+        } catch (WindowManager.BadTokenException badToken) {
+            try { popup.dismiss(); } catch (Throwable ignored) { }
+            if (card.getParent() instanceof ViewGroup) {
+                ((ViewGroup) card.getParent()).removeView(card);
+            }
+            Activity act = unwrapActivity(context);
+            if (act == null) act = unwrapActivity(anchor.getContext());
+            if (act == null || act.isFinishing() || act.isDestroyed()) {
+                return null;
+            }
+            final Dialog dialog = new Dialog(act);
+            dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            dialog.setCanceledOnTouchOutside(true);
+            dialog.setContentView(card, new ViewGroup.LayoutParams(menuW, ViewGroup.LayoutParams.WRAP_CONTENT));
+            Window win = dialog.getWindow();
+            if (win != null) {
+                win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                win.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+                WindowManager.LayoutParams lp = win.getAttributes();
+                lp.gravity = Gravity.TOP | Gravity.START;
+                lp.x = x;
+                lp.y = y;
+                lp.width = menuW;
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                win.setAttributes(lp);
+            }
+            dismissRef[0] = new Runnable() {
+                @Override public void run() {
+                    try {
+                        if (dialog.isShowing()) dialog.dismiss();
+                    } catch (Throwable ignored) { }
+                }
+            };
+            try {
+                dialog.show();
+            } catch (Throwable ignored) { }
+            return null;
+        }
         return popup;
+    }
+
+    private static Activity unwrapActivity(Context ctx) {
+        Context cur = ctx;
+        int depth = 0;
+        while (cur instanceof ContextWrapper && depth < 12) {
+            if (cur instanceof Activity) return (Activity) cur;
+            cur = ((ContextWrapper) cur).getBaseContext();
+            depth++;
+        }
+        return null;
     }
 
     private static int dp(Context context, int value) {

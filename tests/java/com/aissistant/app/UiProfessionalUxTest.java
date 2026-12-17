@@ -265,8 +265,9 @@ public final class UiProfessionalUxTest {
                 "no legacy platform PopupMenu left in MainActivity or ImageViewerDialog");
         check(sheet.contains("AppTheme.ThemePalette") && sheet.contains("WindowInsets.Type.navigationBars()"),
                 "AppSheetDialog uses ThemePalette and system navigation bar insets");
-        check(menu.contains("AppTheme.ThemePalette") && menu.contains("PopupWindow"),
-                "AppPopupMenu uses themed PopupWindow");
+        check(menu.contains("AppTheme.ThemePalette") && menu.contains("PopupWindow")
+                        && menu.contains("BadTokenException") && menu.contains("new Dialog("),
+                "AppPopupMenu uses themed PopupWindow and falls back to positioned Dialog on BadTokenException");
         check(overlay.contains("AppTheme.ThemePalette"),
                 "OverlayView adapts colors from AppTheme.ThemePalette");
         check(main.contains("WindowInsets.Type.displayCutout()") && main.contains("screen = 4"),
