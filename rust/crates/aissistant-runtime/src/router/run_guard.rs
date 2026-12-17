@@ -59,7 +59,10 @@ fn blocking_while_wait_re() -> Option<&'static Regex> {
 fn search_action_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?s).*\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump)\b.*").ok()
+        Regex::new(
+            r"(?s).*\b(?:grep|rg|ag|find|strings|readelf|objdump|dexdump|read_file|glob_files|grep_files)\b.*",
+        )
+        .ok()
     })
     .as_ref()
 }
@@ -67,8 +70,10 @@ fn search_action_re() -> Option<&'static Regex> {
 fn non_info_query_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?s).*\b(?:ls|find|locate|tree|du|wc|grep|rg|strings|readelf|objdump)\b.*")
-            .ok()
+        Regex::new(
+            r"(?s).*\b(?:ls|find|locate|tree|du|wc|grep|rg|strings|readelf|objdump|read_file|glob_files|grep_files)\b.*",
+        )
+        .ok()
     })
     .as_ref()
 }
@@ -676,12 +681,27 @@ fn content_key(normalized: &str) -> String {
 fn is_bare_search_failure(low: &str) -> bool {
     low.contains("no match")
         || low.contains("no matches")
+        || low.contains("no files matched")
         || low.contains("no such file")
+        || low.contains("file not found")
         || low.contains("not found")
         || low.contains("no results")
         || low.contains("nothing found")
-        || low.trim() == "[exit 1]"
-        || low.contains("[exit 1]\n[exit 1]")
+        || has_nonzero_exit_marker(low)
+}
+
+fn has_nonzero_exit_marker(low: &str) -> bool {
+    low.lines().any(|raw_line| {
+        let line = raw_line.trim();
+        if let Some(rest) = line.strip_prefix("[exit ")
+            && let Some(inner) = rest.strip_suffix(']')
+        {
+            let digits = inner.split(';').next().unwrap_or(inner).trim();
+            let mut it = digits.bytes();
+            return matches!(it.next(), Some(b'1'..=b'9')) && it.all(|b| b.is_ascii_digit());
+        }
+        false
+    })
 }
 
 fn is_evidence_validation(action: &str) -> bool {
@@ -696,9 +716,11 @@ fn has_no_evidence(output: &str) -> bool {
     let low = normalize(Some(output));
     if low.is_empty()
         || low.contains("no matches")
+        || low.contains("no files matched")
         || low.contains("no results")
+        || low.contains("file not found")
         || low.contains("not found")
-        || low.contains("[exit 1]")
+        || has_nonzero_exit_marker(&low)
     {
         return true;
     }

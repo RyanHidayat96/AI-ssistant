@@ -193,7 +193,7 @@ pub fn bootstrap(wd: Option<String>, tools: Option<String>) -> Result<String, St
     let q_wd = shell_quote(wd.as_deref());
     let q_tools = shell_quote(tools.as_deref());
     Ok(format!(
-        "cd {q_wd} 2>/dev/null; umask 022; export WD={q_wd}; export TOOLS={q_tools}\n{}",
+        "{{ [ -d {q_wd} ] || mkdir -p {q_wd} 2>/dev/null; }} && cd {q_wd} || echo \"[workspace cd failed: {q_wd}]\" >&2; umask 022; export WD={q_wd}; export TOOLS={q_tools}\n{}",
         BOOTSTRAP_BODY
     ))
 }

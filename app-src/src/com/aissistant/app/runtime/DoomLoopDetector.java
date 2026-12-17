@@ -27,6 +27,7 @@ public final class DoomLoopDetector {
     private final int threshold;
     private String lastSignature = "";
     private int consecutiveCount = 0;
+    private String historyJson = "[]";
 
     public DoomLoopDetector() {
         this(DEFAULT_THRESHOLD);
@@ -38,26 +39,74 @@ public final class DoomLoopDetector {
 
     public synchronized CheckResult record(String toolName, JSONObject args) {
         String raw = NativeCore.callString(
-                "runtime.router", "doomLoopRecord",
-                threshold, lastSignature, consecutiveCount, toolName,
-                args == null ? null : args.toString());
+                "runtime.router", "doomLoopRecordHistory",
+                threshold, historyJson, toolName,
+                args == null ? null : args.toString(), "ok");
         try {
             JSONObject o = new JSONObject(raw);
-            lastSignature = o.optString("signature", "");
-            consecutiveCount = o.optInt("streak", 0);
+            String sig = o.optString("signature", "");
+            int streak = o.optInt("streak", 0);
+            historyJson = o.optString("historyJson", historyJson);
+            lastSignature = sig;
+            consecutiveCount = streak;
             return new CheckResult(
                     o.optBoolean("tripped", false),
-                    consecutiveCount,
-                    lastSignature,
+                    streak,
+                    sig,
                     o.optString("guidance", ""));
         } catch (Throwable e) {
             return new CheckResult(false, 0, "", "");
         }
     }
 
+    /** Tags the most recent recorded call with its observed result class and returns guidance if a failure loop emerged. */
+    public synchronized String annotateOutcome(String toolName, String result) {
+        if (result == null || result.isEmpty()) return "";
+        String low = result.toLowerCase(java.util.Locale.US);
+        String kind = "";
+        if ("read_file".equals(toolName)
+                && (low.contains("file not found") || low.contains("no such file"))) {
+            kind = "missing_file";
+        } else if (low.contains("no files matched") || low.contains("no matches for")
+                || ("run_shell".equals(toolName) && low.trim().isEmpty())) {
+            kind = "empty_probe";
+        }
+        if (kind.isEmpty()) return "";
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray(historyJson);
+            if (arr.length() > 0) {
+                JSONObject last = arr.optJSONObject(arr.length() - 1);
+                if (last != null) last.put("kind", kind);
+                historyJson = arr.toString();
+            }
+            int missingReads = 0;
+            int emptyProbes = 0;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject item = arr.optJSONObject(i);
+                if (item == null) continue;
+                String k = item.optString("kind", "");
+                if ("read_file".equals(item.optString("tool")) && "missing_file".equals(k)) {
+                    missingReads++;
+                } else if ("empty_probe".equals(k)) {
+                    emptyProbes++;
+                }
+            }
+            if (missingReads >= 2) {
+                return "\n[DOOM_LOOP_DETECTED: repeated read_file calls failed because files do not exist yet. "
+                        + "Create new files directly with write_file, or run glob_files(\"**/*\") once to inspect existing paths.]";
+            }
+            if (emptyProbes >= 2) {
+                return "\n[DOOM_LOOP_DETECTED: repeated workspace search probes returned no files/matches. "
+                        + "Proceed directly to create the needed artifacts with write_file or run a concrete action command.]";
+            }
+        } catch (Throwable ignored) { }
+        return "";
+    }
+
     public synchronized void reset() {
         lastSignature = "";
         consecutiveCount = 0;
+        historyJson = "[]";
     }
 
     public synchronized int currentStreak() {

@@ -109,8 +109,24 @@ public final class LocalFileTools {
                         + (snapId.isEmpty() ? "" : ", snapshot=" + snapId) + "]\n"
                         + res.optString("diffPreview")).trim();
             }
-            String current = shell.runShell("cat " + shellQuote(target.getAbsolutePath()), DEFAULT_SHELL_TIMEOUT_SEC);
-            if (current == null) throw new IOException("Failed to read via root: " + target.getAbsolutePath());
+            String current = shell.runShell(
+                    "p=" + shellQuote(target.getAbsolutePath()) + "; "
+                            + "if [ -d \"$p\" ]; then echo \"__AISS_DIR__\"; "
+                            + "elif [ ! -e \"$p\" ]; then echo \"__AISS_MISSING__\"; "
+                            + "else cat \"$p\" && echo \"__AISS_CAT_OK__\"; fi",
+                    DEFAULT_SHELL_TIMEOUT_SEC);
+            if (current == null || current.contains("__AISS_MISSING__")) {
+                throw new IOException("File not found: " + target.getAbsolutePath()
+                        + ". Use write_file to create it instead of edit_file.");
+            }
+            if (current.contains("__AISS_DIR__")) {
+                throw new IOException("Path is a directory: " + target.getAbsolutePath());
+            }
+            int okMark = current.lastIndexOf("__AISS_CAT_OK__");
+            if (okMark < 0) {
+                throw new IOException("Failed to read via root: " + target.getAbsolutePath());
+            }
+            current = current.substring(0, okMark);
             byte[] rawBytes = current.getBytes(StandardCharsets.UTF_8);
             if (isLikelyBinary(rawBytes)) throw new IOException("Cannot edit binary file: " + target.getAbsolutePath());
             FuzzyEditReplacer.ReplaceResult fr = FuzzyEditReplacer.replace(current, oldString, newString, replaceAll);
@@ -229,9 +245,16 @@ public final class LocalFileTools {
         if ("ok".equals(status)) return res.optString("output", "");
         if ("illegal_arg".equals(status)) throw new IllegalArgumentException(res.optString("error", "pattern required"));
         if ("needs_root".equals(status) && shell != null && shell.hasRoot()) {
+            String targetPath = res.optString("resolvedPath");
+            String check = shell.runShell(
+                    "if [ -e " + shellQuote(targetPath) + " ]; then echo \"__AISS_EXISTS__\"; else echo \"__AISS_MISSING__\"; fi",
+                    DEFAULT_SHELL_TIMEOUT_SEC);
+            if (check == null || !check.contains("__AISS_EXISTS__")) {
+                throw new IOException("Search path not found: " + targetPath);
+            }
             String namePat = pattern.contains("/") ? pattern.substring(pattern.lastIndexOf('/') + 1) : pattern;
             String out = shell.runShell(
-                    "find " + shellQuote(res.optString("resolvedPath")) + " -maxdepth 8 -name "
+                    "find " + shellQuote(targetPath) + " -maxdepth 8 -name "
                             + shellQuote(namePat) + " 2>/dev/null | head -n " + MAX_GLOB_RESULTS,
                     DEFAULT_SHELL_TIMEOUT_SEC);
             return (out == null || out.trim().isEmpty()) ? "(no files matched pattern \"" + pattern + "\")" : out.trim();
@@ -249,12 +272,19 @@ public final class LocalFileTools {
         if ("ok".equals(status)) return res.optString("output", "");
         if ("illegal_arg".equals(status)) throw new IllegalArgumentException(res.optString("error", "pattern required"));
         if ("needs_root".equals(status) && shell != null && shell.hasRoot()) {
+            String targetPath = res.optString("resolvedPath");
+            String check = shell.runShell(
+                    "if [ -e " + shellQuote(targetPath) + " ]; then echo \"__AISS_EXISTS__\"; else echo \"__AISS_MISSING__\"; fi",
+                    DEFAULT_SHELL_TIMEOUT_SEC);
+            if (check == null || !check.contains("__AISS_EXISTS__")) {
+                throw new IOException("Search path not found: " + targetPath);
+            }
             int cap = maxMatches <= 0 ? MAX_GREP_MATCHES : Math.min(maxMatches, 120);
             StringBuilder cmd = new StringBuilder("grep -rnE ");
             if (includeGlob != null && !includeGlob.trim().isEmpty()) {
                 cmd.append("--include=").append(shellQuote(includeGlob.trim())).append(' ');
             }
-            cmd.append(shellQuote(patternStr)).append(' ').append(shellQuote(res.optString("resolvedPath")))
+            cmd.append(shellQuote(patternStr)).append(' ').append(shellQuote(targetPath))
                     .append(" 2>/dev/null | head -n ").append(cap);
             String out = shell.runShell(cmd.toString(), DEFAULT_SHELL_TIMEOUT_SEC);
             return (out == null || out.trim().isEmpty()) ? "(no matches for \"" + patternStr + "\")" : out.trim();
@@ -269,32 +299,61 @@ public final class LocalFileTools {
                 Base64.getEncoder().encodeToString(bytes));
     }
 
-    private static void writeViaRootShell(File target, byte[] data, ShellBridge shell) {
+    private static void writeViaRootShell(File target, byte[] data, ShellBridge shell) throws IOException {
         String b64 = Base64.getEncoder().encodeToString(data);
         String parentQuoted = target.getParentFile() != null
                 ? shellQuote(target.getParentFile().getAbsolutePath()) : "'.'";
-        shell.runShell(
+        String out = shell.runShell(
                 "mkdir -p " + parentQuoted + " && printf '%s' " + shellQuote(b64)
-                        + " | base64 -d > " + shellQuote(target.getAbsolutePath()),
+                        + " | base64 -d > " + shellQuote(target.getAbsolutePath())
+                        + " && echo \"__AISS_WRITE_OK__\"",
                 DEFAULT_SHELL_TIMEOUT_SEC);
+        if (out == null || !out.contains("__AISS_WRITE_OK__")) {
+            throw new IOException("Root write failed for " + target.getAbsolutePath()
+                    + (out == null || out.trim().isEmpty() ? "" : ": " + out.trim()));
+        }
     }
 
-    private static String readViaRootShell(File target, int startLine, int maxLines, ShellBridge shell) {
+    private static String readViaRootShell(File target, int startLine, int maxLines, ShellBridge shell)
+            throws IOException {
         int endLine = startLine + maxLines - 1;
-        String quoted = shellQuote(target.getAbsolutePath());
+        String abs = target.getAbsolutePath();
+        String quoted = shellQuote(abs);
+        String probe = shell.runShell(
+                "p=" + quoted + "; "
+                        + "if [ ! -e \"$p\" ]; then echo \"__AISS_MISSING__\"; "
+                        + "elif [ -d \"$p\" ]; then echo \"__AISS_DIR__\"; "
+                        + "elif head -c 4096 \"$p\" 2>/dev/null | od -An -tu1 2>/dev/null | grep -qw 0; then echo \"__AISS_BIN__\"; "
+                        + "else echo \"__AISS_OK__\"; fi",
+                DEFAULT_SHELL_TIMEOUT_SEC);
+        if (probe == null || probe.contains("__AISS_MISSING__")) {
+            throw new IOException("File not found: " + abs + ". Use write_file to create it or glob_files to list existing files.");
+        }
+        if (probe.contains("__AISS_DIR__")) {
+            throw new IOException("Path is a directory: " + abs + ". Use glob_files to list its contents.");
+        }
+        if (probe.contains("__AISS_BIN__")) {
+            throw new IOException("Binary file cannot be read as text: " + abs);
+        }
         String totalRaw = shell.runShell("wc -l < " + quoted + " 2>/dev/null || echo 0", DEFAULT_SHELL_TIMEOUT_SEC);
         int totalLines = 0;
         try { totalLines = Integer.parseInt(totalRaw.trim()); } catch (NumberFormatException ignored) {}
         String body = shell.runShell(
-                "nl -ba -w1 -s': ' " + quoted + " | sed -n '" + startLine + "," + endLine + "p'",
+                "if body=$(nl -ba -w1 -s': ' " + quoted + " 2>/dev/null); then "
+                        + "printf '%s\\n' \"$body\" | sed -n '" + startLine + "," + endLine + "p'; "
+                        + "echo \"__AISS_READ_OK__\"; fi",
                 DEFAULT_SHELL_TIMEOUT_SEC);
+        if (body == null || !body.contains("__AISS_READ_OK__")) {
+            throw new IOException("Failed to read file via root: " + abs);
+        }
+        body = body.replace("__AISS_READ_OK__", "").trim();
         StringBuilder sb = new StringBuilder();
-        sb.append("FILE: ").append(target.getAbsolutePath()).append(" [root]\n");
-        if (body != null && !body.isEmpty()) {
+        sb.append("FILE: ").append(abs).append(" [root]\n");
+        if (!body.isEmpty()) {
             sb.append(body.length() > MAX_READ_TOTAL_CHARS
                     ? body.substring(0, MAX_READ_TOTAL_CHARS) + "\n... [truncated]" : body);
         } else {
-            sb.append("(empty or unreadable)");
+            sb.append("(empty file)");
         }
         if (totalLines > endLine) {
             sb.append("\n[Shown lines ").append(startLine).append('-').append(endLine)

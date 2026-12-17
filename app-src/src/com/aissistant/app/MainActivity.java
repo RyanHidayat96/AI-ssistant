@@ -859,6 +859,9 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         cancelFingerprintPrompt();
         stopVoiceInput(false);
+        try { if (sessionDrawer != null && sessionDrawer.isShowing()) sessionDrawer.dismiss(); } catch (Throwable ignored) { }
+        try { if (modelTeamPopover != null && modelTeamPopover.isShowing()) modelTeamPopover.dismiss(); } catch (Throwable ignored) { }
+        try { if (startupPermissionDialog != null && startupPermissionDialog.isShowing()) startupPermissionDialog.dismiss(); } catch (Throwable ignored) { }
         if (chatActivityBar != null) chatActivityBar.setActive(false, false);
         if (isFinishing()) {
             try { LocalLlmManager.get().unload(); } catch (Throwable ignored) { }
@@ -1756,7 +1759,15 @@ public class MainActivity extends Activity {
                 drawerRefreshAction = null;
             }
         });
-        sessionDrawer.showAtLocation(root, Gravity.START | Gravity.TOP, 0, 0);
+        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())
+                || root == null || !root.isAttachedToWindow() || root.getWindowToken() == null) {
+            return;
+        }
+        try {
+            sessionDrawer.showAtLocation(root, Gravity.START | Gravity.TOP, 0, 0);
+        } catch (android.view.WindowManager.BadTokenException ignored) {
+            return;
+        }
         try {
             View container = sessionDrawer.getContentView().getRootView();
             android.view.WindowManager wm = (android.view.WindowManager) getSystemService(Context.WINDOW_SERVICE);
@@ -6760,7 +6771,13 @@ public class MainActivity extends Activity {
             }
         });
         modelTeamPopover = popup;
-        popup.showAsDropDown(anchor, 0, dp(6));
+        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())
+                || anchor == null || !anchor.isAttachedToWindow() || anchor.getWindowToken() == null) {
+            return;
+        }
+        try {
+            popup.showAsDropDown(anchor, 0, dp(6));
+        } catch (android.view.WindowManager.BadTokenException ignored) { }
     }
 
     private void refreshTopBarChips() {
@@ -7446,6 +7463,13 @@ public class MainActivity extends Activity {
         }
         if (recoveredQueue) sessionRepository.save(sessions);
         rebuildModelMessages();
+        if (runTaskText == null || runTaskText.trim().isEmpty()) {
+            String restoredGoal = resolveLatestSubstantiveGoalForCurrentSession();
+            if (!restoredGoal.isEmpty()) {
+                runTaskText = restoredGoal;
+                lastPrompt = restoredGoal;
+            }
+        }
     }
 
     /** Restore interrupted work as paused state; user explicitly resumes it to avoid replaying effects. */
@@ -7455,7 +7479,15 @@ public class MainActivity extends Activity {
         RunRecord record = runCoordinator.repository().loadActiveForSession(sessionId);
         if (record == null) return;
         runCoordinator.restore(record, bubbleCount());
-        runTaskText = record.run().parentMessage();
+        String parent = record.run().parentMessage();
+        if (parent != null && !parent.trim().isEmpty()
+                && !TaskRunPolicy.isContinuation(parent)
+                && !TaskRunPolicy.isShortFollowup(parent)) {
+            runTaskText = parent;
+        } else {
+            String resolved = resolveLatestSubstantiveGoalForCurrentSession();
+            runTaskText = !resolved.isEmpty() ? resolved : parent;
+        }
         lastPrompt = runTaskText;
         taskMemory = new AgentMemory(getFilesDir(), sessionId);
         resetTaskRunPolicy(runTaskText);
@@ -7466,6 +7498,34 @@ public class MainActivity extends Activity {
             }
         }
         catch (Throwable ignored) { }
+    }
+
+    private String resolveLatestSubstantiveGoalForCurrentSession() {
+        if (cur == null) return "";
+        JSONArray b = bubblesOf(cur);
+        for (int i = b.length() - 1; i >= 0; i--) {
+            JSONObject o = b.optJSONObject(i);
+            if (o == null || !"user".equals(o.optString("role", ""))) continue;
+            String txt = o.optString("text", "").trim();
+            if (txt.isEmpty() || TaskRunPolicy.isContinuation(txt) || TaskRunPolicy.isShortFollowup(txt)) {
+                continue;
+            }
+            return txt;
+        }
+        if (runCoordinator.repository() != null) {
+            try {
+                java.util.List<RunRecord> recs = runCoordinator.repository().loadForSession(cur.optString("id", ""));
+                for (int i = recs.size() - 1; i >= 0; i--) {
+                    RunRecord rec = recs.get(i);
+                    if (rec == null || rec.run() == null) continue;
+                    String p = rec.run().parentMessage() == null ? "" : rec.run().parentMessage().trim();
+                    if (!p.isEmpty() && !TaskRunPolicy.isContinuation(p) && !TaskRunPolicy.isShortFollowup(p)) {
+                        return p;
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
+        return "";
     }
 
     private boolean hasRestorableRunForCurrentSession() {
@@ -7548,6 +7608,8 @@ public class MainActivity extends Activity {
         }
         refreshTopBarChips();
         updateSubtitle();
+        runTaskText = null;
+        lastPrompt = "";
         messages.clear();
         clearMessageEdit();
         pending.clear();
@@ -7587,6 +7649,8 @@ public class MainActivity extends Activity {
         }
         refreshTopBarChips();
         updateSubtitle();
+        runTaskText = null;
+        lastPrompt = "";
         messages.clear();
         clearMessageEdit();
         pending.clear();
@@ -7612,10 +7676,21 @@ public class MainActivity extends Activity {
                 sessionRepository.save(sessions);
                 refreshTopBarChips();
                 updateSubtitle();
+                runTaskText = null;
+                lastPrompt = "";
                 messages.clear();
                 clearMessageEdit();
                 allowInChat.clear();
                 rebuildModelMessages();
+                restoreActiveRunForCurrentSession();
+                if (runTaskText == null || runTaskText.trim().isEmpty()) {
+                    String g = resolveLatestSubstantiveGoalForCurrentSession();
+                    if (!g.isEmpty()) {
+                        runTaskText = g;
+                        lastPrompt = g;
+                        resetTaskRunPolicy(g);
+                    }
+                }
                 restoreSessionDraft();
                 showChat();
                 return;
@@ -9494,6 +9569,11 @@ public class MainActivity extends Activity {
         }
         activeRunHasAttachments = turnAttachments.length() > 0;
         activeRunHasImages = hasAnyImages;
+        if ((TaskRunPolicy.isContinuation(modelText) || TaskRunPolicy.isShortFollowup(modelText))
+                && (runTaskText == null || runTaskText.trim().isEmpty())) {
+            String resolvedGoal = resolveLatestSubstantiveGoalForCurrentSession();
+            if (!resolvedGoal.isEmpty()) runTaskText = resolvedGoal;
+        }
         boolean continuation = (TaskRunPolicy.isContinuation(modelText) || TaskRunPolicy.isShortFollowup(modelText))
                 && runTaskText != null && !runTaskText.isEmpty();
         if (!continuation) {
@@ -9734,6 +9814,10 @@ public class MainActivity extends Activity {
         String phaseNote = taskPolicy.observe(action, result);
         String note = runGuard.observe(action, result);
         if (!phaseNote.isEmpty()) note = appendRuntimeNote(note, phaseNote);
+        String reAskNote = runGuard.reAskRedirect(action);
+        if (!reAskNote.isEmpty()) note = appendRuntimeNote(note, reAskNote);
+        String emptyNote = runGuard.emptyEvidenceRedirect(action);
+        if (!emptyNote.isEmpty()) note = appendRuntimeNote(note, emptyNote);
         String evidenceNote = observeTargetEvidenceRoute(action, result);
         if (!evidenceNote.isEmpty()) note = appendRuntimeNote(note, evidenceNote);
         // Restricted-namespace smell: an ls over /data that shows only a few folders means the target app
@@ -10152,6 +10236,9 @@ public class MainActivity extends Activity {
             boolean outcomeVerified = false;
             String outcomeSummary = "";
             final String recoveredRuntimeState = taskMemory.runtimeState();
+            List<JSONObject> persistentLocalWorking = null;
+            boolean persistentLocalAllowTools = false;
+            int localSyncedRawCount = 0;
             // The full raw output is archived. Every new observation is executed fresh.
             for (int step = Math.max(1, taskSteps.modelTurn() + 1); !stop; step++) {
                 if (step > maxAgentTurns) {
@@ -10242,9 +10329,21 @@ public class MainActivity extends Activity {
                     }
                     boolean allowHistTools = execProfile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE;
                     synchronized (messages) {
-                        turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(messages, allowHistTools, false);
+                        int totalRaw = messages.size();
+                        if (persistentLocalWorking == null || persistentLocalAllowTools != allowHistTools
+                                || localSyncedRawCount > totalRaw) {
+                            persistentLocalWorking = LocalModelGuard.sanitizeMessagesForLocal(messages, allowHistTools, false);
+                            persistentLocalAllowTools = allowHistTools;
+                            localSyncedRawCount = totalRaw;
+                        } else if (totalRaw > localSyncedRawCount) {
+                            List<JSONObject> delta = LocalModelGuard.sanitizeMessagesForLocal(
+                                    messages.subList(localSyncedRawCount, totalRaw), allowHistTools, false);
+                            persistentLocalWorking.addAll(delta);
+                            localSyncedRawCount = totalRaw;
+                        }
                     }
-                    compactMessageList(turnWorkingMessages, execProfile.historyCharBudget(sysLen, extraOverheadChars), false);
+                    compactMessageList(persistentLocalWorking, execProfile.historyCharBudget(sysLen, extraOverheadChars), false);
+                    turnWorkingMessages = persistentLocalWorking;
                 } else {
                     compactMessages(execProfile.cloudHistoryCharBudget(sysLen), true);
                 }
@@ -10412,12 +10511,22 @@ public class MainActivity extends Activity {
                         if (!localLoadFailed && !stop) {
                             int reqToolsChars = reqTools == null ? 0 : reqTools.toString().length();
                             if (isLocal || execProfile.usesBoundedLocalBudget()) {
-                                if (turnWorkingMessages == null) {
-                                    synchronized (messages) {
-                                        turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(
-                                                messages, reqTools != null, false);
+                                boolean allowHistToolsNow = reqTools != null;
+                                synchronized (messages) {
+                                    int totalRaw = messages.size();
+                                    if (persistentLocalWorking == null || persistentLocalAllowTools != allowHistToolsNow
+                                            || localSyncedRawCount > totalRaw) {
+                                        persistentLocalWorking = LocalModelGuard.sanitizeMessagesForLocal(
+                                                messages, allowHistToolsNow, false);
+                                        persistentLocalAllowTools = allowHistToolsNow;
+                                        localSyncedRawCount = totalRaw;
+                                    } else if (totalRaw > localSyncedRawCount) {
+                                        persistentLocalWorking.addAll(LocalModelGuard.sanitizeMessagesForLocal(
+                                                messages.subList(localSyncedRawCount, totalRaw), allowHistToolsNow, false));
+                                        localSyncedRawCount = totalRaw;
                                     }
                                 }
+                                turnWorkingMessages = persistentLocalWorking;
                                 int sysCharsNow = sys.optString("content", "").length();
                                 int cap = execProfile.localTotalCharBudget(activeLocalCtx);
                                 int histNow = LocalModelGuard.logicalPayloadChars(turnWorkingMessages);
@@ -10934,6 +11043,7 @@ public class MainActivity extends Activity {
                             }
                             result = taskSteps.boundToolOutput(result);
                             result = UntrustedDataBoundary.redactSensitiveData(result);
+                            result += doomLoopDetector.annotateOutcome(toolName, result);
                             result += progressNudge(cmd, result);
                             result = UntrustedDataBoundary.redactSensitiveData(result);
                             if (thinkBase == 3 && looksLikeFailure(result)) escalate = true;
@@ -12324,14 +12434,15 @@ public class MainActivity extends Activity {
         int splitIdxSnapshot = 0;
         int expectedSizeSnapshot = 0;
         String goalSnapshot = "";
+        final int targetBudget = Math.max(1200, (int) Math.round(budget * 0.72));
         synchronized (messages) {
             int total = messagePayloadChars(messages);
             if (total <= budget) return;
             // Stage 1: sweep old bulky tool outputs before full semantic compaction.
-            int pruned = ContextCompactor.pruneOldToolOutputs(messages, Math.max(2000, budget / 3));
+            int pruned = ContextCompactor.pruneOldToolOutputs(messages, Math.max(1800, targetBudget / 3));
             if (pruned > 0) {
                 total = messagePayloadChars(messages);
-                if (total <= budget) {
+                if (total <= targetBudget) {
                     if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                         RuntimeDiagnostics.count("context.pruned_stage1");
                     }
@@ -12366,7 +12477,7 @@ public class MainActivity extends Activity {
                             if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                                 RuntimeDiagnostics.count("context.compacted");
                             }
-                            if (messagePayloadChars(messages) <= budget) return;
+                            if (messagePayloadChars(messages) <= targetBudget) return;
                         } catch (Throwable ignored) { }
                     }
                 }
@@ -12390,14 +12501,15 @@ public class MainActivity extends Activity {
         if (target == null) return;
         int total = messagePayloadChars(target);
         if (total <= budget) return;
-        int pruned = ContextCompactor.pruneOldToolOutputs(target, Math.max(1500, budget / 3));
+        int targetBudget = Math.max(1200, (int) Math.round(budget * 0.72));
+        int pruned = ContextCompactor.pruneOldToolOutputs(target, Math.max(1500, targetBudget / 3));
         if (pruned > 0) {
             total = messagePayloadChars(target);
-            if (total <= budget) return;
+            if (total <= targetBudget) return;
         }
         RunRecord record = runCoordinator.currentRecord();
         if (record != null && (store == null || store.releaseFlagEnabled(ReleaseRollout.CONTEXT))) {
-            ContextCompactor.CompactionResult packed = ContextCompactor.compact(target, budget,
+            ContextCompactor.CompactionResult packed = ContextCompactor.compact(target, targetBudget,
                     runTaskText, record.plan(), record.evidenceList(), record.toolInvocations(),
                     taskMemory == null ? "" : taskMemory.runtimeState());
             if (packed.compacted && packed.compactedCharCount < total) {
@@ -12408,7 +12520,7 @@ public class MainActivity extends Activity {
                     RuntimeDiagnostics.count("context.compacted");
                     RuntimeDiagnostics.count("payload.truncated");
                 }
-                if (total <= budget) return;
+                if (total <= targetBudget) return;
             }
         }
         int firstUser = -1, lastUser = -1;
@@ -12420,38 +12532,42 @@ public class MainActivity extends Activity {
                 lastUser = i;
             }
         }
-        for (int i = 0; i < target.size() - 2 && total > budget; i++) {
+        for (int i = 0; i < target.size() - 2 && total > targetBudget; i++) {
             JSONObject m = target.get(i);
             if (m == null) continue;
             String c = m.optString("content", "");
             boolean isTool = "tool".equals(m.optString("role", "")) || c.startsWith("TOOL OUTPUT:");
-            if (!isTool || c.length() <= 180) continue;
-            String stub = AgentMemory.excerpt(c, 180);
+            if (!isTool || c.length() <= 140) continue;
+            String stub = AgentMemory.excerpt(c, 140);
             if (stub.length() >= c.length()) continue;
             try { m.put("content", stub); } catch (Throwable ignored) { }
             total = messagePayloadChars(target);
         }
-        for (int i = 0; i < target.size() - 2 && total > budget; i++) {
+        for (int i = 0; i < target.size() - 2 && total > targetBudget; i++) {
             JSONObject m = target.get(i);
             if (m == null || m.optJSONArray("tool_calls") != null) continue;
             String c = m.optString("content", "");
             boolean protectedUser = i == firstUser || i == lastUser;
-            int limit = protectedUser ? 0 : ("assistant".equals(m.optString("role", "")) ? 320 : 480);
+            boolean looksPlan = "assistant".equals(m.optString("role", "")) && c.length() >= 300
+                    && (c.contains("PLAN_READY") || (c.contains("##") && (c.contains("1.") || c.contains("\n- "))));
+            int limit = protectedUser ? 0
+                    : (looksPlan ? Math.min(2600, Math.max(600, targetBudget / 3))
+                    : ("assistant".equals(m.optString("role", "")) ? 320 : 480));
             if (limit == 0 || c.length() <= limit) continue;
             String stub = AgentMemory.excerpt(c, limit);
             if (stub.length() >= c.length()) continue;
             try { m.put("content", stub); } catch (Throwable ignored) { }
             total = messagePayloadChars(target);
         }
-        while (total > budget && (dropOldToolExchange(target) || dropOldLegacyToolOutput(target))) {
+        while (total > targetBudget && (dropOldToolExchange(target) || dropOldLegacyToolOutput(target))) {
             total = messagePayloadChars(target);
         }
         int droppedTurns = 0;
-        while (total > budget && dropOldestNonLatestTurn(target)) {
+        while (total > targetBudget && dropOldestNonLatestTurn(target)) {
             droppedTurns++;
             total = messagePayloadChars(target);
         }
-        if (droppedTurns > 0 && target.size() >= 2 && budget >= 1_200) {
+        if (droppedTurns > 0 && target.size() >= 2 && targetBudget >= 1_200) {
             try {
                 JSONObject marker = new JSONObject();
                 marker.put("role", "user");
@@ -12460,11 +12576,11 @@ public class MainActivity extends Activity {
                 total = messagePayloadChars(target);
             } catch (Throwable ignored) { }
         }
-        for (int i = 0; i < target.size() - 1 && total > budget; i++) {
+        for (int i = 0; i < target.size() - 1 && total > targetBudget; i++) {
             JSONObject m = target.get(i);
             if (m == null || m.optJSONArray("tool_calls") != null) continue;
             String c = m.optString("content", "");
-            int targetLen = Math.max(120, Math.min(c.length() / 2, budget / 3));
+            int targetLen = Math.max(120, Math.min(c.length() / 2, targetBudget / 3));
             if (c.length() <= targetLen) continue;
             String stub = AgentMemory.excerpt(c, targetLen);
             if (stub.length() < c.length()) {
@@ -12472,14 +12588,14 @@ public class MainActivity extends Activity {
                 total = messagePayloadChars(target);
             }
         }
-        while (total > budget && target.size() > 1 && dropOldestNonLatestTurn(target)) {
+        while (total > targetBudget && target.size() > 1 && dropOldestNonLatestTurn(target)) {
             total = messagePayloadChars(target);
         }
-        if (total > budget && target.size() == 1) {
+        if (total > targetBudget && target.size() == 1) {
             JSONObject only = target.get(0);
             if (only != null && only.optJSONArray("tool_calls") == null) {
                 String c = only.optString("content", "");
-                int keep = Math.max(256, budget - 80);
+                int keep = Math.max(256, targetBudget - 80);
                 if (c.length() > keep) {
                     try { only.put("content", AgentMemory.excerpt(c, keep)); } catch (Throwable ignored) { }
                 }
@@ -13003,6 +13119,10 @@ public class MainActivity extends Activity {
                                 }
                             }
                         });
+                if (holder[0] == null && resolved.compareAndSet(false, true)) {
+                    res.set(PERM_DENY);
+                    latch.countDown();
+                }
             }
         });
         try { latch.await(); } catch (Throwable ignored) { }
@@ -13116,14 +13236,14 @@ public class MainActivity extends Activity {
     }
 
     private int activeLocalCtxForModel(JSONObject model) {
-        if (model != null) {
-            int cfgCtxVal = model.optInt("ctxSize", 0);
-            if (cfgCtxVal > 0) return cfgCtxVal;
-        }
         int base = defaultLocalCtxTokens();
         if (model == null) return base;
         String hint = model.optString("localPath", model.optString("name", ""));
         int safeCap = LocalModelGuard.safeMaxCtxForModel(hint, LocalModelStore.deviceTotalRamBytes(this));
+        int cfgCtxVal = model.optInt("ctxSize", 0);
+        if (model.optBoolean("ctxUserEdited", false) && cfgCtxVal > 0) {
+            return cfgCtxVal;
+        }
         return Math.min(base, safeCap);
     }
 
@@ -14197,7 +14317,18 @@ public class MainActivity extends Activity {
         }, 80);
     }
 
-    private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }
+    private void toast(final String s) {
+        if (s == null || s.isEmpty()) return;
+        if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+            try { android.widget.Toast.makeText(getApplicationContext(), s, android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { }
+        } else {
+            ui.post(new Runnable() {
+                @Override public void run() {
+                    try { android.widget.Toast.makeText(getApplicationContext(), s, android.widget.Toast.LENGTH_SHORT).show(); } catch (Throwable ignored) { }
+                }
+            });
+        }
+    }
 
     private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
 
@@ -15629,7 +15760,7 @@ public class MainActivity extends Activity {
                                         entry.filename,
                                         targetFile.getAbsolutePath(),
                                         targetFile.length(),
-                                        entry.defaultCtx,
+                                        0,
                                         threads,
                                         entry.supportsTools,
                                         entry.uncensored);
@@ -15773,7 +15904,7 @@ public class MainActivity extends Activity {
                                         extraFile.getName(),
                                         extraFile.getAbsolutePath(),
                                         extraFile.length(),
-                                        ctx, threads, false, true);
+                                        0, threads, false, true);
                                 if (m != null) {
                                     store.setActiveModelId(m.optString("id"));
                                     updateSubtitle();
@@ -15897,7 +16028,7 @@ public class MainActivity extends Activity {
                 modelRepository.upsertLocalModel(
                         "local-" + entry.id, entry.name, entry.filename,
                         modelFile.getAbsolutePath(), modelFile.length(),
-                        entry.defaultCtx, threads, entry.supportsTools, entry.uncensored);
+                        0, threads, entry.supportsTools, entry.uncensored);
                 ui.post(new Runnable() {
                     @Override public void run() {
                         localDownloadPct.remove(entry.id);
@@ -15965,7 +16096,7 @@ public class MainActivity extends Activity {
                     final JSONObject m = modelRepository.upsertLocalModel(
                             null, imported.getName(), imported.getName(),
                             imported.getAbsolutePath(), imported.length(),
-                            ctx, threads, false, true);
+                            0, threads, false, true);
                     ui.post(new Runnable() {
                         @Override public void run() {
                             if (m != null) {
@@ -15995,7 +16126,7 @@ public class MainActivity extends Activity {
 
         final EditText label = softField(box, uiText(R.string.models_field_label), m.optString("label", ""), "", false);
         final EditText ctx = softField(box, uiText(R.string.local_config_ctx),
-                String.valueOf(m.optInt("ctxSize", 4096)), "4096", false);
+                String.valueOf(activeLocalCtxForModel(m)), "0", false);
         ctx.setInputType(InputType.TYPE_CLASS_NUMBER);
         final EditText threads = softField(box, uiText(R.string.local_config_threads),
                 String.valueOf(m.optInt("threads", 0)), "0", false);
@@ -16028,11 +16159,13 @@ public class MainActivity extends Activity {
                 uiText(R.string.common_cancel),
                 new AppSheetDialog.FormSubmitListener() {
                     @Override public boolean onSubmit(Dialog dialog) {
-                        int c = 4096;
-                        try { c = Math.max(1024, Math.min(32768, Integer.parseInt(ctx.getText().toString().trim()))); } catch (Throwable ignored) { }
+                        int parsedCtx = 0;
+                        try { parsedCtx = Integer.parseInt(ctx.getText().toString().trim()); } catch (Throwable ignored) { }
+                        int c = parsedCtx <= 0 ? 0 : Math.max(1024, Math.min(32768, parsedCtx));
+                        boolean userEditedCtx = c > 0;
                         int th = 0;
                         try { th = Math.max(0, Math.min(16, Integer.parseInt(threads.getText().toString().trim()))); } catch (Throwable ignored) { }
-                        int oldCtx = m.optInt("ctxSize", 4096);
+                        int oldCtx = activeLocalCtxForModel(m);
                         int oldTh = m.optInt("threads", 0);
                         boolean oldTools = m.optBoolean("toolsEnabled", false);
                         JSONArray ms = models();
@@ -16042,16 +16175,18 @@ public class MainActivity extends Activity {
                                 String lbl = label.getText().toString().trim();
                                 if (!lbl.isEmpty()) curM.put("label", lbl);
                                 curM.put("ctxSize", c);
+                                curM.put("ctxUserEdited", userEditedCtx);
                                 curM.put("threads", th);
                                 curM.put("toolsEnabled", toolsSw.isChecked());
                                 saveModels(ms);
-                                if (oldCtx != c || oldTh != th || oldTools != toolsSw.isChecked()) {
+                                int newEffCtx = activeLocalCtxForModel(curM);
+                                if (oldCtx != newEffCtx || oldTh != th || oldTools != toolsSw.isChecked()) {
                                     new Thread(new Runnable() {
                                         @Override public void run() { LocalLlmManager.get().unload(); }
                                     }, "local-reconfig-unload").start();
                                 }
                                 updateSubtitle();
-                                toast(c > safeCap
+                                toast(newEffCtx > safeCap
                                         ? uiText(R.string.local_config_ctx_high_warn, safeCap)
                                         : uiText(R.string.settings_saved));
                                 refreshModelsPreservingScroll();

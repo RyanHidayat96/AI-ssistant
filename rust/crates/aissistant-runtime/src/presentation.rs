@@ -91,7 +91,7 @@ fn exit_code_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(
-            r"(?i)(?:\[\s*exit\s*(?:code\s*)?[=:\s]?(-?\d+)\s*\]|\bexit(?:\s+code)?[=:\s]+(-?\d+)\b)",
+            r"(?i)(?:\[\s*exit\s*(?:code\s*)?[=:\s]?(-?\d+)(?:\s*;[^\]]*)?\s*\]|\bexit(?:\s+code)?[=:\s]+(-?\d+)\b)",
         )
         .ok()
     })
@@ -2100,5 +2100,20 @@ mod tests {
         assert!(edit.has_diff);
         assert_eq!(edit.diff_add, 2);
         assert_eq!(edit.diff_del, 1);
+
+        let nonroot_fail: EntryDto = serde_json::from_str(
+            &from_tool_call_json(
+                Some("run_shell".to_string()),
+                Some(r#"{"command":"ls /missing"}"#.to_string()),
+                Some(
+                    "ls: /missing: No such file or directory\n[exit 2; non-root shell]".to_string(),
+                ),
+                35,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert!(!nonroot_fail.ok);
+        assert_eq!(nonroot_fail.exit_code, 2);
     }
 }

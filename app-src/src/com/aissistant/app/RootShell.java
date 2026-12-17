@@ -99,6 +99,25 @@ public final class RootShell {
         t.start();
     }
 
+    private static void killPgFile(final String pgFile, final boolean asRoot) {
+        if (pgFile == null || pgFile.isEmpty()) return;
+        Process q = null;
+        try {
+            if (asRoot) {
+                q = new ProcessBuilder("su", "-c",
+                        "kill -9 -$(cat " + pgFile + " 2>/dev/null) 2>/dev/null; rm -f " + pgFile).start();
+            } else {
+                String qpg = posixQuote(pgFile);
+                q = new ProcessBuilder("/system/bin/sh", "-c",
+                        "kill -9 -$(cat " + qpg + " 2>/dev/null) 2>/dev/null; rm -f " + qpg).start();
+            }
+            if (q != null) q.waitFor(2, TimeUnit.SECONDS);
+        } catch (Throwable ignored) {
+        } finally {
+            if (q != null) q.destroy();
+        }
+    }
+
     static void resetCancel() { cancelled = false; }
 
     /** POSIX single-quote a string so it can be nested inside another shell command */
@@ -292,8 +311,13 @@ public final class RootShell {
                     return "[stopped by user]";
                 }
                 if (System.currentTimeMillis() > deadline) {
+                    killPgFile(PGFILE, true);
                     closeShell();
                     return trim(sb.toString()) + "\n[timeout after " + timeoutSec + "s]";
+                }
+                if (!reader.isAlive() && !sawMark.get()) {
+                    closeShell();
+                    return trim(sb.toString()) + "\n[shell exited unexpectedly]";
                 }
                 try { reader.join(120); } catch (Throwable ignored) { }
             }
@@ -358,8 +382,10 @@ public final class RootShell {
                     try (InputStream is = proc.getInputStream()) {
                         byte[] buf = new byte[8192];
                         int n;
-                        while ((n = is.read(buf)) >= 0 && sb.length() < MAX_OUT) {
-                            sb.append(new String(buf, 0, Math.min(n, MAX_OUT - sb.length()), "UTF-8"));
+                        while ((n = is.read(buf)) >= 0) {
+                            if (sb.length() < MAX_OUT) {
+                                sb.append(new String(buf, 0, Math.min(n, MAX_OUT - sb.length()), "UTF-8"));
+                            }
                         }
                     } catch (Throwable ignored) { }
                 }
@@ -378,6 +404,7 @@ public final class RootShell {
                 if (System.currentTimeMillis() > deadline) break;
             }
             if (!finished) {
+                killPgFile(pg, false);
                 p.destroyForcibly();
                 reader.join(1500);
                 return trim(sb.toString()) + "\n[timeout after " + timeoutSec + "s; non-root shell]";
@@ -441,6 +468,7 @@ public final class RootShell {
                 if (System.currentTimeMillis() > deadline) break;
             }
             if (!finished) {
+                killPgFile(PGFILE, true);
                 p.destroyForcibly();
                 reader.join(1500);
                 return trim(sb.toString()) + "\n[timeout after " + timeoutSec + "s]";

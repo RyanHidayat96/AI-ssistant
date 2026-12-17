@@ -64,6 +64,16 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 thr, last_sig, count, tool, a,
             )))
         }
+        "doomLoopRecordHistory" => {
+            let thr: i32 = crate::codec::arg(args, 0)?;
+            let hist: Option<String> = crate::codec::arg(args, 1)?;
+            let tool: Option<String> = crate::codec::arg(args, 2)?;
+            let a: Option<String> = crate::codec::arg(args, 3)?;
+            let kind: Option<String> = crate::codec::arg(args, 4)?;
+            Ok(Value::String(doom_loop::record_history_step(
+                thr, hist, tool, a, kind,
+            )))
+        }
         "compactorCharCount" => {
             let msgs: Option<String> = crate::codec::arg(args, 0)?;
             Ok(Value::from(compactor::calculate_char_count(msgs)))

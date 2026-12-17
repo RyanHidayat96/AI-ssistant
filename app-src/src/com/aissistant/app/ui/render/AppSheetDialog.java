@@ -1,7 +1,9 @@
 package com.aissistant.app.ui.render;
 
+import android.app.Activity;
 import android.app.Dialog;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.DialogInterface;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
@@ -75,6 +77,23 @@ public final class AppSheetDialog {
         return p != null ? p : AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, AppTheme.AccentPreset.EMERALD.id());
     }
 
+    /** Unwraps Activity and verifies window lifecycle before calling Dialog.show(). */
+    public static boolean isActivityAlive(Context context) {
+        Context cur = context;
+        int depth = 0;
+        while (cur instanceof ContextWrapper && depth < 12) {
+            if (cur instanceof Activity) {
+                Activity a = (Activity) cur;
+                if (a.isFinishing()) return false;
+                if (Build.VERSION.SDK_INT >= 17 && a.isDestroyed()) return false;
+                return true;
+            }
+            cur = ((ContextWrapper) cur).getBaseContext();
+            depth++;
+        }
+        return false;
+    }
+
     /** Shows any custom view inside a themed bottom sheet or centered modal with proper insets. */
     public static Dialog showCustomSheet(final Context context,
                                          final AppTheme.ThemePalette palette,
@@ -82,7 +101,7 @@ public final class AppSheetDialog {
                                          final View content,
                                          final DialogInterface.OnCancelListener onCancel,
                                          final DialogInterface.OnDismissListener onDismiss) {
-        if (context == null || content == null) return null;
+        if (context == null || content == null || !isActivityAlive(context)) return null;
         final AppTheme.ThemePalette pal = safePal(palette);
 
         final Dialog dialog = new Dialog(context, android.R.style.Theme_DeviceDefault_NoActionBar);
@@ -202,9 +221,13 @@ public final class AppSheetDialog {
         if (onDismiss != null) dialog.setOnDismissListener(onDismiss);
         dialog.setCanceledOnTouchOutside(true);
         dialog.setContentView(scrim);
-        dialog.show();
-        scrim.requestApplyInsets();
-        return dialog;
+        try {
+            dialog.show();
+            scrim.requestApplyInsets();
+            return dialog;
+        } catch (WindowManager.BadTokenException ignored) {
+            return null;
+        }
     }
 
     public static Dialog showInfo(Context context, AppTheme.ThemePalette palette,

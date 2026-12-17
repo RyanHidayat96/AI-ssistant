@@ -492,6 +492,9 @@ public final class LocalModelTest {
                 "HTTP 500 Jinja template error should trigger detection");
         check(!LocalModelGuard.isJinjaTemplateFailure(429, "rate limit exceeded"),
                 "HTTP 429 rate limit must not be flagged as Jinja failure");
+        String main = java.nio.file.Files.readString(java.nio.file.Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        check(main.contains("ctxUserEdited") && main.contains("resolveLatestSubstantiveGoalForCurrentSession()"),
+                "MainActivity auto-upgrades non-user-edited ctxSize and preserves substantive goal across continuations");
     }
 
     private static final class MemModelStore implements ModelStore {

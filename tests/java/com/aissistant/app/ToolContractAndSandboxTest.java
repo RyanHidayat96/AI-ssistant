@@ -42,6 +42,7 @@ public final class ToolContractAndSandboxTest {
         testShellPreflightValidation();
         testToolSourceIntegrityPolicy();
         testDsmlAndContinuationHandling();
+        testFailClosedFileAndShellContracts();
         System.out.println("ToolContractAndSandboxTest: PASS");
     }
 
@@ -404,6 +405,56 @@ public final class ToolContractAndSandboxTest {
 
     private static void check(boolean condition, String message) {
         if (!condition) throw new AssertionError(message);
+    }
+
+    private static void testFailClosedFileAndShellContracts() throws Exception {
+        check(TaskRunPolicy.isContinuation("kerjakan"), "kerjakan counts as continuation");
+        check(TaskRunPolicy.isContinuation("proceed"), "proceed counts as continuation");
+        check(TaskRunPolicy.failed("ls: no such file\n[exit 1; non-root shell]"),
+                "non-root exit marker fails TaskRunPolicy.failed");
+
+        Path tmpBase = Files.createTempDirectory("tool-failclosed-");
+        try {
+            File wsDir = Files.createDirectory(tmpBase.resolve("MT2")).toFile();
+            File resolved = com.aissistant.app.execution.LocalFileTools.resolvePath("MT2/fizzbuzz/App.java", wsDir);
+            check(resolved.getAbsolutePath().replace('\\', '/').endsWith("/MT2/fizzbuzz/App.java")
+                            && !resolved.getAbsolutePath().replace('\\', '/').contains("/MT2/MT2/"),
+                    "duplicate workspace prefix must not double-nest: " + resolved.getAbsolutePath());
+
+            boolean threwMissing = false;
+            try {
+                com.aissistant.app.execution.LocalFileTools.readFile("DoesNotExist.java", 1, 20, wsDir, null);
+            } catch (IOException e) {
+                threwMissing = e.getMessage() != null && e.getMessage().contains("write_file");
+            }
+            check(threwMissing, "missing file in accessible workspace throws actionable IOException");
+
+            com.aissistant.app.execution.LocalFileTools.ShellBridge missingRootBridge =
+                    new com.aissistant.app.execution.LocalFileTools.ShellBridge() {
+                        @Override public boolean hasRoot() { return true; }
+                        @Override public String runShell(String command, int timeoutSec) {
+                            return "__AISS_MISSING__";
+                        }
+                    };
+            boolean rootMissingThrew = false;
+            try {
+                com.aissistant.app.execution.LocalFileTools.readFile("DoesNotExist.java", 1, 20, wsDir, missingRootBridge);
+            } catch (IOException e) {
+                rootMissingThrew = e.getMessage() != null && e.getMessage().contains("File not found");
+            }
+            check(rootMissingThrew, "LocalFileTools root fallback fails closed on missing files");
+
+            com.aissistant.app.runtime.DoomLoopDetector dld = new com.aissistant.app.runtime.DoomLoopDetector(3);
+            JSONObject rArgs1 = new JSONObject().put("path", "A.java");
+            check(!dld.record("read_file", rArgs1).tripped, "first missing read should not trip");
+            dld.annotateOutcome("read_file", "[TOOL ERROR: File not found: A.java]");
+            dld.record("read_file", new JSONObject().put("path", "B.java"));
+            String note = dld.annotateOutcome("read_file", "[TOOL ERROR: File not found: B.java]");
+            check(note.contains("DOOM_LOOP_DETECTED") && note.contains("write_file"),
+                    "repeated missing-file reads trigger semantic doom-loop redirect");
+        } finally {
+            deleteRecursively(tmpBase.toFile());
+        }
     }
 
     private static void deleteRecursively(File file) {

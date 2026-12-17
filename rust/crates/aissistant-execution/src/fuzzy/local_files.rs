@@ -15,15 +15,49 @@ const MAX_GREP_MATCHES: i32 = 80;
 const MAX_WALK_VISITS: usize = 5000;
 const MAX_GREP_FILE_BYTES: u64 = 2 * 1024 * 1024;
 
+fn canon_storage_prefix(raw: &str) -> String {
+    let s = raw.trim().replace('\\', "/");
+    for prefix in ["/sdcard", "/storage/self/primary"] {
+        if s == prefix {
+            return "/storage/emulated/0".to_string();
+        }
+        if let Some(rest) = s.strip_prefix(&format!("{prefix}/")) {
+            return format!("/storage/emulated/0/{rest}");
+        }
+    }
+    s
+}
+
+fn is_permission_denied(err: &std::io::Error, path: &Path) -> bool {
+    if err.kind() == std::io::ErrorKind::PermissionDenied {
+        return true;
+    }
+    if err.kind() != std::io::ErrorKind::NotFound {
+        return false;
+    }
+    let mut cur = path.parent();
+    while let Some(dir) = cur {
+        match fs::metadata(dir) {
+            Ok(_) => return false,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => return true,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => cur = dir.parent(),
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
 pub fn resolve_path_buf(raw_path: Option<&str>, work_dir: Option<&str>) -> PathBuf {
     let base = work_dir
-        .map(str::trim)
+        .map(canon_storage_prefix)
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    let Some(raw) = raw_path.map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(raw_trimmed) = raw_path.map(str::trim).filter(|s| !s.is_empty()) else {
         return base;
     };
+    let norm_raw = canon_storage_prefix(raw_trimmed);
+    let raw = norm_raw.as_str();
     if raw == "~" {
         return base;
     }
@@ -31,15 +65,31 @@ pub fn resolve_path_buf(raw_path: Option<&str>, work_dir: Option<&str>) -> PathB
         return base.join(rest);
     }
     let cand = Path::new(raw);
-    if cand.is_absolute() {
+    if cand.is_absolute() || raw.starts_with('/') {
         cand.to_path_buf()
     } else {
-        base.join(cand)
+        let mut rel = raw;
+        if let Some(ws_name) = base
+            .file_name()
+            .and_then(|s| s.to_str())
+            .filter(|s| !s.is_empty())
+            && !base.join(ws_name).exists()
+        {
+            if rel == ws_name {
+                return base;
+            }
+            if let Some(stripped) = rel.strip_prefix(ws_name).and_then(|s| s.strip_prefix('/'))
+                && !stripped.is_empty()
+            {
+                rel = stripped;
+            }
+        }
+        base.join(rel)
     }
 }
 
 fn abs_path_string(p: &Path) -> String {
-    let abs = if p.is_absolute() {
+    let abs = if p.is_absolute() || p.to_string_lossy().starts_with('/') {
         p.to_path_buf()
     } else {
         std::env::current_dir().map_or_else(|_| p.to_path_buf(), |cwd| cwd.join(p))
@@ -288,15 +338,22 @@ pub fn read_file_direct(
     let raw_bytes = match fs::read(&target) {
         Ok(b) => b,
         Err(err) => {
+            if is_permission_denied(&err, &target) {
+                return json!({
+                    "status": "needs_root",
+                    "resolvedPath": abs_str,
+                    "existed": target.exists(),
+                    "error": format!("Permission denied reading file: {abs_str} ({err})")
+                })
+                .to_string();
+            }
+            let wd_label = work_dir.as_deref().unwrap_or(".");
             return json!({
-                "status": "needs_root",
+                "status": "io_error",
                 "resolvedPath": abs_str,
-                "existed": target.exists(),
-                "error": if target.exists() {
-                    format!("Permission denied reading file: {abs_str} ({err})")
-                } else {
-                    format!("File not found: {abs_str}")
-                }
+                "error": format!(
+                    "File not found: {abs_str} (workspace: {wd_label}). Use write_file to create a new file or glob_files to list existing files."
+                )
             })
             .to_string();
         }
@@ -331,16 +388,17 @@ pub fn read_file_direct(
     let mut truncated_by_chars = false;
 
     let mut reader = BufReader::new(raw_bytes.as_slice());
-    let mut line_buf = String::new();
-    while let Ok(nread) = reader.read_line(&mut line_buf) {
+    let mut line_bytes = Vec::new();
+    while let Ok(nread) = reader.read_until(b'\n', &mut line_bytes) {
         if nread == 0 {
             break;
         }
-        let line = line_buf
+        let decoded = String::from_utf8_lossy(&line_bytes);
+        let line = decoded
             .strip_suffix('\n')
-            .unwrap_or(&line_buf)
+            .unwrap_or(&decoded)
             .strip_suffix('\r')
-            .unwrap_or(line_buf.strip_suffix('\n').unwrap_or(&line_buf));
+            .unwrap_or(decoded.strip_suffix('\n').unwrap_or(&decoded));
         total_lines += 1;
         if total_lines >= start_line && shown < max_lines {
             let safe_line = if line.encode_utf16().count() > MAX_READ_LINE_CHARS {
@@ -362,14 +420,14 @@ pub fn read_file_direct(
             if out.encode_utf16().count() + formatted.encode_utf16().count() > MAX_READ_TOTAL_CHARS
             {
                 truncated_by_chars = true;
-                line_buf.clear();
+                line_bytes.clear();
                 break;
             }
             out.push_str(&formatted);
             shown += 1;
             last_shown = total_lines;
         }
-        line_buf.clear();
+        line_bytes.clear();
     }
 
     if total_lines == 0 {
@@ -443,12 +501,28 @@ pub fn write_file_direct(
 
     if let Some(parent) = target.parent()
         && !parent.exists()
+        && let Err(err) = fs::create_dir_all(parent)
     {
-        let _ = fs::create_dir_all(parent);
+        if is_permission_denied(&err, parent) {
+            return json!({
+                "status": "needs_root",
+                "resolvedPath": norm_path,
+                "existed": existed,
+                "snapId": snap_id,
+                "error": err.to_string()
+            })
+            .to_string();
+        }
+        return json!({
+            "status": "io_error",
+            "resolvedPath": norm_path,
+            "error": format!("Failed to create parent directory for {norm_path}: {err}")
+        })
+        .to_string();
     }
     if let Err(err) = fs::write(&target, new_bytes) {
         return json!({
-            "status": "needs_root",
+            "status": if is_permission_denied(&err, &target) { "needs_root" } else { "io_error" },
             "resolvedPath": norm_path,
             "existed": existed,
             "snapId": snap_id,
@@ -503,15 +577,19 @@ pub fn edit_file_direct(
     let raw_bytes = match fs::read(&target) {
         Ok(b) => b,
         Err(err) => {
+            if is_permission_denied(&err, &target) {
+                return json!({
+                    "status": "needs_root",
+                    "resolvedPath": norm_path,
+                    "existed": target.exists(),
+                    "error": format!("Permission denied reading file: {norm_path} ({err})")
+                })
+                .to_string();
+            }
             return json!({
-                "status": "needs_root",
+                "status": "io_error",
                 "resolvedPath": norm_path,
-                "existed": target.exists(),
-                "error": if target.exists() {
-                    format!("Permission denied reading file: {norm_path} ({err})")
-                } else {
-                    format!("File not found: {norm_path}")
-                }
+                "error": format!("File not found: {norm_path}. Use write_file to create a new file instead of edit_file.")
             })
             .to_string();
         }
@@ -713,10 +791,22 @@ pub fn glob_files_direct(
     let root_dir = resolve_path_buf(search_path.as_deref(), work_dir.as_deref());
     let abs_root = abs_path_string(&root_dir);
     if !root_dir.exists() {
+        let probe_err = fs::metadata(&root_dir).err();
+        if probe_err
+            .as_ref()
+            .is_some_and(|e| is_permission_denied(e, &root_dir))
+        {
+            return json!({
+                "status": "needs_root",
+                "resolvedPath": abs_root,
+                "error": format!("Permission denied searching path: {abs_root}")
+            })
+            .to_string();
+        }
         return json!({
-            "status": "needs_root",
+            "status": "io_error",
             "resolvedPath": abs_root,
-            "error": format!("Search path not found: {abs_root}")
+            "error": format!("Search path not found: {abs_root} (workspace: {}).", work_dir.as_deref().unwrap_or("."))
         })
         .to_string();
     }
@@ -806,10 +896,22 @@ pub fn grep_files_direct(
     let target_root = resolve_path_buf(search_path.as_deref(), work_dir.as_deref());
     let abs_root = abs_path_string(&target_root);
     if !target_root.exists() {
+        let probe_err = fs::metadata(&target_root).err();
+        if probe_err
+            .as_ref()
+            .is_some_and(|e| is_permission_denied(e, &target_root))
+        {
+            return json!({
+                "status": "needs_root",
+                "resolvedPath": abs_root,
+                "error": format!("Permission denied searching path: {abs_root}")
+            })
+            .to_string();
+        }
         return json!({
-            "status": "needs_root",
+            "status": "io_error",
             "resolvedPath": abs_root,
-            "error": format!("Search path not found: {abs_root}")
+            "error": format!("Search path not found: {abs_root} (workspace: {}).", work_dir.as_deref().unwrap_or("."))
         })
         .to_string();
     }
@@ -921,22 +1023,23 @@ pub fn grep_files_direct(
             continue;
         }
         let mut reader = BufReader::new(bytes.as_slice());
-        let mut line_buf = String::new();
+        let mut line_bytes = Vec::new();
         let mut line_no = 0usize;
         while hits.len() < cap {
-            line_buf.clear();
-            let Ok(nread) = reader.read_line(&mut line_buf) else {
+            line_bytes.clear();
+            let Ok(nread) = reader.read_until(b'\n', &mut line_bytes) else {
                 break;
             };
             if nread == 0 {
                 break;
             }
             line_no += 1;
-            let line = line_buf
+            let decoded = String::from_utf8_lossy(&line_bytes);
+            let line = decoded
                 .strip_suffix('\n')
-                .unwrap_or(&line_buf)
+                .unwrap_or(&decoded)
                 .strip_suffix('\r')
-                .unwrap_or(line_buf.strip_suffix('\n').unwrap_or(&line_buf));
+                .unwrap_or(decoded.strip_suffix('\n').unwrap_or(&decoded));
             if re.is_match(line) {
                 let clipped = if line.encode_utf16().count() > 240 {
                     let mut cnt = 0usize;
@@ -1090,5 +1193,78 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&work_dir);
+    }
+
+    #[test]
+    fn path_dedup_missing_errors_and_non_utf8_reads() {
+        let base = std::env::temp_dir().join(format!("local_files_guard_{}", std::process::id()));
+        let ws = base.join("MT2");
+        let _ = fs::remove_dir_all(&base);
+        fs::create_dir_all(&ws).unwrap();
+        let ws_str = ws.to_string_lossy().to_string();
+
+        // Duplicate workspace prefix should strip when nested MT2 dir does not exist
+        let dedup = resolve_path_buf(Some("MT2/fizzbuzz/App.java"), Some(&ws_str));
+        assert_eq!(dedup, ws.join("fizzbuzz").join("App.java"));
+
+        // Storage prefix normalization
+        assert_eq!(
+            resolve_path_buf(Some("/sdcard/Download/a.txt"), Some(&ws_str)),
+            PathBuf::from("/storage/emulated/0/Download/a.txt")
+        );
+
+        // Missing file inside readable workspace returns io_error (not needs_root)
+        let missing: Value = serde_json::from_str(&read_file_direct(
+            Some("Missing.java".into()),
+            1,
+            20,
+            Some(ws_str.clone()),
+        ))
+        .unwrap();
+        assert_eq!(missing["status"], "io_error");
+        assert!(
+            missing["error"]
+                .as_str()
+                .unwrap()
+                .contains("Use write_file")
+        );
+
+        // Non-UTF-8 byte must not truncate subsequent lines
+        fs::write(
+            ws.join("latin.txt"),
+            b"first line\n\xFFinvalid\nTARGET_AFTER\n",
+        )
+        .unwrap();
+        let latin_read: Value = serde_json::from_str(&read_file_direct(
+            Some("latin.txt".into()),
+            1,
+            20,
+            Some(ws_str.clone()),
+        ))
+        .unwrap();
+        assert_eq!(latin_read["status"], "ok");
+        assert!(
+            latin_read["output"]
+                .as_str()
+                .unwrap()
+                .contains("TARGET_AFTER")
+        );
+
+        let latin_grep: Value = serde_json::from_str(&grep_files_direct(
+            Some("TARGET_AFTER".into()),
+            None,
+            None,
+            10,
+            Some(ws_str),
+        ))
+        .unwrap();
+        assert!(
+            latin_grep["output"]
+                .as_str()
+                .unwrap()
+                .contains("TARGET_AFTER")
+        );
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

@@ -17,6 +17,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -52,7 +53,8 @@ public final class ImageViewerDialog {
                             final String name,
                             final AppTheme.ThemePalette palette,
                             final Actions actions) {
-        if (context == null || path == null || path.trim().isEmpty()) return;
+        if (context == null || path == null || path.trim().isEmpty()
+                || !AppSheetDialog.isActivityAlive(context)) return;
         final File file = new File(path);
         if (!file.isFile()) return;
 
@@ -322,7 +324,9 @@ public final class ImageViewerDialog {
         }, "img-viewer").start();
 
         dialog.setContentView(root);
-        dialog.show();
+        try {
+            dialog.show();
+        } catch (WindowManager.BadTokenException ignored) { }
     }
 
     public static void showInfoDialog(Context context, String path, String name, AppTheme.ThemePalette palette) {

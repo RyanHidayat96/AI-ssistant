@@ -139,7 +139,7 @@ pub fn prompt_build_local_fenced_agent(
     prompt.push_str(&format!("- WORKSPACE: {wd}\n"));
     if is_custom_workspace_path(wd) {
         prompt.push_str(
-            "- ACTIVE PROJECT WORKSPACE: User opened this folder; list/read files here directly to answer questions about it.\n",
+            "- ACTIVE PROJECT WORKSPACE: Relative paths already start inside this folder (never repeat its folder name as a prefix); create new files directly with write_file instead of calling read_file on missing paths.\n",
         );
     }
     prompt.push_str("\nACTIONS:\n");
@@ -205,7 +205,7 @@ pub fn prompt_build_local_native_agent(
     prompt.push_str(&format!("SESSION WORKSPACE: {wd}\n"));
     if is_custom_workspace_path(wd) {
         prompt.push_str(
-            "ACTIVE PROJECT WORKSPACE: User opened this folder; inspect and edit files here directly with glob_files, read_file, grep_files, write_file, edit_file, or run_shell.\n",
+            "ACTIVE PROJECT WORKSPACE: User opened this folder. Relative paths already start inside this workspace folder (never repeat its folder name as a prefix); create new files directly with write_file instead of calling read_file on files that do not exist yet.\n",
         );
     }
     prompt.push_str("\nCAPABILITIES:\n");

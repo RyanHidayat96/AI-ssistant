@@ -72,6 +72,42 @@ pub fn calculate_char_count(messages_json: Option<String>) -> i64 {
         .sum()
 }
 
+fn is_failed_or_empty_tool_output(content: &str) -> bool {
+    let low = content.to_lowercase();
+    low.contains("file not found")
+        || low.contains("no such file")
+        || low.contains("no files matched")
+        || low.contains("no matches for")
+        || low.starts_with("[tool error:")
+        || low.contains("[exit ")
+}
+
+fn find_prose_plan_excerpt(messages: &[Value], max_chars: usize) -> String {
+    if max_chars < 120 {
+        return String::new();
+    }
+    for m in messages.iter().rev() {
+        if m.get("role").and_then(Value::as_str) != Some("assistant") {
+            continue;
+        }
+        let text = m
+            .get("content")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim();
+        let len = text.encode_utf16().count();
+        if len < 300 {
+            continue;
+        }
+        let looks_like_plan = text.contains("PLAN_READY")
+            || (text.contains("##") && (text.contains("1.") || text.contains("\n- ")));
+        if looks_like_plan {
+            return bound_utf16(text, max_chars);
+        }
+    }
+    String::new()
+}
+
 pub fn prune_old_tool_outputs(
     messages_json: Option<String>,
     protect_recent_chars: i32,
@@ -87,6 +123,7 @@ pub fn prune_old_tool_outputs(
     let keep_budget = protect_recent_chars.max(1500) as usize;
     let mut seen_recent_chars = 0usize;
     let mut updates: Vec<Value> = Vec::new();
+    let last_idx = arr.len().saturating_sub(1);
 
     for idx in (0..arr.len()).rev() {
         let msg = &arr[idx];
@@ -110,11 +147,22 @@ pub fn prune_old_tool_outputs(
             seen_recent_chars += msg_chars;
             continue;
         }
+        let failed_or_empty = is_failed_or_empty_tool_output(content);
+        let content_len = content.encode_utf16().count();
+        if idx < last_idx && failed_or_empty && content_len > 90 && !content.starts_with("[Old ") {
+            let snippet = take_utf16_prefix(content, 80).replace('\n', " ");
+            let stub = format!(
+                "[Old failed/empty tool output pruned ({content_len} chars): {}...]",
+                snippet.trim()
+            );
+            updates.push(json!({"index": idx, "content": stub}));
+            seen_recent_chars += msg_chars;
+            continue;
+        }
         if seen_recent_chars < keep_budget {
             seen_recent_chars += msg_chars;
             continue;
         }
-        let content_len = content.encode_utf16().count();
         if content_len <= 240 || content.starts_with("[Old tool output pruned") {
             continue;
         }
@@ -275,6 +323,14 @@ pub fn compact_json(payload_json: Option<String>) -> Result<String, String> {
                 s.id,
                 bound_utf16(&s.description, 180)
             ));
+        }
+    } else {
+        let plan_cap = ((input.budget_chars.max(1200) as usize) * 35 / 100).clamp(400, 2600);
+        let excerpt = find_prose_plan_excerpt(&input.messages, plan_cap);
+        if !excerpt.is_empty() {
+            cp.push_str("ACTIVE PLAN EXCERPT:\n");
+            cp.push_str(&excerpt);
+            cp.push('\n');
         }
     }
     if !input.tool_invocations.is_empty() {
@@ -450,5 +506,47 @@ mod tests {
             count < 3000,
             "expected logical image weight < 3000, got {count}"
         );
+    }
+
+    #[test]
+    fn preserves_prose_plan_and_prunes_failed_outputs() {
+        let plan_body = format!(
+            "## Implementation Plan\n1. Create App.java\n2. Create Rule.java\n{}\nPLAN_READY",
+            "Detail step specification. ".repeat(15)
+        );
+        let err_output = format!(
+            "[TOOL ERROR: File not found: /storage/emulated/0/MT2/Foo.java. {}]",
+            "Use write_file. ".repeat(10)
+        );
+        let msgs = json!([
+            {"role": "user", "content": "buat code java"},
+            {"role": "assistant", "content": plan_body},
+            {"role": "user", "content": "kerjakan"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": "c1"}]},
+            {"role": "tool", "tool_call_id": "c1", "content": err_output},
+            {"role": "assistant", "content": "next"}
+        ]);
+        let pruned: Value =
+            serde_json::from_str(&prune_old_tool_outputs(Some(msgs.to_string()), 4000).unwrap())
+                .unwrap();
+        assert_eq!(pruned["prunedCount"], 1);
+        assert_eq!(pruned["updates"][0]["index"], 4);
+
+        let compacted: Value = serde_json::from_str(
+            &compact_json(Some(
+                json!({
+                    "messages": msgs,
+                    "budgetChars": 300,
+                    "activeGoal": "buat code java"
+                })
+                .to_string(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(compacted["compacted"], true);
+        let cp_txt = compacted["checkpointText"].as_str().unwrap();
+        assert!(cp_txt.contains("ACTIVE PLAN EXCERPT:"));
+        assert!(cp_txt.contains("Implementation Plan"));
     }
 }

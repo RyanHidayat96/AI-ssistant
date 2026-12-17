@@ -263,8 +263,20 @@ public final class UiProfessionalUxTest {
                 "no legacy platform AlertDialog.Builder left in MainActivity or ImageViewerDialog");
         check(!main.contains("new PopupMenu(") && !viewer.contains("new PopupMenu("),
                 "no legacy platform PopupMenu left in MainActivity or ImageViewerDialog");
-        check(sheet.contains("AppTheme.ThemePalette") && sheet.contains("WindowInsets.Type.navigationBars()"),
-                "AppSheetDialog uses ThemePalette and system navigation bar insets");
+        check(sheet.contains("AppTheme.ThemePalette") && sheet.contains("WindowInsets.Type.navigationBars()")
+                        && sheet.contains("isActivityAlive(") && sheet.contains("BadTokenException"),
+                "AppSheetDialog uses ThemePalette, navigation bar insets, and BadTokenException/lifecycle guards");
+        String canvas = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/ui/render/CanvasArtifactSheet.java"));
+        check(canvas.contains("isActivityAlive(") && canvas.contains("BadTokenException"),
+                "CanvasArtifactSheet guards Dialog.show()");
+        check(viewer.contains("isActivityAlive(") && viewer.contains("BadTokenException"),
+                "ImageViewerDialog guards Dialog.show()");
+        check(main.contains("getApplicationContext()") && main.contains("killPgFile(") == false,
+                "MainActivity toast uses ApplicationContext cleanly");
+        String rs = java.nio.file.Files.readString(
+                java.nio.file.Path.of("app-src/src/com/aissistant/app/RootShell.java"));
+        check(rs.contains("killPgFile("), "RootShell cleans up process groups on timeout");
         check(menu.contains("AppTheme.ThemePalette") && menu.contains("PopupWindow")
                         && menu.contains("BadTokenException") && menu.contains("new Dialog("),
                 "AppPopupMenu uses themed PopupWindow and falls back to positioned Dialog on BadTokenException");

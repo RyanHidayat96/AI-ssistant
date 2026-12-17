@@ -141,7 +141,7 @@ fn policy_safety_cue_re() -> &'static Regex {
 fn continuation_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"\A(?:continue|lanjut|lanjutkan|gas|go on|resume|ok|oke|teruskan|next)[.! ]*\z")
+        Regex::new(r"\A(?:continue|lanjut|lanjutkan|gas|kerjakan|eksekusi|mulai|proceed|do it|go ahead|go on|start|resume|ok|oke|teruskan|silakan|ya|iya|yes|next)[.! ]*\z")
             .expect("INFALLIBLE: constant continuation regex")
     })
 }
@@ -310,13 +310,14 @@ fn shell_inspect_re() -> &'static Regex {
 }
 
 fn has_nonzero_exit_line(low: &str) -> bool {
-    // Match Java's `(?m)^\[exit [1-9][0-9]*\]$` across all Java line terminators.
+    // Match `[exit N]` as well as annotated non-root markers like `[exit N; non-root shell]`.
     let mut start = 0usize;
     let bytes = low.as_bytes();
     let check_slice = |line: &str| {
         if let Some(rest) = line.strip_prefix("[exit ")
-            && let Some(digits) = rest.strip_suffix(']')
+            && let Some(inner) = rest.strip_suffix(']')
         {
+            let digits = inner.split(';').next().unwrap_or(inner).trim();
             let mut it = digits.bytes();
             return matches!(it.next(), Some(b'1'..=b'9')) && it.all(|b| b.is_ascii_digit());
         }
@@ -771,7 +772,11 @@ fn phase_for_action(action: Option<&str>) -> String {
     {
         return "operate".to_string();
     }
-    if low.starts_with("read_reference") {
+    if low.starts_with("read_reference")
+        || low.starts_with("read_file")
+        || low.starts_with("glob_files")
+        || low.starts_with("grep_files")
+    {
         return "inspect".to_string();
     }
     shell_phase(Some(low)).unwrap_or_else(|_| "shell".to_string())

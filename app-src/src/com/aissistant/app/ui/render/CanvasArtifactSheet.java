@@ -145,9 +145,12 @@ public final class CanvasArtifactSheet {
         root.addView(verticalScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         applyEdgeToEdgeInsets(context, root, header, bodyContainer);
+        if (!AppSheetDialog.isActivityAlive(context)) return;
         dialog.setContentView(root);
-        dialog.show();
-        root.requestApplyInsets();
+        try {
+            dialog.show();
+            root.requestApplyInsets();
+        } catch (WindowManager.BadTokenException ignored) { }
     }
 
     /**
@@ -159,7 +162,7 @@ public final class CanvasArtifactSheet {
                                      final AppTheme.ThemePalette palette,
                                      final ToolPresentation.Entry entry,
                                      final AndroidBubbleRenderer.CopyHandler copyHandler) {
-        if (context == null || entry == null) return;
+        if (context == null || entry == null || !AppSheetDialog.isActivityAlive(context)) return;
         final AppTheme.ThemePalette pal = palette != null
                 ? palette : AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, AppTheme.AccentPreset.EMERALD.id());
         final String barTitle = context.getString(R.string.canvas_command_title);
@@ -303,9 +306,12 @@ public final class CanvasArtifactSheet {
         root.addView(verticalScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         applyEdgeToEdgeInsets(context, root, header, bodyContainer);
+        if (!AppSheetDialog.isActivityAlive(context)) return;
         dialog.setContentView(root);
-        dialog.show();
-        root.requestApplyInsets();
+        try {
+            dialog.show();
+            root.requestApplyInsets();
+        } catch (WindowManager.BadTokenException ignored) { }
     }
 
     private static Dialog createFullDialog(Context context, AppTheme.ThemePalette pal) {
