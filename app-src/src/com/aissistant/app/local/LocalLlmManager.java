@@ -227,6 +227,9 @@ public final class LocalLlmManager {
                 cmd.add("512");
                 cmd.add("--flash-attn");
                 cmd.add("auto");
+                cmd.add("--cache-type-k");
+                cmd.add("q8_0");
+                cmd.add("--context-shift");
                 if (cfg.useJinja) {
                     cmd.add("--jinja");
                     cmd.add("--reasoning-format");

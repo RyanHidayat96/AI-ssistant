@@ -144,8 +144,20 @@ public final class AgentExecutionRouter {
         }
 
         public int historyCharBudget(int systemPromptChars) {
-            int totalCharsBudget = Math.max(3_200, Math.min(24_000, effectiveCtxTokens * 3));
-            return Math.max(2_400, totalCharsBudget - Math.max(0, systemPromptChars));
+            return historyCharBudget(systemPromptChars, 0);
+        }
+
+        public int historyCharBudget(int systemPromptChars, int extraOverheadChars) {
+            int totalCharsBudget = localTotalCharBudget(effectiveCtxTokens);
+            return Math.max(1_200,
+                    totalCharsBudget - Math.max(0, systemPromptChars) - Math.max(0, extraOverheadChars));
+        }
+
+        public int localTotalCharBudget(int ctxTokens) {
+            int effective = Math.max(1024, ctxTokens);
+            int outReserve = Math.min(maxOutputTokens, effective / 4);
+            int usableInputTokens = Math.max(512, effective - outReserve - 256);
+            return Math.max(2_400, (int) Math.min(36_000L, Math.round(usableInputTokens * 2.2)));
         }
 
         public int cloudHistoryCharBudget(int systemPromptChars) {

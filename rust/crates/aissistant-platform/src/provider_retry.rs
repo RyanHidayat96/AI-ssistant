@@ -122,6 +122,10 @@ pub fn classify_name(status: i64, message: Option<String>) -> Result<String, Str
         || e.contains("request too large")
         || e.contains("payload too large")
         || e.contains("request_too_large")
+        || e.contains("exceed_context_size_error")
+        || e.contains("exceeds the available context size")
+        || e.contains("exceeds available context")
+        || (e.contains("context size") && e.contains("exceed"))
         || (e.contains("max_tokens") && (e.contains("exceed") || e.contains("too large")))
     {
         return Ok("REQUEST_SIZE".to_string());
@@ -293,7 +297,11 @@ pub fn is_context_limit(status: i64, message: Option<String>) -> Result<bool, St
         || e.contains("maximum context")
         || e.contains("context window")
         || e.contains("context length")
-        || e.contains("prompt too long"))
+        || e.contains("prompt too long")
+        || e.contains("exceed_context_size_error")
+        || e.contains("exceeds the available context size")
+        || e.contains("exceeds available context")
+        || (e.contains("context size") && e.contains("exceed")))
 }
 
 /// Port of `isOutputLimit` (`app-src/src/com/aissistant/app/ProviderRetryPolicy.java:172`).
@@ -565,5 +573,15 @@ mod tests {
             10_000
         );
         assert_eq!(retry_after_ms(Some("bad".into()), 0).unwrap(), -1);
+    }
+
+    #[test]
+    fn recognizes_llama_cpp_context_overflow() {
+        let msg = r#"HTTP 400: {"error":{"code":400,"message":"request (8217 tokens) exceeds the available context size (8192 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":8217,"n_ctx":8192}}"#;
+        assert_eq!(
+            classify_name(400, Some(msg.into())).unwrap(),
+            "REQUEST_SIZE"
+        );
+        assert!(is_context_limit(400, Some(msg.into())).unwrap());
     }
 }

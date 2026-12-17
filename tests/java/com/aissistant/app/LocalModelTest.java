@@ -72,6 +72,7 @@ public final class LocalModelTest {
         check(LocalModelCatalog.assessRam(fourGb, 8) == LocalModelCatalog.RamVerdict.INSUFFICIENT, "4GB device warns insufficient for 8GB model");
         check(LocalModelCatalog.assessRam(eightGb, 8) == LocalModelCatalog.RamVerdict.OK, "8GB device fits 8GB model");
         check(LocalModelCatalog.recommendedThreads(8) == 4, "8-core SoC uses 4 performance threads");
+        check(LocalModelCatalog.recommendedCtxSize(twelveGbXiaomi) == 16384, "12GB RAM defaults to 16384 context");
         check(LocalModelCatalog.recommendedCtxSize(eightGb) == 8192, "8GB RAM defaults to 8192 context");
         check(LocalModelCatalog.recommendedCtxSize(fourGb) == 2048, "4GB RAM defaults to 2048 context");
 
@@ -296,6 +297,17 @@ public final class LocalModelTest {
         check(cloudProf.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY).agentMode
                         == AgentExecutionRouter.AgentMode.PLAN_READONLY,
                 "ExecutionProfile.withAgentMode switches explicitly to PLAN_READONLY");
+
+        JSONObject local8kModel = new JSONObject().put("id", "m-l").put("name", "qwen3-4b")
+                .put("providerId", ModelRepository.LOCAL_PROVIDER_ID).put("ctxSize", 8192).put("toolsEnabled", true);
+        JSONObject localProv = new JSONObject().put("id", ModelRepository.LOCAL_PROVIDER_ID)
+                .put("name", "Local").put("baseUrl", "http://127.0.0.1:4891/v1");
+        AgentExecutionRouter.ExecutionProfile local8kProf = AgentExecutionRouter.resolve(
+                local8kModel, localProv, "cek bug di hp", TaskRunPolicy.Mode.DIAGNOSIS, false, true, 8192);
+        int base8k = local8kProf.historyCharBudget(2_000, 0);
+        int withTools8k = local8kProf.historyCharBudget(2_000, 4_000);
+        check(base8k < 15_000 && withTools8k < base8k && withTools8k >= 1_200,
+                "local 8k history budget reserves output/template space and subtracts tool/checkpoint overhead");
 
         JSONArray parallelCalls = new JSONArray()
                 .put(new JSONObject().put("id", "c1").put("function", new JSONObject()

@@ -364,7 +364,9 @@ pub fn recommended_ctx_size(total_ram_bytes: i64) -> Result<i32, String> {
         return Ok(4096);
     }
     let total_gb = total_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0);
-    if total_gb >= 7.5 {
+    if total_gb >= 10.5 {
+        Ok(16384)
+    } else if total_gb >= 7.5 {
         Ok(8192)
     } else if total_gb >= 5.0 {
         Ok(4096)
@@ -675,5 +677,10 @@ mod tests {
         assert_eq!(arr[2]["id"], "qwen-9b");
         assert_eq!(arr[2]["fitTier"], "BALANCED");
         assert_eq!(arr[2]["isTopPick"], false);
+
+        assert_eq!(recommended_ctx_size(xiaomi_ram).unwrap(), 16384);
+        assert_eq!(recommended_ctx_size(8 * 1024 * 1024 * 1024).unwrap(), 8192);
+        assert_eq!(recommended_ctx_size(6 * 1024 * 1024 * 1024).unwrap(), 4096);
+        assert_eq!(recommended_ctx_size(4 * 1024 * 1024 * 1024).unwrap(), 2048);
     }
 }

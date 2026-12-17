@@ -106,6 +106,11 @@ final class ProviderRecoveryTest {
                 "Malformed stream identified");
         check(ProviderRetryPolicy.isContextLimit(413, "context_length_exceeded"),
                 "Context limit identified");
+        String llamaOverflow = "{\"error\":{\"code\":400,\"message\":\"request (8217 tokens) exceeds the available context size (8192 tokens), try increasing it\",\"type\":\"exceed_context_size_error\",\"n_prompt_tokens\":8217,\"n_ctx\":8192}}";
+        check(ProviderRetryPolicy.classify(400, llamaOverflow) == ProviderRetryPolicy.Failure.REQUEST_SIZE,
+                "llama.cpp exceed_context_size_error classified as REQUEST_SIZE");
+        check(ProviderRetryPolicy.isContextLimit(400, llamaOverflow),
+                "llama.cpp exceed_context_size_error identified as context limit");
         check(ProviderRetryPolicy.isOutputLimit(200, "max_tokens exceeded"),
                 "Output limit identified");
     }
