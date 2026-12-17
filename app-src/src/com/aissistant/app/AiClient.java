@@ -478,7 +478,7 @@ public final class AiClient {
             if (last.ok) {
                 last.recoveredFromRateLimit = waitedForAccountLimit;
                 if (recovery != null) recovery.clearProviderRateLimitCooldown(providerKey);
-                if (learnedPlain) plainOnly.add(normalizeBaseUrl(baseUrl));
+                if (learnedPlain && !isLoopbackBaseUrl(baseUrl)) plainOnly.add(normalizeBaseUrl(baseUrl));
                 return last;
             }
             if (modelWaitExpired) return last;
@@ -499,6 +499,13 @@ public final class AiClient {
                 stripImageParts(messages);
                 imagePartsStripped = true;
                 continue;
+            }
+            if (!last.responseStarted && isLoopbackBaseUrl(baseUrl)
+                    && !com.aissistant.app.local.LocalModelGuard.isLocalProcessAlive()) {
+                last.error = com.aissistant.app.local.LocalModelGuard.wasLocalProcessLikelyOom()
+                        ? "local engine exited unexpectedly (low memory / OOM)"
+                        : "local engine exited unexpectedly";
+                return last;
             }
             ProviderRetryPolicy.Failure failure = failureKind(last);
             if (!ProviderRetryPolicy.retriesInTransport(failure) || cancelled) return last;
@@ -632,7 +639,21 @@ public final class AiClient {
     }
 
     private static boolean canRetryWithoutImages(Reply reply, JSONArray messages) {
-        return reply != null && reply.statusCode == 400 && hasImageParts(messages);
+        if (reply == null || !hasImageParts(messages)) return false;
+        if (reply.statusCode == 400) return true;
+        if (reply.statusCode == 500 && reply.error != null) {
+            String low = reply.error.toLowerCase(java.util.Locale.US);
+            return low.contains("image") || low.contains("vision") || low.contains("multimodal")
+                    || low.contains("mmproj") || low.contains("content") || low.contains("array");
+        }
+        return false;
+    }
+
+    private static boolean isLoopbackBaseUrl(String baseUrl) {
+        String low = normalizeBaseUrl(baseUrl).toLowerCase(java.util.Locale.US);
+        return low.startsWith("http://127.0.0.1")
+                || low.startsWith("http://localhost")
+                || low.startsWith("http://[::1]");
     }
 
     private static boolean hasImageParts(JSONArray messages) {
@@ -687,6 +708,7 @@ public final class AiClient {
             if (!minimal && !requireReasoningContent && plainOnly.contains(base)) minimal = true;
 
             JSONObject reqSpec = new JSONObject();
+            boolean isLocalLlama = isLoopbackBaseUrl(base);
             reqSpec.put("model", model);
             reqSpec.put("messages", messages != null ? messages : JSONObject.NULL);
             reqSpec.put("tools", tools != null ? tools : JSONObject.NULL);
@@ -696,6 +718,7 @@ public final class AiClient {
             reqSpec.put("minimal", minimal);
             reqSpec.put("use_prefill", usePrefill);
             reqSpec.put("require_reasoning_content", requireReasoningContent);
+            reqSpec.put("is_local_llama", isLocalLlama);
             JSONObject built = new JSONObject(com.aissistant.core.NativeCore.callString(
                     "platform.aiclient", "buildRequestBody", reqSpec.toString()));
             lastUsedPrefill = built.optBoolean("used_prefill", false);

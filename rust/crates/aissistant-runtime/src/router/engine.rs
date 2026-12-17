@@ -15,6 +15,17 @@ fn casual_greeting_re() -> Option<&'static Regex> {
     .as_ref()
 }
 
+fn action_confirmation_re() -> Option<&'static Regex> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?i)^(?:gas+|gaskeun|lanjut(?:kan)?|kerjakan|eksekusi|jalan(?:kan)?|terapkan|implementasi(?:kan)?|proceed|continue|go\s+ahead|do\s+it|run\s+it|apply(?:\s+it)?)[!.\s]*$",
+        )
+        .ok()
+    })
+    .as_ref()
+}
+
 fn re_pattern_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
@@ -270,7 +281,9 @@ pub fn classify_intent_with_workspace(
         return "DEVICE_DEBUG".to_string();
     }
 
-    if !effective_has_attachment && !has_device && !has_code {
+    let is_action_confirm =
+        has_custom_workspace && action_confirmation_re().is_some_and(|re| re.is_match(&low));
+    if !effective_has_attachment && !has_device && !has_code && !is_action_confirm {
         if casual_greeting_re().is_some_and(|re| re.is_match(&low)) {
             return "CASUAL_CHAT".to_string();
         }
@@ -534,7 +547,7 @@ pub fn resolve_json_with_workspace(
             false,
             false,
             ctx_tokens,
-            512,
+            1024,
             0,
             if is_small_or_med { 0.65 } else { 0.0 },
             1.0,
@@ -570,7 +583,11 @@ pub fn resolve_json_with_workspace(
             } else {
                 2048
             },
-            if tier == "LOCAL_SMALL" { 0 } else { -1 },
+            if tier == "LOCAL_SMALL" || tier == "LOCAL_MEDIUM" {
+                0
+            } else {
+                -1
+            },
             if tier == "LOCAL_SMALL" {
                 0.60
             } else if tier == "LOCAL_MEDIUM" {
@@ -662,7 +679,7 @@ pub fn resolve_json_with_workspace(
                         false,
                         ctx_tokens,
                         2048,
-                        -1,
+                        1,
                         0.0,
                         0.30,
                     )
@@ -694,7 +711,7 @@ pub fn resolve_json_with_workspace(
                         false,
                         ctx_tokens,
                         2048,
-                        -1,
+                        1,
                         0.0,
                         0.30,
                     )
@@ -789,7 +806,7 @@ pub fn resolve_json_with_workspace(
                         false,
                         ctx_tokens,
                         2048,
-                        -1,
+                        1,
                         0.0,
                         0.30,
                     )
@@ -809,7 +826,7 @@ pub fn resolve_json_with_workspace(
                         false,
                         ctx_tokens,
                         2048,
-                        -1,
+                        1,
                         0.0,
                         0.30,
                     )
@@ -979,5 +996,34 @@ mod tests {
             ),
             "CODING_REVIEW"
         );
+
+        let confirm_with_ws: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(small.into()),
+            None,
+            Some("gas".into()),
+            Some("INFORMATION".into()),
+            false,
+            false,
+            8192,
+            true,
+        ))
+        .unwrap();
+        assert_eq!(confirm_with_ws["intent"], "CODING_REVIEW");
+        assert!(confirm_with_ws["maxOutputTokens"].as_i64().unwrap() >= 1536);
+
+        let greeting_casual_budget: Value = serde_json::from_str(&resolve_json_with_workspace(
+            Some(small.into()),
+            None,
+            Some("helo".into()),
+            Some("INFORMATION".into()),
+            false,
+            false,
+            8192,
+            true,
+        ))
+        .unwrap();
+        assert_eq!(greeting_casual_budget["intent"], "CASUAL_CHAT");
+        assert_eq!(greeting_casual_budget["toolSubset"], "NONE");
+        assert!(greeting_casual_budget["maxOutputTokens"].as_i64().unwrap() >= 1024);
     }
 }

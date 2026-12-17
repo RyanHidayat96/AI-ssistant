@@ -9,6 +9,7 @@ const KNOWN_TOOLS: &[&str] = &[
     "observe_app",
     "act_app",
     "scroll_app",
+    "take_screenshot",
     "drive_app_fast",
     "update_plan",
     "save_checkpoint",
@@ -28,14 +29,12 @@ const KNOWN_TOOLS: &[&str] = &[
     "revert_file",
     "glob_files",
     "grep_files",
-    "list_files",
     "save_memory",
     "load_workspace_context",
     "delegate_explore",
     "spawn_teammate",
     "team_task_create",
     "team_task_update",
-    "team_task_list",
     "team_board_read",
     "team_wait",
     "team_message",
@@ -48,6 +47,12 @@ fn fenced_block_re() -> Option<&'static Regex> {
         Regex::new(r"(?si)```(tool_call|tool|json|function_call)\s*\r?\n([\s\S]*?)```").ok()
     })
     .as_ref()
+}
+
+fn tool_call_tag_re() -> Option<&'static Regex> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?si)<tool_call>\s*([\s\S]*?)\s*</tool_call>").ok())
+        .as_ref()
 }
 
 pub fn is_known_tool(name: Option<String>) -> bool {
@@ -174,38 +179,62 @@ pub fn extract_tool_calls(text: Option<String>) -> Result<String, String> {
     if raw.is_empty() {
         return Ok("[]".to_string());
     }
-    let Some(re) = fenced_block_re() else {
-        return Ok("[]".to_string());
-    };
-
     let mut out = Vec::new();
     let mut idx = 0usize;
-    for caps in re.captures_iter(&raw) {
-        if out.len() >= MAX_FENCED_CALLS {
-            break;
-        }
-        let body = caps.get(2).map_or("", |m| m.as_str());
-        for (tool_name, args_map) in parse_block(body) {
+    if let Some(re) = fenced_block_re() {
+        for caps in re.captures_iter(&raw) {
             if out.len() >= MAX_FENCED_CALLS {
                 break;
             }
-            let args_str = Value::Object(args_map).to_string();
-            out.push(json!({
-                "id": format!("fenced_{idx}"),
-                "type": "function",
-                "function": {
-                    "name": tool_name,
-                    "arguments": args_str
+            let body = caps.get(2).map_or("", |m| m.as_str());
+            for (tool_name, args_map) in parse_block(body) {
+                if out.len() >= MAX_FENCED_CALLS {
+                    break;
                 }
-            }));
-            idx += 1;
+                let args_str = Value::Object(args_map).to_string();
+                out.push(json!({
+                    "id": format!("fenced_{idx}"),
+                    "type": "function",
+                    "function": {
+                        "name": tool_name,
+                        "arguments": args_str
+                    }
+                }));
+                idx += 1;
+            }
+        }
+    }
+    if out.len() < MAX_FENCED_CALLS
+        && (raw.contains("<tool_call>") || raw.contains("<TOOL_CALL>"))
+        && let Some(tag_re) = tool_call_tag_re()
+    {
+        for caps in tag_re.captures_iter(&raw) {
+            if out.len() >= MAX_FENCED_CALLS {
+                break;
+            }
+            let body = caps.get(1).map_or("", |m| m.as_str());
+            for (tool_name, args_map) in parse_block(body) {
+                if out.len() >= MAX_FENCED_CALLS {
+                    break;
+                }
+                let args_str = Value::Object(args_map).to_string();
+                out.push(json!({
+                    "id": format!("fenced_{idx}"),
+                    "type": "function",
+                    "function": {
+                        "name": tool_name,
+                        "arguments": args_str
+                    }
+                }));
+                idx += 1;
+            }
         }
     }
 
     Ok(Value::Array(out).to_string())
 }
 
-/// Strips ```` ```tool ```` blocks unconditionally and valid tool ```` ```json ```` blocks.
+/// Strips ```` ```tool ```` blocks, `<tool_call>` tags, and valid tool ```` ```json ```` blocks.
 pub fn strip_tool_fences(text: Option<String>) -> Result<String, String> {
     let Some(raw) = text else {
         return Ok(String::new());
@@ -213,28 +242,37 @@ pub fn strip_tool_fences(text: Option<String>) -> Result<String, String> {
     if raw.is_empty() {
         return Ok(String::new());
     }
-    let Some(re) = fenced_block_re() else {
-        return Ok(raw.trim().to_string());
-    };
-
-    let mut out = String::with_capacity(raw.len());
-    let mut last = 0usize;
-    for caps in re.captures_iter(&raw) {
-        let Some(full) = caps.get(0) else {
-            continue;
-        };
-        let lang = caps.get(1).map_or("", |m| m.as_str()).trim().to_lowercase();
-        let body = caps.get(2).map_or("", |m| m.as_str());
-        let is_tool_tag = matches!(lang.as_str(), "tool" | "tool_call" | "function_call");
-        let should_strip = is_tool_tag || !parse_block(body).is_empty();
-        out.push_str(&raw[last..full.start()]);
-        if !should_strip {
-            out.push_str(full.as_str());
+    let stripped_fences = if let Some(re) = fenced_block_re() {
+        let mut out = String::with_capacity(raw.len());
+        let mut last = 0usize;
+        for caps in re.captures_iter(&raw) {
+            let Some(full) = caps.get(0) else {
+                continue;
+            };
+            let lang = caps.get(1).map_or("", |m| m.as_str()).trim().to_lowercase();
+            let body = caps.get(2).map_or("", |m| m.as_str());
+            let is_tool_tag = matches!(lang.as_str(), "tool" | "tool_call" | "function_call");
+            let should_strip = is_tool_tag || !parse_block(body).is_empty();
+            out.push_str(&raw[last..full.start()]);
+            if !should_strip {
+                out.push_str(full.as_str());
+            }
+            last = full.end();
         }
-        last = full.end();
-    }
-    out.push_str(&raw[last..]);
-    Ok(out.trim().to_string())
+        out.push_str(&raw[last..]);
+        out
+    } else {
+        raw
+    };
+    let final_out = if (stripped_fences.contains("<tool_call>")
+        || stripped_fences.contains("<TOOL_CALL>"))
+        && let Some(tag_re) = tool_call_tag_re()
+    {
+        tag_re.replace_all(&stripped_fences, "").into_owned()
+    } else {
+        stripped_fences
+    };
+    Ok(final_out.trim().to_string())
 }
 
 pub(crate) fn dispatch(
@@ -305,5 +343,17 @@ mod tests {
                 .unwrap();
         assert_eq!(arr_calls.len(), 2);
         assert_eq!(arr_calls[1]["function"]["name"], "team_interrupt");
+
+        assert!(is_known_tool(Some("take_screenshot".to_string())));
+        let tag_reply = "Ambil layar.\n<tool_call>\n{\"name\":\"take_screenshot\",\"arguments\":{}}\n</tool_call>";
+        let tag_calls: Vec<Value> =
+            serde_json::from_str(&extract_tool_calls(Some(tag_reply.to_string())).unwrap())
+                .unwrap();
+        assert_eq!(tag_calls.len(), 1);
+        assert_eq!(tag_calls[0]["function"]["name"], "take_screenshot");
+        assert_eq!(
+            strip_tool_fences(Some(tag_reply.to_string())).unwrap(),
+            "Ambil layar."
+        );
     }
 }

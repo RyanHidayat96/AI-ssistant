@@ -6,6 +6,7 @@ import com.aissistant.app.data.SessionMetadata;
 import com.aissistant.app.data.WorkspaceRegistry;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
+import com.aissistant.app.local.LocalModelGuard;
 import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.ToolBatchExecutor;
@@ -37,6 +38,7 @@ public final class LocalModelTest {
         testModelRepositoryDualMode();
         testCompactLocalPromptPreservesAdr002();
         testLocalLlamaSseTimingsAndTools();
+        testLocalModelGuardAndSafetyChecks();
         System.out.println("LocalModelTest: PASS");
     }
 
@@ -383,6 +385,79 @@ public final class LocalModelTest {
                         && main.contains("showUnifiedModelPicker(")
                         && !main.contains(".setItems(labels.toArray"),
                 "Workspace folder + auto-resume + scratch safety guards + Wave 1-3 SOTA upgrades verified");
+    }
+
+    private static void testLocalModelGuardAndSafetyChecks() throws Exception {
+        long twelveGbXiaomi = 11_376_300L * 1024L;
+        check(LocalModelCatalog.recommendedCtxSize(twelveGbXiaomi) == 16384,
+                "12GB RAM tier recommendedCtxSize should be 16384");
+        check(LocalModelGuard.safeMaxCtxForModel("gemma-2-2b-it-Q4_K_M.gguf", twelveGbXiaomi) == 8192,
+                "Gemma 2 models should be capped at 8192 context");
+        check(LocalModelGuard.safeMaxCtxForModel("Qwen3-8B-Q4_K_M.gguf", twelveGbXiaomi) == 8192,
+                "Qwen3-8B on 12GB should be capped at 8192 context");
+        check(LocalModelGuard.safeMaxCtxForModel("Qwen3.5-4B-Q4_K_M.gguf", twelveGbXiaomi) == 16384,
+                "Qwen3.5-4B on 12GB should allow 16384 context");
+
+        org.json.JSONArray contentArr = new org.json.JSONArray()
+                .put(new org.json.JSONObject().put("type", "text").put("text", "inspect screen"))
+                .put(new org.json.JSONObject().put("type", "image_url")
+                        .put("image_url", new org.json.JSONObject().put("url", "data:image/png;base64," + "A".repeat(4000))));
+        org.json.JSONObject userMsg = new org.json.JSONObject()
+                .put("role", "user")
+                .put("content", contentArr);
+        org.json.JSONObject assistantMsg = new org.json.JSONObject()
+                .put("role", "assistant")
+                .put("content", "")
+                .put("reasoning_content", "hidden reasoning trace")
+                .put("tool_calls", new org.json.JSONArray().put(new org.json.JSONObject()
+                        .put("id", "call_1")
+                        .put("type", "function")
+                        .put("function", new org.json.JSONObject()
+                                .put("name", "run_shell")
+                                .put("arguments", "{broken"))));
+        java.util.List<org.json.JSONObject> cloudSource = new java.util.ArrayList<>();
+        cloudSource.add(userMsg);
+        cloudSource.add(assistantMsg);
+
+        int logicalChars = LocalModelGuard.logicalPayloadChars(cloudSource);
+        check(logicalChars >= 1200 && logicalChars < 2000,
+                "logicalPayloadChars must exclude huge base64 image payloads, got " + logicalChars);
+
+        java.util.List<org.json.JSONObject> sanitizedTools =
+                LocalModelGuard.sanitizeMessagesForLocal(cloudSource, true, false);
+        check(sanitizedTools.size() == 2, "Sanitized message list should retain both turns");
+        String sanitizedUserText = sanitizedTools.get(0).optString("content", "");
+        check(sanitizedUserText.contains("inspect screen")
+                        && sanitizedUserText.contains(LocalModelGuard.IMAGE_OMITTED_MARKER),
+                "Image URL must be replaced with IMAGE_OMITTED_MARKER when visionSupported=false");
+        org.json.JSONObject sanitizedAssistant = sanitizedTools.get(1);
+        check(!sanitizedAssistant.has("reasoning_content"),
+                "reasoning_content must be stripped for local requests");
+        String repairedArgs = sanitizedAssistant.getJSONArray("tool_calls")
+                .getJSONObject(0).getJSONObject("function").getString("arguments");
+        check("{}".equals(repairedArgs), "Broken tool_calls arguments should be repaired to {}");
+        check(userMsg.get("content") instanceof org.json.JSONArray
+                        && assistantMsg.has("reasoning_content"),
+                "Original Cloud history list must remain unmutated");
+
+        java.util.List<org.json.JSONObject> flattenedNoTools =
+                LocalModelGuard.sanitizeMessagesForLocal(cloudSource, false, false);
+        check(flattenedNoTools.size() == 1
+                        && !flattenedNoTools.get(0).has("tool_calls")
+                        && flattenedNoTools.get(0).optString("content", "").contains("inspect screen"),
+                "allowTools=false must strip tool_calls and empty tool-only assistant messages");
+
+        String rawWithThink = "<think>step one</think>Final answer\n<think>unclosed tail";
+        check("Final answer".equals(LocalModelGuard.stripThinkBlocks(rawWithThink).trim()),
+                "stripThinkBlocks must strip both closed and unclosed <think> blocks");
+        String extractedThink = LocalModelGuard.extractAllThinkBlocks(rawWithThink);
+        check(extractedThink.contains("step one") && extractedThink.contains("unclosed tail"),
+                "extractAllThinkBlocks must capture all think segments");
+
+        check(LocalModelGuard.isJinjaTemplateFailure(500, "Failed to evaluate Jinja template: syntax error"),
+                "HTTP 500 Jinja template error should trigger detection");
+        check(!LocalModelGuard.isJinjaTemplateFailure(429, "rate limit exceeded"),
+                "HTTP 429 rate limit must not be flagged as Jinja failure");
     }
 
     private static final class MemModelStore implements ModelStore {

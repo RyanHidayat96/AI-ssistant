@@ -216,6 +216,16 @@ public final class LocalModelDownloader {
                 return;
             }
 
+            if (total > 0L && downloaded < total) {
+                pausedBytes = partFile.isFile() ? partFile.length() : downloaded;
+                errorMsg = "download incomplete (" + downloaded + " / " + total + " bytes); tap Resume";
+                return;
+            }
+            if (total <= 0L && entry.sizeBytes > 0L && downloaded < (long) (entry.sizeBytes * 0.98)) {
+                pausedBytes = partFile.isFile() ? partFile.length() : downloaded;
+                errorMsg = "download truncated (" + downloaded + " bytes); tap Resume";
+                return;
+            }
             if (!LocalModelStore.validateGgufHeader(partFile)) {
                 partFile.delete();
                 errorMsg = "downloaded file is not a valid GGUF model";

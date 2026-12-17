@@ -714,4 +714,12 @@
     <string name="composer_approval_label">Auto-approve risky commands</string>
     <string name="composer_temp_chat_label">Temporary chat</string>
     <string name="review_command_label">Command to review</string>
+    <string name="local_on_device_host_label">on-device (text-only)</string>
+    <string name="local_attach_image_text_only_notice">Local GGUF is text-only — images won\'t be viewed (switch to a cloud vision model to analyze images).</string>
+    <string name="local_teamwork_unavailable">Teamwork is unavailable on single-slot local GGUF models.</string>
+    <string name="local_teamwork_unavailable_short">Unavailable on local GGUF</string>
+    <string name="local_badge_missing_file">Missing file</string>
+    <string name="local_badge_arm64_required">arm64 required</string>
+    <string name="local_oom_error">Local model stopped (low memory / OOM). Try a lower context size or smaller model.</string>
+    <string name="local_config_ctx_high_warn">Recommended max for this model/RAM is %1$d; higher values may cause low-memory stops.</string>
 </resources>

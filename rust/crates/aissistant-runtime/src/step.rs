@@ -539,7 +539,7 @@ pub fn step_validate_tool_call(call_json: Option<String>) -> Result<String, Stri
                     Err(e) => {
                         return Ok(json!({
                             "valid": false,
-                            "name": "",
+                            "name": name,
                             "arguments": {},
                             "error": format!("Malformed JSON arguments: {e}")
                         })

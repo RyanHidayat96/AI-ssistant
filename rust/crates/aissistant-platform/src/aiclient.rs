@@ -271,14 +271,21 @@ fn extract_message_text(val: Option<&Value>) -> String {
         Some(Value::Array(parts)) => {
             let mut buf = String::new();
             for p in parts {
-                if let Some(obj) = p.as_object()
-                    && obj.get("type").and_then(Value::as_str) == Some("text")
-                    && let Some(t) = obj.get("text").and_then(Value::as_str)
-                {
-                    if !buf.is_empty() && !t.is_empty() {
-                        buf.push('\n');
+                if let Some(obj) = p.as_object() {
+                    let kind = obj.get("type").and_then(Value::as_str).unwrap_or("");
+                    if kind == "text"
+                        && let Some(t) = obj.get("text").and_then(Value::as_str)
+                    {
+                        if !buf.is_empty() && !t.is_empty() {
+                            buf.push('\n');
+                        }
+                        buf.push_str(t);
+                    } else if kind == "image_url" {
+                        if !buf.is_empty() {
+                            buf.push('\n');
+                        }
+                        buf.push_str("[Image omitted: active local model is text-only]");
                     }
-                    buf.push_str(t);
                 }
             }
             buf
@@ -353,6 +360,9 @@ fn flatten_non_tool_messages_array(items: Vec<Value>) -> Vec<Value> {
             if java_trim(&content).is_empty() {
                 continue;
             }
+            copy.insert("content".to_string(), Value::String(content));
+        } else if copy.get("content").is_some_and(Value::is_array) {
+            let content = extract_message_text(copy.get("content"));
             copy.insert("content".to_string(), Value::String(content));
         }
         flat.push(Value::Object(copy));
@@ -430,53 +440,102 @@ pub fn strip_image_parts(raw_json: Option<&str>) -> String {
     Value::Array(items).to_string()
 }
 
+fn xml_tool_call_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?is)<tool_call>\s*([\s\S]*?)\s*</tool_call>").expect("regex"))
+}
+
+fn strip_xml_tool_calls(raw: &str) -> String {
+    java_trim(&xml_tool_call_re().replace_all(raw, "")).to_string()
+}
+
 pub fn parse_embedded_tool_calls(text: Option<&str>) -> Value {
+    let raw = text.unwrap_or("");
     let tokens = extract_embedded_tool_call_tokens(text.map(str::to_string)).unwrap_or_default();
-    if tokens.is_empty() {
-        return Value::Array(Vec::new());
-    }
-    let mut result = Vec::new();
-    let mut idx = 0i64;
-    let mut current_fn: Option<String> = None;
-    let mut current_args = Map::new();
+    if !tokens.is_empty() {
+        let mut result = Vec::new();
+        let mut idx = 0i64;
+        let mut current_fn: Option<String> = None;
+        let mut current_args = Map::new();
 
-    let push_call =
-        |out: &mut Vec<Value>, i: i64, fn_name: String, args_map: Map<String, Value>| {
-            out.push(json!({
-                "id": format!("call_dsml_{i}"),
-                "type": "function",
-                "function": {
-                    "name": fn_name,
-                    "arguments": Value::Object(args_map).to_string()
+        let push_call =
+            |out: &mut Vec<Value>, i: i64, fn_name: String, args_map: Map<String, Value>| {
+                out.push(json!({
+                    "id": format!("call_dsml_{i}"),
+                    "type": "function",
+                    "function": {
+                        "name": fn_name,
+                        "arguments": Value::Object(args_map).to_string()
+                    }
+                }));
+            };
+
+        for token in tokens {
+            if let Some(name) = token.strip_prefix("I:") {
+                if let Some(prev) = current_fn.take() {
+                    push_call(&mut result, idx, prev, std::mem::take(&mut current_args));
+                    idx += 1;
                 }
-            }));
-        };
-
-    for token in tokens {
-        if let Some(name) = token.strip_prefix("I:") {
-            if let Some(prev) = current_fn.take() {
-                push_call(&mut result, idx, prev, std::mem::take(&mut current_args));
-                idx += 1;
-            }
-            current_fn = Some(name.to_string());
-            current_args = Map::new();
-        } else if let Some(rest) = token.strip_prefix("P:")
-            && current_fn.is_some()
-            && let Some((len_str, after_len)) = rest.split_once(':')
-            && let Ok(key_len) = len_str.parse::<usize>()
-        {
-            let units: Vec<u16> = after_len.encode_utf16().collect();
-            if key_len < units.len() && units[key_len] == u16::from(b':') {
-                let key = String::from_utf16_lossy(&units[..key_len]);
-                let val = String::from_utf16_lossy(&units[key_len + 1..]);
-                current_args.insert(key, Value::String(val));
+                current_fn = Some(name.to_string());
+                current_args = Map::new();
+            } else if let Some(rest) = token.strip_prefix("P:")
+                && current_fn.is_some()
+                && let Some((len_str, after_len)) = rest.split_once(':')
+                && let Ok(key_len) = len_str.parse::<usize>()
+            {
+                let units: Vec<u16> = after_len.encode_utf16().collect();
+                if key_len < units.len() && units[key_len] == u16::from(b':') {
+                    let key = String::from_utf16_lossy(&units[..key_len]);
+                    let val = String::from_utf16_lossy(&units[key_len + 1..]);
+                    current_args.insert(key, Value::String(val));
+                }
             }
         }
+        if let Some(last) = current_fn {
+            push_call(&mut result, idx, last, current_args);
+        }
+        return Value::Array(result);
     }
-    if let Some(last) = current_fn {
-        push_call(&mut result, idx, last, current_args);
+
+    if !raw.contains("<tool_call>") && !raw.contains("<TOOL_CALL>") {
+        return Value::Array(Vec::new());
     }
-    Value::Array(result)
+    let mut xml_calls = Vec::new();
+    for (idx, cap) in xml_tool_call_re().captures_iter(raw).enumerate() {
+        let body = java_trim(cap.get(1).map_or("", |m| m.as_str()));
+        if body.is_empty() {
+            continue;
+        }
+        let Ok(parsed) = serde_json::from_str::<Value>(body) else {
+            continue;
+        };
+        let Some(obj) = parsed.as_object() else {
+            continue;
+        };
+        let name = obj
+            .get("name")
+            .or_else(|| obj.get("tool"))
+            .and_then(Value::as_str)
+            .map(java_trim)
+            .unwrap_or("");
+        if name.is_empty() {
+            continue;
+        }
+        let args_str = match obj.get("arguments") {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Object(m)) => Value::Object(m.clone()).to_string(),
+            _ => "{}".to_string(),
+        };
+        xml_calls.push(json!({
+            "id": format!("call_xml_{idx}"),
+            "type": "function",
+            "function": {
+                "name": name,
+                "arguments": args_str
+            }
+        }));
+    }
+    Value::Array(xml_calls)
 }
 
 pub fn build_request_body(spec: &Value) -> Value {
@@ -499,6 +558,10 @@ pub fn build_request_body(spec: &Value) -> Value {
         .unwrap_or(0.0);
     let thinking = spec.get("thinking").and_then(Value::as_i64).unwrap_or(-1);
     let max_tokens = spec.get("max_tokens").and_then(Value::as_i64).unwrap_or(0);
+    let is_local_llama = spec
+        .get("is_local_llama")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
 
     let mut used_prefill = false;
     let raw_msgs = spec
@@ -536,16 +599,34 @@ pub fn build_request_body(spec: &Value) -> Value {
     }
     if !minimal && thinking == 0 {
         body.insert("thinking".to_string(), json!({"type": "disabled"}));
+        if is_local_llama {
+            body.insert(
+                "chat_template_kwargs".to_string(),
+                json!({"enable_thinking": false}),
+            );
+        }
     } else if !minimal && thinking == 1 {
         body.insert(
             "reasoning_effort".to_string(),
             Value::String("low".to_string()),
         );
+        if is_local_llama {
+            body.insert(
+                "chat_template_kwargs".to_string(),
+                json!({"enable_thinking": true}),
+            );
+        }
     } else if !minimal && thinking == 2 {
         body.insert(
             "reasoning_effort".to_string(),
             Value::String("high".to_string()),
         );
+        if is_local_llama {
+            body.insert(
+                "chat_template_kwargs".to_string(),
+                json!({"enable_thinking": true}),
+            );
+        }
     }
     if !used_prefill
         && let Some(tools) = spec.get("tools").and_then(Value::as_array)
@@ -735,19 +816,48 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         .unwrap_or_default();
 
     let mut arr: Vec<Value> = st.calls.values().cloned().collect();
+    let mut visible_text = st.content.clone();
     if arr.is_empty()
-        && st.content.contains("invoke")
+        && (st.content.contains("invoke")
+            || st.content.contains("<tool_call>")
+            || st.content.contains("<TOOL_CALL>"))
         && let Value::Array(parsed) = parse_embedded_tool_calls(Some(&st.content))
     {
+        if !parsed.is_empty()
+            && (st.content.contains("<tool_call>") || st.content.contains("<TOOL_CALL>"))
+        {
+            visible_text = strip_xml_tool_calls(&visible_text);
+        }
         arr = parsed;
     }
 
     if !arr.is_empty() {
+        let has_truncated_args = st.finish_reason == "length"
+            && arr.iter().any(|tc| {
+                let args = tc
+                    .pointer("/function/arguments")
+                    .and_then(Value::as_str)
+                    .map(java_trim)
+                    .unwrap_or("");
+                !args.is_empty() && serde_json::from_str::<Value>(args).is_err()
+            });
+        if has_truncated_args {
+            return json!({
+                "ok": false,
+                "response_started": st.response_started,
+                "finish_reason": st.finish_reason,
+                "error": "incomplete model response (length); no commands were executed",
+                "prompt_tokens": st.prompt_tokens,
+                "completion_tokens": st.completion_tokens,
+                "cache_hit_tokens": st.cache_hit_tokens,
+                "tokens_per_second": st.tokens_per_second
+            });
+        }
         return json!({
             "ok": true,
             "response_started": st.response_started,
             "finish_reason": st.finish_reason,
-            "text": st.content,
+            "text": visible_text,
             "reasoning": st.reasoning,
             "tool_calls": arr,
             "prompt_tokens": st.prompt_tokens,
@@ -1136,5 +1246,77 @@ mod tests {
                 .get("reasoning_content")
                 .is_none()
         );
+
+        let local_off = json!({
+            "model": "local",
+            "thinking": 0,
+            "is_local_llama": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let local_off_body: Value =
+            serde_json::from_str(build_request_body(&local_off)["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            local_off_body["chat_template_kwargs"]["enable_thinking"],
+            false
+        );
+
+        let local_on = json!({
+            "model": "local",
+            "thinking": 2,
+            "is_local_llama": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let local_on_body: Value =
+            serde_json::from_str(build_request_body(&local_on)["body"].as_str().unwrap()).unwrap();
+        assert_eq!(
+            local_on_body["chat_template_kwargs"]["enable_thinking"],
+            true
+        );
+
+        let cloud_off = json!({
+            "model": "deepseek-chat",
+            "thinking": 0,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let cloud_off_body: Value =
+            serde_json::from_str(build_request_body(&cloud_off)["body"].as_str().unwrap()).unwrap();
+        assert!(cloud_off_body.get("chat_template_kwargs").is_none());
+
+        let flat_input = json!([
+            {"role": "user", "content": [
+                {"type": "text", "text": "cek foto ini"},
+                {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64,AAAA"}}
+            ]},
+            {"role": "assistant", "content": "siap", "reasoning_content": "cloud think"}
+        ]);
+        let flat_out = flatten_non_tool_messages_array(flat_input.as_array().unwrap().clone());
+        let user_content = flat_out[0]["content"].as_str().unwrap();
+        assert!(user_content.contains("cek foto ini"));
+        assert!(user_content.contains("Image omitted"));
+        assert!(!user_content.contains("AAAA"));
+        assert!(flat_out[1].get("reasoning_content").is_none());
+
+        let h_trunc = sse_new();
+        sse_feed(
+            h_trunc,
+            r#"{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read_file","arguments":"{\"path\":\"broken"}}]},"finish_reason":null}]}"#,
+        );
+        sse_feed(
+            h_trunc,
+            r#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#,
+        );
+        let trunc_res = sse_finish(h_trunc, true);
+        assert_eq!(trunc_res["ok"], false);
+        assert_eq!(trunc_res["finish_reason"], "length");
+
+        let h_xml = sse_new();
+        sse_feed(
+            h_xml,
+            r#"{"choices":[{"delta":{"content":"Oke saya cek.\n<tool_call>\n{\"name\":\"read_file\",\"arguments\":{\"path\":\"a.txt\"}}\n</tool_call>"},"finish_reason":"stop"}]}"#,
+        );
+        let xml_res = sse_finish(h_xml, true);
+        assert_eq!(xml_res["ok"], true);
+        assert_eq!(xml_res["tool_calls"][0]["function"]["name"], "read_file");
+        assert_eq!(xml_res["text"], "Oke saya cek.");
     }
 }

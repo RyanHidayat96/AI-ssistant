@@ -1145,8 +1145,8 @@ public final class AgentReliabilityTest {
                 "model progress and mid-run steering are worker-owned");
         check(main.contains("compactMessages(execProfile.cloudHistoryCharBudget(sysLen)")
                         && main.contains("modelOutputBudget(finalTurn, thinkNow)")
-                        && main.contains("dropOldToolExchange()")
-                        && main.contains("dropOldLegacyToolOutput()")
+                        && main.contains("dropOldToolExchange(")
+                        && main.contains("dropOldLegacyToolOutput(")
                         && main.contains("messagePayloadChars()"),
                 "long runs bound serialized context while retaining durable raw evidence");
         String aiClient = Files.readString(Path.of("app-src", "src", "com", "aissistant", "app", "AiClient.java"))

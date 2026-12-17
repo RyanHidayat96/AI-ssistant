@@ -99,19 +99,28 @@ public final class LocalLlmManager {
     private static final LocalLlmManager INSTANCE = new LocalLlmManager();
     public static LocalLlmManager get() { return INSTANCE; }
 
-    private final Object lock = new Object();
+    private final Object stateLock = new Object();
+    private final Object loadMutex = new Object();
     private final ScheduledExecutorService scheduler = Executors.newSingleThreadScheduledExecutor();
-    private Process process;
-    private Config activeConfig;
-    private Endpoint activeEndpoint;
+    private volatile Process process;
+    private volatile Config activeConfig;
+    private volatile Endpoint activeEndpoint;
+    private volatile Context appContext;
+    private volatile Integer lastExitCodeValue;
     private volatile boolean loadCancelled;
     private volatile double lastTokensPerSec;
     private ScheduledFuture<?> idleTask;
     private int activeRequests;
     private boolean pendingTrimUnload;
+    private PowerManager.WakeLock inferWakeLock;
     private final ArrayDeque<String> stderrTail = new ArrayDeque<>(24);
 
-    private LocalLlmManager() { }
+    private LocalLlmManager() {
+        LocalModelGuard.setLocalProcessProbe(new LocalModelGuard.LocalProcessProbe() {
+            @Override public boolean isProcessAlive() { return LocalLlmManager.this.isProcessAlive(); }
+            @Override public boolean wasLikelyOom() { return LocalLlmManager.this.wasLikelyOom(); }
+        });
+    }
 
     public static boolean isArm64Device() {
         if (Build.SUPPORTED_64_BIT_ABIS != null) {
@@ -143,13 +152,34 @@ public final class LocalLlmManager {
         loadCancelled = true;
     }
 
+    /** Lock-free read so UI callers never block on a 90s cold model startup. */
     public Endpoint currentEndpoint() {
-        synchronized (lock) {
-            if (process != null && process.isAlive() && activeEndpoint != null) {
-                return activeEndpoint;
-            }
-            return null;
+        Process p = process;
+        Endpoint ep = activeEndpoint;
+        if (p != null && p.isAlive() && ep != null) {
+            return ep;
         }
+        return null;
+    }
+
+    public boolean isProcessAlive() {
+        Process p = process;
+        return p != null && p.isAlive();
+    }
+
+    public Integer lastExitCode() {
+        return lastExitCodeValue;
+    }
+
+    public boolean wasLikelyOom() {
+        Integer exit = lastExitCodeValue;
+        if (exit != null && (exit == 137 || exit == 9)) return true;
+        String logs = recentLogs().toLowerCase(java.util.Locale.US);
+        return logs.contains("out of memory")
+                || logs.contains("bad_alloc")
+                || logs.contains("failed to allocate")
+                || logs.contains("unable to allocate")
+                || logs.contains("mmap failed");
     }
 
     public double lastTokensPerSec() {
@@ -179,24 +209,54 @@ public final class LocalLlmManager {
             throw new IOException("invalid or missing GGUF file: " + modelFile.getName());
         }
 
+        appContext = ctx.getApplicationContext();
         loadCancelled = false;
         PowerManager.WakeLock wake = null;
         try {
-            synchronized (lock) {
-                if (process != null && process.isAlive()
-                        && activeConfig != null && activeConfig.matches(cfg)
-                        && activeEndpoint != null && checkHealth(activeEndpoint.port)) {
-                    return activeEndpoint;
+            synchronized (loadMutex) {
+                Process curProc = process;
+                Config curCfg = activeConfig;
+                Endpoint curEp = activeEndpoint;
+                if (curProc != null && curProc.isAlive()
+                        && curCfg != null && curCfg.matches(cfg)
+                        && curEp != null && checkHealth(curEp.port)) {
+                    return curEp;
                 }
-                stopLocked();
-                cancelIdleLocked();
+                long waitBusyDeadline = System.currentTimeMillis() + 3_000L;
+                while (System.currentTimeMillis() < waitBusyDeadline) {
+                    int inFlight;
+                    synchronized (stateLock) { inFlight = activeRequests; }
+                    if (inFlight <= 0 || !isProcessAlive()) break;
+                    try { Thread.sleep(150L); }
+                    catch (InterruptedException ie) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException("interrupted while waiting for local engine");
+                    }
+                }
+                Process oldProc;
+                synchronized (stateLock) {
+                    if (activeRequests > 0 && isProcessAlive()) {
+                        throw new IOException("local engine busy with another active request");
+                    }
+                    oldProc = detachProcessLocked();
+                    cancelIdleLocked();
+                }
+                terminateProcess(oldProc);
 
+                if (cfg.exposeExternalApi) {
+                    try (ServerSocket checkPort = new ServerSocket(EXTERNAL_API_PORT)) {
+                        checkPort.setReuseAddress(true);
+                    } catch (IOException portBusy) {
+                        throw new IOException("local API port " + EXTERNAL_API_PORT
+                                + " is already in use by another process");
+                    }
+                }
                 int port = cfg.exposeExternalApi ? EXTERNAL_API_PORT : findFreeLoopbackPort();
                 String token = cfg.exposeExternalApi ? EXTERNAL_API_KEY : generateToken();
 
                 if (cb != null) cb.onStatus("starting local engine");
                 try {
-                    PowerManager pm = (PowerManager) ctx.getApplicationContext().getSystemService(Context.POWER_SERVICE);
+                    PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
                     if (pm != null) {
                         wake = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aissistant:llama-load");
                         wake.acquire(180_000L);
@@ -229,11 +289,13 @@ public final class LocalLlmManager {
                 cmd.add("auto");
                 cmd.add("--cache-type-k");
                 cmd.add("q8_0");
-                cmd.add("--context-shift");
                 if (cfg.useJinja) {
                     cmd.add("--jinja");
                     cmd.add("--reasoning-format");
                     cmd.add("auto");
+                    cmd.add("--no-context-shift");
+                } else {
+                    cmd.add("--context-shift");
                 }
                 cmd.add("--cache-reuse");
                 cmd.add("256");
@@ -250,6 +312,7 @@ public final class LocalLlmManager {
                     pb.environment().put("LD_LIBRARY_PATH", libDir);
                 }
                 synchronized (stderrTail) { stderrTail.clear(); }
+                lastExitCodeValue = null;
                 Process p = pb.start();
                 process = p;
                 startOutputDrain(p);
@@ -257,38 +320,48 @@ public final class LocalLlmManager {
                 long deadline = System.currentTimeMillis() + 90_000L;
                 while (System.currentTimeMillis() < deadline) {
                     if (loadCancelled) {
-                        stopLocked();
+                        synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                        terminateProcess(oldProc);
                         throw new IOException("stopped");
                     }
                     if (!p.isAlive()) {
                         int exit = p.exitValue();
+                        lastExitCodeValue = exit;
                         String tail = recentLogs();
-                        stopLocked();
-                        throw new IOException("local engine exited (" + exit + ")"
+                        synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                        terminateProcess(oldProc);
+                        String oomHint = wasLikelyOom() ? " (low memory / OOM)" : "";
+                        throw new IOException("local engine exited (" + exit + ")" + oomHint
                                 + (tail.isEmpty() ? "" : ": " + tail));
                     }
                     if (checkHealth(port)) {
-                        activeConfig = cfg;
-                        activeEndpoint = new Endpoint(
+                        Endpoint readyEp = new Endpoint(
                                 "http://127.0.0.1:" + port + "/v1",
                                 token,
                                 modelFile.getAbsolutePath(),
                                 port,
                                 cfg.exposeExternalApi
                         );
+                        synchronized (stateLock) {
+                            activeConfig = cfg;
+                            activeEndpoint = readyEp;
+                            pendingTrimUnload = false;
+                        }
                         android.util.Log.i("AIssistant", "local engine ready port=" + port
                                 + " ctx=" + cfg.ctxSize + " threads=" + cfg.threads);
-                        return activeEndpoint;
+                        return readyEp;
                     }
                     try {
                         Thread.sleep(250L);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
-                        stopLocked();
+                        synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                        terminateProcess(oldProc);
                         throw new IOException("interrupted while loading local model");
                     }
                 }
-                stopLocked();
+                synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                terminateProcess(oldProc);
                 throw new IOException("local model load timed out after 90s");
             }
         } finally {
@@ -299,17 +372,34 @@ public final class LocalLlmManager {
     }
 
     public void beginRequest() {
-        synchronized (lock) {
+        synchronized (stateLock) {
             activeRequests++;
             pendingTrimUnload = false;
             cancelIdleLocked();
+            if (activeRequests == 1 && appContext != null) {
+                try {
+                    if (inferWakeLock == null) {
+                        PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+                        if (pm != null) {
+                            inferWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aissistant:llama-infer");
+                            inferWakeLock.setReferenceCounted(false);
+                        }
+                    }
+                    if (inferWakeLock != null && !inferWakeLock.isHeld()) {
+                        inferWakeLock.acquire(300_000L);
+                    }
+                } catch (Throwable ignored) { }
+            }
         }
     }
 
     public void endRequest(final long idleMs) {
         final boolean triggerTrimUnload;
-        synchronized (lock) {
+        synchronized (stateLock) {
             if (activeRequests > 0) activeRequests--;
+            if (activeRequests == 0) {
+                releaseInferWakeLockLocked();
+            }
             triggerTrimUnload = activeRequests == 0 && pendingTrimUnload;
             if (triggerTrimUnload) {
                 pendingTrimUnload = false;
@@ -329,17 +419,18 @@ public final class LocalLlmManager {
     }
 
     public void touchActivity(final long idleMs) {
-        synchronized (lock) {
+        synchronized (stateLock) {
             touchActivityLocked(idleMs);
         }
     }
 
     private void touchActivityLocked(final long idleMs) {
         cancelIdleLocked();
-        if (activeRequests > 0 || idleMs <= 0L || process == null || !process.isAlive()) return;
+        Process p = process;
+        if (activeRequests > 0 || idleMs <= 0L || p == null || !p.isAlive()) return;
         idleTask = scheduler.schedule(new Runnable() {
             @Override public void run() {
-                synchronized (lock) {
+                synchronized (stateLock) {
                     if (activeRequests > 0) return;
                 }
                 unload();
@@ -348,9 +439,11 @@ public final class LocalLlmManager {
     }
 
     public void onTrimMemory(int level) {
-        if (level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE) return;
+        if (level < ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
+            return;
+        }
         final boolean defer;
-        synchronized (lock) {
+        synchronized (stateLock) {
             if (process == null && activeEndpoint == null) return;
             if (activeRequests > 0) {
                 pendingTrimUnload = true;
@@ -363,10 +456,10 @@ public final class LocalLlmManager {
             android.util.Log.i("AIssistant", "deferring local engine trim unload while request active level=" + level);
             return;
         }
-        android.util.Log.i("AIssistant", "unloading local engine on TRIM_MEMORY_COMPLETE level=" + level);
+        android.util.Log.i("AIssistant", "unloading local engine on memory trim level=" + level);
         scheduler.execute(new Runnable() {
             @Override public void run() {
-                synchronized (lock) {
+                synchronized (stateLock) {
                     if (activeRequests > 0) {
                         pendingTrimUnload = true;
                         return;
@@ -378,12 +471,15 @@ public final class LocalLlmManager {
     }
 
     public void unload() {
-        synchronized (lock) {
+        Process oldProc;
+        synchronized (stateLock) {
             pendingTrimUnload = false;
             cancelIdleLocked();
-            stopLocked();
+            releaseInferWakeLockLocked();
+            oldProc = detachProcessLocked();
             lastTokensPerSec = 0.0;
         }
+        terminateProcess(oldProc);
     }
 
     private void cancelIdleLocked() {
@@ -393,20 +489,32 @@ public final class LocalLlmManager {
         }
     }
 
-    private void stopLocked() {
+    private void releaseInferWakeLockLocked() {
+        if (inferWakeLock != null && inferWakeLock.isHeld()) {
+            try { inferWakeLock.release(); } catch (Throwable ignored) { }
+        }
+    }
+
+    private Process detachProcessLocked() {
         activeConfig = null;
         activeEndpoint = null;
-        if (process != null) {
-            Process p = process;
-            process = null;
-            try {
-                p.destroy();
-                if (!p.waitFor(2000L, TimeUnit.MILLISECONDS)) {
-                    p.destroyForcibly();
-                }
-            } catch (Throwable ignored) {
-                try { p.destroyForcibly(); } catch (Throwable ignored2) { }
+        Process old = process;
+        process = null;
+        return old;
+    }
+
+    private void terminateProcess(Process p) {
+        if (p == null) return;
+        try {
+            p.destroy();
+            if (!p.waitFor(2000L, TimeUnit.MILLISECONDS)) {
+                p.destroyForcibly();
             }
+            if (!p.isAlive()) {
+                lastExitCodeValue = p.exitValue();
+            }
+        } catch (Throwable ignored) {
+            try { p.destroyForcibly(); } catch (Throwable ignored2) { }
         }
     }
 

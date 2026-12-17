@@ -178,7 +178,7 @@ pub fn parse_catalog(json_raw: Option<String>) -> Result<String, String> {
 
 fn evaluate_fit(
     total_ram_bytes: i64,
-    _avail_ram_bytes: i64,
+    avail_ram_bytes: i64,
     free_storage_bytes: i64,
     size_bytes: i64,
     min_ram_gb: i32,
@@ -224,6 +224,8 @@ fn evaluate_fit(
             ("HEAVY", "TIGHT_RAM")
         } else if ratio > 0.38 || total_gb < min_gb {
             ("BALANCED", "BALANCED_HEADROOM")
+        } else if avail_ram_bytes > 0 && avail_ram_bytes < 900_000_000 {
+            ("BALANCED", "LOW_AVAIL_RAM")
         } else {
             ("OPTIMAL", "OK")
         }
@@ -373,6 +375,34 @@ pub fn recommended_ctx_size(total_ram_bytes: i64) -> Result<i32, String> {
     } else {
         Ok(2048)
     }
+}
+
+pub fn safe_max_ctx_for_model(
+    filename: Option<String>,
+    total_ram_bytes: i64,
+) -> Result<i32, String> {
+    let base = recommended_ctx_size(total_ram_bytes)?;
+    let low = filename.unwrap_or_default().to_lowercase();
+    let is_legacy_8k = low.contains("gemma-2")
+        || low.contains("gemma2")
+        || ((low.contains("llama-3-") || low.contains("llama3-") || low.contains("llama-3.0"))
+            && !low.contains("llama-3.1")
+            && !low.contains("llama-3.2")
+            && !low.contains("llama32"));
+    if is_legacy_8k {
+        return Ok(base.min(8192));
+    }
+    let is_8b_or_9b =
+        low.contains("-8b") || low.contains("-9b") || low.contains("_8b") || low.contains("_9b");
+    let total_gb = if total_ram_bytes > 0 {
+        total_ram_bytes as f64 / (1024.0 * 1024.0 * 1024.0)
+    } else {
+        0.0
+    };
+    if is_8b_or_9b && total_gb <= 12.5 {
+        return Ok(base.min(8192));
+    }
+    Ok(base)
 }
 
 pub fn format_size_gb(bytes: i64) -> Result<String, String> {
@@ -534,6 +564,10 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
         "recommendedCtxSize" => {
             crate::codec::to_json(recommended_ctx_size(crate::codec::arg(args, 0)?))
         }
+        "safeMaxCtxForModel" => crate::codec::to_json(safe_max_ctx_for_model(
+            crate::codec::arg(args, 0)?,
+            crate::codec::arg(args, 1)?,
+        )),
         "formatSizeGb" => crate::codec::to_json(format_size_gb(crate::codec::arg(args, 0)?)),
         "validateGgufHeader" => {
             crate::codec::to_json(validate_gguf_header(crate::codec::arg(args, 0)?))
@@ -682,5 +716,36 @@ mod tests {
         assert_eq!(recommended_ctx_size(8 * 1024 * 1024 * 1024).unwrap(), 8192);
         assert_eq!(recommended_ctx_size(6 * 1024 * 1024 * 1024).unwrap(), 4096);
         assert_eq!(recommended_ctx_size(4 * 1024 * 1024 * 1024).unwrap(), 2048);
+
+        let low_avail: Value = serde_json::from_str(
+            &assess_model_fit(
+                xiaomi_ram,
+                700_000_000,
+                free_disk,
+                2_707_514_784,
+                6,
+                true,
+                true,
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(low_avail["tier"], "BALANCED");
+        assert_eq!(low_avail["reasonCode"], "LOW_AVAIL_RAM");
+
+        assert_eq!(
+            safe_max_ctx_for_model(Some("gemma-2-2b-it-Q4_K_M.gguf".into()), xiaomi_ram).unwrap(),
+            8192
+        );
+        assert_eq!(
+            safe_max_ctx_for_model(Some("Qwen3-8B-heretic.Q4_K_M.gguf".into()), xiaomi_ram)
+                .unwrap(),
+            8192
+        );
+        assert_eq!(
+            safe_max_ctx_for_model(Some("Qwen3.5-4B-SOMPOA.Q4_K_M.gguf".into()), xiaomi_ram)
+                .unwrap(),
+            16384
+        );
     }
 }

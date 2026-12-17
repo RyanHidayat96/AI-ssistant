@@ -714,4 +714,12 @@
     <string name="composer_approval_label">Otomatis setujui perintah berisiko</string>
     <string name="composer_temp_chat_label">Chat sementara</string>
     <string name="review_command_label">Perintah yang perlu ditinjau</string>
+    <string name="local_on_device_host_label">perangkat lokal (hanya teks)</string>
+    <string name="local_attach_image_text_only_notice">Model lokal GGUF hanya membaca teks — gambar tidak dapat dilihat (gunakan model cloud vision untuk gambar).</string>
+    <string name="local_teamwork_unavailable">Kerja sama agen tidak tersedia di model lokal GGUF (1 slot).</string>
+    <string name="local_teamwork_unavailable_short">Tidak tersedia di model lokal</string>
+    <string name="local_badge_missing_file">File hilang</string>
+    <string name="local_badge_arm64_required">Butuh arm64</string>
+    <string name="local_oom_error">Model lokal berhenti karena kehabisan RAM (OOM). Coba turunkan context size atau pakai model lebih ringan.</string>
+    <string name="local_config_ctx_high_warn">Batas aman rekomendasi untuk model/RAM ini adalah %1$d; nilai lebih tinggi berisiko kehabisan RAM.</string>
 </resources>

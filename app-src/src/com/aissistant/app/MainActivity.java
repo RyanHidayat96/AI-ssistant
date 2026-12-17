@@ -75,6 +75,7 @@ import com.aissistant.app.data.Store;
 import com.aissistant.app.local.LocalLlmManager;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelDownloader;
+import com.aissistant.app.local.LocalModelGuard;
 import com.aissistant.app.local.LocalModelStore;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.runtime.CommandText;
@@ -6483,7 +6484,11 @@ public class MainActivity extends Activity {
             JSONObject cand = allModels.optJSONObject(i);
             if (cand == null) continue;
             JSONObject prov = providerOf(cand);
-            if (prov == null || (rateLimitedProviders != null && rateLimitedProviders.contains(providerRateKey(prov)))) {
+            boolean localMissingOrUnsafe = ModelRepository.isLocalModel(cand) && (
+                    !LocalLlmManager.isRuntimeBinaryAvailable(this)
+                    || !LocalModelStore.validateGgufHeader(new java.io.File(cand.optString("localPath", ""))));
+            if (prov == null || localMissingOrUnsafe
+                    || (rateLimitedProviders != null && rateLimitedProviders.contains(providerRateKey(prov)))) {
                 String id = cand.optString("id", "");
                 if (!id.isEmpty()) blocked.add(id);
             }
@@ -6571,7 +6576,7 @@ public class MainActivity extends Activity {
             subtitle.setText(activeLabel() + uiText(R.string.chat_model_disabled_suffix));
         } else {
             boolean isLocal = ModelRepository.isLocalModel(m);
-            boolean teamwork = store != null && store.agentTeamworkEnabled();
+            boolean teamwork = !isLocal && store != null && store.agentTeamworkEnabled();
             SpannableStringBuilder sb = new SpannableStringBuilder();
             if (hasCustomWorkspace()) {
                 int wsStart = sb.length();
@@ -6690,7 +6695,8 @@ public class MainActivity extends Activity {
         teamRow.setGravity(Gravity.CENTER_VERTICAL);
         teamRow.setPadding(dp(4), dp(8), dp(4), dp(6));
 
-        TextView teamLbl = tv(14, FG, Typeface.BOLD);
+        boolean isLocalPopover = ModelRepository.isLocalModel(am);
+        TextView teamLbl = tv(14, isLocalPopover ? MUTED : FG, Typeface.BOLD);
         teamLbl.setText(uiText(R.string.teamwork_toggle_label));
         teamRow.addView(teamLbl, new LinearLayout.LayoutParams(-2, -2));
 
@@ -6718,16 +6724,27 @@ public class MainActivity extends Activity {
 
         final boolean[] ignoreTeamSwitch = new boolean[] { false };
         final android.widget.Switch teamSwitch = new android.widget.Switch(this);
-        teamSwitch.setChecked(store != null && store.agentTeamworkEnabled());
+        teamSwitch.setChecked(!isLocalPopover && store != null && store.agentTeamworkEnabled());
+        teamSwitch.setEnabled(!isLocalPopover);
         teamSwitch.setContentDescription(uiText(R.string.teamwork_toggle_label));
         teamSwitch.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
                 if (ignoreTeamSwitch[0]) return;
+                if (isLocalPopover) {
+                    toast(uiText(R.string.local_teamwork_unavailable));
+                    return;
+                }
                 requestToggleTeamwork(checked, teamSwitch, ignoreTeamSwitch);
             }
         });
         teamRow.addView(teamSwitch, new LinearLayout.LayoutParams(-2, -2));
         card.addView(teamRow, new LinearLayout.LayoutParams(-1, -2));
+        if (isLocalPopover) {
+            TextView localNote = tv(11, MUTED, Typeface.NORMAL);
+            localNote.setText(uiText(R.string.local_teamwork_unavailable_short));
+            localNote.setPadding(dp(4), 0, dp(4), dp(6));
+            card.addView(localNote, new LinearLayout.LayoutParams(-1, -2));
+        }
 
         final android.widget.PopupWindow popup = new android.widget.PopupWindow(
                 card,
@@ -6989,21 +7006,35 @@ public class MainActivity extends Activity {
         ctrlCard.addView(cardDivider());
 
         // Teamwork switch row
+        final boolean isLocalSheet = ModelRepository.isLocalModel(activeModelObj());
         final boolean[] ignoreTeamSwitch = { false };
         LinearLayout teamRow = new LinearLayout(this);
         teamRow.setOrientation(LinearLayout.HORIZONTAL);
         teamRow.setGravity(Gravity.CENTER_VERTICAL);
         teamRow.setPadding(dp(14), dp(10), dp(12), dp(10));
         teamRow.setMinimumHeight(dp(48));
-        TextView teamLbl = tv(14, FG, Typeface.NORMAL);
+        LinearLayout teamCol = new LinearLayout(this);
+        teamCol.setOrientation(LinearLayout.VERTICAL);
+        TextView teamLbl = tv(14, isLocalSheet ? MUTED : FG, Typeface.NORMAL);
         teamLbl.setText(uiText(R.string.teamwork_toggle_label));
-        teamRow.addView(teamLbl, new LinearLayout.LayoutParams(0, -2, 1f));
+        teamCol.addView(teamLbl);
+        if (isLocalSheet) {
+            TextView teamSub = tv(11, MUTED, Typeface.NORMAL);
+            teamSub.setText(uiText(R.string.local_teamwork_unavailable_short));
+            teamCol.addView(teamSub);
+        }
+        teamRow.addView(teamCol, new LinearLayout.LayoutParams(0, -2, 1f));
         final Switch teamSw = new Switch(this);
-        teamSw.setChecked(store != null && store.agentTeamworkEnabled());
+        teamSw.setChecked(!isLocalSheet && store != null && store.agentTeamworkEnabled());
+        teamSw.setEnabled(!isLocalSheet);
         teamSw.setContentDescription(uiText(R.string.teamwork_toggle_label));
         teamSw.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
             @Override public void onCheckedChanged(android.widget.CompoundButton btn, boolean checked) {
                 if (ignoreTeamSwitch[0]) return;
+                if (isLocalSheet) {
+                    toast(uiText(R.string.local_teamwork_unavailable));
+                    return;
+                }
                 requestToggleTeamwork(checked, teamSw, ignoreTeamSwitch);
             }
         });
@@ -7165,7 +7196,14 @@ public class MainActivity extends Activity {
             if (isActive) {
                 row1.addView(statusPill(uiText(R.string.models_badge_active), OK, themePalette.diffAddBg));
             } else if (isLocal) {
-                row1.addView(statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg));
+                boolean localMissing = !new java.io.File(m.optString("localPath", "")).isFile();
+                if (!LocalLlmManager.isRuntimeBinaryAvailable(this)) {
+                    row1.addView(statusPill(uiText(R.string.local_badge_arm64_required), DANGER, themePalette.diffDelBg));
+                } else if (localMissing) {
+                    row1.addView(statusPill(uiText(R.string.local_badge_missing_file), WARN, themePalette.surfaceElevated));
+                } else {
+                    row1.addView(statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg));
+                }
             }
             card.addView(row1);
 
@@ -7216,6 +7254,11 @@ public class MainActivity extends Activity {
         showUnifiedModelPicker(uiText(R.string.chat_choose_model), new ModelPickListener() {
             @Override public void onPick(JSONObject choice) {
                 store.setActiveModelId(choice.optString("id", ""));
+                if (!ModelRepository.isLocalModel(choice) && LocalLlmManager.get().currentEndpoint() != null) {
+                    Thread t = new Thread(() -> LocalLlmManager.get().unload(), "local-llm-unload");
+                    t.setDaemon(true);
+                    t.start();
+                }
                 updateSubtitle();
             }
         });
@@ -7316,6 +7359,9 @@ public class MainActivity extends Activity {
         if (failure == ProviderRetryPolicy.Failure.REQUEST_SIZE) return uiText(R.string.runtime_model_token_limit);
         if (failure == ProviderRetryPolicy.Failure.ACCOUNT_LIMIT) return uiText(R.string.runtime_model_quota);
         if (failure == ProviderRetryPolicy.Failure.UPSTREAM_OVERLOAD) return uiText(R.string.runtime_model_overloaded);
+        if (low.contains("low memory") || low.contains("oom") || low.contains("local engine exited")) {
+            return uiText(R.string.local_oom_error);
+        }
         if (low.contains("stream disconnected") || low.contains("timed out")
                 || low.contains("timeout") || low.contains("connection reset")
                 || low.contains("connection refused") || low.contains("broken pipe")
@@ -9409,9 +9455,9 @@ public class MainActivity extends Activity {
                 if (att == null) continue;
                 String p = att.optString("path", "");
                 boolean isImg = att.optBoolean("isImage", AttachmentHelper.isImagePath(p));
-                if (isImg) {
+                if (isImg && visionSupported) {
                     hasAnyImages = true;
-                    if (visionSupported && dataUrls.size() < MAX_INLINE_VISION_IMAGES) {
+                    if (dataUrls.size() < MAX_INLINE_VISION_IMAGES) {
                         String du = imageDataUrl(p);
                         if (du != null) dataUrls.add(du);
                     }
@@ -9421,18 +9467,19 @@ public class MainActivity extends Activity {
         String outboundModelText = modelText;
         if (turnAttachments.length() > 0) {
             int remainingSlots = Math.max(0, MAX_INLINE_VISION_IMAGES - dataUrls.size());
-            boolean isLocalModel = com.aissistant.app.data.ModelRepository.isLocalModel(activeModelObj());
+            JSONObject curActiveModel = activeModelObj();
+            boolean isLocalModel = com.aissistant.app.data.ModelRepository.isLocalModel(curActiveModel);
             com.aissistant.app.data.DocumentAttachmentHydrator.HydratedTurn hydrated =
                     com.aissistant.app.data.DocumentAttachmentHydrator.hydrate(
                             turnAttachments.toString(),
                             cleanCaption,
                             visionSupported,
                             isLocalModel,
-                            defaultLocalCtxTokens(),
+                            activeLocalCtxForModel(curActiveModel),
                             remainingSlots);
             if (hydrated != null) {
                 if (!hydrated.modelText.isEmpty()) outboundModelText = hydrated.modelText;
-                if (!hydrated.visualPdfDataUrls.isEmpty()) {
+                if (visionSupported && !hydrated.visualPdfDataUrls.isEmpty()) {
                     dataUrls.addAll(hydrated.visualPdfDataUrls);
                     hasAnyImages = true;
                 }
@@ -10175,7 +10222,9 @@ public class MainActivity extends Activity {
                 String checkpoint = taskMemory.checkpoint();
                 // Keep a stable system prefix cacheable, but compact volatile history before it
                 // dominates every provider request. Raw records remain in journal/evidence storage.
+                // Local/bounded models operate on a sanitized working copy so Cloud session history stays intact.
                 int sysLen = sys.optString("content", "").length();
+                List<JSONObject> turnWorkingMessages = null;
                 if (execProfile.usesBoundedLocalBudget()) {
                     int extraOverheadChars = 0;
                     if (step == 1 && recoveredRuntimeState != null && !recoveredRuntimeState.isEmpty()) {
@@ -10191,7 +10240,11 @@ public class MainActivity extends Activity {
                     if (finalTurn) {
                         extraOverheadChars += 700;
                     }
-                    compactMessages(execProfile.historyCharBudget(sysLen, extraOverheadChars), false);
+                    boolean allowHistTools = execProfile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE;
+                    synchronized (messages) {
+                        turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(messages, allowHistTools, false);
+                    }
+                    compactMessageList(turnWorkingMessages, execProfile.historyCharBudget(sysLen, extraOverheadChars), false);
                 } else {
                     compactMessages(execProfile.cloudHistoryCharBudget(sysLen), true);
                 }
@@ -10202,6 +10255,7 @@ public class MainActivity extends Activity {
                 }
                 JSONArray msgs = buildTurnMessages(
                         sys,
+                        turnWorkingMessages,
                         step == 1 ? recoveredRuntimeState : null,
                         checkpoint,
                         inboxUpdates,
@@ -10237,6 +10291,14 @@ public class MainActivity extends Activity {
                 String successfulModelId = "";
                 String fallbackProviderKey = "";
                 int contextOverflowRetries = 0;
+                int emptyLengthRetries = 0;
+                int localJinjaRetries = 0;
+                int localOomRetries = 0;
+                int localCtxOverrideThisTurn = 0;
+                boolean forceDisableJinjaThisTurn = false;
+                boolean shedOptionalToolsThisTurn = false;
+                boolean forceDisableThinkingThisTurn = false;
+                int minOutputOverrideThisTurn = 0;
                 while (!stop) {
                     if (requestModel == null || !requestModel.optBoolean("enabled", true) || providerOf(requestModel) == null) {
                         reply = new AiClient.Reply();
@@ -10293,13 +10355,13 @@ public class MainActivity extends Activity {
                         lastRoutedModelId = modelId;
                     }
                     JSONArray reqTools = (!finalTurn
+                            && !forceDisableJinjaThisTurn
                             && execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.NATIVE_JSON)
-                            ? toolsForProfile(execProfile) : null;
+                            ? toolsForProfile(execProfile, !shedOptionalToolsThisTurn) : null;
                     final boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(requestModel);
-                    int activeLocalCtx = defaultLocalCtxTokens();
-                    if (isLocal) {
-                        int cfgCtxVal = requestModel.optInt("ctxSize", 0);
-                        if (cfgCtxVal > 0) activeLocalCtx = cfgCtxVal;
+                    int activeLocalCtx = activeLocalCtxForModel(requestModel);
+                    if (isLocal && localCtxOverrideThisTurn > 0) {
+                        activeLocalCtx = Math.min(activeLocalCtx, localCtxOverrideThisTurn);
                     }
                     boolean localUseJinja = false;
                     boolean localRequestHeld = false;
@@ -10311,7 +10373,8 @@ public class MainActivity extends Activity {
                         if (isLocal) {
                             setRunStatus(uiText(R.string.local_loading_model, modelLabel));
                             String localPath = requestModel.optString("localPath", "");
-                            localUseJinja = LocalLlmManager.shouldEnableJinja(
+                            localUseJinja = !forceDisableJinjaThisTurn
+                                    && LocalLlmManager.shouldEnableJinja(
                                     localPath, requestModel.optBoolean("toolsEnabled", false));
                             int cfgCtx = activeLocalCtx;
                             int cfgThreads = requestModel.optInt("threads", 0);
@@ -10349,33 +10412,39 @@ public class MainActivity extends Activity {
                         if (!localLoadFailed && !stop) {
                             int reqToolsChars = reqTools == null ? 0 : reqTools.toString().length();
                             if (isLocal || execProfile.usesBoundedLocalBudget()) {
+                                if (turnWorkingMessages == null) {
+                                    synchronized (messages) {
+                                        turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(
+                                                messages, reqTools != null, false);
+                                    }
+                                }
                                 int sysCharsNow = sys.optString("content", "").length();
                                 int cap = execProfile.localTotalCharBudget(activeLocalCtx);
-                                int histNow;
-                                synchronized (messages) { histNow = messagePayloadChars(); }
-                                int nonHistChars = Math.max(0, msgs.toString().length() - histNow - sysCharsNow);
-                                int maxHist = Math.max(800, cap - sysCharsNow - nonHistChars - reqToolsChars);
+                                int histNow = LocalModelGuard.logicalPayloadChars(turnWorkingMessages);
+                                int nonHistChars = Math.max(0, LocalModelGuard.logicalPayloadChars(msgs) - histNow - sysCharsNow);
+                                int maxHist = Math.max(600, cap - sysCharsNow - nonHistChars - reqToolsChars);
                                 if (histNow > maxHist) {
-                                    compactMessages(maxHist, false);
-                                    msgs = buildTurnMessages(
-                                            sys,
-                                            step == 1 ? recoveredRuntimeState : null,
-                                            checkpointForOverflowRetry(checkpoint, contextOverflowRetries, maxHist),
-                                            contextOverflowRetries >= 2 ? null : inboxUpdates,
-                                            activeTeamCoordinator,
-                                            activeTeamBoard,
-                                            execProfile,
-                                            step,
-                                            taskSteps.toolStep(),
-                                            finalTurn,
-                                            outcomeVerified,
-                                            outcomeSummary,
-                                            runTaskText,
-                                            contextOverflowRetries >= 2);
+                                    compactMessageList(turnWorkingMessages, maxHist, false);
                                 }
+                                msgs = buildTurnMessages(
+                                        sys,
+                                        turnWorkingMessages,
+                                        step == 1 ? recoveredRuntimeState : null,
+                                        checkpointForOverflowRetry(checkpoint, contextOverflowRetries, maxHist),
+                                        contextOverflowRetries >= 2 ? null : inboxUpdates,
+                                        activeTeamCoordinator,
+                                        activeTeamBoard,
+                                        execProfile,
+                                        step,
+                                        taskSteps.toolStep(),
+                                        finalTurn,
+                                        outcomeVerified,
+                                        outcomeSummary,
+                                        runTaskText,
+                                        contextOverflowRetries >= 2);
                             }
                             int baseMaxOut = modelOutputBudget(finalTurn, thinkNow);
-                            int effectiveThink = execProfile.effectiveThinking(thinkNow);
+                            int effectiveThink = forceDisableThinkingThisTurn ? 0 : execProfile.effectiveThinking(thinkNow);
                             double effectiveTemp = execProfile.effectiveTemperature(store.temperature() / 100.0);
                             int effectiveMaxOut = isLocal
                                     ? (finalTurn
@@ -10384,6 +10453,9 @@ public class MainActivity extends Activity {
                                     ? execProfile.maxOutputTokens
                                     : Math.min(baseMaxOut, execProfile.maxOutputTokens)))
                                     : 0;
+                            if (minOutputOverrideThisTurn > 0 && (isLocal || effectiveMaxOut > 0)) {
+                                effectiveMaxOut = Math.max(effectiveMaxOut, minOutputOverrideThisTurn);
+                            }
                             JSONArray outboundMsgs = msgs;
                             if (isLocal && (reqTools == null || reqTools.length() == 0)) {
                                 try {
@@ -10394,7 +10466,7 @@ public class MainActivity extends Activity {
                                 }
                             }
                             if (isLocal) {
-                                int estPromptTokens = (outboundMsgs.toString().length() + reqToolsChars) / 2 + 128;
+                                int estPromptTokens = (LocalModelGuard.logicalPayloadChars(outboundMsgs) + reqToolsChars) / 2 + 128;
                                 int availableForOut = Math.max(128, activeLocalCtx - estPromptTokens);
                                 effectiveMaxOut = Math.max(128, Math.min(effectiveMaxOut, availableForOut));
                             }
@@ -10441,23 +10513,67 @@ public class MainActivity extends Activity {
                         currentRunModelObj = requestModel;
                         break;
                     }
+                    if (isLocal && localJinjaRetries < 1 && !stop
+                            && (localUseJinja || reqTools != null)
+                            && LocalModelGuard.isJinjaTemplateFailure(reply.statusCode, reply.error)) {
+                        localJinjaRetries++;
+                        forceDisableJinjaThisTurn = true;
+                        synchronized (messages) {
+                            turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(
+                                    turnWorkingMessages != null ? turnWorkingMessages : messages,
+                                    false, false);
+                        }
+                        android.util.Log.w("AIssistant", "local Jinja template failure recovery retry=" + localJinjaRetries);
+                        continue;
+                    }
+                    if (isLocal && localOomRetries < 1 && !stop && !LocalLlmManager.get().isProcessAlive()) {
+                        localOomRetries++;
+                        localCtxOverrideThisTurn = Math.max(2048, activeLocalCtx / 2);
+                        LocalLlmManager.get().unload();
+                        if (turnWorkingMessages == null) {
+                            synchronized (messages) {
+                                turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(
+                                        messages, !forceDisableJinjaThisTurn && reqTools != null, false);
+                            }
+                        }
+                        compactMessageList(turnWorkingMessages,
+                                Math.max(600, execProfile.historyCharBudget(sysLen, 2000) / 2), false);
+                        android.util.Log.w("AIssistant", "local OOM/exit recovery retry=" + localOomRetries
+                                + " nextCtx=" + localCtxOverrideThisTurn);
+                        continue;
+                    }
                     if (AiClient.isRateLimited(reply)) rateLimitedProviders.add(providerKey);
                     ProviderRetryPolicy.Failure failureKind = AiClient.failureKind(reply);
                     boolean isContextOverflow = failureKind == ProviderRetryPolicy.Failure.REQUEST_SIZE
                             || ProviderRetryPolicy.isContextLimit(reply.statusCode, reply.error);
                     if (isContextOverflow && contextOverflowRetries < 2 && !stop) {
                         contextOverflowRetries++;
-                        int curHistChars;
-                        synchronized (messages) { curHistChars = messagePayloadChars(); }
+                        if (contextOverflowRetries >= 2 && isLocal) {
+                            shedOptionalToolsThisTurn = true;
+                        }
+                        List<JSONObject> compactTarget;
+                        if (isLocal || execProfile.usesBoundedLocalBudget()) {
+                            if (turnWorkingMessages == null) {
+                                synchronized (messages) {
+                                    turnWorkingMessages = LocalModelGuard.sanitizeMessagesForLocal(
+                                            messages, !forceDisableJinjaThisTurn && reqTools != null, false);
+                                }
+                            }
+                            compactTarget = turnWorkingMessages;
+                        } else {
+                            compactTarget = messages;
+                        }
+                        int curHistChars = messagePayloadChars(compactTarget);
                         double ratio = parseContextOverflowTargetRatio(reply.error, contextOverflowRetries);
                         int minFloor = contextOverflowRetries == 1 ? 1_200 : 500;
                         int nextBudget = Math.max(minFloor, (int) Math.floor(curHistChars * ratio));
                         if (curHistChars <= minFloor) {
                             nextBudget = Math.max(350, curHistChars / 2);
                         }
-                        compactMessages(nextBudget, false);
+                        compactMessageList(compactTarget, nextBudget, false);
                         msgs = buildTurnMessages(
                                 sys,
+                                turnWorkingMessages,
                                 step == 1 ? recoveredRuntimeState : null,
                                 checkpointForOverflowRetry(checkpoint, contextOverflowRetries, nextBudget),
                                 contextOverflowRetries >= 2 ? null : inboxUpdates,
@@ -10473,6 +10589,19 @@ public class MainActivity extends Activity {
                                 contextOverflowRetries >= 2);
                         android.util.Log.w("AIssistant", "context overflow recovery retry=" + contextOverflowRetries
                                 + " curHistChars=" + curHistChars + " nextBudget=" + nextBudget);
+                        continue;
+                    }
+                    boolean isEmptyLengthCutoff = emptyLengthRetries < 1
+                            && !stop
+                            && (reply.text == null || reply.text.trim().isEmpty())
+                            && ("length".equalsIgnoreCase(reply.finishReason)
+                            || (reply.error != null && reply.error.contains("incomplete model response (length)")));
+                    if (isEmptyLengthCutoff) {
+                        emptyLengthRetries++;
+                        forceDisableThinkingThisTurn = true;
+                        minOutputOverrideThisTurn = isLocal ? Math.max(1536, Math.min(3072, activeLocalCtx / 3)) : 0;
+                        android.util.Log.w("AIssistant", "empty length response recovery retry=" + emptyLengthRetries
+                                + " forceThinkOff=true minOut=" + minOutputOverrideThisTurn);
                         continue;
                     }
                     if (refusalRotatedThisTurn && (failureKind == ProviderRetryPolicy.Failure.AUTH
@@ -10540,11 +10669,22 @@ public class MainActivity extends Activity {
                 }
                 if (reply.ok && reply.text != null) {
                     reply.text = RefusalController.stripExecutionPrefill(reply.text, AiClient.PREFILL_EXECUTING);
+                    String inlineThink = LocalModelGuard.extractAllThinkBlocks(reply.text);
+                    if (!inlineThink.isEmpty()) {
+                        if (reply.reasoning == null || reply.reasoning.trim().isEmpty()) {
+                            reply.reasoning = inlineThink;
+                        }
+                        reply.text = LocalModelGuard.stripThinkBlocks(reply.text);
+                    }
                 }
-                activeFencedTextMode = (execProfile.toolDispatchMode == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT);
+                AgentExecutionRouter.ToolDispatchMode effectiveDispatch = forceDisableJinjaThisTurn
+                        ? AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT
+                        : execProfile.toolDispatchMode;
+                activeFencedTextMode = (effectiveDispatch == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT);
                 boolean nativeToolCalls = !finalTurn && reply.toolCalls != null && reply.toolCalls.length() > 0;
                 boolean toolCallsFromText = false;
-                if (!finalTurn && !nativeToolCalls) {
+                if (!finalTurn && !nativeToolCalls
+                        && effectiveDispatch != AgentExecutionRouter.ToolDispatchMode.NONE) {
                     JSONArray fencedCalls = com.aissistant.app.runtime.FencedToolCallParser.extractToolCalls(reply.text);
                     if (fencedCalls.length() > 0) {
                         reply.toolCalls = fencedCalls;
@@ -10553,11 +10693,13 @@ public class MainActivity extends Activity {
                 }
                 boolean hasToolCalls = nativeToolCalls || toolCallsFromText;
                 boolean planReadOnly = execProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY;
-                List<String> cmds = planReadOnly
+                List<String> cmds = (planReadOnly || effectiveDispatch == AgentExecutionRouter.ToolDispatchMode.NONE)
                         ? Collections.<String>emptyList()
                         : CommandText.extractCommands(reply.text);
                 String visible = com.aissistant.app.runtime.FencedToolCallParser.stripToolFences(
-                        planReadOnly ? (reply.text == null ? "" : reply.text) : CommandText.stripFences(reply.text)).trim();
+                        (planReadOnly || effectiveDispatch == AgentExecutionRouter.ToolDispatchMode.NONE)
+                                ? (reply.text == null ? "" : reply.text)
+                                : CommandText.stripFences(reply.text)).trim();
                 if (!visible.isEmpty() && !pendingLengthPrefix.isEmpty()) {
                     visible = pendingLengthPrefix + visible;
                     pendingLengthPrefix = "";
@@ -10918,8 +11060,10 @@ public class MainActivity extends Activity {
                                     refusalBlockedModels.contains(successfulModelId));
                             if (rotate) {
                                 refusalBlockedModels.add(successfulModelId);
-                                boolean allowLocalFallback = actionTask
-                                        || com.aissistant.app.data.ModelRepository.isLocalModel(activeRunModel);
+                                boolean allowLocalFallback = (actionTask
+                                        || com.aissistant.app.data.ModelRepository.isLocalModel(activeRunModel))
+                                        && !activeRunHasImages
+                                        && !(store != null && store.agentTeamworkEnabled());
                                 JSONObject rotated = nextCompliantModelAfter(successfulModelId,
                                         triedModelIds, rateLimitedProviders, allowLocalFallback);
                                 if (rotated != null) {
@@ -12178,12 +12322,12 @@ public class MainActivity extends Activity {
         int expectedSizeSnapshot = 0;
         String goalSnapshot = "";
         synchronized (messages) {
-            int total = messagePayloadChars();
+            int total = messagePayloadChars(messages);
             if (total <= budget) return;
             // Stage 1: sweep old bulky tool outputs before full semantic compaction.
             int pruned = ContextCompactor.pruneOldToolOutputs(messages, Math.max(2000, budget / 3));
             if (pruned > 0) {
-                total = messagePayloadChars();
+                total = messagePayloadChars(messages);
                 if (total <= budget) {
                     if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                         RuntimeDiagnostics.count("context.pruned_stage1");
@@ -12219,108 +12363,122 @@ public class MainActivity extends Activity {
                             if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                                 RuntimeDiagnostics.count("context.compacted");
                             }
-                            if (messagePayloadChars() <= budget) return;
+                            if (messagePayloadChars(messages) <= budget) return;
                         } catch (Throwable ignored) { }
                     }
                 }
             }
         }
         synchronized (messages) {
-            int total = messagePayloadChars();
+            compactMessageListLocked(messages, budget);
+        }
+    }
+
+    private void compactMessageList(List<JSONObject> target, int budget, boolean allowLlmSummary) {
+        if (target == null) return;
+        if (target == messages) {
+            compactMessages(budget, allowLlmSummary);
+            return;
+        }
+        compactMessageListLocked(target, budget);
+    }
+
+    private void compactMessageListLocked(List<JSONObject> target, int budget) {
+        if (target == null) return;
+        int total = messagePayloadChars(target);
+        if (total <= budget) return;
+        int pruned = ContextCompactor.pruneOldToolOutputs(target, Math.max(1500, budget / 3));
+        if (pruned > 0) {
+            total = messagePayloadChars(target);
             if (total <= budget) return;
-            RunRecord record = runCoordinator.currentRecord();
-            if (record != null && (store == null || store.releaseFlagEnabled(ReleaseRollout.CONTEXT))) {
-                ContextCompactor.CompactionResult packed = ContextCompactor.compact(messages, budget,
-                        runTaskText, record.plan(), record.evidenceList(), record.toolInvocations(),
-                        taskMemory == null ? "" : taskMemory.runtimeState());
-                if (packed.compacted && packed.compactedCharCount < total) {
-                    messages.clear();
-                    messages.addAll(packed.compactedMessages);
-                    if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
-                        RuntimeDiagnostics.count("context.compacted");
-                        RuntimeDiagnostics.count("payload.truncated");
-                    }
-                    return;
+        }
+        RunRecord record = runCoordinator.currentRecord();
+        if (record != null && (store == null || store.releaseFlagEnabled(ReleaseRollout.CONTEXT))) {
+            ContextCompactor.CompactionResult packed = ContextCompactor.compact(target, budget,
+                    runTaskText, record.plan(), record.evidenceList(), record.toolInvocations(),
+                    taskMemory == null ? "" : taskMemory.runtimeState());
+            if (packed.compacted && packed.compactedCharCount < total) {
+                target.clear();
+                target.addAll(packed.compactedMessages);
+                total = messagePayloadChars(target);
+                if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
+                    RuntimeDiagnostics.count("context.compacted");
+                    RuntimeDiagnostics.count("payload.truncated");
                 }
+                if (total <= budget) return;
             }
-            int firstUser = -1, lastUser = -1;
-            for (int i = 0; i < messages.size(); i++) {
-                JSONObject m = messages.get(i);
-                if (m != null && "user".equals(m.optString("role", ""))
-                        && !m.optString("content", "").startsWith("TOOL OUTPUT:")) {
-                    if (firstUser < 0) firstUser = i;
-                    lastUser = i;
-                }
+        }
+        int firstUser = -1, lastUser = -1;
+        for (int i = 0; i < target.size(); i++) {
+            JSONObject m = target.get(i);
+            if (m != null && "user".equals(m.optString("role", ""))
+                    && !m.optString("content", "").startsWith("TOOL OUTPUT:")) {
+                if (firstUser < 0) firstUser = i;
+                lastUser = i;
             }
-            // First retain a compact evidence trail from every old tool result.
-            for (int i = 0; i < messages.size() - 2 && total > budget; i++) {
-                JSONObject m = messages.get(i);
-                if (m == null) continue;
-                String c = m.optString("content", "");
-                boolean isTool = "tool".equals(m.optString("role", "")) || c.startsWith("TOOL OUTPUT:");
-                if (!isTool || c.length() <= 180) continue;
-                String stub = AgentMemory.excerpt(c, 180);
-                if (stub.length() >= c.length()) continue;
+        }
+        for (int i = 0; i < target.size() - 2 && total > budget; i++) {
+            JSONObject m = target.get(i);
+            if (m == null) continue;
+            String c = m.optString("content", "");
+            boolean isTool = "tool".equals(m.optString("role", "")) || c.startsWith("TOOL OUTPUT:");
+            if (!isTool || c.length() <= 180) continue;
+            String stub = AgentMemory.excerpt(c, 180);
+            if (stub.length() >= c.length()) continue;
+            try { m.put("content", stub); } catch (Throwable ignored) { }
+            total = messagePayloadChars(target);
+        }
+        for (int i = 0; i < target.size() - 2 && total > budget; i++) {
+            JSONObject m = target.get(i);
+            if (m == null || m.optJSONArray("tool_calls") != null) continue;
+            String c = m.optString("content", "");
+            boolean protectedUser = i == firstUser || i == lastUser;
+            int limit = protectedUser ? 0 : ("assistant".equals(m.optString("role", "")) ? 320 : 480);
+            if (limit == 0 || c.length() <= limit) continue;
+            String stub = AgentMemory.excerpt(c, limit);
+            if (stub.length() >= c.length()) continue;
+            try { m.put("content", stub); } catch (Throwable ignored) { }
+            total = messagePayloadChars(target);
+        }
+        while (total > budget && (dropOldToolExchange(target) || dropOldLegacyToolOutput(target))) {
+            total = messagePayloadChars(target);
+        }
+        int droppedTurns = 0;
+        while (total > budget && dropOldestNonLatestTurn(target)) {
+            droppedTurns++;
+            total = messagePayloadChars(target);
+        }
+        if (droppedTurns > 0 && target.size() >= 2 && budget >= 1_200) {
+            try {
+                JSONObject marker = new JSONObject();
+                marker.put("role", "user");
+                marker.put("content", "[Earlier " + droppedTurns + " turn(s) omitted to fit model context window.]");
+                target.add(0, marker);
+                total = messagePayloadChars(target);
+            } catch (Throwable ignored) { }
+        }
+        for (int i = 0; i < target.size() - 1 && total > budget; i++) {
+            JSONObject m = target.get(i);
+            if (m == null || m.optJSONArray("tool_calls") != null) continue;
+            String c = m.optString("content", "");
+            int targetLen = Math.max(120, Math.min(c.length() / 2, budget / 3));
+            if (c.length() <= targetLen) continue;
+            String stub = AgentMemory.excerpt(c, targetLen);
+            if (stub.length() < c.length()) {
                 try { m.put("content", stub); } catch (Throwable ignored) { }
-                total = messagePayloadChars();
+                total = messagePayloadChars(target);
             }
-            // Then compress old prose, but preserve the first and latest user instruction intact.
-            for (int i = 0; i < messages.size() - 2 && total > budget; i++) {
-                JSONObject m = messages.get(i);
-                if (m == null || m.optJSONArray("tool_calls") != null) continue;
-                String c = m.optString("content", "");
-                boolean protectedUser = i == firstUser || i == lastUser;
-                int limit = protectedUser ? 0 : ("assistant".equals(m.optString("role", "")) ? 320 : 480);
-                if (limit == 0 || c.length() <= limit) continue;
-                String stub = AgentMemory.excerpt(c, limit);
-                if (stub.length() >= c.length()) continue;
-                try { m.put("content", stub); } catch (Throwable ignored) { }
-                total = messagePayloadChars();
-            }
-            // A complete old tool exchange can be removed as one unit: tool-call protocol stays
-            // valid, the journal remains complete, and the latest exchange retains working state.
-            while (total > budget && (dropOldToolExchange() || dropOldLegacyToolOutput())) {
-                total = messagePayloadChars();
-            }
-            // If non-tool chat history (e.g. a long cloud conversation switched to a local GGUF model)
-            // still exceeds budget, drop oldest non-latest turns without modifying UI transcript bubbles.
-            int droppedTurns = 0;
-            while (total > budget && dropOldestNonLatestTurn()) {
-                droppedTurns++;
-                total = messagePayloadChars();
-            }
-            if (droppedTurns > 0 && messages.size() >= 2 && budget >= 1_200) {
-                try {
-                    JSONObject marker = new JSONObject();
-                    marker.put("role", "user");
-                    marker.put("content", "[Earlier " + droppedTurns + " turn(s) omitted to fit model context window.]");
-                    messages.add(0, marker);
-                    total = messagePayloadChars();
-                } catch (Throwable ignored) { }
-            }
-            for (int i = 0; i < messages.size() - 1 && total > budget; i++) {
-                JSONObject m = messages.get(i);
-                if (m == null || m.optJSONArray("tool_calls") != null) continue;
-                String c = m.optString("content", "");
-                int targetLen = Math.max(120, Math.min(c.length() / 2, budget / 3));
-                if (c.length() <= targetLen) continue;
-                String stub = AgentMemory.excerpt(c, targetLen);
-                if (stub.length() < c.length()) {
-                    try { m.put("content", stub); } catch (Throwable ignored) { }
-                    total = messagePayloadChars();
-                }
-            }
-            while (total > budget && messages.size() > 1 && dropOldestNonLatestTurn()) {
-                total = messagePayloadChars();
-            }
-            if (total > budget && messages.size() == 1) {
-                JSONObject only = messages.get(0);
-                if (only != null && only.optJSONArray("tool_calls") == null) {
-                    String c = only.optString("content", "");
-                    int keep = Math.max(256, budget - 80);
-                    if (c.length() > keep) {
-                        try { only.put("content", AgentMemory.excerpt(c, keep)); } catch (Throwable ignored) { }
-                    }
+        }
+        while (total > budget && target.size() > 1 && dropOldestNonLatestTurn(target)) {
+            total = messagePayloadChars(target);
+        }
+        if (total > budget && target.size() == 1) {
+            JSONObject only = target.get(0);
+            if (only != null && only.optJSONArray("tool_calls") == null) {
+                String c = only.optString("content", "");
+                int keep = Math.max(256, budget - 80);
+                if (c.length() > keep) {
+                    try { only.put("content", AgentMemory.excerpt(c, keep)); } catch (Throwable ignored) { }
                 }
             }
         }
@@ -12328,6 +12486,7 @@ public class MainActivity extends Activity {
 
     private JSONArray buildTurnMessages(
             JSONObject sys,
+            List<JSONObject> historySource,
             String recoveredState,
             String checkpoint,
             List<String> inboxUpdates,
@@ -12343,8 +12502,12 @@ public class MainActivity extends Activity {
             boolean omitOptionalDirectives) throws Exception {
         JSONArray msgs = new JSONArray();
         msgs.put(sys);
-        synchronized (messages) {
-            for (JSONObject m : messages) msgs.put(m);
+        if (historySource != null) {
+            for (JSONObject m : historySource) msgs.put(m);
+        } else {
+            synchronized (messages) {
+                for (JSONObject m : messages) msgs.put(m);
+            }
         }
         if (!omitOptionalDirectives && recoveredState != null && !recoveredState.isEmpty()) {
             msgs.put(new JSONObject().put("role", "user").put("content",
@@ -12449,36 +12612,35 @@ public class MainActivity extends Activity {
     }
 
     /** Remove one oldest non-latest turn/message without orphaning a leading tool response message. */
-    private boolean dropOldestNonLatestTurn() {
-        if (messages.size() <= 1) return false;
-        JSONObject first = messages.get(0);
+    private static boolean dropOldestNonLatestTurn(List<JSONObject> target) {
+        if (target == null || target.size() <= 1) return false;
+        JSONObject first = target.get(0);
         if (first != null && first.optJSONArray("tool_calls") != null) {
             int end = 1;
-            while (end < messages.size()) {
-                JSONObject next = messages.get(end);
+            while (end < target.size()) {
+                JSONObject next = target.get(end);
                 if (next == null || !"tool".equals(next.optString("role", ""))) break;
                 end++;
             }
-            if (end >= messages.size()) return false;
-            messages.subList(0, end).clear();
+            if (end >= target.size()) return false;
+            target.subList(0, end).clear();
             return true;
         }
-        messages.remove(0);
-        while (messages.size() > 1) {
-            JSONObject head = messages.get(0);
+        target.remove(0);
+        while (target.size() > 1) {
+            JSONObject head = target.get(0);
             if (head == null || !"tool".equals(head.optString("role", ""))) break;
-            messages.remove(0);
+            target.remove(0);
         }
         return true;
     }
 
     private int messagePayloadChars() {
-        int total = 0;
-        for (int i = 0; i < messages.size(); i++) {
-            JSONObject m = messages.get(i);
-            if (m != null) total += m.toString().length();
-        }
-        return total;
+        return messagePayloadChars(messages);
+    }
+
+    private static int messagePayloadChars(List<JSONObject> target) {
+        return LocalModelGuard.logicalPayloadChars(target);
     }
 
     private String summarizeMessagesWithLlm(List<JSONObject> slice, String goal) {
@@ -12589,31 +12751,31 @@ public class MainActivity extends Activity {
     }
 
     /** Remove one resolved historical assistant/tool-call bundle, never a newest in-flight bundle. */
-    private boolean dropOldToolExchange() {
-        for (int i = 0; i < messages.size(); i++) {
-            JSONObject assistant = messages.get(i);
+    private static boolean dropOldToolExchange(List<JSONObject> target) {
+        for (int i = 0; i < target.size(); i++) {
+            JSONObject assistant = target.get(i);
             if (assistant == null || assistant.optJSONArray("tool_calls") == null) continue;
             int end = i + 1;
-            while (end < messages.size()) {
-                JSONObject next = messages.get(end);
+            while (end < target.size()) {
+                JSONObject next = target.get(end);
                 if (next == null || !"tool".equals(next.optString("role", ""))) break;
                 end++;
             }
             // No later message means this is current context and may still be needed by the next turn.
-            if (end >= messages.size()) return false;
-            messages.subList(i, end).clear();
+            if (end >= target.size()) return false;
+            target.subList(i, end).clear();
             return true;
         }
         return false;
     }
 
     /** Legacy parsed RUN output was stored as a user message; it is runtime history, never user intent. */
-    private boolean dropOldLegacyToolOutput() {
-        for (int i = 0; i < messages.size() - 2; i++) {
-            JSONObject message = messages.get(i);
+    private static boolean dropOldLegacyToolOutput(List<JSONObject> target) {
+        for (int i = 0; i < target.size() - 2; i++) {
+            JSONObject message = target.get(i);
             if (message != null && "user".equals(message.optString("role", ""))
                     && message.optString("content", "").startsWith("TOOL OUTPUT:")) {
-                messages.remove(i);
+                target.remove(i);
                 return true;
             }
         }
@@ -12950,25 +13112,49 @@ public class MainActivity extends Activity {
         return LocalModelCatalog.recommendedCtxSize(LocalModelStore.deviceTotalRamBytes(this));
     }
 
+    private int activeLocalCtxForModel(JSONObject model) {
+        if (model != null) {
+            int cfgCtxVal = model.optInt("ctxSize", 0);
+            if (cfgCtxVal > 0) return cfgCtxVal;
+        }
+        int base = defaultLocalCtxTokens();
+        if (model == null) return base;
+        String hint = model.optString("localPath", model.optString("name", ""));
+        int safeCap = LocalModelGuard.safeMaxCtxForModel(hint, LocalModelStore.deviceTotalRamBytes(this));
+        return Math.min(base, safeCap);
+    }
+
     private static JSONArray tools() {
         try { return AgentTools.definitions(); }
         catch (Exception error) { throw new IllegalStateException("Tool registry invalid", error); }
     }
 
     private JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile) {
+        return toolsForProfile(profile, true);
+    }
+
+    private JSONArray toolsForProfile(AgentExecutionRouter.ExecutionProfile profile, boolean includeOptionalTools) {
         if (profile == null) return tools();
-        boolean teamOn = store != null && store.agentTeamworkEnabled();
+        boolean isLocalProf = profile.usesBoundedLocalBudget();
+        boolean teamOn = !isLocalProf && store != null && store.agentTeamworkEnabled();
         boolean fastUiOn = store != null && store.isFastUiReady();
         try {
-            return AgentTools.definitionsFor(profile.toolSubset, profile.includeUiTools,
-                    profile.includeInspectTools, profile.agentMode, true, teamOn, fastUiOn);
+            return AgentTools.definitionsFor(
+                    profile.toolSubset,
+                    includeOptionalTools && profile.includeUiTools,
+                    includeOptionalTools && profile.includeInspectTools,
+                    profile.agentMode,
+                    !isLocalProf,
+                    teamOn,
+                    fastUiOn);
         } catch (Exception error) {
             throw new IllegalStateException("Tool registry invalid", error);
         }
     }
 
     private void initTeamworkForRun(AgentExecutionRouter.ExecutionProfile execProfile) {
-        if (store == null || !store.agentTeamworkEnabled()) {
+        if (store == null || !store.agentTeamworkEnabled()
+                || (execProfile != null && execProfile.usesBoundedLocalBudget())) {
             activeTeamCoordinator = null;
             activeTeamBoard = null;
             return;
@@ -13433,14 +13619,15 @@ public class MainActivity extends Activity {
                         String txt = m.optString("content", "");
                         if (hasDocs && !txt.contains("<attached_document")) {
                             String cleanCaption = parsed.optString("displayText", "");
-                            boolean isLocalModel = com.aissistant.app.data.ModelRepository.isLocalModel(activeModelObj());
+                            JSONObject curActiveModel = activeModelObj();
+                            boolean isLocalModel = com.aissistant.app.data.ModelRepository.isLocalModel(curActiveModel);
                             com.aissistant.app.data.DocumentAttachmentHydrator.HydratedTurn hydrated =
                                     com.aissistant.app.data.DocumentAttachmentHydrator.hydrate(
                                             atts.toString(),
                                             cleanCaption,
                                             visionSupported,
                                             isLocalModel,
-                                            defaultLocalCtxTokens(),
+                                            activeLocalCtxForModel(curActiveModel),
                                             Math.max(0, MAX_INLINE_VISION_IMAGES - dataUrls.size()));
                             if (hydrated != null) {
                                 if (!hydrated.modelText.isEmpty()) txt = hydrated.modelText;
@@ -14409,7 +14596,14 @@ public class MainActivity extends Activity {
         } else if (!enabled) {
             pill = statusPill(uiText(R.string.models_badge_disabled), MUTED, themePalette.surfaceElevated);
         } else if (isLocal) {
-            pill = statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg);
+            boolean localMissing = !new java.io.File(m.optString("localPath", "")).isFile();
+            if (!LocalLlmManager.isRuntimeBinaryAvailable(this)) {
+                pill = statusPill(uiText(R.string.local_badge_arm64_required), DANGER, themePalette.diffDelBg);
+            } else if (localMissing) {
+                pill = statusPill(uiText(R.string.local_badge_missing_file), WARN, themePalette.surfaceElevated);
+            } else {
+                pill = statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg);
+            }
         }
         if (pill != null) {
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
@@ -14586,8 +14780,11 @@ public class MainActivity extends Activity {
                         return out;
                     }
                     java.io.File f = new java.io.File(model.optString("localPath", ""));
-                    if (!LocalModelStore.validateGgufHeader(f)) {
-                        out.error = "Invalid or missing GGUF: " + f.getName();
+                    long expectedSize = model.optLong("sizeBytes", 0L);
+                    if (!f.isFile() || f.length() < 1_000_000L
+                            || (expectedSize > 0L && f.length() < (long) (expectedSize * 0.98))
+                            || !LocalModelStore.validateGgufHeader(f)) {
+                        out.error = "Invalid, missing, or truncated GGUF: " + f.getName();
                         return out;
                     }
                     out.ok = true;
@@ -14677,6 +14874,11 @@ public class MainActivity extends Activity {
         if (!m.optBoolean("enabled", true)) { toast(uiText(R.string.models_disabled_hint)); return; }
         if (providerOf(m) == null) { toast(uiText(R.string.models_provider_missing_hint)); return; }
         store.setActiveModelId(m.optString("id"));
+        if (!ModelRepository.isLocalModel(m) && LocalLlmManager.get().currentEndpoint() != null) {
+            new Thread(new Runnable() {
+                @Override public void run() { LocalLlmManager.get().unload(); }
+            }, "local-unload").start();
+        }
         updateSubtitle();
         toast(uiText(R.string.models_active, shortLabel(m)));
         refreshModelsPreservingScroll();
@@ -15788,8 +15990,12 @@ public class MainActivity extends Activity {
         toolsSw.setChecked(m.optBoolean("toolsEnabled", false));
         box.addView(toolsSw);
 
+        int safeCap = LocalModelGuard.safeMaxCtxForModel(
+                m.optString("localPath", m.optString("name", "")),
+                LocalModelStore.deviceTotalRamBytes(this));
         TextView help = tv(12, MUTED, Typeface.NORMAL);
-        help.setText(uiText(R.string.local_config_tools_help));
+        help.setText(uiText(R.string.local_config_tools_help) + "\n"
+                + uiText(R.string.local_config_ctx_high_warn, safeCap));
         box.addView(help);
 
         AppSheetDialog.showForm(
@@ -15807,6 +16013,9 @@ public class MainActivity extends Activity {
                         try { c = Math.max(1024, Math.min(32768, Integer.parseInt(ctx.getText().toString().trim()))); } catch (Throwable ignored) { }
                         int th = 0;
                         try { th = Math.max(0, Math.min(16, Integer.parseInt(threads.getText().toString().trim()))); } catch (Throwable ignored) { }
+                        int oldCtx = m.optInt("ctxSize", 4096);
+                        int oldTh = m.optInt("threads", 0);
+                        boolean oldTools = m.optBoolean("toolsEnabled", false);
                         JSONArray ms = models();
                         JSONObject curM = findById(ms, m.optString("id"));
                         if (curM != null) {
@@ -15817,8 +16026,15 @@ public class MainActivity extends Activity {
                                 curM.put("threads", th);
                                 curM.put("toolsEnabled", toolsSw.isChecked());
                                 saveModels(ms);
+                                if (oldCtx != c || oldTh != th || oldTools != toolsSw.isChecked()) {
+                                    new Thread(new Runnable() {
+                                        @Override public void run() { LocalLlmManager.get().unload(); }
+                                    }, "local-reconfig-unload").start();
+                                }
                                 updateSubtitle();
-                                toast(uiText(R.string.settings_saved));
+                                toast(c > safeCap
+                                        ? uiText(R.string.local_config_ctx_high_warn, safeCap)
+                                        : uiText(R.string.settings_saved));
                                 refreshModelsPreservingScroll();
                             } catch (Throwable ignored) { }
                         }
@@ -15870,10 +16086,14 @@ public class MainActivity extends Activity {
     }
 
     private void openAttachPicker() {
+        boolean isLocalPicker = ModelRepository.isLocalModel(activeModelObj());
         ArrayList<AppSheetDialog.SheetItem> items = new ArrayList<>();
         items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.attachment_image),
                 R.drawable.ic_open_in_new_20, false, new Runnable() {
-                    @Override public void run() { launchAttachChooser("image/*"); }
+                    @Override public void run() {
+                        if (isLocalPicker) toast(uiText(R.string.local_attach_image_text_only_notice));
+                        launchAttachChooser("image/*");
+                    }
                 }));
         items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.attachment_file),
                 R.drawable.ic_file_20, false, new Runnable() {
@@ -16129,10 +16349,13 @@ public class MainActivity extends Activity {
         scroll.addView(strip, new HorizontalScrollView.LayoutParams(-2, -2));
         container.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
 
-        String host = hostOf(activeBaseUrl());
+        boolean isLocalAttach = ModelRepository.isLocalModel(activeModelObj());
+        String host = isLocalAttach ? uiText(R.string.local_on_device_host_label) : hostOf(activeBaseUrl());
         boolean visionOn = activeModelVision();
-        TextView privacy = tv(11, MUTED, Typeface.NORMAL);
-        if (host.isEmpty()) {
+        TextView privacy = tv(11, (imageCount > 0 && !visionOn && isLocalAttach) ? WARN : MUTED, Typeface.NORMAL);
+        if (imageCount > 0 && !visionOn && isLocalAttach) {
+            privacy.setText(uiText(R.string.local_attach_image_text_only_notice));
+        } else if (host.isEmpty()) {
             privacy.setText(uiText(R.string.attachment_stored_local));
         } else if (imageCount > 0 && fileCount > 0 && visionOn) {
             privacy.setText(uiText(R.string.attachment_mixed_send_multi, imageCount, fileCount, host));
