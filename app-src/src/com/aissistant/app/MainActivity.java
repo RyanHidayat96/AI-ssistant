@@ -15455,47 +15455,6 @@ public class MainActivity extends Activity {
                 }
             });
         }
-        if (existing == null) {
-            TextView presetLbl = sectionLabel(uiText(R.string.local_presets_label));
-            LinearLayout.LayoutParams plLbl = new LinearLayout.LayoutParams(-1, -2);
-            plLbl.setMargins(0, dp(12), 0, dp(6));
-            box.addView(presetLbl, plLbl);
-            HorizontalScrollView hsv = new HorizontalScrollView(this);
-            hsv.setHorizontalScrollBarEnabled(false);
-            LinearLayout presets = new LinearLayout(this);
-            presets.setOrientation(LinearLayout.HORIZONTAL);
-            final String[][] presetDefs = {
-                { "Uncensored Local AI :4891", "http://127.0.0.1:4891/v1", "local" },
-                { "Ollama :11434", "http://127.0.0.1:11434/v1", "" },
-                { "LM Studio :1234", "http://127.0.0.1:1234/v1", "" },
-                { "Termux llama :8080", "http://127.0.0.1:8080/v1", "" }
-            };
-            for (final String[] def : presetDefs) {
-                TextView chip = tv(12, ACCENT, Typeface.NORMAL);
-                chip.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-                chip.setText(def[0]);
-                chip.setPadding(dp(12), dp(7), dp(12), dp(7));
-                chip.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
-                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
-                clp.setMargins(0, 0, dp(8), 0);
-                        chip.setOnClickListener(new View.OnClickListener() {
-                            @Override public void onClick(View v) {
-                                name.setText(def[0]);
-                                url.setText(def[1]);
-                                key.setText(def[2]);
-                                if (fmtTrack.getChildCount() > 0) {
-                                    manualFormatPick[0] = false;
-                                    fmtTrack.getChildAt(0).performClick();
-                                    manualFormatPick[0] = false;
-                                }
-                                toast(uiText(R.string.local_preset_applied, def[0]));
-                            }
-                        });
-                presets.addView(chip, clp);
-            }
-            hsv.addView(presets);
-            box.addView(hsv, new LinearLayout.LayoutParams(-1, -2));
-        }
         TextView privacy = tv(12, MUTED, Typeface.NORMAL);
         privacy.setText(uiText(R.string.models_provider_privacy));
         privacy.setLineSpacing(dp(2), 1f);

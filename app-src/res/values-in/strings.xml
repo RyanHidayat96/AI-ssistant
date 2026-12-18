@@ -568,8 +568,6 @@
     <string name="local_loading_model">Memuat model lokal %1$s\u2026</string>
     <string name="local_provider_managed">Dikelola otomatis oleh Runtime GGUF Perangkat</string>
     <string name="local_test_ok">GGUF siap</string>
-    <string name="local_presets_label">PRESET SERVER LOKAL CEPAT</string>
-    <string name="local_preset_applied">Preset diisi: %1$s</string>
     <string name="local_delete_file_msg">Hapus %1$s dari daftar model dan hapus file GGUF (%2$s) dari penyimpanan?</string>
     <string name="local_delete_keep_file">Hapus daftar saja</string>
     <string name="local_delete_with_file">Hapus beserta file</string>

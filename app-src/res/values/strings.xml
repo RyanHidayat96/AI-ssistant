@@ -568,8 +568,6 @@
     <string name="local_loading_model">Loading local model %1$s\u2026</string>
     <string name="local_provider_managed">Managed automatically by On-Device GGUF Runtime</string>
     <string name="local_test_ok">GGUF ready</string>
-    <string name="local_presets_label">QUICK LOCAL SERVER PRESETS</string>
-    <string name="local_preset_applied">Preset filled: %1$s</string>
     <string name="local_delete_file_msg">Remove %1$s from active models and delete its GGUF file (%2$s) from storage?</string>
     <string name="local_delete_keep_file">Remove entry only</string>
     <string name="local_delete_with_file">Delete file too</string>
