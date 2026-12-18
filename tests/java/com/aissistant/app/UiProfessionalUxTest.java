@@ -277,8 +277,11 @@ public final class UiProfessionalUxTest {
         check(main.contains("activeModelsTab") && main.contains("styleSwitch(")
                         && main.contains("R.string.models_tab_models")
                         && main.contains("R.string.models_tab_providers")
-                        && main.contains("R.string.models_tab_local"),
-                "Models & Providers uses 3-tab segmented layout and theme-tinted Switch");
+                        && main.contains("R.string.models_tab_local")
+                        && main.contains("LocalOpenAiGateway")
+                        && main.contains("setClipToOutline(true)")
+                        && main.contains("ep != null || !runtimeOk"),
+                "Models & Providers uses 3-tab segmented layout, theme-tinted Switch, clipToOutline, unified gateway, and hidden idle row");
         String rs = java.nio.file.Files.readString(
                 java.nio.file.Path.of("app-src/src/com/aissistant/app/RootShell.java"));
         check(rs.contains("killPgFile("), "RootShell cleans up process groups on timeout");

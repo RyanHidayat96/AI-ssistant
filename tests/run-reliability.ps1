@@ -102,6 +102,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelCatalog.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelFiles.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelGuard.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalOpenAiGateway.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\LocalModelTest.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\AgentExecutionRouterTest.java"),
   (Join-Path $Root "tests\java\com\aissistant\app\FencedToolCallParserTest.java"),

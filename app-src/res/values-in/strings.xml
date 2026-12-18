@@ -537,7 +537,10 @@
     <string name="local_unload_btn">Lepas</string>
     <string name="local_unloaded_toast">Model lokal dilepas dari memori</string>
     <string name="local_api_expose">Buka Local OpenAI API (127.0.0.1:4891)</string>
-    <string name="local_api_expose_help">Izinkan app lain atau skrip Termux di HP ini mengakses model GGUF aktif lewat http://127.0.0.1:4891/v1 (key: local).</string>
+    <string name="local_api_expose_help">Izinkan app lain atau skrip Termux di HP ini mengakses model Cloud &amp; On-Device yang dikonfigurasi lewat http://127.0.0.1:4891/v1 (key: local).</string>
+    <string name="local_api_started">Local OpenAI API aktif di http://127.0.0.1:4891/v1</string>
+    <string name="local_api_stopped">Local OpenAI API dimatikan</string>
+    <string name="local_api_start_failed">Gagal menyalakan Local OpenAI API: %1$s</string>
     <string name="local_import_btn">Impor file .gguf</string>
     <string name="local_importing">Mengimpor model GGUF\u2026</string>
     <string name="local_import_done">Model lokal diimpor: %1$s</string>

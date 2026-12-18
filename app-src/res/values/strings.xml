@@ -537,7 +537,10 @@
     <string name="local_unload_btn">Unload</string>
     <string name="local_unloaded_toast">Local model unloaded from memory</string>
     <string name="local_api_expose">Expose Local OpenAI API (127.0.0.1:4891)</string>
-    <string name="local_api_expose_help">Allow other apps or Termux scripts on this phone to use the loaded GGUF model via http://127.0.0.1:4891/v1 (key: local).</string>
+    <string name="local_api_expose_help">Allow other apps or Termux scripts on this phone to use your configured Cloud &amp; On-Device models via http://127.0.0.1:4891/v1 (key: local).</string>
+    <string name="local_api_started">Local OpenAI API active on http://127.0.0.1:4891/v1</string>
+    <string name="local_api_stopped">Local OpenAI API stopped</string>
+    <string name="local_api_start_failed">Failed to start Local OpenAI API: %1$s</string>
     <string name="local_import_btn">Import .gguf file</string>
     <string name="local_importing">Importing GGUF model\u2026</string>
     <string name="local_import_done">Imported local model: %1$s</string>

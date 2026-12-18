@@ -77,6 +77,7 @@ import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelDownloader;
 import com.aissistant.app.local.LocalModelGuard;
 import com.aissistant.app.local.LocalModelStore;
+import com.aissistant.app.local.LocalOpenAiGateway;
 import com.aissistant.app.security.AppLock;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.LiveStreamBuffer;
@@ -753,6 +754,7 @@ public class MainActivity extends Activity {
         store.migrateReleaseState();
         AiClient.setCooldownStore(store);
         modelRepository = new ModelRepository(store);
+        syncLocalApiGateway(false);
         boolean retainedLanguageSession = unlockAfterLanguageChange;
         unlockAfterLanguageChange = false;
         appUnlocked = retainedLanguageSession || !store.appLockEnabled();
@@ -865,6 +867,7 @@ public class MainActivity extends Activity {
         try { if (startupPermissionDialog != null && startupPermissionDialog.isShowing()) startupPermissionDialog.dismiss(); } catch (Throwable ignored) { }
         if (chatActivityBar != null) chatActivityBar.setActive(false, false);
         if (isFinishing()) {
+            try { LocalOpenAiGateway.get().stop(); } catch (Throwable ignored) { }
             try { LocalLlmManager.get().unload(); } catch (Throwable ignored) { }
         }
         if (instance == this) instance = null;
@@ -2460,6 +2463,7 @@ public class MainActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(round(themePalette.surfaceCard, themePalette.border, 16));
+        card.setClipToOutline(true);
         return card;
     }
 
@@ -10509,7 +10513,7 @@ public class MainActivity extends Activity {
                                     cfgCtx,
                                     cfgThreads,
                                     cfgBatchThreads,
-                                    store.localApiServerExposed(),
+                                    false,
                                     localUseJinja
                             );
                             LocalLlmManager.get().beginRequest();
@@ -15612,57 +15616,57 @@ public class MainActivity extends Activity {
         topBlock.setOrientation(LinearLayout.VERTICAL);
         topBlock.setPadding(dp(16), dp(14), dp(14), dp(12));
 
-        LinearLayout statusRow = new LinearLayout(this);
-        statusRow.setOrientation(LinearLayout.HORIZONTAL);
-        statusRow.setGravity(Gravity.CENTER_VERTICAL);
-
         LocalLlmManager.Endpoint ep = LocalLlmManager.get().currentEndpoint();
         boolean runtimeOk = LocalLlmManager.isRuntimeBinaryAvailable(this);
 
-        View dot = new View(this);
-        int dotColor = ep != null ? OK : (runtimeOk ? MUTED : DANGER);
-        dot.setBackground(round(dotColor, Color.TRANSPARENT, 4));
-        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
-        dotLp.setMargins(0, 0, dp(8), 0);
-        statusRow.addView(dot, dotLp);
+        if (ep != null || !runtimeOk) {
+            LinearLayout statusRow = new LinearLayout(this);
+            statusRow.setOrientation(LinearLayout.HORIZONTAL);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        TextView statusTv = tv(14, ep != null ? OK : (runtimeOk ? FG : DANGER), Typeface.NORMAL);
-        statusTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        if (!runtimeOk) {
-            statusTv.setText(uiText(R.string.local_status_unsupported));
-        } else if (ep != null) {
-            String fname = new java.io.File(ep.modelPath).getName();
-            double tps = LocalLlmManager.get().lastTokensPerSec();
-            statusTv.setText(tps > 0.0
-                    ? uiText(R.string.local_status_loaded_tps, fname, tps)
-                    : uiText(R.string.local_status_loaded, fname));
-        } else {
-            statusTv.setText(uiText(R.string.local_status_idle));
+            View dot = new View(this);
+            int dotColor = ep != null ? OK : DANGER;
+            dot.setBackground(round(dotColor, Color.TRANSPARENT, 4));
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+            dotLp.setMargins(0, 0, dp(8), 0);
+            statusRow.addView(dot, dotLp);
+
+            TextView statusTv = tv(14, ep != null ? OK : DANGER, Typeface.NORMAL);
+            statusTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            if (!runtimeOk) {
+                statusTv.setText(uiText(R.string.local_status_unsupported));
+            } else {
+                String fname = new java.io.File(ep.modelPath).getName();
+                double tps = LocalLlmManager.get().lastTokensPerSec();
+                statusTv.setText(tps > 0.0
+                        ? uiText(R.string.local_status_loaded_tps, fname, tps)
+                        : uiText(R.string.local_status_loaded, fname));
+            }
+            statusTv.setSingleLine(true);
+            statusTv.setEllipsize(TextUtils.TruncateAt.END);
+            statusRow.addView(statusTv, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (ep != null) {
+                TextView unloadChip = actionChip(uiText(R.string.local_unload_btn), uiText(R.string.local_unload_btn), new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        v.setEnabled(false);
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                LocalLlmManager.get().unload();
+                                ui.post(new Runnable() {
+                                    @Override public void run() {
+                                        if (isFinishing()) return;
+                                        toast(uiText(R.string.local_unloaded_toast));
+                                        refreshModelsPreservingScroll();
+                                    }
+                                });
+                            }
+                        }, "local-unload").start();
+                    }
+                });
+                statusRow.addView(unloadChip, actionChipLayout());
+            }
+            topBlock.addView(statusRow);
         }
-        statusTv.setSingleLine(true);
-        statusTv.setEllipsize(TextUtils.TruncateAt.END);
-        statusRow.addView(statusTv, new LinearLayout.LayoutParams(0, -2, 1f));
-        if (ep != null) {
-            TextView unloadChip = actionChip(uiText(R.string.local_unload_btn), uiText(R.string.local_unload_btn), new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    v.setEnabled(false);
-                    new Thread(new Runnable() {
-                        @Override public void run() {
-                            LocalLlmManager.get().unload();
-                            ui.post(new Runnable() {
-                                @Override public void run() {
-                                    if (isFinishing()) return;
-                                    toast(uiText(R.string.local_unloaded_toast));
-                                    refreshModelsPreservingScroll();
-                                }
-                            });
-                        }
-                    }, "local-unload").start();
-                }
-            });
-            statusRow.addView(unloadChip, actionChipLayout());
-        }
-        topBlock.addView(statusRow);
 
         long ram = LocalModelStore.deviceTotalRamBytes(this);
         long free = LocalModelStore.freeBytes(LocalModelStore.modelsDir(this));
@@ -15670,7 +15674,7 @@ public class MainActivity extends Activity {
         hwTv.setText(LocalModelStore.deviceProfileLabel() + "\n"
                 + uiText(R.string.local_ram_summary, LocalModelCatalog.formatSizeGb(ram), LocalModelCatalog.formatSizeGb(free)));
         LinearLayout.LayoutParams hwLp = new LinearLayout.LayoutParams(-1, -2);
-        hwLp.setMargins(0, dp(4), 0, 0);
+        hwLp.setMargins(0, (ep != null || !runtimeOk) ? dp(4) : 0, 0, 0);
         topBlock.addView(hwTv, hwLp);
         runtimeCard.addView(topBlock);
 
@@ -15708,7 +15712,7 @@ public class MainActivity extends Activity {
                 new android.widget.CompoundButton.OnCheckedChangeListener() {
                     @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
                         store.setLocalApiServerExposed(checked);
-                        toast(uiText(R.string.settings_saved));
+                        syncLocalApiGateway(true);
                     }
                 }));
 
@@ -15753,6 +15757,79 @@ public class MainActivity extends Activity {
         devCard.addView(testWrap);
 
         list.addView(devCard);
+    }
+
+    private void syncLocalApiGateway(final boolean showToast) {
+        if (!store.localApiServerExposed()) {
+            LocalOpenAiGateway.get().stop();
+            if (showToast) toast(uiText(R.string.local_api_stopped));
+            return;
+        }
+        final LocalOpenAiGateway.Backend gwBackend = new LocalOpenAiGateway.Backend() {
+            @Override public JSONArray listModels() { return models(); }
+            @Override public JSONObject activeModel() { return modelRepository.activeModel(); }
+            @Override public JSONObject providerFor(JSONObject model) { return modelRepository.providerFor(model); }
+            @Override public LocalOpenAiGateway.LocalLease acquireLocalEndpoint(JSONObject model) throws java.io.IOException {
+                String localPath = model.optString("localPath", "");
+                int cfgCtx = activeLocalCtxForModel(model);
+                int cfgThreads = model.optInt("threads", 0);
+                if (cfgThreads <= 0) {
+                    cfgThreads = store.localThreads() > 0
+                            ? store.localThreads()
+                            : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                }
+                int cfgBatchThreads = Math.max(cfgThreads,
+                        LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
+                boolean useJinja = LocalLlmManager.shouldEnableJinja(
+                        localPath, model.optBoolean("toolsEnabled", false));
+                LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
+                        localPath, cfgCtx, cfgThreads, cfgBatchThreads, false, useJinja);
+                LocalLlmManager.get().beginRequest();
+                boolean handoff = false;
+                try {
+                    LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(MainActivity.this, localCfg, null);
+                    String name = model.optString("name", "").trim();
+                    if (name.isEmpty()) name = "local";
+                    handoff = true;
+                    return new LocalOpenAiGateway.LocalLease(ep.baseUrl, ep.apiKey, name) {
+                        @Override public void close() {
+                            LocalLlmManager.get().endRequest(store.localIdleUnloadMinutes() * 60_000L);
+                        }
+                    };
+                } finally {
+                    if (!handoff) {
+                        LocalLlmManager.get().endRequest(store.localIdleUnloadMinutes() * 60_000L);
+                    }
+                }
+            }
+        };
+        new Thread(new Runnable() {
+            @Override public void run() {
+                try {
+                    LocalOpenAiGateway.get().start(
+                            LocalOpenAiGateway.DEFAULT_PORT,
+                            LocalOpenAiGateway.DEFAULT_API_KEY,
+                            gwBackend);
+                    if (showToast) {
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (!isFinishing()) toast(uiText(R.string.local_api_started));
+                            }
+                        });
+                    }
+                } catch (final Throwable err) {
+                    store.setLocalApiServerExposed(false);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (isFinishing()) return;
+                            String msg = err.getMessage() == null ? err.getClass().getSimpleName() : err.getMessage();
+                            toast(uiText(R.string.local_api_start_failed, msg));
+                            if (screen == 3) refreshModelsPreservingScroll();
+                        }
+                    });
+                }
+            }
+        }, "openai-gateway-sync").start();
     }
 
     private String loadLocalCatalogJson() {

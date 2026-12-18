@@ -7,6 +7,7 @@ import com.aissistant.app.data.WorkspaceRegistry;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
 import com.aissistant.app.local.LocalModelGuard;
+import com.aissistant.app.local.LocalOpenAiGateway;
 import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import com.aissistant.app.runtime.ToolBatchExecutor;
@@ -39,6 +40,7 @@ public final class LocalModelTest {
         testCompactLocalPromptPreservesAdr002();
         testLocalLlamaSseTimingsAndTools();
         testLocalModelGuardAndSafetyChecks();
+        testLocalOpenAiGatewayCloudAndLocalRouting();
         System.out.println("LocalModelTest: PASS");
     }
 
@@ -495,6 +497,168 @@ public final class LocalModelTest {
         String main = java.nio.file.Files.readString(java.nio.file.Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
         check(main.contains("ctxUserEdited") && main.contains("resolveLatestSubstantiveGoalForCurrentSession()"),
                 "MainActivity auto-upgrades non-user-edited ctxSize and preserves substantive goal across continuations");
+    }
+
+    private static void testLocalOpenAiGatewayCloudAndLocalRouting() throws Exception {
+        final java.util.concurrent.atomic.AtomicInteger cloudHits = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger localHits = new java.util.concurrent.atomic.AtomicInteger();
+        final java.util.concurrent.atomic.AtomicInteger localClosed = new java.util.concurrent.atomic.AtomicInteger();
+        final String[] lastCloudAuth = new String[1];
+        final String[] lastCloudModel = new String[1];
+        final String[] lastLocalModel = new String[1];
+
+        HttpServer cloudUpstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        cloudUpstream.createContext("/v1/chat/completions", (HttpExchange ex) -> {
+            cloudHits.incrementAndGet();
+            lastCloudAuth[0] = ex.getRequestHeaders().getFirst("Authorization");
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            JSONObject req = new JSONObject(body);
+            lastCloudModel[0] = req.optString("model", "");
+            if (req.optBoolean("stream", false)) {
+                ex.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+                ex.sendResponseHeaders(200, 0);
+                try (OutputStream os = ex.getResponseBody()) {
+                    os.write("data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n".getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                    os.write("data: [DONE]\n\n".getBytes(StandardCharsets.UTF_8));
+                    os.flush();
+                }
+            } else {
+                byte[] resp = new JSONObject().put("id", "cloud-1").put("model", lastCloudModel[0]).toString().getBytes(StandardCharsets.UTF_8);
+                ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+                ex.sendResponseHeaders(200, resp.length);
+                try (OutputStream os = ex.getResponseBody()) { os.write(resp); }
+            }
+        });
+        cloudUpstream.start();
+
+        HttpServer localUpstream = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        localUpstream.createContext("/v1/chat/completions", (HttpExchange ex) -> {
+            localHits.incrementAndGet();
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            JSONObject req = new JSONObject(body);
+            lastLocalModel[0] = req.optString("model", "");
+            byte[] resp = new JSONObject().put("id", "local-1").put("model", lastLocalModel[0]).toString().getBytes(StandardCharsets.UTF_8);
+            ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
+            ex.sendResponseHeaders(200, resp.length);
+            try (OutputStream os = ex.getResponseBody()) { os.write(resp); }
+        });
+        localUpstream.start();
+
+        LocalOpenAiGateway gw = new LocalOpenAiGateway();
+        try {
+            final int cloudPort = cloudUpstream.getAddress().getPort();
+            final int localPort = localUpstream.getAddress().getPort();
+
+            JSONObject cloudProvider = new JSONObject()
+                    .put("id", "prov-cloud")
+                    .put("name", "Deepseek")
+                    .put("baseUrl", "http://127.0.0.1:" + cloudPort + "/v1")
+                    .put("apiKey", "sk-secret");
+            JSONObject cloudModel = new JSONObject()
+                    .put("id", "m-cloud")
+                    .put("providerId", "prov-cloud")
+                    .put("name", "deepseek-chat")
+                    .put("label", "DeepSeek Chat")
+                    .put("enabled", true);
+            JSONObject localModel = new JSONObject()
+                    .put("id", "m-local")
+                    .put("providerId", ModelRepository.LOCAL_PROVIDER_ID)
+                    .put("name", "qwen3.5-4b.gguf")
+                    .put("label", "Qwen 4B Local")
+                    .put("enabled", true);
+
+            LocalOpenAiGateway.Backend backend = new LocalOpenAiGateway.Backend() {
+                @Override public JSONArray listModels() {
+                    return new JSONArray().put(cloudModel).put(localModel);
+                }
+                @Override public JSONObject activeModel() { return cloudModel; }
+                @Override public JSONObject providerFor(JSONObject model) {
+                    if (model != null && "prov-cloud".equals(model.optString("providerId"))) return cloudProvider;
+                    return null;
+                }
+                @Override public LocalOpenAiGateway.LocalLease acquireLocalEndpoint(JSONObject model) {
+                    return new LocalOpenAiGateway.LocalLease("http://127.0.0.1:" + localPort + "/v1", "internal-tok", "qwen3.5-4b.gguf") {
+                        @Override public void close() { localClosed.incrementAndGet(); }
+                    };
+                }
+            };
+            gw.start(0, "local", backend);
+            int gwPort = gw.listeningPort();
+            check(gwPort > 0, "gateway binds ephemeral loopback port");
+
+            // 1. /health returns active model without auth
+            java.net.HttpURLConnection hConn = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/health").openConnection();
+            check(hConn.getResponseCode() == 200, "/health returns 200");
+            String hBody = new String(hConn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check("deepseek-chat".equals(new JSONObject(hBody).optString("active_model")), "/health reports active_model");
+
+            // 2. /v1/models rejects unauthorized key
+            java.net.HttpURLConnection unauth = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/models").openConnection();
+            check(unauth.getResponseCode() == 401, "missing Bearer key returns 401");
+
+            // 3. /v1/models returns both cloud and on-device models
+            java.net.HttpURLConnection mConn = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/models").openConnection();
+            mConn.setRequestProperty("Authorization", "Bearer local");
+            check(mConn.getResponseCode() == 200, "authorized /v1/models returns 200");
+            JSONObject mList = new JSONObject(new String(mConn.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+            check(mList.getJSONArray("data").length() == 2, "/v1/models lists both cloud and local models");
+
+            // 4. POST with model:"active" routes to active Cloud model
+            java.net.HttpURLConnection pCloud = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
+            pCloud.setRequestMethod("POST");
+            pCloud.setDoOutput(true);
+            pCloud.setRequestProperty("Authorization", "Bearer local");
+            pCloud.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = pCloud.getOutputStream()) {
+                os.write("{\"model\":\"active\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}".getBytes(StandardCharsets.UTF_8));
+            }
+            check(pCloud.getResponseCode() == 200, "active alias routes to cloud model");
+            JSONObject pCloudJson = new JSONObject(new String(pCloud.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
+            check("cloud-1".equals(pCloudJson.optString("id")) && "Bearer sk-secret".equals(lastCloudAuth[0])
+                    && "deepseek-chat".equals(lastCloudModel[0]), "cloud proxy forwards key and upstream model name");
+
+            // 5. SSE stream=true forwards chunks and [DONE]
+            java.net.HttpURLConnection pStream = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
+            pStream.setRequestMethod("POST");
+            pStream.setDoOutput(true);
+            pStream.setRequestProperty("Authorization", "Bearer local");
+            pStream.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = pStream.getOutputStream()) {
+                os.write("{\"model\":\"deepseek-chat\",\"stream\":true,\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
+            }
+            String sseOut = new String(pStream.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(pStream.getResponseCode() == 200 && sseOut.contains("data: [DONE]") && sseOut.contains("\"hi\""),
+                    "gateway streams SSE chunks verbatim");
+
+            // 6. Named local model routes through LocalLease and closes it
+            java.net.HttpURLConnection pLocal = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
+            pLocal.setRequestMethod("POST");
+            pLocal.setDoOutput(true);
+            pLocal.setRequestProperty("x-api-key", "local");
+            pLocal.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = pLocal.getOutputStream()) {
+                os.write("{\"model\":\"qwen3.5-4b.gguf\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
+            }
+            check(pLocal.getResponseCode() == 200 && localHits.get() == 1 && localClosed.get() == 1,
+                    "local model request acquires and releases LocalLease");
+
+            // 7. Recursive self-proxy guard rejects provider pointing at gateway's own port
+            cloudProvider.put("baseUrl", "http://127.0.0.1:" + gwPort + "/v1");
+            java.net.HttpURLConnection pSelf = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
+            pSelf.setRequestMethod("POST");
+            pSelf.setDoOutput(true);
+            pSelf.setRequestProperty("Authorization", "Bearer local");
+            pSelf.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = pSelf.getOutputStream()) {
+                os.write("{\"model\":\"deepseek-chat\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
+            }
+            check(pSelf.getResponseCode() == 400, "recursive self-proxy blocked with 400");
+        } finally {
+            gw.stop();
+            cloudUpstream.stop(0);
+            localUpstream.stop(0);
+        }
     }
 
     private static final class MemModelStore implements ModelStore {
