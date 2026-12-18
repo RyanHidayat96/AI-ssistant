@@ -10516,10 +10516,10 @@ public class MainActivity extends Activity {
                                     false,
                                     localUseJinja
                             );
-                            LocalLlmManager.get().beginRequest();
-                            localRequestHeld = true;
                             try {
-                                LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(MainActivity.this, localCfg, null);
+                                LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
+                                        MainActivity.this, localCfg, null, true);
+                                localRequestHeld = true;
                                 reqBaseUrl = ep.baseUrl;
                                 reqApiKey = ep.apiKey;
                                 if (reqModelName.isEmpty()) reqModelName = "local";
@@ -16141,23 +16141,15 @@ public class MainActivity extends Activity {
                         localPath, model.optBoolean("toolsEnabled", false));
                 LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
                         localPath, cfgCtx, cfgThreads, cfgBatchThreads, false, useJinja);
-                LocalLlmManager.get().beginRequest();
-                boolean handoff = false;
-                try {
-                    LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(MainActivity.this, localCfg, null);
-                    String name = model.optString("name", "").trim();
-                    if (name.isEmpty()) name = "local";
-                    handoff = true;
-                    return new LocalOpenAiGateway.LocalLease(ep.baseUrl, ep.apiKey, name) {
-                        @Override public void close() {
-                            LocalLlmManager.get().endRequest(store.localIdleUnloadMinutes() * 60_000L);
-                        }
-                    };
-                } finally {
-                    if (!handoff) {
+                LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
+                        MainActivity.this, localCfg, null, true);
+                String name = model.optString("name", "").trim();
+                if (name.isEmpty()) name = "local";
+                return new LocalOpenAiGateway.LocalLease(ep.baseUrl, ep.apiKey, name) {
+                    @Override public void close() {
                         LocalLlmManager.get().endRequest(store.localIdleUnloadMinutes() * 60_000L);
                     }
-                }
+                };
             }
         };
         new Thread(new Runnable() {

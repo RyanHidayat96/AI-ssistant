@@ -191,6 +191,10 @@ public final class LocalLlmManager {
     }
 
     public Endpoint ensureLoaded(Context ctx, Config cfg, LoadCb cb) throws IOException {
+        return ensureLoaded(ctx, cfg, cb, false);
+    }
+
+    public Endpoint ensureLoaded(Context ctx, Config cfg, LoadCb cb, boolean acquireRequest) throws IOException {
         if (ctx == null || cfg == null || cfg.modelPath.isEmpty()) {
             throw new IOException("no local model path configured");
         }
@@ -220,6 +224,7 @@ public final class LocalLlmManager {
                 if (curProc != null && curProc.isAlive()
                         && curCfg != null && curCfg.matches(cfg)
                         && curEp != null && checkHealth(curEp.port)) {
+                    if (acquireRequest) beginRequest();
                     return curEp;
                 }
                 long waitBusyDeadline = System.currentTimeMillis() + 3_000L;
@@ -346,6 +351,7 @@ public final class LocalLlmManager {
                             activeConfig = cfg;
                             activeEndpoint = readyEp;
                             pendingTrimUnload = false;
+                            if (acquireRequest) beginRequestLocked();
                         }
                         android.util.Log.i("AIssistant", "local engine ready port=" + port
                                 + " ctx=" + cfg.ctxSize + " threads=" + cfg.threads);
@@ -373,23 +379,27 @@ public final class LocalLlmManager {
 
     public void beginRequest() {
         synchronized (stateLock) {
-            activeRequests++;
-            pendingTrimUnload = false;
-            cancelIdleLocked();
-            if (activeRequests == 1 && appContext != null) {
-                try {
-                    if (inferWakeLock == null) {
-                        PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
-                        if (pm != null) {
-                            inferWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aissistant:llama-infer");
-                            inferWakeLock.setReferenceCounted(false);
-                        }
+            beginRequestLocked();
+        }
+    }
+
+    private void beginRequestLocked() {
+        activeRequests++;
+        pendingTrimUnload = false;
+        cancelIdleLocked();
+        if (activeRequests == 1 && appContext != null) {
+            try {
+                if (inferWakeLock == null) {
+                    PowerManager pm = (PowerManager) appContext.getSystemService(Context.POWER_SERVICE);
+                    if (pm != null) {
+                        inferWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "aissistant:llama-infer");
+                        inferWakeLock.setReferenceCounted(false);
                     }
-                    if (inferWakeLock != null && !inferWakeLock.isHeld()) {
-                        inferWakeLock.acquire(300_000L);
-                    }
-                } catch (Throwable ignored) { }
-            }
+                }
+                if (inferWakeLock != null && !inferWakeLock.isHeld()) {
+                    inferWakeLock.acquire(300_000L);
+                }
+            } catch (Throwable ignored) { }
         }
     }
 
@@ -509,6 +519,7 @@ public final class LocalLlmManager {
             p.destroy();
             if (!p.waitFor(2000L, TimeUnit.MILLISECONDS)) {
                 p.destroyForcibly();
+                p.waitFor(1000L, TimeUnit.MILLISECONDS);
             }
             if (!p.isAlive()) {
                 lastExitCodeValue = p.exitValue();

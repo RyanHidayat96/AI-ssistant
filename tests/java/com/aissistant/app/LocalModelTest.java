@@ -397,9 +397,12 @@ public final class LocalModelTest {
         check(recentArr.length() == 12 && "/storage/emulated/0/W13".equals(recentArr.getJSONObject(0).getString("path")),
                 "recent workspaces deduplicate and cap cleanly at 12");
 
-        check(mgr.contains("beginRequest()") && mgr.contains("endRequest(")
-                        && main.contains("LocalLlmManager.get().beginRequest()")
+        check(mgr.contains("beginRequestLocked()") && mgr.contains("endRequest(")
+                        && mgr.contains("ensureLoaded(ctx, cfg, cb, false)")
+                        && main.contains("LocalLlmManager.get().ensureLoaded(")
+                        && main.contains("localCfg, null, true)")
                         && main.contains("LocalLlmManager.get().endRequest(")
+                        && !main.contains("LocalLlmManager.get().beginRequest()")
                         && main.contains("!isLocal && LocalLlmManager.get().currentEndpoint() != null")
                         && main.contains("For simple 1-2 step tasks, handle directly without spawning teammates.")
                         && main.contains("targetA11yRestricted")
