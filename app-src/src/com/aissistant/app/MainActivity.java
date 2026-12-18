@@ -10712,10 +10712,13 @@ public class MainActivity extends Activity {
                             updateLiveExecutionCardInPlace();
                             AiClient.beginModelWait(isLocal ? 180 : (fallbackModels ? 30 : 60));
                             beginStreamAttempt();
+                            final String reqApiFormat = isLocal
+                                    ? com.aissistant.app.data.ModelRepository.API_FORMAT_OPENAI
+                                    : com.aissistant.app.data.ModelRepository.apiFormatFor(provider);
                             reply = AiClient.complete(reqBaseUrl, reqApiKey,
                                     reqModelName, outboundMsgs, reqTools,
                                     effectiveTemp, effectiveThink, isLocal ? 180 : (fallbackModels ? 30 : 60),
-                                    effectiveMaxOut, streamCb, false, statusCb, effectiveUsePrefill);
+                                    effectiveMaxOut, streamCb, false, statusCb, effectiveUsePrefill, reqApiFormat);
                         }
                     } finally {
                         if (localRequestHeld) {
@@ -11024,6 +11027,9 @@ public class MainActivity extends Activity {
                         // ("must be passed back to the API"), so echo it whenever we asked the model to think.
                         String rs = reply.reasoning == null ? "" : reply.reasoning;
                         if (!rs.isEmpty() || thinkNow > 0) am.put("reasoning_content", rs);
+                        if (reply.thinkingSignature != null && !reply.thinkingSignature.isEmpty()) {
+                            am.put("thinking_signature", reply.thinkingSignature);
+                        }
                         if (nativeToolCalls) am.put("tool_calls", reply.toolCalls);
                         synchronized (messages) { messages.add(am); }
                     } catch (Throwable ignored) { }
@@ -11319,6 +11325,9 @@ public class MainActivity extends Activity {
                                         am.put("content", reply.text == null ? "" : reply.text);
                                         String rs = reply.reasoning == null ? "" : reply.reasoning;
                                         if (!rs.isEmpty() || thinkNow > 0) am.put("reasoning_content", rs);
+                                        if (reply.thinkingSignature != null && !reply.thinkingSignature.isEmpty()) {
+                                            am.put("thinking_signature", reply.thinkingSignature);
+                                        }
                                         synchronized (messages) { messages.add(am); }
                                     } catch (Throwable ignored) { }
                                     brokeEarly = true;
@@ -11354,6 +11363,9 @@ public class MainActivity extends Activity {
                                 am.put("content", reply.text == null ? "" : reply.text);
                                 String rs = reply.reasoning == null ? "" : reply.reasoning;
                                 if (!rs.isEmpty() || thinkNow > 0) am.put("reasoning_content", rs);
+                                if (reply.thinkingSignature != null && !reply.thinkingSignature.isEmpty()) {
+                                    am.put("thinking_signature", reply.thinkingSignature);
+                                }
                                 synchronized (messages) { messages.add(am); }
                             } catch (Throwable ignored) { }
                         } else {
@@ -12920,7 +12932,8 @@ public class MainActivity extends Activity {
                             + "Conversation slice to compact:\n" + transcript));
             AiClient.beginModelWait(25);
             AiClient.Reply res = AiClient.complete(baseUrl, apiKey, modelName, promptMsgs, null,
-                    0.0, 0, 25, 900, null, true, null, false);
+                    0.0, 0, 25, 900, null, true, null, false,
+                    com.aissistant.app.data.ModelRepository.apiFormatFor(prov));
             if (res != null && res.ok && res.text != null) return res.text.trim();
         } catch (Throwable ignored) { }
         return "";
@@ -13448,7 +13461,9 @@ public class MainActivity extends Activity {
                                 model.optString("name", ""),
                                 subMsgs, fenced ? null : subTools,
                                 0.0, local ? 0 : -1, local ? 120 : 45, local ? 1536 : 0,
-                                null, false, null, false);
+                                null, false, null, false,
+                                local ? com.aissistant.app.data.ModelRepository.API_FORMAT_OPENAI
+                                        : com.aissistant.app.data.ModelRepository.apiFormatFor(provider));
                         return new com.aissistant.app.runtime.AgentTeamCoordinator.ModelTurn(
                                 r.ok, r.text, r.toolCalls, r.error);
                     }
@@ -13674,11 +13689,14 @@ public class MainActivity extends Activity {
 
         String baseUrl = provider.optString("baseUrl", "");
         String apiKey = provider.optString("apiKey", "");
+        String apiFormat = isLocal
+                ? com.aissistant.app.data.ModelRepository.API_FORMAT_OPENAI
+                : com.aissistant.app.data.ModelRepository.apiFormatFor(provider);
         String modelName = model.optString("name", "");
         for (int turn = 0; turn < 5 && !stop; turn++) {
             AiClient.Reply subReply = AiClient.complete(baseUrl, apiKey, modelName,
                     subMsgs, subTools, 0.0, 0, isLocal ? 90 : 30, isLocal ? 1024 : 0,
-                    null, false, null, false);
+                    null, false, null, false, apiFormat);
             if (!subReply.ok) {
                 return "[EXPLORE_SUBAGENT ERROR: " + subReply.error + "]";
             }
@@ -14973,6 +14991,13 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
         blp.setMargins(dp(8), 0, 0, 0);
         titleLine.addView(badge, blp);
+        if (com.aissistant.app.data.ModelRepository.API_FORMAT_ANTHROPIC.equals(
+                com.aissistant.app.data.ModelRepository.apiFormatFor(p))) {
+            TextView protoBadge = statusPill(uiText(R.string.models_badge_anthropic), ACCENT, themePalette.accentBg);
+            LinearLayout.LayoutParams plpProto = new LinearLayout.LayoutParams(-2, -2);
+            plpProto.setMargins(dp(6), 0, 0, 0);
+            titleLine.addView(protoBadge, plpProto);
+        }
         textCol.addView(titleLine);
 
         LinearLayout subLine = new LinearLayout(this);
@@ -15228,7 +15253,8 @@ public class MainActivity extends Activity {
         runConnectionTest(action, state, uiText(R.string.models_provider_connected), new ConnectionProbe() {
             @Override public AiClient.Probe run() {
                 return AiClient.probeProvider(provider.optString("baseUrl", ""),
-                        provider.optString("apiKey", ""), 20);
+                        provider.optString("apiKey", ""),
+                        com.aissistant.app.data.ModelRepository.apiFormatFor(provider), 20);
             }
         });
     }
@@ -15267,7 +15293,8 @@ public class MainActivity extends Activity {
         runConnectionTest(action, state, uiText(R.string.models_model_connected), new ConnectionProbe() {
             @Override public AiClient.Probe run() {
                 return AiClient.probeModel(provider.optString("baseUrl", ""),
-                        provider.optString("apiKey", ""), modelName, 30);
+                        provider.optString("apiKey", ""), modelName,
+                        com.aissistant.app.data.ModelRepository.apiFormatFor(provider), 30);
             }
         });
     }
@@ -15354,9 +15381,80 @@ public class MainActivity extends Activity {
     private void providerDialog(final JSONObject existing) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        final EditText name = softField(box, uiText(R.string.models_field_name), existing == null ? "" : existing.optString("name", ""), "DeepSeek / OpenAI / Local", false);
+        final EditText name = softField(box, uiText(R.string.models_field_name), existing == null ? "" : existing.optString("name", ""), "DeepSeek / OpenAI / Claude / Local", false);
         final EditText url = softField(box, uiText(R.string.models_field_base_url), existing == null ? "" : existing.optString("baseUrl", ""), "https://api.deepseek.com", false);
+        final String initialFormat = existing == null
+                ? com.aissistant.app.data.ModelRepository.API_FORMAT_OPENAI
+                : com.aissistant.app.data.ModelRepository.apiFormatFor(existing);
+        final String[] selectedFormat = { initialFormat };
+        final boolean[] manualFormatPick = { existing != null };
+        final boolean[] syncingFormatTrack = { false };
+
+        TextView fmtLabel = sectionLabel(uiText(R.string.models_field_api_format));
+        LinearLayout.LayoutParams flLp = new LinearLayout.LayoutParams(-1, -2);
+        flLp.setMargins(0, dp(12), 0, dp(6));
+        box.addView(fmtLabel, flLp);
+
+        final TextView fmtNote = tv(11, MUTED, Typeface.NORMAL);
         final EditText key = softField(box, uiText(R.string.models_field_api_key), existing == null ? "" : existing.optString("apiKey", ""), uiText(R.string.models_api_key_hint), true);
+        // Move format track & note right above API key so URL -> API Format -> API Key flows naturally.
+        box.removeView(fmtLabel);
+        int keyLabelIdx = Math.max(0, box.getChildCount() - 2);
+        box.addView(fmtLabel, keyLabelIdx, flLp);
+
+        final LinearLayout fmtTrack = (LinearLayout) segmentedTrack(
+                new String[]{
+                        uiText(R.string.models_api_format_openai),
+                        uiText(R.string.models_api_format_anthropic)
+                },
+                com.aissistant.app.data.ModelRepository.API_FORMAT_ANTHROPIC.equals(initialFormat) ? 1 : 0,
+                new SegmentedSelectListener() {
+                    @Override public void onSelect(int index) {
+                        if (!syncingFormatTrack[0]) {
+                            manualFormatPick[0] = true;
+                        }
+                        boolean ant = index == 1;
+                        selectedFormat[0] = ant
+                                ? com.aissistant.app.data.ModelRepository.API_FORMAT_ANTHROPIC
+                                : com.aissistant.app.data.ModelRepository.API_FORMAT_OPENAI;
+                        url.setHint(ant ? "https://api.anthropic.com" : "https://api.deepseek.com");
+                        key.setHint(ant ? "sk-ant-…" : uiText(R.string.models_api_key_hint));
+                        fmtNote.setText(uiText(ant
+                                ? R.string.models_api_format_anthropic_hint
+                                : R.string.models_api_format_openai_hint));
+                    }
+                });
+        box.addView(fmtTrack, keyLabelIdx + 1, new LinearLayout.LayoutParams(-1, -2));
+
+        boolean initAnt = com.aissistant.app.data.ModelRepository.API_FORMAT_ANTHROPIC.equals(initialFormat);
+        url.setHint(initAnt ? "https://api.anthropic.com" : "https://api.deepseek.com");
+        key.setHint(initAnt ? "sk-ant-…" : uiText(R.string.models_api_key_hint));
+        fmtNote.setText(uiText(initAnt
+                ? R.string.models_api_format_anthropic_hint
+                : R.string.models_api_format_openai_hint));
+        fmtNote.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams fnLp = new LinearLayout.LayoutParams(-1, -2);
+        fnLp.setMargins(dp(2), dp(6), dp(2), 0);
+        box.addView(fmtNote, keyLabelIdx + 2, fnLp);
+
+        if (existing == null) {
+            url.addTextChangedListener(new android.text.TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+                @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+                @Override public void afterTextChanged(android.text.Editable s) {
+                    if (manualFormatPick[0] || s == null) return;
+                    String detected = com.aissistant.app.data.ModelRepository.normalizeApiFormat("", s.toString());
+                    if (!detected.equals(selectedFormat[0])) {
+                        int targetIdx = com.aissistant.app.data.ModelRepository.API_FORMAT_ANTHROPIC.equals(detected) ? 1 : 0;
+                        if (targetIdx < fmtTrack.getChildCount()) {
+                            syncingFormatTrack[0] = true;
+                            try { fmtTrack.getChildAt(targetIdx).performClick(); }
+                            finally { syncingFormatTrack[0] = false; }
+                        }
+                    }
+                }
+            });
+        }
         if (existing == null) {
             TextView presetLbl = sectionLabel(uiText(R.string.local_presets_label));
             LinearLayout.LayoutParams plLbl = new LinearLayout.LayoutParams(-1, -2);
@@ -15380,14 +15478,19 @@ public class MainActivity extends Activity {
                 chip.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
                 LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
                 clp.setMargins(0, 0, dp(8), 0);
-                chip.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        name.setText(def[0]);
-                        url.setText(def[1]);
-                        key.setText(def[2]);
-                        toast(uiText(R.string.local_preset_applied, def[0]));
-                    }
-                });
+                        chip.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                name.setText(def[0]);
+                                url.setText(def[1]);
+                                key.setText(def[2]);
+                                if (fmtTrack.getChildCount() > 0) {
+                                    manualFormatPick[0] = false;
+                                    fmtTrack.getChildAt(0).performClick();
+                                    manualFormatPick[0] = false;
+                                }
+                                toast(uiText(R.string.local_preset_applied, def[0]));
+                            }
+                        });
                 presets.addView(chip, clp);
             }
             hsv.addView(presets);
@@ -15429,6 +15532,7 @@ public class MainActivity extends Activity {
                             String savedId = p.optString("id", "");
                             p.put("name", nm.isEmpty() ? uiText(R.string.models_default_provider) : nm);
                             p.put("baseUrl", u);
+                            p.put("apiFormat", selectedFormat[0]);
                             p.put("apiKey", enteredKey);
                             saveProviders(ps);
                             if (!enteredKey.isEmpty()) {

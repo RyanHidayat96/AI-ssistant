@@ -11,6 +11,7 @@ use std::sync::{Mutex, OnceLock};
 struct SseState {
     content: String,
     reasoning: String,
+    thinking_signature: String,
     finish_reason: String,
     prompt_tokens: i64,
     completion_tokens: i64,
@@ -19,6 +20,8 @@ struct SseState {
     response_started: bool,
     calls: BTreeMap<i64, Value>,
 }
+
+const DEFAULT_ANTHROPIC_MAX_TOKENS: i64 = 8192;
 
 static NEXT_SSE_HANDLE: AtomicI64 = AtomicI64::new(1);
 static SSE_STATES: OnceLock<Mutex<HashMap<i64, SseState>>> = OnceLock::new();
@@ -76,6 +79,39 @@ pub fn strip_prefill_prefix(text: Option<String>) -> Result<String, String> {
         .unwrap_or(t))
 }
 
+/// Normalizes provider wire format (`"openai"` or `"anthropic"`), inferring from `base_url` when empty.
+pub fn normalize_api_format(api_format: Option<&str>, base_url: Option<&str>) -> String {
+    let raw = api_format.map(java_trim).unwrap_or("").to_ascii_lowercase();
+    if matches!(
+        raw.as_str(),
+        "anthropic" | "anthropic-compatible" | "anthropic_compatible" | "messages"
+    ) {
+        return "anthropic".to_string();
+    }
+    if matches!(
+        raw.as_str(),
+        "openai" | "openai-compatible" | "openai_compatible"
+    ) {
+        return "openai".to_string();
+    }
+    let low = normalize_base_url(base_url).to_ascii_lowercase();
+    if (low.ends_with("/messages") && !low.ends_with("/chat/completions"))
+        || low.contains("://api.anthropic.com")
+        || low.starts_with("api.anthropic.com")
+    {
+        "anthropic".to_string()
+    } else {
+        "openai".to_string()
+    }
+}
+
+fn ends_with_version_segment(base: &str) -> bool {
+    let Some((_, tail)) = base.rsplit_once('/') else {
+        return false;
+    };
+    tail.starts_with('v') && tail.len() >= 2 && tail[1..].bytes().all(|b| b.is_ascii_digit())
+}
+
 /// Port of `chatCompletionsUrl` (`app-src/src/com/aissistant/app/AiClient.java:608`).
 pub fn chat_completions_url(base_url: Option<String>) -> Result<String, String> {
     let base = normalize_base_url(base_url.as_deref());
@@ -84,6 +120,30 @@ pub fn chat_completions_url(base_url: Option<String>) -> Result<String, String> 
     } else {
         format!("{base}/chat/completions")
     })
+}
+
+/// Resolves the chat/messages endpoint URL for the given wire format (`"openai"` or `"anthropic"`).
+pub fn endpoint_url(
+    base_url: Option<String>,
+    api_format: Option<String>,
+) -> Result<String, String> {
+    let fmt = normalize_api_format(api_format.as_deref(), base_url.as_deref());
+    if fmt != "anthropic" {
+        return chat_completions_url(base_url);
+    }
+    let mut base = normalize_base_url(base_url.as_deref());
+    if let Some(stripped) = base.strip_suffix("/chat/completions") {
+        base = stripped.to_string();
+    }
+    if base.ends_with("/messages") {
+        Ok(base)
+    } else if base.is_empty() {
+        Ok("/v1/messages".to_string())
+    } else if ends_with_version_segment(&base) {
+        Ok(format!("{base}/messages"))
+    } else {
+        Ok(format!("{base}/v1/messages"))
+    }
 }
 
 /// Port of `probeUrl` (`app-src/src/com/aissistant/app/AiClient.java:613`).
@@ -97,6 +157,27 @@ pub fn probe_url(base_url: Option<String>, check_model: bool) -> Result<String, 
     } else {
         format!("{root}/models")
     })
+}
+
+/// Format-aware probe URL (`POST .../messages` or `.../chat/completions` for model checks, `GET .../models` for provider checks).
+pub fn probe_url_for_format(
+    base_url: Option<String>,
+    check_model: bool,
+    api_format: Option<String>,
+) -> Result<String, String> {
+    let fmt = normalize_api_format(api_format.as_deref(), base_url.as_deref());
+    if fmt != "anthropic" {
+        return probe_url(base_url, check_model);
+    }
+    let messages_url = endpoint_url(base_url, Some("anthropic".to_string()))?;
+    if check_model {
+        Ok(messages_url)
+    } else {
+        let root = messages_url
+            .strip_suffix("/messages")
+            .unwrap_or(&messages_url);
+        Ok(format!("{root}/models"))
+    }
 }
 
 /// Port of `isSseLine` (`app-src/src/com/aissistant/app/AiClient.java:621`).
@@ -538,7 +619,402 @@ pub fn parse_embedded_tool_calls(text: Option<&str>) -> Value {
     Value::Array(xml_calls)
 }
 
+fn extract_anthropic_text(val: Option<&Value>) -> String {
+    match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Array(parts)) => {
+            let mut buf = String::new();
+            for p in parts {
+                if let Some(obj) = p.as_object()
+                    && obj.get("type").and_then(Value::as_str) == Some("text")
+                    && let Some(t) = obj.get("text").and_then(Value::as_str)
+                {
+                    if !buf.is_empty() && !t.is_empty() {
+                        buf.push('\n');
+                    }
+                    buf.push_str(t);
+                }
+            }
+            buf
+        }
+        Some(Value::Null) | None => String::new(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn convert_image_part_to_anthropic(part: &Map<String, Value>) -> Option<Value> {
+    let url = part
+        .get("image_url")
+        .and_then(Value::as_object)
+        .and_then(|u| u.get("url"))
+        .and_then(Value::as_str)
+        .map(java_trim)
+        .unwrap_or("");
+    if url.is_empty() {
+        return None;
+    }
+    if let Some(rest) = url.strip_prefix("data:")
+        && let Some((header, b64)) = rest.split_once(',')
+    {
+        let media_type = header
+            .split(';')
+            .next()
+            .map(java_trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("image/png");
+        let clean_b64: String = b64.chars().filter(|c| !c.is_whitespace()).collect();
+        if !clean_b64.is_empty() {
+            return Some(json!({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": media_type,
+                    "data": clean_b64
+                }
+            }));
+        }
+    }
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return Some(json!({
+            "type": "image",
+            "source": {
+                "type": "url",
+                "url": url
+            }
+        }));
+    }
+    None
+}
+
+fn append_anthropic_role_blocks(
+    out: &mut Vec<(String, Vec<Value>)>,
+    role: &str,
+    mut blocks: Vec<Value>,
+) {
+    if blocks.is_empty() {
+        return;
+    }
+    if let Some((last_role, last_blocks)) = out.last_mut()
+        && last_role == role
+    {
+        last_blocks.append(&mut blocks);
+        return;
+    }
+    out.push((role.to_string(), blocks));
+}
+
+fn build_anthropic_request_body(spec: &Value) -> Value {
+    let model = spec.get("model").and_then(Value::as_str).unwrap_or("");
+    let minimal = spec
+        .get("minimal")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let use_prefill = spec
+        .get("use_prefill")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let temperature = spec
+        .get("temperature")
+        .and_then(Value::as_f64)
+        .unwrap_or(0.0);
+    let thinking = spec.get("thinking").and_then(Value::as_i64).unwrap_or(-1);
+    let raw_max_tokens = spec.get("max_tokens").and_then(Value::as_i64).unwrap_or(0);
+
+    let mut raw_msgs = spec
+        .get("messages")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let allow_prefill = use_prefill
+        && !minimal
+        && thinking <= 0
+        && spec.get("messages").is_some_and(Value::is_array);
+    let mut used_prefill = false;
+    if allow_prefill {
+        raw_msgs.push(json!({"role": "assistant", "content": PREFILL_EXECUTING}));
+        used_prefill = true;
+    }
+
+    let mut system_parts: Vec<String> = Vec::new();
+    let mut role_blocks: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut missing_thinking_signature_on_tool_use = false;
+
+    for item in raw_msgs {
+        let Some(map) = item.as_object() else {
+            continue;
+        };
+        let role = map.get("role").and_then(Value::as_str).unwrap_or("");
+        if role == "system" {
+            let sys_txt = extract_anthropic_text(map.get("content"));
+            let trimmed = java_trim(&sys_txt);
+            if !trimmed.is_empty() {
+                system_parts.push(trimmed.to_string());
+            }
+            continue;
+        }
+        if role == "tool" {
+            let tool_use_id = map
+                .get("tool_call_id")
+                .and_then(Value::as_str)
+                .map(java_trim)
+                .unwrap_or("");
+            let text = extract_anthropic_text(map.get("content"));
+            if tool_use_id.is_empty() {
+                let trimmed = java_trim(&text);
+                if !trimmed.is_empty() {
+                    append_anthropic_role_blocks(
+                        &mut role_blocks,
+                        "user",
+                        vec![json!({"type": "text", "text": format!("[Tool output]\n{trimmed}")})],
+                    );
+                }
+            } else {
+                append_anthropic_role_blocks(
+                    &mut role_blocks,
+                    "user",
+                    vec![json!({
+                        "type": "tool_result",
+                        "tool_use_id": tool_use_id,
+                        "content": text
+                    })],
+                );
+            }
+            continue;
+        }
+        if role == "assistant" {
+            let mut blocks: Vec<Value> = Vec::new();
+            let tool_calls = map
+                .get("tool_calls")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let sig = map
+                .get("thinking_signature")
+                .and_then(Value::as_str)
+                .map(java_trim)
+                .unwrap_or("");
+            let rc = map
+                .get("reasoning_content")
+                .or_else(|| map.get("reasoning"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !minimal && thinking > 0 && !sig.is_empty() && !rc.is_empty() {
+                blocks.push(json!({
+                    "type": "thinking",
+                    "thinking": rc,
+                    "signature": sig
+                }));
+            } else if !tool_calls.is_empty() {
+                missing_thinking_signature_on_tool_use = true;
+            }
+            let text = extract_anthropic_text(map.get("content"));
+            if !text.is_empty() {
+                blocks.push(json!({"type": "text", "text": text}));
+            }
+            for (idx, tc) in tool_calls.iter().enumerate() {
+                let Some(tc_obj) = tc.as_object() else {
+                    continue;
+                };
+                let id_raw = tc_obj
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(java_trim)
+                    .unwrap_or("");
+                let id = if id_raw.is_empty() {
+                    format!("toolu_{idx}")
+                } else {
+                    id_raw.to_string()
+                };
+                let fn_obj = tc_obj.get("function").and_then(Value::as_object);
+                let fn_name = fn_obj
+                    .and_then(|f| f.get("name"))
+                    .and_then(Value::as_str)
+                    .map(java_trim)
+                    .unwrap_or("");
+                if fn_name.is_empty() {
+                    continue;
+                }
+                let input_val = match fn_obj.and_then(|f| f.get("arguments")) {
+                    Some(Value::Object(obj)) => Value::Object(obj.clone()),
+                    Some(Value::String(raw_args)) => {
+                        match serde_json::from_str::<Value>(java_trim(raw_args)) {
+                            Ok(Value::Object(obj)) => Value::Object(obj),
+                            _ => json!({}),
+                        }
+                    }
+                    _ => json!({}),
+                };
+                blocks.push(json!({
+                    "type": "tool_use",
+                    "id": id,
+                    "name": fn_name,
+                    "input": input_val
+                }));
+            }
+            append_anthropic_role_blocks(&mut role_blocks, "assistant", blocks);
+            continue;
+        }
+        // "user" or any unknown conversational role
+        let mut blocks: Vec<Value> = Vec::new();
+        match map.get("content") {
+            Some(Value::String(s)) => {
+                if !s.is_empty() {
+                    blocks.push(json!({"type": "text", "text": s}));
+                }
+            }
+            Some(Value::Array(parts)) => {
+                for part in parts {
+                    let Some(p_obj) = part.as_object() else {
+                        continue;
+                    };
+                    let kind = p_obj.get("type").and_then(Value::as_str).unwrap_or("");
+                    if kind == "text" {
+                        let txt = p_obj.get("text").and_then(Value::as_str).unwrap_or("");
+                        if !txt.is_empty() {
+                            blocks.push(json!({"type": "text", "text": txt}));
+                        }
+                    } else if kind == "image_url"
+                        && let Some(img_block) = convert_image_part_to_anthropic(p_obj)
+                    {
+                        blocks.push(img_block);
+                    }
+                }
+            }
+            _ => {}
+        }
+        if blocks.is_empty() && role == "user" {
+            blocks.push(json!({"type": "text", "text": "..."}));
+        }
+        append_anthropic_role_blocks(&mut role_blocks, "user", blocks);
+    }
+
+    if role_blocks.first().is_some_and(|(role, _)| role != "user") {
+        role_blocks.insert(
+            0,
+            (
+                "user".to_string(),
+                vec![json!({"type": "text", "text": "Continue."})],
+            ),
+        );
+    }
+
+    let final_msgs: Vec<Value> = role_blocks
+        .into_iter()
+        .map(|(role, blocks)| {
+            json!({
+                "role": role,
+                "content": blocks
+            })
+        })
+        .collect();
+
+    let mut effective_max_tokens = if raw_max_tokens > 0 {
+        raw_max_tokens
+    } else {
+        DEFAULT_ANTHROPIC_MAX_TOKENS
+    };
+    let can_enable_thinking = !minimal
+        && !used_prefill
+        && !missing_thinking_signature_on_tool_use
+        && (thinking == 1 || thinking == 2);
+
+    let mut thinking_budget: Option<i64> = None;
+    if can_enable_thinking {
+        let desired = if thinking == 1 { 2048 } else { 8192 };
+        if raw_max_tokens <= 0 {
+            effective_max_tokens = effective_max_tokens.max(desired * 2);
+            thinking_budget = Some(desired);
+        } else if effective_max_tokens > 1024 {
+            let clamped = desired.min(effective_max_tokens - 256).max(1024);
+            thinking_budget = Some(clamped);
+        }
+    }
+
+    let mut body = Map::new();
+    body.insert(
+        "model".to_string(),
+        Value::String(java_trim(model).to_string()),
+    );
+    if !system_parts.is_empty() {
+        body.insert(
+            "system".to_string(),
+            Value::String(system_parts.join("\n\n")),
+        );
+    }
+    body.insert("messages".to_string(), Value::Array(final_msgs));
+    body.insert("max_tokens".to_string(), json!(effective_max_tokens));
+    body.insert("stream".to_string(), Value::Bool(true));
+
+    if let Some(budget) = thinking_budget {
+        body.insert(
+            "thinking".to_string(),
+            json!({"type": "enabled", "budget_tokens": budget}),
+        );
+    } else {
+        body.insert("temperature".to_string(), json!(temperature));
+        if !minimal && thinking == 0 {
+            body.insert("thinking".to_string(), json!({"type": "disabled"}));
+        }
+    }
+
+    if !used_prefill
+        && let Some(tools) = spec.get("tools").and_then(Value::as_array)
+        && !tools.is_empty()
+    {
+        let mut ant_tools: Vec<Value> = Vec::with_capacity(tools.len());
+        for t in tools {
+            let Some(t_obj) = t.as_object() else {
+                continue;
+            };
+            let fn_obj = t_obj
+                .get("function")
+                .and_then(Value::as_object)
+                .unwrap_or(t_obj);
+            let name = fn_obj
+                .get("name")
+                .and_then(Value::as_str)
+                .map(java_trim)
+                .unwrap_or("");
+            if name.is_empty() {
+                continue;
+            }
+            let desc = fn_obj
+                .get("description")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let input_schema = fn_obj
+                .get("parameters")
+                .or_else(|| fn_obj.get("input_schema"))
+                .filter(|v| v.is_object())
+                .cloned()
+                .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+            ant_tools.push(json!({
+                "name": name,
+                "description": desc,
+                "input_schema": input_schema
+            }));
+        }
+        if !ant_tools.is_empty() {
+            body.insert("tools".to_string(), Value::Array(ant_tools));
+            body.insert("tool_choice".to_string(), json!({"type": "auto"}));
+        }
+    }
+
+    json!({
+        "body": Value::Object(body).to_string(),
+        "used_prefill": used_prefill
+    })
+}
+
 pub fn build_request_body(spec: &Value) -> Value {
+    let api_format = normalize_api_format(
+        spec.get("api_format").and_then(Value::as_str),
+        spec.get("base_url").and_then(Value::as_str),
+    );
+    if api_format == "anthropic" {
+        return build_anthropic_request_body(spec);
+    }
+
     let model = spec.get("model").and_then(Value::as_str).unwrap_or("");
     let minimal = spec
         .get("minimal")
@@ -665,6 +1141,33 @@ fn extract_cache_hit_tokens(usage: &Map<String, Value>) -> Option<i64> {
     usage.get("cache_read_input_tokens").and_then(Value::as_i64)
 }
 
+fn map_anthropic_stop_reason(reason: &str) -> &str {
+    match reason {
+        "tool_use" => "tool_calls",
+        "max_tokens" => "length",
+        "end_turn" | "stop_sequence" => "stop",
+        "refusal" => "content_filter",
+        other => other,
+    }
+}
+
+fn apply_anthropic_usage(st: &mut SseState, usage: &Map<String, Value>) -> bool {
+    let mut touched = false;
+    if let Some(v) = usage.get("input_tokens").and_then(Value::as_i64) {
+        st.prompt_tokens = v;
+        touched = true;
+    }
+    if let Some(v) = usage.get("output_tokens").and_then(Value::as_i64) {
+        st.completion_tokens = v;
+        touched = true;
+    }
+    if let Some(v) = usage.get("cache_read_input_tokens").and_then(Value::as_i64) {
+        st.cache_hit_tokens = v;
+        touched = true;
+    }
+    touched
+}
+
 pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
     let Ok(chunk) = serde_json::from_str::<Value>(chunk_text) else {
         return json!({"ok": false, "error": "invalid stream frame; no commands were executed"});
@@ -700,7 +1203,10 @@ pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
         if let Some(hit) = extract_cache_hit_tokens(usage) {
             st.cache_hit_tokens = hit;
         }
-        usage_logged = true;
+        usage_logged = apply_anthropic_usage(st, usage)
+            || usage.contains_key("prompt_tokens")
+            || usage.contains_key("completion_tokens")
+            || extract_cache_hit_tokens(usage).is_some();
     }
     if let Some(timings) = chunk.get("timings").and_then(Value::as_object) {
         if let Some(tps) = timings
@@ -722,6 +1228,148 @@ pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
     }
 
     let mut emit_delta = false;
+    let mut stream_done = false;
+    let event_type = chunk.get("type").and_then(Value::as_str).unwrap_or("");
+    match event_type {
+        "message_start" => {
+            if let Some(msg) = chunk.get("message").and_then(Value::as_object)
+                && let Some(usage) = msg.get("usage").and_then(Value::as_object)
+                && apply_anthropic_usage(st, usage)
+            {
+                usage_logged = true;
+            }
+        }
+        "content_block_start" => {
+            let idx = chunk.get("index").and_then(Value::as_i64).unwrap_or(0);
+            if let Some(cb) = chunk.get("content_block").and_then(Value::as_object) {
+                let kind = cb.get("type").and_then(Value::as_str).unwrap_or("");
+                if kind == "tool_use" {
+                    let id0 = cb.get("id").and_then(Value::as_str).unwrap_or("");
+                    let name0 = cb.get("name").and_then(Value::as_str).unwrap_or("");
+                    let seed_args = cb
+                        .get("input")
+                        .and_then(Value::as_object)
+                        .filter(|obj| !obj.is_empty())
+                        .map(|obj| Value::Object(obj.clone()).to_string())
+                        .unwrap_or_default();
+                    st.response_started = true;
+                    st.calls.insert(
+                        idx,
+                        json!({
+                            "id": if id0.is_empty() { format!("toolu_{idx}") } else { id0.to_string() },
+                            "type": "function",
+                            "function": {
+                                "name": name0,
+                                "arguments": seed_args
+                            }
+                        }),
+                    );
+                } else if kind == "text"
+                    && let Some(txt) = cb.get("text").and_then(Value::as_str)
+                    && !txt.is_empty()
+                {
+                    st.content.push_str(txt);
+                    st.response_started = true;
+                    emit_delta = true;
+                } else if kind == "thinking"
+                    && let Some(th) = cb.get("thinking").and_then(Value::as_str)
+                    && !th.is_empty()
+                {
+                    st.reasoning.push_str(th);
+                    st.response_started = true;
+                    emit_delta = true;
+                }
+            }
+        }
+        "content_block_delta" => {
+            let idx = chunk.get("index").and_then(Value::as_i64).unwrap_or(0);
+            if let Some(delta) = chunk.get("delta").and_then(Value::as_object) {
+                let dtype = delta.get("type").and_then(Value::as_str).unwrap_or("");
+                match dtype {
+                    "text_delta" => {
+                        let piece = delta.get("text").and_then(Value::as_str).unwrap_or("");
+                        if !piece.is_empty() {
+                            st.content.push_str(piece);
+                            st.response_started = true;
+                            emit_delta = true;
+                        }
+                    }
+                    "thinking_delta" => {
+                        let think = delta.get("thinking").and_then(Value::as_str).unwrap_or("");
+                        if !think.is_empty() {
+                            st.reasoning.push_str(think);
+                            st.response_started = true;
+                            emit_delta = true;
+                        }
+                    }
+                    "signature_delta" => {
+                        let sig = delta.get("signature").and_then(Value::as_str).unwrap_or("");
+                        if !sig.is_empty() {
+                            st.thinking_signature.push_str(sig);
+                        }
+                    }
+                    "input_json_delta" => {
+                        let partial = delta
+                            .get("partial_json")
+                            .and_then(Value::as_str)
+                            .unwrap_or("");
+                        if !partial.is_empty() {
+                            st.response_started = true;
+                            let acc = st.calls.entry(idx).or_insert_with(|| {
+                                json!({
+                                    "id": format!("toolu_{idx}"),
+                                    "type": "function",
+                                    "function": {"name": "", "arguments": ""}
+                                })
+                            });
+                            if let Some(afn) =
+                                acc.get_mut("function").and_then(Value::as_object_mut)
+                            {
+                                let cur =
+                                    afn.get("arguments").and_then(Value::as_str).unwrap_or("");
+                                afn.insert(
+                                    "arguments".to_string(),
+                                    Value::String(format!("{cur}{partial}")),
+                                );
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        "content_block_stop" => {
+            let idx = chunk.get("index").and_then(Value::as_i64).unwrap_or(0);
+            if let Some(acc) = st.calls.get_mut(&idx)
+                && let Some(afn) = acc.get_mut("function").and_then(Value::as_object_mut)
+            {
+                let cur = afn.get("arguments").and_then(Value::as_str).unwrap_or("");
+                if java_trim(cur).is_empty() {
+                    afn.insert("arguments".to_string(), Value::String("{}".to_string()));
+                }
+            }
+        }
+        "message_delta" => {
+            if let Some(delta) = chunk.get("delta").and_then(Value::as_object)
+                && let Some(sr) = delta.get("stop_reason").and_then(Value::as_str)
+                && !sr.is_empty()
+            {
+                st.finish_reason = map_anthropic_stop_reason(sr).to_string();
+            }
+        }
+        "message_stop" => {
+            stream_done = true;
+            if st.finish_reason.is_empty() && (!st.content.is_empty() || !st.calls.is_empty()) {
+                st.finish_reason = if st.calls.is_empty() {
+                    "stop".to_string()
+                } else {
+                    "tool_calls".to_string()
+                };
+            }
+        }
+        _ => {}
+    }
+
     if let Some(choices) = chunk.get("choices").and_then(Value::as_array)
         && let Some(choice) = choices.first().and_then(Value::as_object)
     {
@@ -797,6 +1445,7 @@ pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
     json!({
         "ok": true,
         "response_started": st.response_started,
+        "stream_done": stream_done,
         "emit_delta": emit_delta,
         "content": if emit_delta { st.content.clone() } else { String::new() },
         "reasoning": if emit_delta { st.reasoning.clone() } else { String::new() },
@@ -815,7 +1464,20 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         .and_then(|mut g| g.remove(&handle))
         .unwrap_or_default();
 
-    let mut arr: Vec<Value> = st.calls.values().cloned().collect();
+    let mut arr: Vec<Value> = st
+        .calls
+        .values()
+        .cloned()
+        .map(|mut tc| {
+            if let Some(afn) = tc.get_mut("function").and_then(Value::as_object_mut) {
+                let args = afn.get("arguments").and_then(Value::as_str).unwrap_or("");
+                if java_trim(args).is_empty() {
+                    afn.insert("arguments".to_string(), Value::String("{}".to_string()));
+                }
+            }
+            tc
+        })
+        .collect();
     let mut visible_text = st.content.clone();
     if arr.is_empty()
         && (st.content.contains("invoke")
@@ -859,6 +1521,7 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
             "finish_reason": st.finish_reason,
             "text": visible_text,
             "reasoning": st.reasoning,
+            "thinking_signature": st.thinking_signature,
             "tool_calls": arr,
             "prompt_tokens": st.prompt_tokens,
             "completion_tokens": st.completion_tokens,
@@ -904,6 +1567,7 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         "finish_reason": st.finish_reason,
         "text": st.content,
         "reasoning": st.reasoning,
+        "thinking_signature": st.thinking_signature,
         "tool_calls": arr,
         "prompt_tokens": st.prompt_tokens,
         "completion_tokens": st.completion_tokens,
@@ -950,6 +1614,94 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
         {
             return json!({"ok": true, "finish_reason": finish_reason, "text": plain});
         }
+    } else if let Some(blocks) = resp.get("content").and_then(Value::as_array) {
+        let raw_sr = resp
+            .get("stop_reason")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let mapped_finish = map_anthropic_stop_reason(raw_sr).to_string();
+        if mapped_finish == "content_filter" {
+            return json!({"ok": false, "finish_reason": mapped_finish, "error": "incomplete model response (content_filter); no commands were executed"});
+        }
+        let mut ant_text = String::new();
+        let mut ant_reasoning = String::new();
+        let mut ant_signature = String::new();
+        let mut ant_calls: Vec<Value> = Vec::new();
+        for (idx, b) in blocks.iter().enumerate() {
+            let Some(obj) = b.as_object() else {
+                continue;
+            };
+            match obj.get("type").and_then(Value::as_str).unwrap_or("") {
+                "text" => {
+                    if let Some(t) = obj.get("text").and_then(Value::as_str) {
+                        ant_text.push_str(t);
+                    }
+                }
+                "thinking" => {
+                    if let Some(th) = obj.get("thinking").and_then(Value::as_str) {
+                        ant_reasoning.push_str(th);
+                    }
+                    if let Some(sig) = obj.get("signature").and_then(Value::as_str)
+                        && !sig.is_empty()
+                    {
+                        ant_signature = sig.to_string();
+                    }
+                }
+                "tool_use" => {
+                    let id = obj
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.is_empty())
+                        .map(ToString::to_string)
+                        .unwrap_or_else(|| format!("toolu_{idx}"));
+                    let name = obj.get("name").and_then(Value::as_str).unwrap_or("");
+                    let args = obj
+                        .get("input")
+                        .filter(|v| v.is_object())
+                        .map(|v| v.to_string())
+                        .unwrap_or_else(|| "{}".to_string());
+                    ant_calls.push(json!({
+                        "id": id,
+                        "type": "function",
+                        "function": {
+                            "name": name,
+                            "arguments": args
+                        }
+                    }));
+                }
+                _ => {}
+            }
+        }
+        let usage = resp.get("usage").and_then(Value::as_object);
+        let prompt_tokens = usage
+            .and_then(|u| u.get("input_tokens"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let completion_tokens = usage
+            .and_then(|u| u.get("output_tokens"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let cache_hit_tokens = usage
+            .and_then(|u| u.get("cache_read_input_tokens"))
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        let calls_val = if ant_calls.is_empty() {
+            Value::Null
+        } else {
+            Value::Array(ant_calls)
+        };
+        return json!({
+            "ok": true,
+            "finish_reason": mapped_finish,
+            "text": ant_text,
+            "reasoning": ant_reasoning,
+            "thinking_signature": ant_signature,
+            "tool_calls": calls_val,
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+            "cache_hit_tokens": cache_hit_tokens,
+            "tokens_per_second": 0.0
+        });
     }
 
     let Some(msg) = message else {
@@ -1038,12 +1790,32 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = strip_prefill_prefix(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "normalizeApiFormat" => {
+            let fmt: Option<String> = crate::codec::arg(args, 0)?;
+            let base: Option<String> = crate::codec::arg(args, 1)?;
+            Ok(Value::String(normalize_api_format(
+                fmt.as_deref(),
+                base.as_deref(),
+            )))
+        }
         "chatCompletionsUrl" => {
             let out = chat_completions_url(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "endpointUrl" => {
+            let out = endpoint_url(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
         "probeUrl" => {
             let out = probe_url(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
+        "probeUrlForFormat" => {
+            let out = probe_url_for_format(
+                crate::codec::arg(args, 0)?,
+                crate::codec::arg(args, 1)?,
+                crate::codec::arg(args, 2)?,
+            )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
         "isSseLine" => {
@@ -1318,5 +2090,193 @@ mod tests {
         assert_eq!(xml_res["ok"], true);
         assert_eq!(xml_res["tool_calls"][0]["function"]["name"], "read_file");
         assert_eq!(xml_res["text"], "Oke saya cek.");
+    }
+
+    #[test]
+    fn anthropic_protocol_urls_requests_sse_and_non_stream() {
+        assert_eq!(
+            normalize_api_format(None, Some("https://api.anthropic.com")),
+            "anthropic"
+        );
+        assert_eq!(
+            normalize_api_format(Some("openai"), Some("https://api.anthropic.com/v1")),
+            "openai"
+        );
+        assert_eq!(
+            endpoint_url(
+                Some("https://api.anthropic.com".into()),
+                Some("anthropic".into())
+            )
+            .unwrap(),
+            "https://api.anthropic.com/v1/messages"
+        );
+        assert_eq!(
+            endpoint_url(
+                Some("https://api.z.ai/api/anthropic".into()),
+                Some("anthropic".into())
+            )
+            .unwrap(),
+            "https://api.z.ai/api/anthropic/v1/messages"
+        );
+        assert_eq!(
+            endpoint_url(
+                Some("https://proxy.example/v1/messages/".into()),
+                Some("anthropic".into())
+            )
+            .unwrap(),
+            "https://proxy.example/v1/messages"
+        );
+        assert_eq!(
+            probe_url_for_format(
+                Some("https://api.anthropic.com".into()),
+                false,
+                Some("anthropic".into())
+            )
+            .unwrap(),
+            "https://api.anthropic.com/v1/models"
+        );
+        assert_eq!(
+            probe_url_for_format(
+                Some("https://api.anthropic.com/v1".into()),
+                true,
+                Some("anthropic".into())
+            )
+            .unwrap(),
+            "https://api.anthropic.com/v1/messages"
+        );
+
+        let req_spec = json!({
+            "api_format": "anthropic",
+            "model": "claude-sonnet-4-20250514",
+            "temperature": 0.2,
+            "thinking": 2,
+            "max_tokens": 0,
+            "messages": [
+                {"role": "system", "content": "Be concise."},
+                {"role": "user", "content": [
+                    {"type": "text", "text": "Inspect image"},
+                    {"type": "image_url", "image_url": {"url": "data:image/png;base64,QUJD"}}
+                ]},
+                {
+                    "role": "assistant",
+                    "content": "Checking file",
+                    "reasoning_content": "Need to call read_file",
+                    "thinking_signature": "sig_abc",
+                    "tool_calls": [{
+                        "id": "toolu_1",
+                        "type": "function",
+                        "function": {"name": "read_file", "arguments": "{\"path\":\"a.txt\"}"}
+                    }]
+                },
+                {"role": "tool", "tool_call_id": "toolu_1", "content": "hello"}
+            ],
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "read_file",
+                    "description": "Read a file",
+                    "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}
+                }
+            }]
+        });
+        let built = build_request_body(&req_spec);
+        let body: Value = serde_json::from_str(built["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body["system"], "Be concise.");
+        assert_eq!(body["max_tokens"], 16384);
+        assert_eq!(body["thinking"]["type"], "enabled");
+        assert_eq!(body["thinking"]["budget_tokens"], 8192);
+        assert!(body.get("temperature").is_none());
+        assert!(body.get("stream_options").is_none());
+        assert_eq!(body["tools"][0]["name"], "read_file");
+        assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
+        assert_eq!(body["messages"][0]["role"], "user");
+        assert_eq!(body["messages"][0]["content"][1]["type"], "image");
+        assert_eq!(body["messages"][0]["content"][1]["source"]["data"], "QUJD");
+        assert_eq!(body["messages"][1]["content"][0]["type"], "thinking");
+        assert_eq!(body["messages"][1]["content"][0]["signature"], "sig_abc");
+        assert_eq!(body["messages"][1]["content"][2]["type"], "tool_use");
+        assert_eq!(body["messages"][1]["content"][2]["input"]["path"], "a.txt");
+        assert_eq!(body["messages"][2]["role"], "user");
+        assert_eq!(body["messages"][2]["content"][0]["type"], "tool_result");
+        assert_eq!(body["messages"][2]["content"][0]["tool_use_id"], "toolu_1");
+
+        // Multi-chunk Anthropic SSE stream
+        let h = sse_new();
+        let _ = sse_feed(
+            h,
+            r#"{"type":"message_start","message":{"usage":{"input_tokens":120,"cache_read_input_tokens":80,"output_tokens":1}}}"#,
+        );
+        let _ = sse_feed(
+            h,
+            r#"{"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}"#,
+        );
+        let f_think = sse_feed(
+            h,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"plan step"}}"#,
+        );
+        assert_eq!(f_think["emit_delta"], true);
+        let _ = sse_feed(
+            h,
+            r#"{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_xyz"}}"#,
+        );
+        let _ = sse_feed(
+            h,
+            r#"{"type":"content_block_start","index":1,"content_block":{"type":"text","text":""}}"#,
+        );
+        let f_txt = sse_feed(
+            h,
+            r#"{"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"Reading now."}}"#,
+        );
+        assert_eq!(f_txt["emit_delta"], true);
+        let _ = sse_feed(
+            h,
+            r#"{"type":"content_block_start","index":2,"content_block":{"type":"tool_use","id":"toolu_9","name":"read_file","input":{}}}"#,
+        );
+        let _ = sse_feed(
+            h,
+            r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"{\"path\":"}}"#,
+        );
+        let _ = sse_feed(
+            h,
+            r#"{"type":"content_block_delta","index":2,"delta":{"type":"input_json_delta","partial_json":"\"b.txt\"}"}}"#,
+        );
+        let _ = sse_feed(h, r#"{"type":"content_block_stop","index":2}"#);
+        let _ = sse_feed(
+            h,
+            r#"{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":45}}"#,
+        );
+        let f_stop = sse_feed(h, r#"{"type":"message_stop"}"#);
+        assert_eq!(f_stop["stream_done"], true);
+
+        let fin = sse_finish(h, true);
+        assert_eq!(fin["ok"], true);
+        assert_eq!(fin["finish_reason"], "tool_calls");
+        assert_eq!(fin["text"], "Reading now.");
+        assert_eq!(fin["reasoning"], "plan step");
+        assert_eq!(fin["thinking_signature"], "sig_xyz");
+        assert_eq!(fin["prompt_tokens"], 120);
+        assert_eq!(fin["completion_tokens"], 45);
+        assert_eq!(fin["cache_hit_tokens"], 80);
+        assert_eq!(fin["tool_calls"][0]["id"], "toolu_9");
+        assert_eq!(fin["tool_calls"][0]["function"]["name"], "read_file");
+        assert_eq!(
+            fin["tool_calls"][0]["function"]["arguments"],
+            r#"{"path":"b.txt"}"#
+        );
+
+        // Non-stream Anthropic JSON response
+        let ns = parse_non_stream_response(
+            r#"{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"hmm","signature":"sig_ns"},{"type":"text","text":"OK"},{"type":"tool_use","id":"toolu_ns","name":"ping","input":{"n":1}}],"stop_reason":"tool_use","usage":{"input_tokens":10,"output_tokens":7,"cache_read_input_tokens":4}}"#,
+        );
+        assert_eq!(ns["ok"], true);
+        assert_eq!(ns["finish_reason"], "tool_calls");
+        assert_eq!(ns["text"], "OK");
+        assert_eq!(ns["reasoning"], "hmm");
+        assert_eq!(ns["thinking_signature"], "sig_ns");
+        assert_eq!(ns["tool_calls"][0]["function"]["name"], "ping");
+        assert_eq!(ns["tool_calls"][0]["function"]["arguments"], r#"{"n":1}"#);
+        assert_eq!(ns["prompt_tokens"], 10);
+        assert_eq!(ns["completion_tokens"], 7);
+        assert_eq!(ns["cache_hit_tokens"], 4);
     }
 }

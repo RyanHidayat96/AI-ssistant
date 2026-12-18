@@ -14,6 +14,8 @@ public final class ModelRepository {
 
     public static final String PROVIDER_TYPE_OPENAI = "openai";
     public static final String PROVIDER_TYPE_LOCAL_GGUF = "local_gguf";
+    public static final String API_FORMAT_OPENAI = "openai";
+    public static final String API_FORMAT_ANTHROPIC = "anthropic";
     public static final String LOCAL_PROVIDER_ID = "local-gguf-provider";
     public static final String LOCAL_BASE_URL = "local://gguf";
 
@@ -94,6 +96,21 @@ public final class ModelRepository {
     public static boolean isLocalModel(JSONObject model) {
         return model != null && NativeCore.callBoolean(
                 "data.domain", "modelIsLocalModel", model.toString());
+    }
+
+    public static String normalizeApiFormat(String rawFormat, String baseUrl) {
+        String normalized = NativeCore.callString(
+                "platform.aiclient", "normalizeApiFormat",
+                rawFormat == null ? "" : rawFormat,
+                baseUrl == null ? "" : baseUrl);
+        return API_FORMAT_ANTHROPIC.equals(normalized) ? API_FORMAT_ANTHROPIC : API_FORMAT_OPENAI;
+    }
+
+    public static String apiFormatFor(JSONObject provider) {
+        if (provider == null || isLocalProvider(provider)) return API_FORMAT_OPENAI;
+        return normalizeApiFormat(
+                provider.optString("apiFormat", ""),
+                provider.optString("baseUrl", ""));
     }
 
     public JSONObject ensureLocalProvider(String displayName) {

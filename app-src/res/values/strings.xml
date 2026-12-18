@@ -209,6 +209,12 @@
     <string name="models_active">Active model · %1$s</string>
     <string name="models_field_name">Name</string>
     <string name="models_field_base_url">Base URL</string>
+    <string name="models_field_api_format">API format</string>
+    <string name="models_api_format_openai">OpenAI Compatible</string>
+    <string name="models_api_format_anthropic">Anthropic Compatible</string>
+    <string name="models_badge_anthropic">Anthropic</string>
+    <string name="models_api_format_openai_hint">Uses /chat/completions with Bearer authentication.</string>
+    <string name="models_api_format_anthropic_hint">Uses /v1/messages with x-api-key and anthropic-version headers.</string>
     <string name="models_field_api_key">API key</string>
     <string name="models_api_key_hint">sk-… (empty for local)</string>
     <string name="models_provider_privacy">Your API key and attached images are sent to this provider. Use HTTPS except for a trusted local server.</string>

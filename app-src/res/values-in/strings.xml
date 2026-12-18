@@ -209,6 +209,12 @@
     <string name="models_active">Model aktif · %1$s</string>
     <string name="models_field_name">Nama</string>
     <string name="models_field_base_url">Base URL</string>
+    <string name="models_field_api_format">Format API</string>
+    <string name="models_api_format_openai">OpenAI Compatible</string>
+    <string name="models_api_format_anthropic">Anthropic Compatible</string>
+    <string name="models_badge_anthropic">Anthropic</string>
+    <string name="models_api_format_openai_hint">Menggunakan /chat/completions dengan autentikasi Bearer.</string>
+    <string name="models_api_format_anthropic_hint">Menggunakan /v1/messages dengan header x-api-key dan anthropic-version.</string>
     <string name="models_field_api_key">API key</string>
     <string name="models_api_key_hint">sk-… (kosong untuk lokal)</string>
     <string name="models_provider_privacy">API key dan gambar lampiran Anda dikirim ke provider ini. Gunakan HTTPS kecuali untuk server lokal tepercaya.</string>

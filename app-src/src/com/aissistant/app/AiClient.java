@@ -1,5 +1,6 @@
 package com.aissistant.app;
 
+import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.data.ProviderCooldownStore;
 import com.aissistant.app.runtime.RuntimeDiagnostics;
 
@@ -41,6 +42,7 @@ public final class AiClient {
         boolean ok;
         String text = "";
         String reasoning = "";
+        String thinkingSignature = "";
         JSONArray toolCalls = new JSONArray();
         String error = "";
         int promptTokens;
@@ -275,12 +277,18 @@ public final class AiClient {
         String error = "";
     }
 
+    private static final String ANTHROPIC_VERSION = "2023-06-01";
+
     /**
-     * Checks provider endpoint and credentials only. `/models` is part of the OpenAI-compatible
+     * Checks provider endpoint and credentials only. `/models` is part of the OpenAI/Anthropic
      * provider contract and needs no configured chat model.
      */
     static Probe probeProvider(String baseUrl, String apiKey, int timeoutSec) {
-        return probe(baseUrl, apiKey, null, timeoutSec);
+        return probeProvider(baseUrl, apiKey, ModelRepository.API_FORMAT_OPENAI, timeoutSec);
+    }
+
+    static Probe probeProvider(String baseUrl, String apiKey, String apiFormat, int timeoutSec) {
+        return probe(baseUrl, apiKey, null, apiFormat, timeoutSec);
     }
 
     /**
@@ -288,10 +296,14 @@ public final class AiClient {
      * generated answer: HTTP acceptance proves this provider accepted this model and credential.
      */
     static Probe probeModel(String baseUrl, String apiKey, String model, int timeoutSec) {
-        return probe(baseUrl, apiKey, model, timeoutSec);
+        return probeModel(baseUrl, apiKey, model, ModelRepository.API_FORMAT_OPENAI, timeoutSec);
     }
 
-    private static Probe probe(String baseUrl, String apiKey, String model, int timeoutSec) {
+    static Probe probeModel(String baseUrl, String apiKey, String model, String apiFormat, int timeoutSec) {
+        return probe(baseUrl, apiKey, model, apiFormat, timeoutSec);
+    }
+
+    private static Probe probe(String baseUrl, String apiKey, String model, String apiFormat, int timeoutSec) {
         Probe out = new Probe();
         HttpURLConnection conn = null;
         try {
@@ -300,7 +312,9 @@ public final class AiClient {
             boolean checkModel = model != null;
             if (checkModel && model.trim().isEmpty()) { out.error = "no model configured"; return out; }
 
-            String url = probeUrl(baseUrl, checkModel);
+            String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
+            boolean isAnthropic = ModelRepository.API_FORMAT_ANTHROPIC.equals(format);
+            String url = probeUrl(baseUrl, checkModel, format);
             conn = (HttpURLConnection) new URL(url).openConnection();
             active = conn;
             conn.setRequestMethod(checkModel ? "POST" : "GET");
@@ -308,7 +322,12 @@ public final class AiClient {
             conn.setReadTimeout(Math.max(10, timeoutSec) * 1000);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "AI-ssistant/1.3 (Android)");
-            if (apiKey != null && !apiKey.trim().isEmpty()) {
+            if (isAnthropic) {
+                conn.setRequestProperty("anthropic-version", ANTHROPIC_VERSION);
+                if (apiKey != null && !apiKey.trim().isEmpty()) {
+                    conn.setRequestProperty("x-api-key", apiKey.trim());
+                }
+            } else if (apiKey != null && !apiKey.trim().isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
             }
             if (checkModel) {
@@ -410,8 +429,17 @@ public final class AiClient {
                           JSONArray tools, double temperature, int thinking, int timeoutSec,
                           int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb,
                           boolean usePrefill) {
+        return complete(baseUrl, apiKey, model, messages, tools, temperature, thinking, timeoutSec,
+                maxTokens, cb, minimal, statusCb, usePrefill, ModelRepository.API_FORMAT_OPENAI);
+    }
+
+    static Reply complete(String baseUrl, String apiKey, String model, JSONArray messages,
+                          JSONArray tools, double temperature, int thinking, int timeoutSec,
+                          int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb,
+                          boolean usePrefill, String apiFormat) {
         // One budget per completion, including request-shape compatibility retries.
         final int maxRetries = 2;
+        final String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
         final ProviderCooldownStore recovery = cooldownStore;
         final String providerKey = ProviderRetryPolicy.providerKey(baseUrl, apiKey);
         int failures = recovery == null ? 0 : recovery.providerRateLimitStreak(providerKey);
@@ -467,7 +495,7 @@ public final class AiClient {
             long attemptStartedAt = System.currentTimeMillis();
             try {
                 last = completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                        timeoutSec, maxTokens, cb, plainRequest, usePrefill, forcedReasoningContent);
+                        timeoutSec, maxTokens, cb, plainRequest, usePrefill, forcedReasoningContent, format);
             } finally {
                 synchronized (modelStateLock) { requestInFlight = false; }
                 RuntimeDiagnostics.duration("provider.attempt", System.currentTimeMillis() - attemptStartedAt);
@@ -620,9 +648,24 @@ public final class AiClient {
                 "platform.aiclient", "chatCompletionsUrl", baseUrl == null ? "" : baseUrl);
     }
 
+    public static String endpointUrl(String baseUrl, String apiFormat) {
+        return com.aissistant.core.NativeCore.callString(
+                "platform.aiclient", "endpointUrl",
+                baseUrl == null ? "" : baseUrl,
+                apiFormat == null ? "" : apiFormat);
+    }
+
     public static String probeUrl(String baseUrl, boolean checkModel) {
         return com.aissistant.core.NativeCore.callString(
                 "platform.aiclient", "probeUrl", baseUrl == null ? "" : baseUrl, checkModel);
+    }
+
+    public static String probeUrl(String baseUrl, boolean checkModel, String apiFormat) {
+        return com.aissistant.core.NativeCore.callString(
+                "platform.aiclient", "probeUrlForFormat",
+                baseUrl == null ? "" : baseUrl,
+                checkModel,
+                apiFormat == null ? "" : apiFormat);
     }
 
     public static boolean isSseLine(boolean contentTypeIsSse, String firstNonEmptyLine) {
@@ -683,7 +726,7 @@ public final class AiClient {
     private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,
                                       JSONArray tools, double temperature, int thinking, int timeoutSec,
                                       int maxTokens, StreamCb cb, boolean minimal, boolean usePrefill,
-                                      boolean requireReasoningContent) {
+                                      boolean requireReasoningContent, String apiFormat) {
         Reply out = new Reply();
         HttpURLConnection conn = null;
         int waitMs = timeoutSec > 0
@@ -704,11 +747,15 @@ public final class AiClient {
                 return out;
             }
             String base = normalizeBaseUrl(baseUrl);
-            String url = chatCompletionsUrl(baseUrl);
+            String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
+            boolean isAnthropic = ModelRepository.API_FORMAT_ANTHROPIC.equals(format);
+            String url = endpointUrl(baseUrl, format);
             if (!minimal && !requireReasoningContent && plainOnly.contains(base)) minimal = true;
 
             JSONObject reqSpec = new JSONObject();
             boolean isLocalLlama = isLoopbackBaseUrl(base);
+            reqSpec.put("api_format", format);
+            reqSpec.put("base_url", base);
             reqSpec.put("model", model);
             reqSpec.put("messages", messages != null ? messages : JSONObject.NULL);
             reqSpec.put("tools", tools != null ? tools : JSONObject.NULL);
@@ -733,7 +780,12 @@ public final class AiClient {
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("Accept", "text/event-stream, application/json");
             conn.setRequestProperty("User-Agent", "AI-ssistant/1.3 (Android)");
-            if (apiKey != null && !apiKey.trim().isEmpty()) {
+            if (isAnthropic) {
+                conn.setRequestProperty("anthropic-version", ANTHROPIC_VERSION);
+                if (apiKey != null && !apiKey.trim().isEmpty()) {
+                    conn.setRequestProperty("x-api-key", apiKey.trim());
+                }
+            } else if (apiKey != null && !apiKey.trim().isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
             }
             conn.setFixedLengthStreamingMode(payload.length);
@@ -800,6 +852,7 @@ public final class AiClient {
                 if (step.optBoolean("emit_delta", false) && cb != null) {
                     cb.onDelta(step.optString("content", ""), step.optString("reasoning", ""));
                 }
+                if (step.optBoolean("stream_done", false)) { done = true; break; }
             }
 
             if (sse) {
@@ -847,6 +900,7 @@ public final class AiClient {
         } else {
             out.text = src.optString("text", "");
             out.reasoning = src.optString("reasoning", "");
+            out.thinkingSignature = src.optString("thinking_signature", "");
             JSONArray tc = src.optJSONArray("tool_calls");
             if (tc != null) out.toolCalls = tc;
         }

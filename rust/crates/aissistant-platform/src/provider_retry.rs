@@ -42,6 +42,7 @@ fn reset_value_re() -> &'static Regex {
 
 fn is_upstream_overload(status: i64, error: &str) -> bool {
     status == 503
+        || status == 529
         || error.contains("upstream overload")
         || error.contains("server overloaded")
         || error.contains("model overloaded")
@@ -119,6 +120,7 @@ pub fn classify_name(status: i64, message: Option<String>) -> Result<String, Str
         || e.contains("context window")
         || e.contains("context length")
         || e.contains("prompt too long")
+        || e.contains("prompt is too long")
         || e.contains("request too large")
         || e.contains("payload too large")
         || e.contains("request_too_large")
@@ -181,6 +183,8 @@ pub fn provider_key(base_url: Option<String>, api_key: Option<String>) -> Result
         base.pop();
     }
     if let Some(stripped) = base.strip_suffix("/chat/completions") {
+        base = stripped.to_string();
+    } else if let Some(stripped) = base.strip_suffix("/messages") {
         base = stripped.to_string();
     }
     let combined = format!(
@@ -298,6 +302,7 @@ pub fn is_context_limit(status: i64, message: Option<String>) -> Result<bool, St
         || e.contains("context window")
         || e.contains("context length")
         || e.contains("prompt too long")
+        || e.contains("prompt is too long")
         || e.contains("exceed_context_size_error")
         || e.contains("exceeds the available context size")
         || e.contains("exceeds available context")
@@ -583,5 +588,25 @@ mod tests {
             "REQUEST_SIZE"
         );
         assert!(is_context_limit(400, Some(msg.into())).unwrap());
+    }
+
+    #[test]
+    fn recognizes_anthropic_overload_and_provider_key_normalization() {
+        assert_eq!(
+            classify_name(529, Some(r#"{"error":{"type":"overloaded_error"}}"#.into())).unwrap(),
+            "UPSTREAM_OVERLOAD"
+        );
+        assert_eq!(
+            provider_key(
+                Some("https://api.anthropic.com/v1".into()),
+                Some("k".into())
+            )
+            .unwrap(),
+            provider_key(
+                Some("https://api.anthropic.com/v1/messages".into()),
+                Some("k".into())
+            )
+            .unwrap()
+        );
     }
 }

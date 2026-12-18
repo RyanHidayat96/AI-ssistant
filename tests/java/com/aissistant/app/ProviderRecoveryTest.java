@@ -36,6 +36,7 @@ final class ProviderRecoveryTest {
         testStopAndWatchdog();
         testCooldownExpiry();
         testProcessRestartCooldownPreservation();
+        testAnthropicProtocolEndToEnd();
         AiClient.setCooldownStore(null);
         AiClient.resetCancel();
         AiClient.beginModelWait(20);
@@ -364,6 +365,136 @@ final class ProviderRecoveryTest {
 
         check(restartedStore.providerRateLimitUntil(key) == until, "Cooldown persists across process recreation");
         check(restartedStore.providerRateLimitStreak(key) == 2, "Streak persists across process recreation");
+    }
+
+    private static void testAnthropicProtocolEndToEnd() throws Exception {
+        AtomicInteger attempts = new AtomicInteger();
+        List<String> authHeaders = new ArrayList<>();
+        List<String> apiKeyHeaders = new ArrayList<>();
+        List<String> versionHeaders = new ArrayList<>();
+        List<String> requestBodies = new ArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/v1/models", e -> {
+                authHeaders.add(e.getRequestHeaders().getFirst("Authorization"));
+                apiKeyHeaders.add(e.getRequestHeaders().getFirst("x-api-key"));
+                versionHeaders.add(e.getRequestHeaders().getFirst("anthropic-version"));
+                send(e, 200, "{\"data\":[{\"id\":\"claude-sonnet-4\"}]}", null);
+            });
+            server.createContext("/v1/messages", e -> {
+                authHeaders.add(e.getRequestHeaders().getFirst("Authorization"));
+                apiKeyHeaders.add(e.getRequestHeaders().getFirst("x-api-key"));
+                versionHeaders.add(e.getRequestHeaders().getFirst("anthropic-version"));
+                String reqBody = new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                requestBodies.add(reqBody);
+                int n = attempts.incrementAndGet();
+                if (n == 1) {
+                    send(e, 200, "{\"id\":\"msg_probe\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":4,\"output_tokens\":2}}", null);
+                    return;
+                }
+                if (n == 2) {
+                    send(e, 529, "{\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}", "1");
+                    return;
+                }
+                String ssePayload = ""
+                        + "event: message_start\n"
+                        + "data: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":42,\"cache_read_input_tokens\":16,\"output_tokens\":1}}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"checking \"}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"signature_delta\",\"signature\":\"sig_next\"}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"Checking file\"}}\n\n"
+                        + "event: content_block_start\n"
+                        + "data: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_9\",\"name\":\"read_file\",\"input\":{}}}\n\n"
+                        + "event: content_block_delta\n"
+                        + "data: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"path\\\":\\\"README.md\\\"}\"}}\n\n"
+                        + "event: content_block_stop\n"
+                        + "data: {\"type\":\"content_block_stop\",\"index\":2}\n\n"
+                        + "event: message_delta\n"
+                        + "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":19}}\n\n"
+                        + "event: message_stop\n"
+                        + "data: {\"type\":\"message_stop\"}\n\n";
+                byte[] bytes = ssePayload.getBytes(StandardCharsets.UTF_8);
+                e.getResponseHeaders().set("Content-Type", "text/event-stream; charset=utf-8");
+                e.sendResponseHeaders(200, bytes.length);
+                e.getResponseBody().write(bytes);
+                e.close();
+            });
+            server.start();
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+
+            AiClient.resetCancel();
+            AiClient.beginModelWait(10);
+            AiClient.Probe provProbe = AiClient.probeProvider(base, "sk-ant-test", "anthropic", 5);
+            check(provProbe.ok, "anthropic provider probe should succeed via GET /v1/models");
+
+            AiClient.Probe modelProbe = AiClient.probeModel(base, "sk-ant-test", "claude-sonnet-4", "anthropic", 5);
+            check(modelProbe.ok, "anthropic model probe should succeed via POST /v1/messages");
+
+            JSONArray msgs = new JSONArray()
+                    .put(new JSONObject().put("role", "system").put("content", "System rules."))
+                    .put(new JSONObject().put("role", "user").put("content", "Inspect readme"))
+                    .put(new JSONObject()
+                            .put("role", "assistant")
+                            .put("content", "")
+                            .put("reasoning_content", "Prior thought")
+                            .put("thinking_signature", "sig_prev")
+                            .put("tool_calls", new JSONArray().put(new JSONObject()
+                                    .put("id", "toolu_0")
+                                    .put("type", "function")
+                                    .put("function", new JSONObject()
+                                            .put("name", "list_files")
+                                            .put("arguments", "{}")))))
+                    .put(new JSONObject().put("role", "tool").put("tool_call_id", "toolu_0").put("content", "README.md"));
+            JSONArray tools = new JSONArray().put(new JSONObject()
+                    .put("type", "function")
+                    .put("function", new JSONObject()
+                            .put("name", "read_file")
+                            .put("description", "Read file")
+                            .put("parameters", new JSONObject().put("type", "object"))));
+
+            List<String> deltas = new ArrayList<>();
+            AiClient.Reply reply = AiClient.complete(
+                    base, "sk-ant-test", "claude-sonnet-4", msgs, tools,
+                    0.2, 2, 10, 0,
+                    (text, reasoning) -> deltas.add(reasoning + "|" + text),
+                    false, null, false, "anthropic");
+
+            check(reply.ok, "anthropic SSE completion succeeds after 529 retry: " + reply.error);
+            check(reply.retries == 1, "anthropic 529 overloaded retries once");
+            check("Checking file".equals(reply.text), "anthropic SSE text assembled");
+            check("checking ".equals(reply.reasoning), "anthropic SSE thinking assembled");
+            check("sig_next".equals(reply.thinkingSignature), "anthropic SSE thinking signature captured");
+            check("tool_calls".equals(reply.finishReason), "anthropic tool_use mapped to tool_calls");
+            check(reply.toolCalls != null && reply.toolCalls.length() == 1
+                    && "read_file".equals(reply.toolCalls.getJSONObject(0).getJSONObject("function").getString("name")),
+                    "anthropic tool_use parsed cleanly");
+            check(reply.promptTokens == 42 && reply.completionTokens == 19 && reply.cacheHitTokens == 16,
+                    "anthropic usage metrics parsed cleanly");
+            check(!deltas.isEmpty(), "anthropic SSE streamed deltas");
+
+            for (String ah : authHeaders) {
+                check(ah == null, "strict anthropic mode never sends Authorization Bearer header");
+            }
+            for (String ak : apiKeyHeaders) {
+                check("sk-ant-test".equals(ak), "strict anthropic mode sends x-api-key");
+            }
+            for (String vh : versionHeaders) {
+                check("2023-06-01".equals(vh), "strict anthropic mode sends anthropic-version");
+            }
+            JSONObject sent = new JSONObject(requestBodies.get(requestBodies.size() - 1));
+            check("System rules.".equals(sent.optString("system")), "anthropic request puts system top-level");
+            check(sent.optInt("max_tokens") >= 16384, "anthropic request ensures positive max_tokens");
+            check(!sent.has("temperature"), "anthropic extended thinking omits temperature");
+        } finally {
+            server.stop(0);
+            AiClient.resetCancel();
+        }
     }
 
     private static AiClient.StatusCb callback(List<String> statuses) {
