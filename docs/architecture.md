@@ -26,7 +26,7 @@ All seven Rust domain crates enforce `#![forbid(unsafe_code)]`; `unsafe` JNI FFI
 
 ## Subsystems
 
-- **Inference:** OpenAI-compatible HTTP client (`AiClient`) with durable per-provider cooldown tracking (`ProviderCooldownStore`), alongside local `.gguf` inference via `llama.cpp` with an optional local OpenAI-compatible server on `127.0.0.1:4891`.
+- **Inference & Local API:** OpenAI-compatible HTTP client (`AiClient`) with durable per-provider cooldown tracking (`ProviderCooldownStore`), alongside local `.gguf` inference via `llama.cpp`. `LocalOpenAiGateway` binds `127.0.0.1:4891/v1` on demand to route requests from Termux or other local apps to either configured Cloud providers or the active On-Device `.gguf` model.
 - **Execution and modes:** Supports **Build** mode (file edits, shell execution, UI actions) and **Plan** mode (`PLAN_READONLY`, workspace reads and structured planning without mutations or shell side effects). Workspace binding, snapshots (`FileSnapshotStore`), and runtime tools share a single layout so switching between Non-Root and Root preserves sessions and projects.
 - **Sessions and prompts:** Session transcripts are stored as JSONL with lazy loading, project-grouped drawer navigation, bulk deletion, temporary incognito chats, and response branching. System prompts and bundled skills live under `app-src/assets/agent/` (`CORE.md`, `SOUL.md`, `AGENTS.md`, `skills/`).
 - **UI and overlays:** Custom zero-AndroidX views with OLED dark and light themes, accent presets, composer `+` action/mode controls, scrollable command approval sheets, and a full-screen command/output inspector.

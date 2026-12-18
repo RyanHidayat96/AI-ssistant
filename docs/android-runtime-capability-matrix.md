@@ -7,7 +7,8 @@ AI-ssistant runs on Android 8.0+ (`minSdk 26`, `targetSdk 35`) in both **Non-Roo
 | Capability | Non-Root | Root (Magisk / KernelSU / APatch) | Notes |
 | :--- | :--- | :--- | :--- |
 | Cloud OpenAI-compatible chat & streaming | Supported | Supported | Encrypted key storage; per-provider cooldowns |
-| On-device GGUF inference (`llama.cpp`) | Supported | Supported | Hardware RAM tier detection; optional `127.0.0.1:4891` server |
+| On-device GGUF inference (`llama.cpp`) | Supported | Supported | Hardware RAM tier detection; curated catalog + local import |
+| Local OpenAI API (`127.0.0.1:4891/v1`) | Supported | Supported | Serves both configured Cloud and On-Device models to Termux/local apps |
 | Build and Plan (read-only) agent modes | Supported | Supported | Plan mode blocks file writes and shell execution |
 | Project workspace file read/patch/rewind | Supported | Supported | Pre-turn snapshots inside app-private storage |
 | On-demand CLI tool bootstrap | Supported (app sandbox) | Supported (shared paths) | Preserved when toggling between Non-Root and Root |

@@ -53,8 +53,9 @@ Cross-platform Gradle build (uses the same `app-src/` and `rust/jniLibs/` inputs
 
 ## Runtime setup on device
 
-- **Cloud models:** Open **Settings -> Manage models & providers**, add an OpenAI-compatible base URL, API key, and model ID, then run **TEST** before starting a chat.
-- **Local GGUF models:** Open **Local Model Library** from the provider settings screen to check available RAM/CPU/storage, filter compatible models, pause/resume downloads, or import an existing `.gguf` file.
+- **Cloud models:** Open **Settings -> Manage models & providers** (**Cloud** tab), add an OpenAI-compatible base URL, API key, and model ID, then run **TEST** before starting a chat.
+- **Local GGUF models:** Switch to the **On-Device** tab and open **Local Model Library** to check available RAM/CPU/storage, filter compatible models, pause/resume downloads, or import an existing `.gguf` file.
+- **Local OpenAI API:** Switch to the **Local API** tab to expose `http://127.0.0.1:4891/v1` for Termux or other local apps using either Cloud or On-Device models (default key `local123456`, customizable with copyable cURL snippets).
 - **Workspaces and Non-Root / Root:** Select a project directory from the drawer when working with code. Workspace files, history, and bootstrapped CLI tools live in shared paths so enabling or revoking root access does not break existing sessions.
 - **UI automation (optional):** Enable AI-ssistant under Android **Accessibility** and **Display over other apps** only when driving external apps.
 

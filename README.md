@@ -39,7 +39,7 @@ AI-ssistant runs OpenAI-compatible cloud models or local `.gguf` models directly
 
 ## Features
 
-- **Cloud and local GGUF models.** Works with any OpenAI-compatible endpoint (with per-provider error cooldowns and refusal recovery) or runs local `.gguf` models on device via `llama.cpp`. Includes a full-screen model library sorted by device RAM fit, resumable downloads, local `.gguf` import, and an optional local API server on `127.0.0.1:4891`.
+- **Cloud, on-device GGUF, and Local API.** Organizes model setup into three tabs under **Models & providers** (**Cloud**, **On-Device**, and **Local API**). Works with any OpenAI-compatible endpoint (with per-provider error cooldowns, refusal recovery, and per-item `TEST` checks) or runs local `.gguf` models on device via `llama.cpp`, backed by a full-screen **Local Model Library** sorted by device RAM fit, resumable downloads, and local `.gguf` import. The dedicated **Local API** tab exposes a loopback OpenAI-compatible gateway (`127.0.0.1:4891/v1`) so Termux or other local apps can call either your Cloud or On-Device models.
 - **Build and Plan modes.** Switch between active edits/commands and read-only planning (`Plan`), where the agent inspects the workspace and writes a plan without modifying files or running shell commands until approved.
 - **Workspaces, snapshots, and Non-Root / Root parity.** Bind any directory as a project workspace, apply source patches with per-turn file snapshots for rewind, run direct `$` shell commands, and bootstrap portable CLI tools on demand. Workspaces, tools, and chat history use a shared layout so switching between Non-Root and Root keeps your setup intact.
 - **Sessions and mobile controls.** Project-grouped history drawer, bulk delete, incognito temporary chats, response branching, and session export. The composer `+` menu switches thinking effort, agent mode, teamwork, auto-approve, and context compaction; risky actions open a scrollable command approval sheet with per-action or per-chat permission rules, and commands open in a full-screen viewer with syntax highlighting and line wrapping. Supports OLED dark/light themes, accent presets, English/Indonesian UI, and app lock.
@@ -65,7 +65,7 @@ Download signed APKs from [GitHub Releases](https://github.com/RyanHidayat96/AI-
 ### Quick Start
 
 1. Install `AI-ssistant-v<version>.apk` (`arm64-v8a` or `armeabi-v7a`).
-2. Open **Settings -> Manage models & providers** to add an OpenAI-compatible API key, or open **Local Model Library** to download or import a `.gguf` file.
+2. Open **Settings -> Manage models & providers** to configure Cloud providers/models on the **Cloud** tab, open **Local Model Library** on the **On-Device** tab to download or import a `.gguf` file, or enable the `127.0.0.1:4891` gateway under **Local API**.
 3. Optionally pick a workspace directory from the drawer for coding tasks, or grant Accessibility, Overlay, or Root permission when prompted for device automation.
 
 ## Permissions & Security
