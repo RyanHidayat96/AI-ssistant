@@ -276,12 +276,18 @@ public final class UiProfessionalUxTest {
                 "MainActivity toast uses ApplicationContext cleanly");
         check(main.contains("activeModelsTab") && main.contains("styleSwitch(")
                         && main.contains("R.string.models_tab_models")
-                        && main.contains("R.string.models_tab_providers")
                         && main.contains("R.string.models_tab_local")
+                        && main.contains("R.string.models_tab_api")
+                        && main.contains("activeModelsTab == 2")
+                        && main.contains("cloudModels.size()")
+                        && main.contains("addLocalApiSection(")
+                        && main.contains("editLocalApiPortDialog(")
+                        && main.contains("editLocalApiKeyDialog(")
+                        && main.contains("pickLocalApiModelDialog(")
                         && main.contains("LocalOpenAiGateway")
                         && main.contains("setClipToOutline(true)")
                         && main.contains("ep != null || !runtimeOk"),
-                "Models & Providers uses 3-tab segmented layout, theme-tinted Switch, clipToOutline, unified gateway, and hidden idle row");
+                "Models & Providers supports 3 tabs, editable Local API port/key/model, clipToOutline, unified gateway, and hidden idle row");
         String rs = java.nio.file.Files.readString(
                 java.nio.file.Path.of("app-src/src/com/aissistant/app/RootShell.java"));
         check(rs.contains("killPgFile("), "RootShell cleans up process groups on timeout");

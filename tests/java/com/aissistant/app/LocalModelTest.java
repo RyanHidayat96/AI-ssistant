@@ -583,9 +583,10 @@ public final class LocalModelTest {
                     };
                 }
             };
-            gw.start(0, "local", backend);
+            gw.start(0, LocalOpenAiGateway.DEFAULT_API_KEY, backend);
             int gwPort = gw.listeningPort();
             check(gwPort > 0, "gateway binds ephemeral loopback port");
+            check("local123456".equals(LocalOpenAiGateway.DEFAULT_API_KEY), "default gateway key is local123456");
 
             // 1. /health returns active model without auth
             java.net.HttpURLConnection hConn = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/health").openConnection();
@@ -593,22 +594,31 @@ public final class LocalModelTest {
             String hBody = new String(hConn.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             check("deepseek-chat".equals(new JSONObject(hBody).optString("active_model")), "/health reports active_model");
 
-            // 2. /v1/models rejects unauthorized key
+            // 2. /v1/models rejects unauthorized key without leaking configured key
             java.net.HttpURLConnection unauth = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/models").openConnection();
             check(unauth.getResponseCode() == 401, "missing Bearer key returns 401");
+            String unauthBody = new String(unauth.getErrorStream().readAllBytes(), StandardCharsets.UTF_8);
+            check(!unauthBody.contains("local123456"), "401 response does not echo configured API key");
 
-            // 3. /v1/models returns both cloud and on-device models
+            // 3. /v1/models returns real enabled cloud and on-device models (no literal "active" item)
             java.net.HttpURLConnection mConn = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/models").openConnection();
-            mConn.setRequestProperty("Authorization", "Bearer local");
+            mConn.setRequestProperty("Authorization", "Bearer local123456");
             check(mConn.getResponseCode() == 200, "authorized /v1/models returns 200");
             JSONObject mList = new JSONObject(new String(mConn.getInputStream().readAllBytes(), StandardCharsets.UTF_8));
-            check(mList.getJSONArray("data").length() == 2, "/v1/models lists both cloud and local models");
+            check(mList.getJSONArray("data").length() == 2, "/v1/models lists real cloud and local models");
+
+            // 3b. Updating key in-place without closing socket rejects old key and accepts new key
+            gw.start(gwPort, "sk-custom-key", backend);
+            java.net.HttpURLConnection oldKeyConn = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/models").openConnection();
+            oldKeyConn.setRequestProperty("Authorization", "Bearer local123456");
+            check(oldKeyConn.getResponseCode() == 401, "old key rejected after in-place key rotation");
+            gw.start(gwPort, LocalOpenAiGateway.DEFAULT_API_KEY, backend);
 
             // 4. POST with model:"active" routes to active Cloud model
             java.net.HttpURLConnection pCloud = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
             pCloud.setRequestMethod("POST");
             pCloud.setDoOutput(true);
-            pCloud.setRequestProperty("Authorization", "Bearer local");
+            pCloud.setRequestProperty("Authorization", "Bearer local123456");
             pCloud.setRequestProperty("Content-Type", "application/json");
             try (OutputStream os = pCloud.getOutputStream()) {
                 os.write("{\"model\":\"active\",\"messages\":[{\"role\":\"user\",\"content\":\"hi\"}]}".getBytes(StandardCharsets.UTF_8));
@@ -622,7 +632,7 @@ public final class LocalModelTest {
             java.net.HttpURLConnection pStream = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
             pStream.setRequestMethod("POST");
             pStream.setDoOutput(true);
-            pStream.setRequestProperty("Authorization", "Bearer local");
+            pStream.setRequestProperty("Authorization", "Bearer local123456");
             pStream.setRequestProperty("Content-Type", "application/json");
             try (OutputStream os = pStream.getOutputStream()) {
                 os.write("{\"model\":\"deepseek-chat\",\"stream\":true,\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
@@ -635,12 +645,18 @@ public final class LocalModelTest {
             java.net.HttpURLConnection pLocal = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
             pLocal.setRequestMethod("POST");
             pLocal.setDoOutput(true);
-            pLocal.setRequestProperty("x-api-key", "local");
+            pLocal.setRequestProperty("x-api-key", "local123456");
             pLocal.setRequestProperty("Content-Type", "application/json");
             try (OutputStream os = pLocal.getOutputStream()) {
                 os.write("{\"model\":\"qwen3.5-4b.gguf\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
             }
-            check(pLocal.getResponseCode() == 200 && localHits.get() == 1 && localClosed.get() == 1,
+            int localCode = pLocal.getResponseCode();
+            String localRespBody = new String(pLocal.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            long leaseDeadline = System.currentTimeMillis() + 500L;
+            while (localClosed.get() == 0 && System.currentTimeMillis() < leaseDeadline) {
+                Thread.sleep(5L);
+            }
+            check(localCode == 200 && localRespBody.contains("local-1") && localHits.get() == 1 && localClosed.get() == 1,
                     "local model request acquires and releases LocalLease");
 
             // 7. Recursive self-proxy guard rejects provider pointing at gateway's own port
@@ -648,7 +664,7 @@ public final class LocalModelTest {
             java.net.HttpURLConnection pSelf = (java.net.HttpURLConnection) new java.net.URL("http://127.0.0.1:" + gwPort + "/v1/chat/completions").openConnection();
             pSelf.setRequestMethod("POST");
             pSelf.setDoOutput(true);
-            pSelf.setRequestProperty("Authorization", "Bearer local");
+            pSelf.setRequestProperty("Authorization", "Bearer local123456");
             pSelf.setRequestProperty("Content-Type", "application/json");
             try (OutputStream os = pSelf.getOutputStream()) {
                 os.write("{\"model\":\"deepseek-chat\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8));

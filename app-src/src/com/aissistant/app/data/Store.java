@@ -72,6 +72,45 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
     public void setLocalIdleUnloadMinutes(int mins) { sp.edit().putInt("localIdleUnloadMinutes", Math.max(0, mins)).apply(); }
     public boolean localApiServerExposed() { return sp.getBoolean("localApiServerExposed", false); }
     public void setLocalApiServerExposed(boolean exposed) { sp.edit().putBoolean("localApiServerExposed", exposed).apply(); }
+    public int localApiPort() {
+        int port = sp.getInt("localApiPort", 4891);
+        return (port >= 1024 && port <= 65535) ? port : 4891;
+    }
+    public void setLocalApiPort(int port) {
+        int safe = (port >= 1024 && port <= 65535) ? port : 4891;
+        sp.edit().putInt("localApiPort", safe).apply();
+    }
+    public String localApiKey() {
+        String ref = sp.getString("localApiKeyRef", "");
+        if (ref == null || ref.trim().isEmpty()) return "local123456";
+        String val = readProviderSecret(ref);
+        return (val == null || val.trim().isEmpty()) ? "local123456" : val.trim();
+    }
+    public void setLocalApiKey(String key) {
+        String oldRef = sp.getString("localApiKeyRef", "");
+        String clean = key == null ? "" : key.trim();
+        if (clean.isEmpty() || "local123456".equals(clean)) {
+            if (oldRef != null && !oldRef.isEmpty()) deleteProviderSecret(oldRef);
+            sp.edit().remove("localApiKeyRef").apply();
+            return;
+        }
+        String nextRef = putProviderSecret("local_openai_gateway", clean);
+        sp.edit().putString("localApiKeyRef", nextRef == null ? "" : nextRef).apply();
+        if (oldRef != null && !oldRef.isEmpty() && !oldRef.equals(nextRef)) {
+            deleteProviderSecret(oldRef);
+        }
+    }
+    public String localApiDefaultModel() {
+        String v = sp.getString("localApiDefaultModel", "");
+        if (v == null) return "";
+        String clean = v.trim();
+        return "active".equalsIgnoreCase(clean) ? "" : clean;
+    }
+    public void setLocalApiDefaultModel(String modelId) {
+        String clean = modelId == null ? "" : modelId.trim();
+        if ("active".equalsIgnoreCase(clean)) clean = "";
+        sp.edit().putString("localApiDefaultModel", clean).apply();
+    }
     public boolean agentTeamworkEnabled() { return sp.getBoolean("agentTeamworkEnabled", false); }
     public void setAgentTeamworkEnabled(boolean enabled) { sp.edit().putBoolean("agentTeamworkEnabled", enabled).apply(); }
 

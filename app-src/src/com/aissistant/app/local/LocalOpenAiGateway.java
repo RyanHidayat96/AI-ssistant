@@ -36,7 +36,7 @@ import java.util.concurrent.ThreadFactory;
 public final class LocalOpenAiGateway {
 
     public static final int DEFAULT_PORT = 4891;
-    public static final String DEFAULT_API_KEY = "local";
+    public static final String DEFAULT_API_KEY = "local123456";
     private static final int MAX_HEADER_BYTES = 64 * 1024;
     private static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
     private static final int MAX_CONCURRENT_REQUESTS = 16;
@@ -96,7 +96,8 @@ public final class LocalOpenAiGateway {
         if (backend == null) throw new IllegalArgumentException("backend is required");
         String normKey = (apiKey == null || apiKey.trim().isEmpty()) ? DEFAULT_API_KEY : apiKey.trim();
         synchronized (lifecycleLock) {
-            if (isRunning() && listeningPort == port && normKey.equals(configuredKey)) {
+            if (isRunning() && listeningPort == port) {
+                this.configuredKey = normKey;
                 this.backend = backend;
                 return;
             }
@@ -246,7 +247,7 @@ public final class LocalOpenAiGateway {
 
             if (!isAuthorized(headers)) {
                 writeJsonError(out, 401,
-                        "Invalid API key. Use key: " + configuredKey,
+                        "Invalid API key.",
                         "authentication_error", "invalid_api_key");
                 return;
             }

@@ -14542,6 +14542,11 @@ public class MainActivity extends Activity {
         if (activeModelsTab < 0 || activeModelsTab > 2) activeModelsTab = 0;
 
         LinearLayout v = shell();
+        View trailingAdd = activeModelsTab == 2
+                ? null
+                : topBarIcon(R.drawable.ic_add_24, FG, uiText(R.string.models_add_menu_title), new View.OnClickListener() {
+                    @Override public void onClick(View x) { addDialog(); }
+                });
         v.addView(subScreenTopBar(
                 uiText(R.string.models_title),
                 new View.OnClickListener() {
@@ -14550,9 +14555,7 @@ public class MainActivity extends Activity {
                         showSettings();
                     }
                 },
-                topBarIcon(R.drawable.ic_add_24, FG, uiText(R.string.models_add_menu_title), new View.OnClickListener() {
-                    @Override public void onClick(View x) { addDialog(); }
-                })));
+                trailingAdd));
 
         final ScrollView sc = new ScrollView(this);
         activeModelsScroll = sc;
@@ -14594,9 +14597,9 @@ public class MainActivity extends Activity {
 
         View tabs = segmentedTrack(
                 new String[]{
-                        uiText(R.string.models_tab_models) + " (" + ms.length() + ")",
-                        uiText(R.string.models_tab_providers) + " (" + cloudProviders.size() + ")",
-                        uiText(R.string.models_tab_local)
+                        uiText(R.string.models_tab_models) + " (" + cloudModels.size() + ")",
+                        uiText(R.string.models_tab_local) + (localModels.isEmpty() ? "" : " (" + localModels.size() + ")"),
+                        uiText(R.string.models_tab_api)
                 },
                 activeModelsTab,
                 new SegmentedSelectListener() {
@@ -14613,56 +14616,34 @@ public class MainActivity extends Activity {
         list.addView(tabs, tabLp);
 
         if (activeModelsTab == 0) {
-            if (ms.length() == 0) {
+            LinearLayout.LayoutParams hCloud = new LinearLayout.LayoutParams(-1, -2);
+            hCloud.setMargins(0, dp(2), 0, dp(8));
+            list.addView(sectionLabel(uiText(R.string.models_section_cloud) + " \u00b7 " + cloudModels.size()), hCloud);
+
+            if (cloudModels.isEmpty()) {
                 LinearLayout emptyCard = settingsCard();
                 TextView emptyTv = tv(12, MUTED, Typeface.NORMAL);
                 emptyTv.setText(uiText(R.string.models_no_models));
                 emptyTv.setLineSpacing(dp(2), 1f);
                 emptyTv.setPadding(dp(16), dp(14), dp(16), dp(14));
                 emptyCard.addView(emptyTv);
-                list.addView(emptyCard);
+                LinearLayout.LayoutParams ecLp = new LinearLayout.LayoutParams(-1, -2);
+                ecLp.setMargins(0, 0, 0, dp(14));
+                list.addView(emptyCard, ecLp);
             } else {
-                if (!cloudModels.isEmpty()) {
-                    LinearLayout.LayoutParams hCloud = new LinearLayout.LayoutParams(-1, -2);
-                    hCloud.setMargins(0, dp(2), 0, dp(8));
-                    list.addView(sectionLabel(uiText(R.string.models_section_cloud) + " \u00b7 " + cloudModels.size()), hCloud);
-
-                    LinearLayout cloudCard = settingsCard();
-                    for (int i = 0; i < cloudModels.size(); i++) {
-                        if (i > 0) cloudCard.addView(cardDivider());
-                        cloudCard.addView(modelRow(cloudModels.get(i)));
-                    }
-                    LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(-1, -2);
-                    ccLp.setMargins(0, 0, 0, dp(14));
-                    list.addView(cloudCard, ccLp);
+                LinearLayout cloudCard = settingsCard();
+                for (int i = 0; i < cloudModels.size(); i++) {
+                    if (i > 0) cloudCard.addView(cardDivider());
+                    cloudCard.addView(modelRow(cloudModels.get(i)));
                 }
-
-                if (!localModels.isEmpty()) {
-                    LinearLayout.LayoutParams hLoc = new LinearLayout.LayoutParams(-1, -2);
-                    hLoc.setMargins(0, cloudModels.isEmpty() ? dp(2) : dp(4), 0, dp(8));
-                    list.addView(sectionLabel(uiText(R.string.models_section_on_device) + " \u00b7 " + localModels.size()), hLoc);
-
-                    LinearLayout localCard = settingsCard();
-                    for (int i = 0; i < localModels.size(); i++) {
-                        if (i > 0) localCard.addView(cardDivider());
-                        localCard.addView(modelRow(localModels.get(i)));
-                    }
-                    LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(-1, -2);
-                    lcLp.setMargins(0, 0, 0, dp(10));
-                    list.addView(localCard, lcLp);
-                }
+                LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(-1, -2);
+                ccLp.setMargins(0, 0, 0, dp(14));
+                list.addView(cloudCard, ccLp);
             }
 
-            TextView hint = tv(12, MUTED, Typeface.NORMAL);
-            hint.setText(uiText(R.string.models_hint));
-            hint.setLineSpacing(dp(2), 1f);
-            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
-            hlp.setMargins(dp(4), dp(4), dp(4), 0);
-            list.addView(hint, hlp);
-        } else if (activeModelsTab == 1) {
-            LinearLayout.LayoutParams h1 = new LinearLayout.LayoutParams(-1, -2);
-            h1.setMargins(0, dp(2), 0, dp(8));
-            list.addView(sectionLabel(uiText(R.string.models_section_cloud_providers) + " \u00b7 " + cloudProviders.size()), h1);
+            LinearLayout.LayoutParams hProv = new LinearLayout.LayoutParams(-1, -2);
+            hProv.setMargins(0, dp(4), 0, dp(8));
+            list.addView(sectionLabel(uiText(R.string.models_section_cloud_providers) + " \u00b7 " + cloudProviders.size()), hProv);
 
             if (cloudProviders.isEmpty()) {
                 LinearLayout emptyCard = settingsCard();
@@ -14681,8 +14662,17 @@ public class MainActivity extends Activity {
                 }
                 list.addView(provCard);
             }
-        } else {
+
+            TextView hint = tv(12, MUTED, Typeface.NORMAL);
+            hint.setText(uiText(R.string.models_hint));
+            hint.setLineSpacing(dp(2), 1f);
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(-1, -2);
+            hlp.setMargins(dp(4), dp(10), dp(4), 0);
+            list.addView(hint, hlp);
+        } else if (activeModelsTab == 1) {
             addLocalModelsSection(list, localModels, localProviderObj);
+        } else {
+            addLocalApiSection(list);
         }
 
         root.removeAllViews();
@@ -14831,18 +14821,25 @@ public class MainActivity extends Activity {
 
     private void addDialog() {
         ArrayList<AppSheetDialog.SheetItem> items = new ArrayList<>();
-        items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.models_add_menu_provider),
-                R.drawable.ic_cpu_20, false, new Runnable() {
-                    @Override public void run() { providerDialog(null); }
-                }));
-        items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.models_add_menu_model),
-                R.drawable.ic_add_24, false, new Runnable() {
-                    @Override public void run() { modelDialog(null); }
-                }));
-        items.add(new AppSheetDialog.SheetItem(2, uiText(R.string.models_add_menu_local),
-                R.drawable.ic_download_20, false, new Runnable() {
-                    @Override public void run() { showLocalModelLibrary(); }
-                }));
+        if (activeModelsTab == 1) {
+            items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.models_browse_library_row),
+                    R.drawable.ic_download_20, false, new Runnable() {
+                        @Override public void run() { showLocalModelLibrary(); }
+                    }));
+            items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.local_import_btn),
+                    R.drawable.ic_file_20, false, new Runnable() {
+                        @Override public void run() { launchGgufFilePicker(); }
+                    }));
+        } else {
+            items.add(new AppSheetDialog.SheetItem(0, uiText(R.string.models_add_menu_provider),
+                    R.drawable.ic_cpu_20, false, new Runnable() {
+                        @Override public void run() { providerDialog(null); }
+                    }));
+            items.add(new AppSheetDialog.SheetItem(1, uiText(R.string.models_add_menu_model),
+                    R.drawable.ic_add_24, false, new Runnable() {
+                        @Override public void run() { modelDialog(null); }
+                    }));
+        }
         AppSheetDialog.showActionSheet(this, themePalette, uiText(R.string.models_add_menu_title), null, items);
     }
 
@@ -14902,19 +14899,22 @@ public class MainActivity extends Activity {
         row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView testState = testStateView();
+        TextView testChip = actionChip(uiText(R.string.common_test),
+                uiText(R.string.models_test_provider_a11y, pName),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) { testProvider(p, (TextView) x, testState); }
+                });
+        row.addView(testChip, actionChipLayout());
+
         ImageButton more = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
                 new View.OnClickListener() {
                     @Override public void onClick(View anchor) {
                         ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
-                        items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.models_action_test),
-                                R.drawable.ic_refresh_20, false, new Runnable() {
-                                    @Override public void run() { testProvider(p, null, testState); }
-                                }));
-                        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.models_action_configure),
+                        items.add(new AppPopupMenu.MenuItem(1, uiText(R.string.models_action_configure),
                                 R.drawable.ic_tune_24, false, new Runnable() {
                                     @Override public void run() { providerDialog(p); }
                                 }));
-                        items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.common_delete),
+                        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.common_delete),
                                 R.drawable.ic_delete_20, true, new Runnable() {
                                     @Override public void run() { confirmDeleteProvider(p); }
                                 }));
@@ -14943,23 +14943,16 @@ public class MainActivity extends Activity {
         wrap.setBackground(ripple(isActive ? themePalette.accentBg : Color.TRANSPARENT, 0, 0));
         wrap.setPadding(dp(16), dp(12), dp(10), dp(12));
 
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-
-        LinearLayout textCol = new LinearLayout(this);
-        textCol.setOrientation(LinearLayout.VERTICAL);
-
-        LinearLayout titleLine = new LinearLayout(this);
-        titleLine.setOrientation(LinearLayout.HORIZONTAL);
-        titleLine.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        row1.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = tv(15, enabled ? FG : MUTED, Typeface.NORMAL);
         title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         title.setText(shortLabel(m));
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
-        titleLine.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        row1.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
 
         TextView pill = null;
         if (!enabled) {
@@ -14975,9 +14968,30 @@ public class MainActivity extends Activity {
         if (pill != null) {
             LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
             plp.setMargins(dp(6), 0, 0, 0);
-            titleLine.addView(pill, plp);
+            row1.addView(pill, plp);
         }
-        textCol.addView(titleLine);
+
+        FrameLayout checkBadge = new FrameLayout(this);
+        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(dp(22), dp(22));
+        cblp.setMargins(dp(8), 0, dp(2), 0);
+        if (isActive) {
+            checkBadge.setBackground(round(themePalette.accent, Color.TRANSPARENT, 11));
+            ImageView chk = new ImageView(this);
+            chk.setImageResource(R.drawable.ic_check_16);
+            chk.setImageTintList(ColorStateList.valueOf(themePalette.onAccent));
+            checkBadge.addView(chk, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
+        } else {
+            checkBadge.setBackground(round(Color.TRANSPARENT, themePalette.border, 11));
+            if (!enabled) checkBadge.setAlpha(0.35f);
+        }
+        row1.addView(checkBadge, cblp);
+        wrap.addView(row1);
+
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+        row2.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams r2lp = new LinearLayout.LayoutParams(-1, -2);
+        r2lp.setMargins(0, dp(6), 0, 0);
 
         JSONObject provider = providerOf(m);
         String mName = m.optString("name", "");
@@ -15003,28 +15017,16 @@ public class MainActivity extends Activity {
         metaTv.setText(metaStr);
         metaTv.setSingleLine(true);
         metaTv.setEllipsize(TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-1, -2);
-        metaLp.setMargins(0, dp(3), 0, 0);
-        textCol.addView(metaTv, metaLp);
-
-        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
-
-        FrameLayout checkBadge = new FrameLayout(this);
-        LinearLayout.LayoutParams cblp = new LinearLayout.LayoutParams(dp(22), dp(22));
-        cblp.setMargins(dp(8), 0, dp(2), 0);
-        if (isActive) {
-            checkBadge.setBackground(round(themePalette.accent, Color.TRANSPARENT, 11));
-            ImageView chk = new ImageView(this);
-            chk.setImageResource(R.drawable.ic_check_16);
-            chk.setImageTintList(ColorStateList.valueOf(themePalette.onAccent));
-            checkBadge.addView(chk, new FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER));
-        } else {
-            checkBadge.setBackground(round(Color.TRANSPARENT, themePalette.border, 11));
-            if (!enabled) checkBadge.setAlpha(0.35f);
-        }
-        row.addView(checkBadge, cblp);
+        row2.addView(metaTv, new LinearLayout.LayoutParams(0, -2, 1f));
 
         final TextView testState = testStateView();
+        TextView testChip = actionChip(uiText(R.string.common_test),
+                uiText(R.string.models_test_model_a11y, shortLabel(m)),
+                new View.OnClickListener() {
+                    @Override public void onClick(View x) { testModel(m, (TextView) x, testState); }
+                });
+        row2.addView(testChip, actionChipLayout());
+
         ImageButton more = bubbleActionSmall(R.drawable.ic_more_horiz_20, MUTED, uiText(R.string.a11y_more_options),
                 new View.OnClickListener() {
                     @Override public void onClick(View anchor) {
@@ -15035,23 +15037,19 @@ public class MainActivity extends Activity {
                                         @Override public void run() { activateModel(m); }
                                     }));
                         }
-                        items.add(new AppPopupMenu.MenuItem(2, uiText(R.string.models_action_test),
-                                R.drawable.ic_refresh_20, false, new Runnable() {
-                                    @Override public void run() { testModel(m, null, testState); }
-                                }));
-                        items.add(new AppPopupMenu.MenuItem(3,
+                        items.add(new AppPopupMenu.MenuItem(2,
                                 enabled ? uiText(R.string.models_action_disable) : uiText(R.string.models_action_enable),
                                 R.drawable.ic_tune_24, false, new Runnable() {
                                     @Override public void run() { toggleModelEnabled(m, !enabled); }
                                 }));
-                        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.models_action_configure),
+                        items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.models_action_configure),
                                 R.drawable.ic_tune_24, false, new Runnable() {
                                     @Override public void run() {
                                         if (isLocal) localModelConfigDialog(m);
                                         else modelDialog(m);
                                     }
                                 }));
-                        items.add(new AppPopupMenu.MenuItem(5, uiText(R.string.common_delete),
+                        items.add(new AppPopupMenu.MenuItem(4, uiText(R.string.common_delete),
                                 R.drawable.ic_delete_20, true, new Runnable() {
                                     @Override public void run() { confirmDeleteModel(m); }
                                 }));
@@ -15059,10 +15057,10 @@ public class MainActivity extends Activity {
                     }
                 });
         LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        mlp.setMargins(dp(2), 0, 0, 0);
-        row.addView(more, mlp);
+        mlp.setMargins(dp(4), 0, 0, 0);
+        row2.addView(more, mlp);
+        wrap.addView(row2, r2lp);
 
-        wrap.addView(row);
         addTestState(wrap, testState);
         wrap.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View x) { activateModel(m); }
@@ -15681,42 +15679,7 @@ public class MainActivity extends Activity {
         runtimeCard.addView(cardDivider());
         runtimeCard.addView(buildLibraryNavigationRow());
 
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
-        cardLp.setMargins(0, 0, 0, dp(16));
-        list.addView(runtimeCard, cardLp);
-
-        if (localModels != null && !localModels.isEmpty()) {
-            LinearLayout.LayoutParams hLoc = new LinearLayout.LayoutParams(-1, -2);
-            hLoc.setMargins(0, 0, 0, dp(8));
-            list.addView(sectionLabel(uiText(R.string.models_section_on_device) + " \u00b7 " + localModels.size()), hLoc);
-
-            LinearLayout localCard = settingsCard();
-            for (int i = 0; i < localModels.size(); i++) {
-                if (i > 0) localCard.addView(cardDivider());
-                localCard.addView(modelRow(localModels.get(i)));
-            }
-            LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(-1, -2);
-            lcLp.setMargins(0, 0, 0, dp(16));
-            list.addView(localCard, lcLp);
-        }
-
-        LinearLayout.LayoutParams hDev = new LinearLayout.LayoutParams(-1, -2);
-        hDev.setMargins(0, 0, 0, dp(8));
-        list.addView(sectionLabel(uiText(R.string.models_section_developer)), hDev);
-
-        LinearLayout devCard = settingsCard();
-        devCard.addView(settingToggleRow(
-                uiText(R.string.local_api_expose),
-                uiText(R.string.local_api_expose_help),
-                store.localApiServerExposed(),
-                new android.widget.CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
-                        store.setLocalApiServerExposed(checked);
-                        syncLocalApiGateway(true);
-                    }
-                }));
-
-        devCard.addView(cardDivider());
+        runtimeCard.addView(cardDivider());
         LinearLayout testWrap = new LinearLayout(this);
         testWrap.setOrientation(LinearLayout.VERTICAL);
         testWrap.setPadding(dp(16), dp(12), dp(14), dp(12));
@@ -15754,17 +15717,411 @@ public class MainActivity extends Activity {
         testRow.addView(testChip, actionChipLayout());
         testWrap.addView(testRow);
         addTestState(testWrap, testState);
-        devCard.addView(testWrap);
+        runtimeCard.addView(testWrap);
 
-        list.addView(devCard);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.setMargins(0, 0, 0, dp(16));
+        list.addView(runtimeCard, cardLp);
+
+        if (localModels != null && !localModels.isEmpty()) {
+            LinearLayout.LayoutParams hLoc = new LinearLayout.LayoutParams(-1, -2);
+            hLoc.setMargins(0, 0, 0, dp(8));
+            list.addView(sectionLabel(uiText(R.string.models_section_on_device) + " \u00b7 " + localModels.size()), hLoc);
+
+            LinearLayout localCard = settingsCard();
+            for (int i = 0; i < localModels.size(); i++) {
+                if (i > 0) localCard.addView(cardDivider());
+                localCard.addView(modelRow(localModels.get(i)));
+            }
+            list.addView(localCard);
+        }
+    }
+
+    private void addLocalApiSection(LinearLayout list) {
+        final int apiPort = store.localApiPort();
+        final String apiKey = store.localApiKey();
+        final String apiBaseUrl = "http://127.0.0.1:" + apiPort + "/v1";
+
+        JSONArray ms = models();
+        JSONObject activeObj = modelRepository.activeModel();
+        String activeCallableId = callableGatewayModelId(activeObj);
+        String overrideModelId = resolveLocalApiOverrideModelId(ms, store.localApiDefaultModel());
+        boolean hasOverride = !overrideModelId.isEmpty();
+        String displayModelId = hasOverride ? overrideModelId : activeCallableId;
+        String modelSub = hasOverride
+                ? uiText(R.string.local_api_model_fixed_sub)
+                : (activeCallableId.isEmpty()
+                        ? uiText(R.string.local_api_model_follow_none)
+                        : uiText(R.string.local_api_model_follow_sub));
+
+        LinearLayout.LayoutParams hSrv = new LinearLayout.LayoutParams(-1, -2);
+        hSrv.setMargins(0, dp(2), 0, dp(8));
+        list.addView(sectionLabel(uiText(R.string.local_api_section_server)), hSrv);
+
+        LinearLayout serverCard = settingsCard();
+
+        boolean apiRunning = LocalOpenAiGateway.get().isRunning();
+        String liveBaseUrl = apiRunning && LocalOpenAiGateway.get().listeningPort() > 0
+                ? ("http://127.0.0.1:" + LocalOpenAiGateway.get().listeningPort() + "/v1")
+                : apiBaseUrl;
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        statusRow.setPadding(dp(16), dp(12), dp(14), dp(10));
+
+        View dot = new View(this);
+        dot.setBackground(round(apiRunning ? OK : MUTED, Color.TRANSPARENT, 4));
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.setMargins(0, 0, dp(8), 0);
+        statusRow.addView(dot, dotLp);
+
+        TextView statusTv = tv(13, apiRunning ? OK : MUTED, Typeface.NORMAL);
+        statusTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        statusTv.setText(apiRunning
+                ? uiText(R.string.local_api_status_running, liveBaseUrl)
+                : uiText(R.string.local_api_status_stopped));
+        statusRow.addView(statusTv, new LinearLayout.LayoutParams(0, -2, 1f));
+        serverCard.addView(statusRow);
+
+        serverCard.addView(cardDivider());
+        serverCard.addView(settingToggleRow(
+                uiText(R.string.local_api_expose),
+                uiText(R.string.local_api_expose_help),
+                store.localApiServerExposed(),
+                new android.widget.CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean checked) {
+                        store.setLocalApiServerExposed(checked);
+                        syncLocalApiGateway(true);
+                    }
+                }));
+
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(-1, -2);
+        scLp.setMargins(0, 0, 0, dp(16));
+        list.addView(serverCard, scLp);
+
+        LinearLayout.LayoutParams hEp = new LinearLayout.LayoutParams(-1, -2);
+        hEp.setMargins(0, 0, 0, dp(8));
+        list.addView(sectionLabel(uiText(R.string.local_api_section_connection)), hEp);
+
+        LinearLayout epCard = settingsCard();
+        epCard.addView(apiDetailRow(
+                uiText(R.string.local_api_base_url_label),
+                apiBaseUrl,
+                uiText(R.string.local_api_base_url_sub),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { editLocalApiPortDialog(); }
+                }));
+        epCard.addView(cardDivider());
+        epCard.addView(apiDetailRow(
+                uiText(R.string.local_api_key_label),
+                apiKey,
+                uiText(R.string.local_api_key_sub),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { editLocalApiKeyDialog(); }
+                }));
+        epCard.addView(cardDivider());
+        epCard.addView(apiDetailRow(
+                uiText(R.string.local_api_model_label),
+                displayModelId,
+                modelSub,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { pickLocalApiModelDialog(); }
+                }));
+
+        LinearLayout.LayoutParams epLp = new LinearLayout.LayoutParams(-1, -2);
+        epLp.setMargins(0, 0, 0, dp(16));
+        list.addView(epCard, epLp);
+
+        LinearLayout.LayoutParams hEx = new LinearLayout.LayoutParams(-1, -2);
+        hEx.setMargins(0, 0, 0, dp(8));
+        list.addView(sectionLabel(uiText(R.string.local_api_section_example)), hEx);
+
+        String escapedKey = apiKey.replace("\\", "\\\\").replace("\"", "\\\"");
+        String escapedModel = displayModelId.replace("\\", "\\\\").replace("\"", "\\\"");
+        final String curlCmd = "curl " + apiBaseUrl + "/chat/completions \\\n"
+                + "  -H \"Authorization: Bearer " + escapedKey + "\" \\\n"
+                + "  -H \"Content-Type: application/json\" \\\n"
+                + "  -d '{\"model\":\"" + escapedModel + "\",\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}'";
+
+        LinearLayout exCard = settingsCard();
+        LinearLayout exHdr = new LinearLayout(this);
+        exHdr.setOrientation(LinearLayout.HORIZONTAL);
+        exHdr.setGravity(Gravity.CENTER_VERTICAL);
+        exHdr.setPadding(dp(16), dp(10), dp(12), dp(8));
+
+        TextView langTv = tv(12, MUTED, Typeface.NORMAL);
+        langTv.setTypeface(Typeface.MONOSPACE);
+        langTv.setText("sh");
+        exHdr.addView(langTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView copyCurl = actionChip(uiText(R.string.code_copy), uiText(R.string.code_copy), new View.OnClickListener() {
+            @Override public void onClick(View v) { copyToClipboardAndToast("curl", curlCmd); }
+        });
+        exHdr.addView(copyCurl, actionChipLayout());
+        exCard.addView(exHdr);
+
+        exCard.addView(cardDivider());
+        TextView codeTv = tv(12, FG, Typeface.NORMAL);
+        codeTv.setTypeface(Typeface.MONOSPACE);
+        codeTv.setText(curlCmd);
+        codeTv.setLineSpacing(dp(2), 1f);
+        codeTv.setTextIsSelectable(true);
+        codeTv.setPadding(dp(16), dp(12), dp(16), dp(14));
+        exCard.addView(codeTv);
+
+        list.addView(exCard);
+    }
+
+    private String callableGatewayModelId(JSONObject m) {
+        if (m == null || !m.optBoolean("enabled", true)) return "";
+        boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(m);
+        if (!isLocal && providerOf(m) == null) return "";
+        String name = m.optString("name", "").trim();
+        return name.isEmpty() ? m.optString("id", "").trim() : name;
+    }
+
+    private String resolveLocalApiOverrideModelId(JSONArray ms, String pref) {
+        String clean = pref == null ? "" : pref.trim();
+        if (clean.isEmpty() || "active".equalsIgnoreCase(clean)) return "";
+        if (ms != null) {
+            for (int i = 0; i < ms.length(); i++) {
+                JSONObject m = ms.optJSONObject(i);
+                String callable = callableGatewayModelId(m);
+                if (callable.isEmpty()) continue;
+                String id = m.optString("id", "").trim();
+                if (clean.equals(id) || clean.equals(callable)) {
+                    return callable;
+                }
+            }
+        }
+        return "";
+    }
+
+    private void editLocalApiPortDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final EditText portEt = softField(box, uiText(R.string.local_api_edit_port_label),
+                String.valueOf(store.localApiPort()), "4891", false);
+        portEt.setInputType(InputType.TYPE_CLASS_NUMBER);
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.local_api_edit_port_title),
+                null,
+                box,
+                uiText(R.string.common_save),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
+                        int parsed = parseSafeInt(portEt, 1024, 65535, -1);
+                        if (parsed < 1024) {
+                            toast(uiText(R.string.local_api_edit_port_invalid));
+                            return false;
+                        }
+                        store.setLocalApiPort(parsed);
+                        if (store.localApiServerExposed()) {
+                            syncLocalApiGateway(false);
+                        } else {
+                            refreshModelsPreservingScroll();
+                        }
+                        return true;
+                    }
+                },
+                null);
+    }
+
+    private void editLocalApiKeyDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final EditText keyEt = softField(box, uiText(R.string.local_api_edit_key_label),
+                store.localApiKey(), LocalOpenAiGateway.DEFAULT_API_KEY, false);
+
+        LinearLayout chipRow = new LinearLayout(this);
+        chipRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams crLp = new LinearLayout.LayoutParams(-1, -2);
+        crLp.setMargins(0, dp(10), 0, 0);
+
+        TextView genChip = actionChip(uiText(R.string.local_api_generate_key),
+                uiText(R.string.local_api_generate_key),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        byte[] rnd = new byte[10];
+                        new java.security.SecureRandom().nextBytes(rnd);
+                        StringBuilder hex = new StringBuilder("sk-local-");
+                        for (byte b : rnd) hex.append(String.format(Locale.US, "%02x", b & 0xff));
+                        keyEt.setText(hex.toString());
+                        keyEt.setSelection(hex.length());
+                    }
+                });
+        chipRow.addView(genChip, new LinearLayout.LayoutParams(-2, dp(34)));
+
+        TextView resetChip = actionChip(uiText(R.string.local_api_reset_key),
+                uiText(R.string.local_api_reset_key),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        keyEt.setText(LocalOpenAiGateway.DEFAULT_API_KEY);
+                        keyEt.setSelection(LocalOpenAiGateway.DEFAULT_API_KEY.length());
+                    }
+                });
+        LinearLayout.LayoutParams rcLp = new LinearLayout.LayoutParams(-2, dp(34));
+        rcLp.setMargins(dp(8), 0, 0, 0);
+        chipRow.addView(resetChip, rcLp);
+        box.addView(chipRow, crLp);
+
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.local_api_edit_key_title),
+                null,
+                box,
+                uiText(R.string.common_save),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
+                        String val = keyEt.getText().toString().trim();
+                        store.setLocalApiKey(val.isEmpty() ? LocalOpenAiGateway.DEFAULT_API_KEY : val);
+                        if (store.localApiServerExposed()) {
+                            syncLocalApiGateway(false);
+                        } else {
+                            refreshModelsPreservingScroll();
+                        }
+                        return true;
+                    }
+                },
+                null);
+    }
+
+    private void pickLocalApiModelDialog() {
+        JSONArray ms = models();
+        String current = resolveLocalApiOverrideModelId(ms, store.localApiDefaultModel());
+        JSONObject activeObj = modelRepository.activeModel();
+        String activeName = callableGatewayModelId(activeObj);
+
+        ArrayList<AppSheetDialog.SheetItem> items = new ArrayList<>();
+        items.add(new AppSheetDialog.SheetItem(
+                0,
+                uiText(R.string.local_api_pick_follow_title),
+                activeName.isEmpty()
+                        ? uiText(R.string.local_api_pick_follow_empty)
+                        : uiText(R.string.local_api_pick_follow_sub, activeName),
+                R.drawable.ic_cpu_20,
+                current.isEmpty() ? uiText(R.string.models_badge_active) : "",
+                false,
+                new Runnable() {
+                    @Override public void run() {
+                        store.setLocalApiDefaultModel("");
+                        refreshModelsPreservingScroll();
+                    }
+                }));
+
+        int nextId = 1;
+        for (int i = 0; i < ms.length(); i++) {
+            final JSONObject m = ms.optJSONObject(i);
+            final String callableId = callableGatewayModelId(m);
+            if (callableId.isEmpty()) continue;
+
+            boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(m);
+            JSONObject prov = providerOf(m);
+            String provLabel = isLocal
+                    ? uiText(R.string.models_badge_local)
+                    : prov.optString("name", uiText(R.string.models_default_provider));
+            String badge = callableId.equals(current) ? uiText(R.string.models_badge_active) : "";
+
+            items.add(new AppSheetDialog.SheetItem(
+                    nextId++,
+                    shortLabel(m),
+                    provLabel + " \u00b7 " + callableId,
+                    R.drawable.ic_check_16,
+                    badge,
+                    false,
+                    new Runnable() {
+                        @Override public void run() {
+                            store.setLocalApiDefaultModel(callableId);
+                            refreshModelsPreservingScroll();
+                        }
+                    }));
+        }
+
+        AppSheetDialog.showActionSheet(
+                this,
+                themePalette,
+                uiText(R.string.local_api_pick_model_title),
+                null,
+                items);
+    }
+
+    private View apiDetailRow(final String labelText, final String copyValue, String helpText,
+                              View.OnClickListener onEdit) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(12), dp(12));
+        if (onEdit != null) {
+            row.setBackground(ripple(Color.TRANSPARENT, 0, 0));
+            row.setOnClickListener(onEdit);
+        }
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView lbl = tv(12, MUTED, Typeface.NORMAL);
+        lbl.setText(labelText);
+        textCol.addView(lbl);
+
+        String cleanValue = copyValue == null ? "" : copyValue.trim();
+        if (!cleanValue.isEmpty()) {
+            TextView val = tv(14, FG, Typeface.NORMAL);
+            val.setTypeface(Typeface.MONOSPACE);
+            val.setText(cleanValue);
+            val.setSingleLine(true);
+            val.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
+            vlp.setMargins(0, dp(2), 0, 0);
+            textCol.addView(val, vlp);
+        }
+
+        if (helpText != null && !helpText.isEmpty()) {
+            TextView sub = tv(11, MUTED, Typeface.NORMAL);
+            sub.setText(helpText);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+            slp.setMargins(0, dp(2), 0, 0);
+            textCol.addView(sub, slp);
+        }
+
+        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (!cleanValue.isEmpty()) {
+            TextView copyBtn = actionChip(uiText(R.string.code_copy),
+                    uiText(R.string.code_copy) + " " + labelText,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) { copyToClipboardAndToast(labelText, cleanValue); }
+                    });
+            row.addView(copyBtn, actionChipLayout());
+        }
+        return row;
+    }
+
+    private void copyToClipboardAndToast(String label, String text) {
+        try {
+            android.content.ClipboardManager clipboard =
+                    (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText(label, text));
+                toast(uiText(R.string.local_api_copied));
+            }
+        } catch (Throwable ignored) { }
     }
 
     private void syncLocalApiGateway(final boolean showToast) {
         if (!store.localApiServerExposed()) {
             LocalOpenAiGateway.get().stop();
             if (showToast) toast(uiText(R.string.local_api_stopped));
+            if (screen == 3 && activeModelsTab == 2) refreshModelsPreservingScroll();
             return;
         }
+        final int gwPort = store.localApiPort();
+        final String gwKey = store.localApiKey();
         final LocalOpenAiGateway.Backend gwBackend = new LocalOpenAiGateway.Backend() {
             @Override public JSONArray listModels() { return models(); }
             @Override public JSONObject activeModel() { return modelRepository.activeModel(); }
@@ -15806,17 +16163,14 @@ public class MainActivity extends Activity {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    LocalOpenAiGateway.get().start(
-                            LocalOpenAiGateway.DEFAULT_PORT,
-                            LocalOpenAiGateway.DEFAULT_API_KEY,
-                            gwBackend);
-                    if (showToast) {
-                        ui.post(new Runnable() {
-                            @Override public void run() {
-                                if (!isFinishing()) toast(uiText(R.string.local_api_started));
-                            }
-                        });
-                    }
+                    LocalOpenAiGateway.get().start(gwPort, gwKey, gwBackend);
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (isFinishing()) return;
+                            if (showToast) toast(uiText(R.string.local_api_started, "http://127.0.0.1:" + gwPort + "/v1"));
+                            if (screen == 3 && activeModelsTab == 2) refreshModelsPreservingScroll();
+                        }
+                    });
                 } catch (final Throwable err) {
                     store.setLocalApiServerExposed(false);
                     ui.post(new Runnable() {
