@@ -27,19 +27,19 @@
 
 ---
 
-AI-ssistant runs OpenAI-compatible cloud models or local `.gguf` models directly on Android. It handles project-scoped file editing, read-only planning, document and image analysis, binary inspection, and optional Accessibility or root automation, with workspaces and history preserved whether root access is enabled or not.
+AI-ssistant runs OpenAI- and Anthropic-compatible cloud models or local `.gguf` models directly on Android. It handles project-scoped file editing, read-only planning, document and image analysis, binary inspection, and optional Accessibility or root automation, with workspaces and history preserved whether root access is enabled or not.
 
 <p align="center">
   <img src="docs/assets/screenshot-home.png" width="240" alt="New Chat screen" />
   &nbsp;&nbsp;
-  <img src="docs/assets/screenshot-models.png" width="240" alt="Local Model Library" />
+  <img src="docs/assets/screenshot-models.png" width="240" alt="Models & providers screen" />
   &nbsp;&nbsp;
   <img src="docs/assets/screenshot-settings.png" width="240" alt="Settings screen" />
 </p>
 
 ## Features
 
-- **Cloud, on-device GGUF, and Local API.** Organizes model setup into three tabs under **Models & providers** (**Cloud**, **On-Device**, and **Local API**). Works with any OpenAI-compatible endpoint (with per-provider error cooldowns, refusal recovery, and per-item `TEST` checks) or runs local `.gguf` models on device via `llama.cpp`, backed by a full-screen **Local Model Library** sorted by device RAM fit, resumable downloads, and local `.gguf` import. The dedicated **Local API** tab exposes a loopback OpenAI-compatible gateway (`127.0.0.1:4891/v1`) so Termux or other local apps can call either your Cloud or On-Device models.
+- **Cloud, on-device GGUF, and Local API.** Organizes model setup into three tabs under **Models & providers** (**Cloud**, **On-Device**, and **Local API**). Works with any OpenAI-compatible (`/chat/completions`) or Anthropic-compatible (`/v1/messages`) endpoint (with per-provider error cooldowns, refusal recovery, and per-item `TEST` checks) or runs local `.gguf` models on device via `llama.cpp`, backed by a full-screen **Local Model Library** sorted by device RAM fit, resumable downloads, and local `.gguf` import. The dedicated **Local API** tab exposes a loopback OpenAI-compatible gateway (`127.0.0.1:4891/v1`) so Termux or other local apps can call either your Cloud or On-Device models.
 - **Build and Plan modes.** Switch between active edits/commands and read-only planning (`Plan`), where the agent inspects the workspace and writes a plan without modifying files or running shell commands until approved.
 - **Workspaces, snapshots, and Non-Root / Root parity.** Bind any directory as a project workspace, apply source patches with per-turn file snapshots for rewind, run direct `$` shell commands, and bootstrap portable CLI tools on demand. Workspaces, tools, and chat history use a shared layout so switching between Non-Root and Root keeps your setup intact.
 - **Sessions and mobile controls.** Project-grouped history drawer, bulk delete, incognito temporary chats, response branching, and session export. The composer `+` menu switches thinking effort, agent mode, teamwork, auto-approve, and context compaction; risky actions open a scrollable command approval sheet with per-action or per-chat permission rules, and commands open in a full-screen viewer with syntax highlighting and line wrapping. Supports OLED dark/light themes, accent presets, English/Indonesian UI, and app lock.
