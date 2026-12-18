@@ -173,7 +173,7 @@
     <string name="models_title">Model &amp; provider</string>
     <string name="models_no_providers">Belum ada provider — tap + untuk tambah (DeepSeek, OpenAI, OpenRouter, atau server lokal).</string>
     <string name="models_no_models">Belum ada model — tap + lalu tambahkan pada provider.</string>
-    <string name="models_hint">Tap model untuk memakai · TES memeriksa koneksi · atur atau hapus bila perlu</string>
+    <string name="models_hint">Tap model untuk memilih · Gunakan \u22ef untuk uji koneksi, aktif/nonaktifkan, atau atur</string>
     <string name="models_add_provider">Tambah provider</string>
     <string name="models_add_model">Tambah model</string>
     <string name="models_test_duration">%1$.1f dtk</string>
@@ -578,7 +578,7 @@
     <string name="local_hw_mem_line">RAM %1$s (%2$s bebas) \u00b7 Penyimpanan %3$s bebas</string>
     <string name="local_hw_budget_line">Saran ukuran model: Cocok \u2264 %1$s \u00b7 Maks \u2264 %2$s</string>
     <string name="local_hw_refresh_btn">Cek ulang</string>
-    <string name="local_fit_note_balanced">Kualitas tinggi \u00b7 Terbaik di konteks 4K &amp; tutup app berat</string>
+    <string name="local_fit_note_balanced">Seimbang · Optimal saat aplikasi latar minim</string>
     <string name="local_fit_note_heavy">RAM pas-pasan (~%1$d%%) \u00b7 Bisa melambat atau tertutup otomatis</string>
     <string name="local_fit_note_low_ram">Melebihi batas aman RAM perangkat (~%1$d%%, butuh %2$d GB)</string>
     <string name="local_fit_note_low_storage">Ruang penyimpanan kurang (butuh %1$s)</string>
@@ -722,4 +722,22 @@
     <string name="local_badge_arm64_required">Butuh arm64</string>
     <string name="local_oom_error">Model lokal berhenti karena kehabisan RAM (OOM). Coba turunkan context size atau pakai model lebih ringan.</string>
     <string name="local_config_ctx_high_warn">Batas aman rekomendasi untuk model/RAM ini adalah %1$d; nilai lebih tinggi berisiko kehabisan RAM.</string>
+    <string name="models_tab_models">Model</string>
+    <string name="models_tab_providers">Provider</string>
+    <string name="models_tab_local">Lokal</string>
+    <string name="models_active_strip_label">MODEL AKTIF</string>
+    <string name="models_active_none">Belum ada model aktif</string>
+    <string name="models_section_cloud">MODEL CLOUD</string>
+    <string name="models_section_on_device">MODEL LOKAL</string>
+    <string name="models_section_cloud_providers">PROVIDER CLOUD</string>
+    <string name="models_section_runtime">MESIN LOKAL</string>
+    <string name="models_section_developer">PENGEMBANG</string>
+    <string name="models_provider_model_count">%1$d model</string>
+    <string name="models_action_enable">Aktifkan</string>
+    <string name="models_action_disable">Nonaktifkan</string>
+    <string name="models_add_menu_local">Pustaka Model Lokal (Unduh / Impor .gguf)</string>
+    <string name="models_browse_library_row">Buka Pustaka Model Lokal</string>
+    <string name="models_browse_library_sub">Unduh model GGUF pilihan atau impor dari penyimpanan</string>
+    <string name="models_test_runtime_row">Uji Runtime Lokal</string>
+    <string name="models_test_runtime_sub">Verifikasi biner arm64 dan kesiapan mesin llama.cpp</string>
 </resources>

@@ -173,7 +173,7 @@
     <string name="models_title">Models &amp; providers</string>
     <string name="models_no_providers">No providers yet — tap + to add one (DeepSeek, OpenAI, OpenRouter, or local server).</string>
     <string name="models_no_models">No models yet — tap + and add one under a provider.</string>
-    <string name="models_hint">Tap model to use it · TEST verifies connection · configure or delete as needed</string>
+    <string name="models_hint">Tap a model to select · Use \u22ef to test, enable/disable, or configure</string>
     <string name="models_add_provider">Add provider</string>
     <string name="models_add_model">Add model</string>
     <string name="models_test_duration">%1$.1f s</string>
@@ -578,7 +578,7 @@
     <string name="local_hw_mem_line">RAM %1$s (%2$s free) \u00b7 Storage %3$s free</string>
     <string name="local_hw_budget_line">Recommended model size: Optimal \u2264 %1$s \u00b7 Max \u2264 %2$s</string>
     <string name="local_hw_refresh_btn">Recheck</string>
-    <string name="local_fit_note_balanced">High quality \u00b7 Best with 4K context &amp; fewer background apps</string>
+    <string name="local_fit_note_balanced">Balanced fit · Best with fewer background apps</string>
     <string name="local_fit_note_heavy">Tight RAM (~%1$d%%) \u00b7 May slow down or close under load</string>
     <string name="local_fit_note_low_ram">Exceeds safe RAM for this device (~%1$d%%, needs %2$d GB)</string>
     <string name="local_fit_note_low_storage">Not enough free storage (needs %1$s)</string>
@@ -722,4 +722,22 @@
     <string name="local_badge_arm64_required">arm64 required</string>
     <string name="local_oom_error">Local model stopped (low memory / OOM). Try a lower context size or smaller model.</string>
     <string name="local_config_ctx_high_warn">Recommended max for this model/RAM is %1$d; higher values may cause low-memory stops.</string>
+    <string name="models_tab_models">Models</string>
+    <string name="models_tab_providers">Providers</string>
+    <string name="models_tab_local">On-Device</string>
+    <string name="models_active_strip_label">ACTIVE MODEL</string>
+    <string name="models_active_none">No active model selected</string>
+    <string name="models_section_cloud">CLOUD MODELS</string>
+    <string name="models_section_on_device">ON-DEVICE MODELS</string>
+    <string name="models_section_cloud_providers">CLOUD PROVIDERS</string>
+    <string name="models_section_runtime">LOCAL ENGINE</string>
+    <string name="models_section_developer">DEVELOPER</string>
+    <string name="models_provider_model_count">%1$d models</string>
+    <string name="models_action_enable">Enable</string>
+    <string name="models_action_disable">Disable</string>
+    <string name="models_add_menu_local">Local Model Library (Download / Import .gguf)</string>
+    <string name="models_browse_library_row">Open Local Model Library</string>
+    <string name="models_browse_library_sub">Download curated GGUF models or import from storage</string>
+    <string name="models_test_runtime_row">Test Local Runtime</string>
+    <string name="models_test_runtime_sub">Verify arm64 binary and llama.cpp engine availability</string>
 </resources>
