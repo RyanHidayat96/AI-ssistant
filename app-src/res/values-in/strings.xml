@@ -754,6 +754,9 @@
     <string name="local_api_pick_follow_empty">Otomatis mengikuti model yang sedang diaktifkan</string>
     <string name="local_api_section_example">CONTOH TERMUX / CURL</string>
     <string name="local_api_copied">Disalin ke papan klip</string>
+    <string name="cd_show_api_key">Tampilkan API key</string>
+    <string name="cd_hide_api_key">Sembunyikan API key</string>
+    <string name="cd_copy_api_key">Salin API key</string>
     <string name="models_active_strip_label">MODEL AKTIF</string>
     <string name="models_active_none">Belum ada model aktif</string>
     <string name="models_section_cloud">MODEL CLOUD</string>

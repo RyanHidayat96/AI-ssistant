@@ -754,6 +754,9 @@
     <string name="local_api_pick_follow_empty">Automatically follows whichever model is activated</string>
     <string name="local_api_section_example">TERMUX / CURL EXAMPLE</string>
     <string name="local_api_copied">Copied to clipboard</string>
+    <string name="cd_show_api_key">Show API key</string>
+    <string name="cd_hide_api_key">Hide API key</string>
+    <string name="cd_copy_api_key">Copy API key</string>
     <string name="models_active_strip_label">ACTIVE MODEL</string>
     <string name="models_active_none">No active model selected</string>
     <string name="models_section_cloud">CLOUD MODELS</string>

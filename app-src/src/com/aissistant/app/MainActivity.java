@@ -2589,7 +2589,52 @@ public class MainActivity extends Activity {
         return badge;
     }
 
-    private EditText softField(LinearLayout panel, String labelText, String value, String hint, boolean secret) {
+    private static final class SecretPreviewTransformationMethod implements android.text.method.TransformationMethod {
+        static final SecretPreviewTransformationMethod INSTANCE = new SecretPreviewTransformationMethod();
+
+        @Override public CharSequence getTransformation(CharSequence source, View view) {
+            return new MaskedCharSequence(source);
+        }
+
+        @Override public void onFocusChanged(View view, CharSequence sourceText, boolean focused,
+                                             int direction, android.graphics.Rect previouslyFocusedRect) { }
+
+        private static final class MaskedCharSequence implements CharSequence, android.text.GetChars {
+            private final CharSequence source;
+
+            MaskedCharSequence(CharSequence source) {
+                this.source = source == null ? "" : source;
+            }
+
+            @Override public int length() { return source.length(); }
+
+            @Override public char charAt(int index) {
+                int len = source.length();
+                int pre = LocalOpenAiGateway.secretPrefixLength(len);
+                int suf = LocalOpenAiGateway.secretSuffixLength(len);
+                if (index < pre || index >= len - suf) return source.charAt(index);
+                return '\u2022';
+            }
+
+            @Override public CharSequence subSequence(int start, int end) {
+                char[] buf = new char[Math.max(0, end - start)];
+                getChars(start, end, buf, 0);
+                return new String(buf);
+            }
+
+            @Override public void getChars(int start, int end, char[] dest, int destoff) {
+                for (int i = start; i < end; i++) {
+                    dest[destoff + (i - start)] = charAt(i);
+                }
+            }
+
+            @Override public String toString() {
+                return subSequence(0, length()).toString();
+            }
+        }
+    }
+
+    private EditText softField(LinearLayout panel, String labelText, String value, final String hint, boolean secret) {
         TextView lbl = tv(12, MUTED, Typeface.NORMAL);
         lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         lbl.setText(labelText);
@@ -2597,7 +2642,7 @@ public class MainActivity extends Activity {
         llp.setMargins(0, dp(10), 0, dp(6));
         panel.addView(lbl, llp);
 
-        EditText e = new EditText(this);
+        final EditText e = new EditText(this);
         e.setId(View.generateViewId());
         lbl.setLabelFor(e.getId());
         e.setSingleLine(true);
@@ -2607,10 +2652,62 @@ public class MainActivity extends Activity {
         e.setHintTextColor(MUTED);
         e.setTextSize(14);
         e.setMinHeight(dp(46));
-        e.setPadding(dp(14), dp(8), dp(14), dp(8));
-        e.setBackground(round(themePalette.surfaceElevated, themePalette.border, 12));
-        if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        panel.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        if (!secret) {
+            e.setPadding(dp(14), dp(8), dp(14), dp(8));
+            e.setBackground(round(themePalette.surfaceElevated, themePalette.border, 12));
+            panel.addView(e, new LinearLayout.LayoutParams(-1, -2));
+            return e;
+        }
+
+        LinearLayout fieldRow = new LinearLayout(this);
+        fieldRow.setOrientation(LinearLayout.HORIZONTAL);
+        fieldRow.setGravity(Gravity.CENTER_VERTICAL);
+        fieldRow.setBackground(round(themePalette.surfaceElevated, themePalette.border, 12));
+        fieldRow.setPadding(0, 0, dp(6), 0);
+
+        e.setTypeface(Typeface.MONOSPACE);
+        e.setBackground(null);
+        e.setPadding(dp(14), dp(8), dp(4), dp(8));
+        e.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        e.setTransformationMethod(SecretPreviewTransformationMethod.INSTANCE);
+        fieldRow.addView(e, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        final boolean[] revealed = { false };
+        final ImageButton[] eyeRef = new ImageButton[1];
+        eyeRef[0] = bubbleActionSmall(R.drawable.ic_visibility_20, MUTED, uiText(R.string.cd_show_api_key),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        revealed[0] = !revealed[0];
+                        int selStart = e.getSelectionStart();
+                        int selEnd = e.getSelectionEnd();
+                        e.setTransformationMethod(revealed[0] ? null : SecretPreviewTransformationMethod.INSTANCE);
+                        if (selStart >= 0 && selEnd >= 0 && selEnd <= e.length()) {
+                            e.setSelection(selStart, selEnd);
+                        }
+                        eyeRef[0].setImageResource(revealed[0] ? R.drawable.ic_visibility_off_20 : R.drawable.ic_visibility_20);
+                        eyeRef[0].setImageTintList(ColorStateList.valueOf(revealed[0] ? FG : MUTED));
+                        setButtonA11y(eyeRef[0], uiText(revealed[0] ? R.string.cd_hide_api_key : R.string.cd_show_api_key));
+                    }
+                });
+        fieldRow.addView(eyeRef[0]);
+
+        final String clipLabel = labelText;
+        ImageButton copyBtn = bubbleActionSmall(R.drawable.ic_copy_20, MUTED, uiText(R.string.cd_copy_api_key),
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String current = e.getText() == null ? "" : e.getText().toString().trim();
+                        if (current.isEmpty()) {
+                            toast(hint != null && !hint.isEmpty() ? hint : clipLabel);
+                            return;
+                        }
+                        copyToClipboardAndToast(clipLabel, current);
+                    }
+                });
+        fieldRow.addView(copyBtn);
+
+        panel.addView(fieldRow, new LinearLayout.LayoutParams(-1, -2));
         return e;
     }
 
@@ -15803,6 +15900,20 @@ public class MainActivity extends Activity {
         hEp.setMargins(0, 0, 0, dp(8));
         list.addView(sectionLabel(uiText(R.string.local_api_section_connection)), hEp);
 
+        final String escapedModel = displayModelId.replace("\\", "\\\\").replace("\"", "\\\"");
+        String escapedKeyFull = apiKey.replace("\\", "\\\\").replace("\"", "\\\"");
+        String escapedKeyMasked = LocalOpenAiGateway.maskSecretPreview(apiKey).replace("\\", "\\\\").replace("\"", "\\\"");
+        final String curlCmd = "curl " + apiBaseUrl + "/chat/completions \\\n"
+                + "  -H \"Authorization: Bearer " + escapedKeyFull + "\" \\\n"
+                + "  -H \"Content-Type: application/json\" \\\n"
+                + "  -d '{\"model\":\"" + escapedModel + "\",\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}'";
+        final String curlPreviewMasked = "curl " + apiBaseUrl + "/chat/completions \\\n"
+                + "  -H \"Authorization: Bearer " + escapedKeyMasked + "\" \\\n"
+                + "  -H \"Content-Type: application/json\" \\\n"
+                + "  -d '{\"model\":\"" + escapedModel + "\",\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}'";
+
+        final TextView[] codeTvRef = new TextView[1];
+
         LinearLayout epCard = settingsCard();
         epCard.addView(apiDetailRow(
                 uiText(R.string.local_api_base_url_label),
@@ -15818,6 +15929,16 @@ public class MainActivity extends Activity {
                 uiText(R.string.local_api_key_sub),
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { editLocalApiKeyDialog(); }
+                },
+                true,
+                new Runnable() {
+                    private boolean shown;
+                    @Override public void run() {
+                        shown = !shown;
+                        if (codeTvRef[0] != null) {
+                            codeTvRef[0].setText(shown ? curlCmd : curlPreviewMasked);
+                        }
+                    }
                 }));
         epCard.addView(cardDivider());
         epCard.addView(apiDetailRow(
@@ -15835,13 +15956,6 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams hEx = new LinearLayout.LayoutParams(-1, -2);
         hEx.setMargins(0, 0, 0, dp(8));
         list.addView(sectionLabel(uiText(R.string.local_api_section_example)), hEx);
-
-        String escapedKey = apiKey.replace("\\", "\\\\").replace("\"", "\\\"");
-        String escapedModel = displayModelId.replace("\\", "\\\\").replace("\"", "\\\"");
-        final String curlCmd = "curl " + apiBaseUrl + "/chat/completions \\\n"
-                + "  -H \"Authorization: Bearer " + escapedKey + "\" \\\n"
-                + "  -H \"Content-Type: application/json\" \\\n"
-                + "  -d '{\"model\":\"" + escapedModel + "\",\"messages\":[{\"role\":\"user\",\"content\":\"hello\"}]}'";
 
         LinearLayout exCard = settingsCard();
         LinearLayout exHdr = new LinearLayout(this);
@@ -15863,10 +15977,11 @@ public class MainActivity extends Activity {
         exCard.addView(cardDivider());
         TextView codeTv = tv(12, FG, Typeface.NORMAL);
         codeTv.setTypeface(Typeface.MONOSPACE);
-        codeTv.setText(curlCmd);
+        codeTv.setText(curlPreviewMasked);
         codeTv.setLineSpacing(dp(2), 1f);
         codeTv.setTextIsSelectable(true);
         codeTv.setPadding(dp(16), dp(12), dp(16), dp(14));
+        codeTvRef[0] = codeTv;
         exCard.addView(codeTv);
 
         list.addView(exCard);
@@ -15935,7 +16050,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         final EditText keyEt = softField(box, uiText(R.string.local_api_edit_key_label),
-                store.localApiKey(), LocalOpenAiGateway.DEFAULT_API_KEY, false);
+                store.localApiKey(), LocalOpenAiGateway.DEFAULT_API_KEY, true);
 
         LinearLayout chipRow = new LinearLayout(this);
         chipRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -16054,6 +16169,11 @@ public class MainActivity extends Activity {
 
     private View apiDetailRow(final String labelText, final String copyValue, String helpText,
                               View.OnClickListener onEdit) {
+        return apiDetailRow(labelText, copyValue, helpText, onEdit, false, null);
+    }
+
+    private View apiDetailRow(final String labelText, final String copyValue, String helpText,
+                              View.OnClickListener onEdit, boolean isSecret, final Runnable onToggleReveal) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
@@ -16070,16 +16190,18 @@ public class MainActivity extends Activity {
         lbl.setText(labelText);
         textCol.addView(lbl);
 
-        String cleanValue = copyValue == null ? "" : copyValue.trim();
+        final String cleanValue = copyValue == null ? "" : copyValue.trim();
+        final TextView[] valRef = new TextView[1];
         if (!cleanValue.isEmpty()) {
             TextView val = tv(14, FG, Typeface.NORMAL);
             val.setTypeface(Typeface.MONOSPACE);
-            val.setText(cleanValue);
+            val.setText(isSecret ? LocalOpenAiGateway.maskSecretPreview(cleanValue) : cleanValue);
             val.setSingleLine(true);
             val.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams vlp = new LinearLayout.LayoutParams(-1, -2);
             vlp.setMargins(0, dp(2), 0, 0);
             textCol.addView(val, vlp);
+            valRef[0] = val;
         }
 
         if (helpText != null && !helpText.isEmpty()) {
@@ -16091,6 +16213,26 @@ public class MainActivity extends Activity {
         }
 
         row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (isSecret && !cleanValue.isEmpty() && valRef[0] != null) {
+            final boolean[] revealed = { false };
+            final ImageButton[] eyeBtnRef = new ImageButton[1];
+            eyeBtnRef[0] = bubbleActionSmall(R.drawable.ic_visibility_20, MUTED, uiText(R.string.cd_show_api_key),
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            revealed[0] = !revealed[0];
+                            valRef[0].setText(revealed[0]
+                                    ? cleanValue
+                                    : LocalOpenAiGateway.maskSecretPreview(cleanValue));
+                            eyeBtnRef[0].setImageResource(revealed[0]
+                                    ? R.drawable.ic_visibility_off_20 : R.drawable.ic_visibility_20);
+                            eyeBtnRef[0].setImageTintList(ColorStateList.valueOf(revealed[0] ? FG : MUTED));
+                            setButtonA11y(eyeBtnRef[0],
+                                    uiText(revealed[0] ? R.string.cd_hide_api_key : R.string.cd_show_api_key));
+                            if (onToggleReveal != null) onToggleReveal.run();
+                        }
+                    });
+            row.addView(eyeBtnRef[0]);
+        }
         if (!cleanValue.isEmpty()) {
             TextView copyBtn = actionChip(uiText(R.string.code_copy),
                     uiText(R.string.code_copy) + " " + labelText,

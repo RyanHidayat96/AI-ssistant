@@ -673,6 +673,15 @@ public final class LocalModelTest {
                 os.write("{\"model\":\"deepseek-chat\",\"messages\":[]}".getBytes(StandardCharsets.UTF_8));
             }
             check(pSelf.getResponseCode() == 400, "recursive self-proxy blocked with 400");
+
+            // 8. Secret API key preview masking keeps prefix+suffix for standard/long tokens and hides short tokens
+            check("".equals(LocalOpenAiGateway.maskSecretPreview("")), "empty key masks to empty");
+            check("\u2022\u2022\u2022\u2022\u2022".equals(LocalOpenAiGateway.maskSecretPreview("local")), "5-char secret masks completely");
+            check("ab\u2022\u2022\u2022\u202245".equals(LocalOpenAiGateway.maskSecretPreview("abc12345")), "8-char secret shows 2 prefix + 2 suffix");
+            check("loc\u2022\u2022\u2022\u20223456".equals(LocalOpenAiGateway.maskSecretPreview("local123456")),
+                    "default local123456 key shows front+back partial preview: " + LocalOpenAiGateway.maskSecretPreview("local123456"));
+            check("sk-\u2022\u2022\u2022\u2022\u2022\u2022cdef".equals(LocalOpenAiGateway.maskSecretPreview("sk-local-0123456789abcdef")),
+                    "long API key caps bullets and keeps front+back visible");
         } finally {
             gw.stop();
             cloudUpstream.stop(0);

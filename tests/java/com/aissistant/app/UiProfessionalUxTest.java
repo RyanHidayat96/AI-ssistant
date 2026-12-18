@@ -285,6 +285,11 @@ public final class UiProfessionalUxTest {
                         && main.contains("editLocalApiKeyDialog(")
                         && main.contains("pickLocalApiModelDialog(")
                         && main.contains("LocalOpenAiGateway")
+                        && main.contains("SecretPreviewTransformationMethod")
+                        && main.contains("maskSecretPreview(")
+                        && main.contains("R.drawable.ic_visibility_20")
+                        && main.contains("R.drawable.ic_visibility_off_20")
+                        && main.contains("R.string.cd_copy_api_key")
                         && main.contains("setClipToOutline(true)")
                         && main.contains("ep != null || !runtimeOk"),
                 "Models & Providers supports 3 tabs, editable Local API port/key/model, clipToOutline, unified gateway, and hidden idle row");

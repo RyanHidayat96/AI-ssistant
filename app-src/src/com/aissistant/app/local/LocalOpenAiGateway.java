@@ -41,6 +41,35 @@ public final class LocalOpenAiGateway {
     private static final int MAX_BODY_BYTES = 16 * 1024 * 1024;
     private static final int MAX_CONCURRENT_REQUESTS = 16;
 
+    /** Number of leading characters kept visible when masking an API key preview. */
+    public static int secretPrefixLength(int totalLength) {
+        if (totalLength >= 10) return 3;
+        if (totalLength >= 6) return 2;
+        return 0;
+    }
+
+    /** Number of trailing characters kept visible when masking an API key preview. */
+    public static int secretSuffixLength(int totalLength) {
+        if (totalLength >= 10) return 4;
+        if (totalLength >= 6) return 2;
+        return 0;
+    }
+
+    /** Formats a secret with visible prefix and suffix and up to 6 bullet characters in between. */
+    public static String maskSecretPreview(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        int len = raw.length();
+        int pre = secretPrefixLength(len);
+        int suf = secretSuffixLength(len);
+        int mid = Math.max(0, len - pre - suf);
+        int dots = (pre == 0 && suf == 0) ? len : Math.min(Math.max(mid, 3), 6);
+        StringBuilder sb = new StringBuilder(pre + dots + suf);
+        if (pre > 0) sb.append(raw, 0, pre);
+        for (int i = 0; i < dots; i++) sb.append('\u2022');
+        if (suf > 0) sb.append(raw, len - suf, len);
+        return sb.toString();
+    }
+
     public static class LocalLease implements Closeable {
         public final String baseUrl;
         public final String apiKey;
