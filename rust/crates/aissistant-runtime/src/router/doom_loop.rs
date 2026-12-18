@@ -1,4 +1,42 @@
+use regex::Regex;
 use serde_json::{Value, json};
+use std::sync::OnceLock;
+
+fn re_ephemeral_capture_num() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)([a-z][a-z0-9_-]*?)[_-]?\d+(\.(?:png|jpe?g|webp|bmp|xml|tsv|csv|log|tmp|out|dump))\b")
+            .expect("const")
+    })
+}
+
+fn re_ui_commit_mut() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?i)\binput[ \t\n\x0B\x0C\r]+(?:text|keyevent[ \t\n\x0B\x0C\r]+(?:66|keyevent_enter|enter))\b")
+            .expect("const")
+    })
+}
+
+fn normalize_shell_command_for_loop(cmd: &str) -> String {
+    let normalized = re_ephemeral_capture_num().replace_all(cmd, "${1}_<N>${2}");
+    normalized.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_shell_ui_commit_mutation(tool_name: &str, args_json: Option<&str>) -> bool {
+    if tool_name != "run_shell" {
+        return false;
+    }
+    let Some(raw) = args_json.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
+        return false;
+    };
+    map.get("command")
+        .and_then(Value::as_str)
+        .is_some_and(|cmd| re_ui_commit_mut().is_match(cmd))
+}
 
 fn canonical_value(val: &Value) -> String {
     match val {
@@ -45,7 +83,18 @@ pub fn signature(tool_name: Option<String>, args_json: Option<String>) -> String
     let canonical = match args_json.as_deref().map(str::trim) {
         None | Some("") | Some("null") => "null".to_string(),
         Some(raw) => serde_json::from_str::<Value>(raw)
-            .map(|v| canonical_value(&v))
+            .map(|mut v| {
+                if safe_name == "run_shell"
+                    && let Some(map) = v.as_object_mut()
+                    && let Some(cmd) = map
+                        .get("command")
+                        .and_then(Value::as_str)
+                        .map(normalize_shell_command_for_loop)
+                {
+                    map.insert("command".to_string(), Value::String(cmd));
+                }
+                canonical_value(&v)
+            })
             .unwrap_or_else(|_| "null".to_string()),
     };
     format!("{safe_name}::{canonical}")
@@ -93,8 +142,9 @@ pub fn record_history_step(
     outcome_kind: Option<String>,
 ) -> String {
     let safe_threshold = threshold.max(2) as usize;
-    let sig = signature(tool_name.clone(), args_json);
     let tname = tool_name.unwrap_or_default();
+    let is_commit_mut = is_shell_ui_commit_mutation(&tname, args_json.as_deref());
+    let sig = signature(Some(tname.clone()), args_json);
     let okind = outcome_kind.unwrap_or_default().trim().to_lowercase();
 
     let mut hist: Vec<Value> = history_json
@@ -138,7 +188,18 @@ pub fn record_history_step(
         .filter(|item| item.get("kind").and_then(Value::as_str) == Some("empty_probe"))
         .count();
 
-    let (tripped, guidance) = if streak >= safe_threshold {
+    let same_sig_in_window = hist
+        .iter()
+        .filter(|item| item.get("sig").and_then(Value::as_str) == Some(sig.as_str()))
+        .count();
+
+    let (tripped, guidance) = if is_commit_mut && same_sig_in_window >= 2 {
+        (
+            true,
+            "DOOM_LOOP_DETECTED: repeated UI text/submit action would duplicate input or submission. Stop repeating this command; verify the current screen state and either proceed to the next distinct step or report completion."
+                .to_string(),
+        )
+    } else if streak >= safe_threshold {
         (
             true,
             format!(
@@ -270,5 +331,69 @@ mod tests {
             last_tripped = res["tripped"].as_bool().unwrap();
         }
         assert!(last_tripped);
+    }
+
+    #[test]
+    fn normalizes_ephemeral_capture_names_and_guards_interleaved_ui_commit_loops() {
+        let s1 = signature(
+            Some("run_shell".into()),
+            Some(r#"{"command":"screencap -p shot_1797600617057.png && tesseract shot_1797600617057.png stdout"}"#.into()),
+        );
+        let s2 = signature(
+            Some("run_shell".into()),
+            Some(r#"{"command":"screencap -p shot_1797600619999.png && tesseract shot_1797600619999.png stdout"}"#.into()),
+        );
+        assert_eq!(s1, s2);
+
+        let d1 = signature(
+            Some("run_shell".into()),
+            Some(r#"{"command":"uiautomator dump dump_1.xml && cat dump_1.xml"}"#.into()),
+        );
+        let d2 = signature(
+            Some("run_shell".into()),
+            Some(r#"{"command":"uiautomator dump dump_2.xml && cat dump_2.xml"}"#.into()),
+        );
+        assert_eq!(d1, d2);
+
+        // Non-capture source files must remain distinct.
+        let r1 = signature(
+            Some("read_file".into()),
+            Some(r#"{"path":"Step1.java"}"#.into()),
+        );
+        let r2 = signature(
+            Some("read_file".into()),
+            Some(r#"{"path":"Step2.java"}"#.into()),
+        );
+        assert_ne!(r1, r2);
+
+        // Interleaved [commit -> OCR -> same commit] trips on 2nd commit call within window.
+        let mut hist = String::from("[]");
+        let calls = [
+            r#"{"command":"input tap 300 2400; input text \"hello%sworld\"; input keyevent 66; screencap -p screen_15.png"}"#,
+            r#"{"command":"tesseract screen_15.png stdout tsv"}"#,
+            r#"{"command":"input tap 300 2400; input text \"hello%sworld\"; input keyevent 66; screencap -p screen_16.png"}"#,
+        ];
+        for (i, cmd) in calls.into_iter().enumerate() {
+            let res: Value = serde_json::from_str(&record_history_step(
+                3,
+                Some(hist),
+                Some("run_shell".into()),
+                Some(cmd.into()),
+                Some("ok".into()),
+            ))
+            .unwrap();
+            hist = res["historyJson"].as_str().unwrap().to_string();
+            if i < 2 {
+                assert_eq!(res["tripped"], false);
+            } else {
+                assert_eq!(res["tripped"], true);
+                assert!(
+                    res["guidance"]
+                        .as_str()
+                        .unwrap()
+                        .contains("would duplicate input or submission")
+                );
+            }
+        }
     }
 }

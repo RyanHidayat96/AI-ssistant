@@ -452,6 +452,19 @@ public final class ToolContractAndSandboxTest {
             String note = dld.annotateOutcome("read_file", "[TOOL ERROR: File not found: B.java]");
             check(note.contains("DOOM_LOOP_DETECTED") && note.contains("write_file"),
                     "repeated missing-file reads trigger semantic doom-loop redirect");
+
+            com.aissistant.app.runtime.DoomLoopDetector shellLoop = new com.aissistant.app.runtime.DoomLoopDetector(3);
+            check(!shellLoop.record("run_shell", new JSONObject().put("command",
+                    "input tap 300 2400; input text \"hello%sworld\"; input keyevent 66; screencap -p shot_15.png")).tripped,
+                    "first shell input text should not trip");
+            check(!shellLoop.record("run_shell", new JSONObject().put("command",
+                    "tesseract shot_15.png stdout tsv")).tripped,
+                    "interleaved inspection should not trip");
+            com.aissistant.app.runtime.DoomLoopDetector.CheckResult secondSend = shellLoop.record("run_shell",
+                    new JSONObject().put("command",
+                            "input tap 300 2400; input text \"hello%sworld\"; input keyevent 66; screencap -p shot_16.png"));
+            check(secondSend.tripped && secondSend.guidance.contains("would duplicate input or submission"),
+                    "interleaved repeated shell input text trips on 2nd call even with incrementing screenshot name");
         } finally {
             deleteRecursively(tmpBase.toFile());
         }

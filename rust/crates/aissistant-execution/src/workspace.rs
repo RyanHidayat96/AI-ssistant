@@ -274,6 +274,11 @@ for D in "$RT"/lib/jvm/*/bin; do
   [ -d "$D" ] && PATH="$PATH:$D"
 done
 export PATH TERMUX_BIN
+if [ -z "$TESSDATA_PREFIX" ]; then
+  for TD in "$TOOLS/share/tessdata" "$TOOLS/shared/tessdata" "$RT/share/tessdata" /data/data/com.termux/files/usr/share/tessdata /data_mirror/data_ce/null/0/com.termux/files/usr/share/tessdata; do
+    [ -d "$TD" ] && ls "$TD"/*.traineddata >/dev/null 2>&1 && { export TESSDATA_PREFIX="$TD"; break; }
+  done
+fi
 agent_tool_find() {
   N="$1"
   [ "$N" = python ] && N=python3
@@ -324,6 +329,7 @@ smali() { P=$(agent_tool_find smali) || { echo 'smali: not found. Run agent_tool
 baksmali() { P=$(agent_tool_find baksmali) || { echo 'baksmali: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
 apksigner() { P=$(agent_tool_find apksigner) || { echo 'apksigner: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
 zipalign() { P=$(agent_tool_find zipalign) || { echo 'zipalign: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
+tesseract() { P=$(agent_tool_find tesseract) || { echo 'tesseract: not found. Run agent_tool_list before acquisition.' >&2; return 127; }; rt_exec "$P" "$@"; }
 agent_tool_list() {
   echo 'REGISTERED TOOLS:'
   cat "$TOOLS/tool-index.tsv" 2>/dev/null
@@ -1677,6 +1683,8 @@ mod tests {
         assert!(!script.contains("export LD_LIBRARY_PATH"));
         assert!(script.contains("rt_lib_path()"));
         assert!(script.contains("rt_exec()"));
+        assert!(script.contains("tesseract()"));
+        assert!(script.contains("TESSDATA_PREFIX"));
 
         let ext = lifecycle_extensions().unwrap();
         assert!(ext.contains("_agent_termux_su()"));

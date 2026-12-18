@@ -909,7 +909,7 @@ fn re_follow_rec() -> &'static Regex {
 fn re_follow_ok() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?s)(?-u:\b)(?:cat|grep|rg|head|tail|sed|awk|wc|stat|test|logcat|ps|pidof|getprop)(?-u:\b)")
+        Regex::new(r"(?s)(?-u:\b)(?:cat|grep|rg|head|tail|sed|awk|wc|stat|test|file|ls|cut|tr|sort|uniq|logcat|ps|pidof|getprop|tesseract|wm[ \t\n\x0B\x0C\r]+(?:size|density)|settings[ \t\n\x0B\x0C\r]+get)(?-u:\b)")
             .expect("const")
     })
 }
@@ -1246,7 +1246,27 @@ mod tests {
         assert!(
             border_supports_immediate_target_followup(Some("cat a >/dev/null".into())).unwrap()
         );
+        assert!(
+            border_supports_immediate_target_followup(Some(
+                "tesseract wa_1.png stdout 2>/dev/null".into()
+            ))
+            .unwrap()
+        );
+        assert!(border_supports_immediate_target_followup(Some("wm size".into())).unwrap());
+        assert!(
+            border_supports_immediate_target_followup(Some(
+                "settings get secure default_input_method".into()
+            ))
+            .unwrap()
+        );
+        assert!(border_supports_immediate_target_followup(Some("file screen.png".into())).unwrap());
         assert!(!border_supports_immediate_target_followup(Some("cat a >/tmp/b".into())).unwrap());
+        assert!(
+            !border_supports_immediate_target_followup(Some(
+                "tesseract wa_1.png stdout > /tmp/out.txt".into()
+            ))
+            .unwrap()
+        );
         assert_eq!(
             extract_mentioned_target_package(Some("check @com.pkg.name".into())).unwrap(),
             "com.pkg.name"

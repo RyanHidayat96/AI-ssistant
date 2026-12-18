@@ -334,11 +334,24 @@ public class AgentA11y extends AccessibilityService {
                     if (Boolean.TRUE.equals(RootShell.state()) && !empty(packageName)) {
                         String winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
                         if (winOut != null && winOut.contains(packageName)) {
+                            int winCount = 0;
+                            String activePkg = "";
+                            try {
+                                List<AccessibilityWindowInfo> ws = s.getWindows();
+                                winCount = ws == null ? -1 : ws.size();
+                                AccessibilityNodeInfo ar = s.getRootInActiveWindow();
+                                if (ar != null) activePkg = text(ar.getPackageName());
+                            } catch (Throwable ignored) { }
+                            android.util.Log.w("AIssistant", "observe_app accessibility_tree=restricted req="
+                                    + packageName + " winCount=" + winCount + " activePkg=" + activePkg);
                             String txt = "TARGET WINDOW foreground_confirmed=true package=" + packageName
                                     + " accessibility_tree=restricted\n"
                                     + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
-                                    + "Do NOT repeat observe_app; proceed directly with scroll_app (node=\"auto\") "
-                                    + "or shell input actions, or report the final result if done.";
+                                    + "Do NOT repeat observe_app or drive_app_fast; use scroll_app (node=\"auto\") or shell input actions. "
+                                    + "For visual inspection, capture once with screencap and run `tesseract <png> stdout tsv` "
+                                    + "(TESSDATA_PREFIX is preconfigured; never call read_file on PNGs). "
+                                    + "When typing via `input text`, encode every space as `%s`. "
+                                    + "Do not re-run `am start` while already inside the target app screen; after a state-changing input/submit action, verify whether the screen reflects it instead of repeating the same submission.";
                             return new ObservedSnapshot(false, true, packageName, txt, "{}");
                         }
                     }

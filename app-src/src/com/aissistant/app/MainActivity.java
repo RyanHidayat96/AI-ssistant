@@ -568,6 +568,7 @@ public class MainActivity extends Activity {
     private boolean toolInventorySeen;
     private int manualToolDiscoveryRedirects;
     private int manualToolAcquisitionRedirects;
+    private int doomLoopStops;
     private volatile boolean targetA11yRestricted;
     private int uiProbeRedirects;
     private int observationGateRedirects;
@@ -585,6 +586,7 @@ public class MainActivity extends Activity {
         toolInventorySeen = false;
         manualToolDiscoveryRedirects = 0;
         manualToolAcquisitionRedirects = 0;
+        doomLoopStops = 0;
         targetA11yRestricted = false;
         uiProbeRedirects = 0;
         observationGateRedirects = 0;
@@ -10201,7 +10203,11 @@ public class MainActivity extends Activity {
             String result = com.aissistant.app.execution.FastUiDriver.runLoop(
                     requestedPkg, goal, valuesObj, cfg, bridge, null);
             String pkgKey = packageKey(requestedPkg);
-            if (!pkgKey.isEmpty() && (result.contains("status=done") || result.contains("LATEST SCREEN SNAPSHOT:"))) {
+            if (result != null && (result.contains("hides Accessibility tree")
+                    || result.contains("accessibility_tree=restricted"))) {
+                targetA11yRestricted = true;
+                if (!pkgKey.isEmpty()) observedTargetUi.add(pkgKey);
+            } else if (!pkgKey.isEmpty() && (result.contains("status=done") || result.contains("LATEST SCREEN SNAPSHOT:"))) {
                 observedTargetUi.add(pkgKey);
             }
             if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains("steps=")) {
@@ -11113,10 +11119,20 @@ public class MainActivity extends Activity {
                                     }
                                     result = duplicateOutcome;
                                 } else if (doomCheck.tripped) {
+                                    doomLoopStops++;
                                     if (store != null && store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
                                         RuntimeDiagnostics.count("action.doom_loop_stopped");
                                     }
-                                    result = "[RUNTIME DOOM_LOOP_STOPPED: " + doomCheck.guidance + "]";
+                                    boolean sideEffectLoop = TaskStepController.mayHaveSideEffect(toolName, lifecycleAction);
+                                    boolean breakNow = doomLoopStops >= 3
+                                            || (sideEffectLoop && doomLoopStops >= 2);
+                                    if (breakNow) {
+                                        loopBroken = true;
+                                        reportOnly = true;
+                                    }
+                                    result = "[RUNTIME DOOM_LOOP_STOPPED: " + doomCheck.guidance
+                                            + (breakNow ? " No further tool calls are allowed this run; report the current verified state to the user now." : "")
+                                            + "]";
                                 } else if (!idempKey.isEmpty() && TaskStepController.mayHaveSideEffect(toolName, lifecycleAction) && runCoordinator.hasExecutedIdempotentTool(idempKey)) {
                                     skippedIdempotent = true;
                                     if (store.releaseFlagEnabled(ReleaseRollout.DIAGNOSTICS)) {
@@ -11137,6 +11153,7 @@ public class MainActivity extends Activity {
                                                 + "Do not re-read it. Use the facts you hold and execute the next concrete action now.]";
                                     }
                                 } else {
+                                    doomLoopStops = 0;
                                     try {
                                         String durabilityStop = persistTaskStepBeforeEffect(taskSteps, toolName, lifecycleAction);
                                         if (durabilityStop.isEmpty()) {
@@ -11648,7 +11665,8 @@ public class MainActivity extends Activity {
             } catch (Throwable ignored) { }
         }
         return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)" + wsNote
-                + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ").";
+                + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
+                + "\nDo not call read_file on this binary PNG; if you need text or coordinates from it, run OCR (e.g., tesseract <path> stdout tsv) via run_shell.";
     }
 
     private String launchApkInstaller(java.io.File apkFile) {

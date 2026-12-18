@@ -516,6 +516,12 @@ public final class RustCoreCutoverTest {
             check(compact.contains("─") && compact.contains("22"), "compactTable");
             check(NativeCore.callBoolean("runtime.gates", "borderSupportsImmediateTargetFollowup", "cat a >/dev/null"),
                     "borderFollowup");
+            check(NativeCore.callBoolean("runtime.gates", "borderSupportsImmediateTargetFollowup",
+                    "tesseract wa_1.png stdout 2>/dev/null"), "borderFollowup tesseract");
+            check(NativeCore.callBoolean("runtime.gates", "borderSupportsImmediateTargetFollowup", "wm size"),
+                    "borderFollowup wm size");
+            check(NativeCore.callBoolean("runtime.gates", "borderSupportsImmediateTargetFollowup",
+                    "settings get secure default_input_method"), "borderFollowup settings get");
             check("com.pkg.name".equals(NativeCore.callString("runtime.gates", "extractMentionedTargetPackage", "check @com.pkg.name")),
                     "extractMentionedTargetPackage");
             check(NativeCore.callString("execution.tool_policy", "toolAcquisitionIntegrityError",
