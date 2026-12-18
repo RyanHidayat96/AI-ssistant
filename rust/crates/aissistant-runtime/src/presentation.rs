@@ -1252,6 +1252,70 @@ pub fn from_tool_call_json(
                 &cap_preview(&result, 2000),
             )
         }
+        "gesture_app" => {
+            let action = {
+                let a = opt_str(&args, "action");
+                if a.is_empty() {
+                    "gesture".to_string()
+                } else {
+                    a
+                }
+            };
+            let x = opt_i64(&args, "x", -1);
+            let y = opt_i64(&args, "y", -1);
+            let target = if x >= 0 && y >= 0 {
+                format!("{action} ({x}, {y})")
+            } else {
+                action.clone()
+            };
+            make_entry(
+                &name,
+                "Gesture UI",
+                &target,
+                "",
+                "",
+                KIND_UI,
+                ok,
+                exit_code,
+                duration_ms,
+                0,
+                0,
+                false,
+                internal_only,
+                &format!("Gesture · {}", compact(&action, 16)),
+                &target,
+                "",
+                &cap_preview(&result, 2000),
+            )
+        }
+        "type_text" => {
+            let txt = opt_str(&args, "text");
+            let submit = args.get("submit").and_then(Value::as_bool).unwrap_or(false);
+            let summary_target = if submit {
+                format!("{} (submit)", compact(&txt, 30))
+            } else {
+                compact(&txt, 36)
+            };
+            make_entry(
+                &name,
+                "Type Text",
+                &summary_target,
+                "",
+                "",
+                KIND_UI,
+                ok,
+                exit_code,
+                duration_ms,
+                0,
+                0,
+                false,
+                internal_only,
+                if submit { "Type & Submit" } else { "Type Text" },
+                &summary_target,
+                "",
+                &cap_preview(&result, 2000),
+            )
+        }
         "scroll_app" => {
             let dir = {
                 let d = opt_str(&args, "direction");
@@ -1750,6 +1814,25 @@ pub fn in_flight_label(tool_name: Option<String>, args_json: Option<String>) -> 
             }
         }
         "scroll_app" => "Scrolling screen…".to_string(),
+        "gesture_app" => {
+            let action = opt_str(&args, "action");
+            let x = opt_i64(&args, "x", -1);
+            let y = opt_i64(&args, "y", -1);
+            if x >= 0 && y >= 0 {
+                format!("{} ({x}, {y})…", compact(&action, 16))
+            } else if !action.is_empty() {
+                format!("Gesture · {}…", compact(&action, 16))
+            } else {
+                "Performing gesture…".to_string()
+            }
+        }
+        "type_text" => {
+            if args.get("submit").and_then(Value::as_bool).unwrap_or(false) {
+                "Typing & submitting text…".to_string()
+            } else {
+                "Typing text…".to_string()
+            }
+        }
         "drive_app_fast" => {
             let pkg = opt_str(&args, "package");
             if pkg.is_empty() {

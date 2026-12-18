@@ -65,6 +65,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\FuzzyEditReplacer.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\FileSnapshotStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\FastUiDriver.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\execution\PrivilegedUiProtocol.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\execution\LocalFileTools.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\DoomLoopDetector.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\SubagentPrompt.java"),

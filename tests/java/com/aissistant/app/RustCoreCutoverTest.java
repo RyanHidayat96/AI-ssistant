@@ -547,9 +547,39 @@ public final class RustCoreCutoverTest {
             check(!NativeCore.callBoolean("runtime.gates", "isRawInputTargetingForeground", "am start com.a/.B && input tap 5 5"),
                     "isRawInputTargetingForeground deny");
         });
+        // 46. agent.ui_resolver
+        verifyUnit("agent.ui_resolver", () -> {
+            String targetRef = "{\"viewId\":\"com.example.app/send\",\"class\":\"ImageButton\",\"desc\":\"Send\",\"left\":900,\"top\":2000,\"right\":1000,\"bottom\":2100}";
+            String liveNodes = "[{\"id\":\"n0\",\"viewId\":\"com.example.app/input\",\"class\":\"EditText\",\"text\":\"hi\",\"left\":100,\"top\":2000,\"right\":880,\"bottom\":2100,\"click\":true,\"edit\":true},"
+                    + "{\"id\":\"n4\",\"viewId\":\"com.example.app/send\",\"class\":\"ImageButton\",\"desc\":\"Send\",\"left\":900,\"top\":2000,\"right\":1000,\"bottom\":2100,\"click\":true}]";
+            String resolved = NativeCore.callString("agent.ui_resolver", "resolveCandidate", targetRef, liveNodes, "click");
+            check(resolved.contains("\"matched\":true") && resolved.contains("\"id\":\"n4\""), "ui_resolver resolveCandidate");
+            String fp = NativeCore.callString("agent.ui_resolver", "treeFingerprint", liveNodes);
+            check(fp.length() == 16, "ui_resolver treeFingerprint");
+        });
+        // 47. agent.ui_verify
+        verifyUnit("agent.ui_verify", () -> {
+            StringBuilder a = new StringBuilder();
+            StringBuilder b = new StringBuilder();
+            for (int r = 0; r < 8; r++) {
+                for (int c = 0; c < 9; c++) {
+                    a.append(String.format("%02x", 200 - c * 20));
+                    b.append(String.format("%02x", c * 20));
+                }
+            }
+            String ha = NativeCore.callString("agent.ui_verify", "computeDhashHex", a.toString());
+            String hb = NativeCore.callString("agent.ui_verify", "computeDhashHex", b.toString());
+            check("ffffffffffffffff".equals(ha) && "0000000000000000".equals(hb), "ui_verify computeDhashHex");
+            String diff = NativeCore.callString("agent.ui_verify", "compareScreenState",
+                    ha, hb, "", "", "com.example.app", "com.example.app", false, false);
+            check(diff.contains("\"screenChanged\":true"), "ui_verify compareScreenState");
+            String risk = NativeCore.callString("agent.ui_verify", "classifyUiActionRisk",
+                    "type_text", "type", "", "hello", true);
+            check("irreversible".equals(risk), "ui_verify classifyUiActionRisk");
+        });
 
-        check(verifiedUnits == 45, "Expected 45 verified units, got " + verifiedUnits);
-        System.out.println("8/8 workspace crates (45/45 domain units) verified live via JNI (total native calls="
+        check(verifiedUnits == 47, "Expected 47 verified units, got " + verifiedUnits);
+        System.out.println("8/8 workspace crates (47/47 domain units) verified live via JNI (total native calls="
                 + NativeCore.callCount() + ")");
         System.out.println("PASS");
     }

@@ -121,6 +121,50 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
             }
         }
     }));
+    // gesture_app
+    list.push(json!({
+        "type": "function",
+        "function": {
+            "name": "gesture_app",
+            "description": "Perform physical coordinate or global gestures on the target app (tap, double_tap, long_press, swipe, drag, back, home, recents) using Accessibility dispatchGesture without root (with root input fallback). Isolates AI-ssistant overlay and verifies whether the screen actually changed.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "package": { "type": "string", "description": "Optional target Android package expected in foreground before coordinate gestures." },
+                    "action": { "type": "string", "description": "tap, double_tap, long_press, swipe, drag, back, home, or recents." },
+                    "x": { "type": "integer", "minimum": 0, "description": "Start/tap X coordinate in real screen pixels." },
+                    "y": { "type": "integer", "minimum": 0, "description": "Start/tap Y coordinate in real screen pixels." },
+                    "x2": { "type": "integer", "minimum": 0, "description": "End X coordinate for swipe/drag in real screen pixels." },
+                    "y2": { "type": "integer", "minimum": 0, "description": "End Y coordinate for swipe/drag in real screen pixels." },
+                    "duration_ms": { "type": "integer", "minimum": 40, "maximum": 3000, "description": "Optional stroke duration in milliseconds (default 60 tap, 650 long_press, 280 swipe)." },
+                    "verify_change": { "type": "boolean", "description": "Check before/after screen delta (dHash/A11y/pkg/keyboard). Defaults to true." }
+                },
+                "required": ["action"],
+                "additionalProperties": false
+            }
+        }
+    }));
+    // type_text
+    list.push(json!({
+        "type": "function",
+        "function": {
+            "name": "type_text",
+            "description": "Enter text accurately into the active/target input field (preserving spaces, punctuation, newlines, Unicode, and emoji) using a 3-tier cascade: Accessibility ACTION_SET_TEXT -> Clipboard + Paste (ACTION_PASTE / KEYCODE_PASTE) -> safe ASCII fallback. Optionally press IME enter once via submit=true.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "package": { "type": "string", "description": "Optional target Android package expected in foreground." },
+                    "text": { "type": "string", "description": "Exact text to enter into the focused or specified field." },
+                    "node": { "type": "string", "description": "Optional node id from observe_app to target an editable field directly." },
+                    "clear_first": { "type": "boolean", "description": "If true, replace/clear existing text before inserting. Defaults to false." },
+                    "submit": { "type": "boolean", "description": "If true, trigger IME Enter / submit once after typing. Defaults to false." },
+                    "verify_change": { "type": "boolean", "description": "Check before/after screen delta. Defaults to true." }
+                },
+                "required": ["text"],
+                "additionalProperties": false
+            }
+        }
+    }));
     // drive_app_fast
     list.push(json!({
         "type": "function",
@@ -145,11 +189,12 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
         "type": "function",
         "function": {
             "name": "take_screenshot",
-            "description": "Capture a screenshot of the current device screen as a readable PNG file (uses Android 11+ Accessibility without root, or screencap when root is available). Returns the saved file path so you can embed it in chat with ![caption](/path/to/file.png).",
+            "description": "Capture a screenshot of the current device screen as a readable PNG file (uses Android 11+ Accessibility without root, or screencap when root is available). For vision-capable models, also attaches a coordinate-grid visual copy so exact (x, y) icon/button coordinates can be read directly.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "filename": { "type": "string", "description": "Optional PNG basename (e.g. playstore_result.png)." }
+                    "filename": { "type": "string", "description": "Optional PNG basename (e.g. playstore_result.png)." },
+                    "grid": { "type": "boolean", "description": "When true (default for vision models), draws a readable pixel coordinate grid on the visual copy sent to the model." }
                 },
                 "required": [],
                 "additionalProperties": false
@@ -543,7 +588,14 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "list_evidence",
             ]);
             if include_ui {
-                allow.extend(["observe_app", "act_app", "scroll_app", "take_screenshot"]);
+                allow.extend([
+                    "observe_app",
+                    "act_app",
+                    "scroll_app",
+                    "gesture_app",
+                    "type_text",
+                    "take_screenshot",
+                ]);
                 if enable_fast_ui {
                     allow.insert("drive_app_fast");
                 }
@@ -595,7 +647,14 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "read_reference",
             ]);
             if include_ui {
-                allow.extend(["observe_app", "act_app", "scroll_app", "take_screenshot"]);
+                allow.extend([
+                    "observe_app",
+                    "act_app",
+                    "scroll_app",
+                    "gesture_app",
+                    "type_text",
+                    "take_screenshot",
+                ]);
                 if enable_fast_ui {
                     allow.insert("drive_app_fast");
                 }
@@ -650,6 +709,8 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
                 "revert_file",
                 "act_app",
                 "scroll_app",
+                "gesture_app",
+                "type_text",
                 "drive_app_fast",
             ] {
                 allow.remove(blocked);
@@ -885,7 +946,9 @@ pub fn tools_effect_class(tool_name: Option<&str>, action: Option<&str>) -> Stri
                 "READ_ONLY".into()
             }
         }
-        "act_app" | "scroll_app" | "drive_app_fast" => "SYSTEM_MUTATION".into(),
+        "act_app" | "scroll_app" | "gesture_app" | "type_text" | "drive_app_fast" => {
+            "SYSTEM_MUTATION".into()
+        }
         "read_reference" | "search_reference" => "NETWORK_EGRESS".into(),
         "save_checkpoint" | "save_learning" | "update_plan" | "edit_file" | "write_file"
         | "revert_file" | "team_task_create" | "team_task_update" | "team_message"
@@ -913,6 +976,14 @@ pub fn tools_contract_for(tool_name: Option<&str>, action: Option<&str>) -> Valu
         source = "android-accessibility-fast-ui";
         timeout_ms = 60_000;
         remediation = "Inspect the returned trace and snapshot, then continue with observe_app/act_app/scroll_app.";
+    } else if name == "gesture_app" {
+        source = "android-accessibility-gesture";
+        timeout_ms = 15_000;
+        remediation = "Verify foreground app package and pixel coordinates from a fresh screenshot/observation.";
+    } else if name == "type_text" {
+        source = "android-text-input";
+        timeout_ms = 15_000;
+        remediation = "Ensure the target input field is focused or pass a valid editable node id.";
     } else if matches!(name, "observe_app" | "act_app" | "scroll_app") {
         source = "android-accessibility";
         timeout_ms = 15_000;

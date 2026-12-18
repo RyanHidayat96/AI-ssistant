@@ -23,19 +23,31 @@ fn normalize_shell_command_for_loop(cmd: &str) -> String {
     normalized.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn is_shell_ui_commit_mutation(tool_name: &str, args_json: Option<&str>) -> bool {
-    if tool_name != "run_shell" {
-        return false;
-    }
+fn is_ui_commit_mutation(tool_name: &str, args_json: Option<&str>) -> bool {
     let Some(raw) = args_json.map(str::trim).filter(|s| !s.is_empty()) else {
-        return false;
+        return tool_name == "type_text";
     };
     let Ok(Value::Object(map)) = serde_json::from_str::<Value>(raw) else {
-        return false;
+        return tool_name == "type_text";
     };
-    map.get("command")
-        .and_then(Value::as_str)
-        .is_some_and(|cmd| re_ui_commit_mut().is_match(cmd))
+    if tool_name == "type_text" {
+        return true;
+    }
+    if tool_name == "act_app" {
+        return map.get("action").and_then(Value::as_str).is_some_and(|a| {
+            matches!(
+                a.trim().to_ascii_lowercase().as_str(),
+                "submit" | "set_text"
+            )
+        });
+    }
+    if tool_name == "run_shell" {
+        return map
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|cmd| re_ui_commit_mut().is_match(cmd));
+    }
+    false
 }
 
 fn canonical_value(val: &Value) -> String {
@@ -143,7 +155,7 @@ pub fn record_history_step(
 ) -> String {
     let safe_threshold = threshold.max(2) as usize;
     let tname = tool_name.unwrap_or_default();
-    let is_commit_mut = is_shell_ui_commit_mutation(&tname, args_json.as_deref());
+    let is_commit_mut = is_ui_commit_mutation(&tname, args_json.as_deref());
     let sig = signature(Some(tname.clone()), args_json);
     let okind = outcome_kind.unwrap_or_default().trim().to_lowercase();
 
@@ -379,6 +391,44 @@ mod tests {
                 Some(hist),
                 Some("run_shell".into()),
                 Some(cmd.into()),
+                Some("ok".into()),
+            ))
+            .unwrap();
+            hist = res["historyJson"].as_str().unwrap().to_string();
+            if i < 2 {
+                assert_eq!(res["tripped"], false);
+            } else {
+                assert_eq!(res["tripped"], true);
+                assert!(
+                    res["guidance"]
+                        .as_str()
+                        .unwrap()
+                        .contains("would duplicate input or submission")
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn guards_duplicate_type_text_across_interleaved_observations() {
+        let mut hist = String::from("[]");
+        let calls = [
+            (
+                "type_text",
+                r#"{"package":"com.example.chat","text":"halo dunia","submit":true}"#,
+            ),
+            ("take_screenshot", r#"{"grid":true}"#),
+            (
+                "type_text",
+                r#"{"package":"com.example.chat","text":"halo dunia","submit":true}"#,
+            ),
+        ];
+        for (i, (tool, args)) in calls.into_iter().enumerate() {
+            let res: Value = serde_json::from_str(&record_history_step(
+                3,
+                Some(hist),
+                Some(tool.into()),
+                Some(args.into()),
                 Some("ok".into()),
             ))
             .unwrap();

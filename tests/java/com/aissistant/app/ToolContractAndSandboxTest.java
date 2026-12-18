@@ -4,6 +4,7 @@ import com.aissistant.app.data.run.ToolInvocation;
 import com.aissistant.app.data.run.ToolContract;
 import com.aissistant.app.execution.ToolWorkspace;
 import com.aissistant.app.execution.ToolSourceRegistry;
+import com.aissistant.app.runtime.AgentExecutionRouter;
 import com.aissistant.app.runtime.CommandText;
 import com.aissistant.app.runtime.TaskRunPolicy;
 import org.json.JSONArray;
@@ -465,6 +466,66 @@ public final class ToolContractAndSandboxTest {
                             "input tap 300 2400; input text \"hello%sworld\"; input keyevent 66; screencap -p shot_16.png"));
             check(secondSend.tripped && secondSend.guidance.contains("would duplicate input or submission"),
                     "interleaved repeated shell input text trips on 2nd call even with incrementing screenshot name");
+
+            // General UI hybrid tool contracts (gesture_app, type_text) & closed-loop doom guard
+            String allToolsStr = AgentTools.definitions().toString();
+            check(allToolsStr.contains("\"gesture_app\"") && allToolsStr.contains("\"type_text\""),
+                    "gesture_app and type_text registered in schema");
+            check("SYSTEM_MUTATION".equals(AgentTools.effectClass("gesture_app", "tap")),
+                    "gesture_app classified as SYSTEM_MUTATION");
+            check("SYSTEM_MUTATION".equals(AgentTools.effectClass("type_text", "type")),
+                    "type_text classified as SYSTEM_MUTATION");
+            String roTools = AgentTools.definitionsFor(
+                    AgentExecutionRouter.ToolSubset.OPS, true, false,
+                    AgentExecutionRouter.AgentMode.PLAN_READONLY, true, false, true).toString();
+            check(!roTools.contains("\"gesture_app\"") && !roTools.contains("\"type_text\""),
+                    "gesture_app and type_text blocked in PLAN_READONLY");
+
+            com.aissistant.app.runtime.DoomLoopDetector uiTypeLoop = new com.aissistant.app.runtime.DoomLoopDetector(3);
+            check(!uiTypeLoop.record("type_text", new JSONObject().put("package", "com.example.chat")
+                    .put("text", "halo dunia 🚀").put("submit", true)).tripped, "first type_text allowed");
+            check(!uiTypeLoop.record("take_screenshot", new JSONObject().put("grid", true)).tripped,
+                    "interleaved screenshot allowed");
+            check(uiTypeLoop.record("type_text", new JSONObject().put("package", "com.example.chat")
+                    .put("text", "halo dunia 🚀").put("submit", true)).tripped,
+                    "duplicate type_text submit trips across interleaved observation");
+
+            com.aissistant.app.runtime.DoomLoopDetector noopLoop = new com.aissistant.app.runtime.DoomLoopDetector(3);
+            noopLoop.record("gesture_app", new JSONObject().put("action", "tap").put("x", 100).put("y", 200));
+            check(noopLoop.annotateOutcome("gesture_app",
+                    "gesture_app package=com.example.app action=tap ok=true\nverified: screen_changed=false visual_delta=0%").isEmpty(),
+                    "single no-op UI action should not trip");
+            noopLoop.record("gesture_app", new JSONObject().put("action", "tap").put("x", 105).put("y", 205));
+            String noopWarn = noopLoop.annotateOutcome("gesture_app",
+                    "gesture_app package=com.example.app action=tap ok=true\nverified: screen_changed=false visual_delta=0%");
+            check(noopWarn.contains("DOOM_LOOP_DETECTED") && noopWarn.contains("screen_changed=false"),
+                    "repeated no-op UI actions with screen_changed=false trigger doom-loop warning");
+
+            // Phase 3: PrivilegedUiProtocol request serialization, noisy response recovery & observe formatter
+            JSONObject tapReq = new JSONObject(com.aissistant.app.execution.PrivilegedUiProtocol.tapRequest(420, 980, 45));
+            check("tap".equals(tapReq.getString("op")) && tapReq.getInt("x") == 420 && tapReq.getInt("y") == 980,
+                    "PrivilegedUiProtocol tapRequest format");
+            JSONObject actReq = new JSONObject(com.aissistant.app.execution.PrivilegedUiProtocol.actRequest(
+                    "com.example.chat", "0.2.1", "set_text", "halo 🚀"));
+            check("act".equals(actReq.getString("op")) && "halo 🚀".equals(actReq.getString("text")),
+                    "PrivilegedUiProtocol actRequest preserves Unicode/emoji");
+            JSONObject noisyResp = com.aissistant.app.execution.PrivilegedUiProtocol.parseResponse(
+                    "WARNING: noise before json {\"ok\":true,\"pid\":1234}");
+            check(noisyResp.optBoolean("ok", false) && noisyResp.optInt("pid", 0) == 1234,
+                    "PrivilegedUiProtocol parseResponse extracts JSON cleanly");
+            JSONArray privNodes = new JSONArray()
+                    .put(new JSONObject().put("id", "n0").put("class", "EditText").put("text", "")
+                            .put("desc", "Message").put("viewId", "com.example.chat/entry")
+                            .put("left", 100).put("top", 2000).put("right", 900).put("bottom", 2100)
+                            .put("click", true).put("edit", true));
+            com.aissistant.app.execution.PrivilegedUiProtocol.FormattedObservation formatted =
+                    com.aissistant.app.execution.PrivilegedUiProtocol.formatObserveText(
+                            99L, "com.example.chat", 7, 1080, 2400, privNodes);
+            check(formatted.emittedCount == 1
+                    && formatted.rawObserveText.contains("Privileged UiAutomation snapshot")
+                    && formatted.structuredJson.contains("\"screenWidth\":1080")
+                    && formatted.structuredJson.contains("com.example.chat/entry"),
+                    "PrivilegedUiProtocol formatObserveText matches AgentA11y & FastUiDriver schema");
         } finally {
             deleteRecursively(tmpBase.toFile());
         }

@@ -195,8 +195,8 @@ public final class FastUiDriver {
             lastSnapshotText = obs.rawText;
             if (!obs.ok || obs.restricted) {
                 String why = obs.restricted
-                        ? "Target app hides Accessibility tree; use scroll_app (node=\"auto\") or shell input."
-                        : "Target Accessibility window unavailable; fallback to observe_app / shell.";
+                        ? "Target app hides Accessibility tree; use take_screenshot (with grid), gesture_app, type_text, and scroll_app."
+                        : "Target Accessibility window unavailable; fallback to observe_app / take_screenshot / gesture_app.";
                 return formatResult("escalate", why,
                         stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
             }
@@ -216,8 +216,8 @@ public final class FastUiDriver {
                     lastSnapshotText = obs.rawText;
                     if (!obs.ok || obs.restricted) {
                         String why = obs.restricted
-                                ? "Target app hides Accessibility tree; use scroll_app (node=\"auto\") or shell input."
-                                : "Target Accessibility window unavailable; fallback to observe_app / shell.";
+                                ? "Target app hides Accessibility tree; use take_screenshot (with grid), gesture_app, type_text, and scroll_app."
+                                : "Target Accessibility window unavailable; fallback to observe_app / take_screenshot / gesture_app.";
                         return formatResult("escalate", why,
                                 stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
                     }

@@ -298,6 +298,9 @@ pub fn is_target_experiment(action: Option<String>) -> Result<bool, String> {
     let low = action.to_lowercase();
     Ok(low.contains("act_app")
         || low.contains("scroll_app")
+        || low.contains("gesture_app")
+        || low.contains("type_text")
+        || low.contains("take_screenshot")
         || low.contains("drive_app_fast")
         || low.contains("observe_app")
         || re_exp().is_match(&low))
@@ -909,7 +912,7 @@ fn re_follow_rec() -> &'static Regex {
 fn re_follow_ok() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?s)(?-u:\b)(?:cat|grep|rg|head|tail|sed|awk|wc|stat|test|file|ls|cut|tr|sort|uniq|logcat|ps|pidof|getprop|tesseract|wm[ \t\n\x0B\x0C\r]+(?:size|density)|settings[ \t\n\x0B\x0C\r]+get)(?-u:\b)")
+        Regex::new(r"(?s)(?-u:\b)(?:cat|grep|rg|head|tail|sed|awk|wc|stat|test|file|ls|cut|tr|sort|uniq|logcat|ps|pidof|getprop|tesseract|wm[ \t\n\x0B\x0C\r]+(?:size|density)|settings[ \t\n\x0B\x0C\r]+get|gesture_app|type_text|take_screenshot)(?-u:\b)")
             .expect("const")
     })
 }

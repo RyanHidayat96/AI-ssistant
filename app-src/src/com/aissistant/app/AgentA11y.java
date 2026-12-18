@@ -1,18 +1,28 @@
 package com.aissistant.app;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.ColorSpace;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.hardware.HardwareBuffer;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityWindowInfo;
+
+import com.aissistant.app.execution.PrivilegedUiClient;
+import com.aissistant.app.execution.PrivilegedUiProtocol;
+import com.aissistant.core.NativeCore;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,16 +39,15 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Lets the agent operate other apps through the target app's accessibility tree instead of raw taps.
+ * Lets the agent operate other apps through the target app's accessibility tree, non-root
+ * dispatchGesture coordinate actions, and universal text input (ACTION_SET_TEXT -> Clipboard+Paste).
  *
  * Why: `input tap` goes through the physical hit-test, so an overlay of ours can swallow a tap meant
- * for the target app. Accessibility actions are delivered to the node itself, so our own windows can
- * stay visible to the user without ever intercepting the agent's clicks.
- *
- * Deliberately does NOT request screenshots or dispatch gestures. Node actions are enough for
- * ordinary Android UI; coordinate/game fallback remains a shell concern.
+ * for the target app. Accessibility node actions target nodes directly, while coordinate gestures and
+ * screenshots isolate our overlay around each physical interaction.
  */
 public class AgentA11y extends AccessibilityService {
     private static final Object LOCK = new Object();
@@ -50,6 +59,8 @@ public class AgentA11y extends AccessibilityService {
     private static final long RECOVERY_PAUSE_MS = 120L;
     private static long lastToken;
     private static String lastPackage = "";
+    private static String lastTreeFingerprint = "";
+    private static boolean lastSnapshotPrivileged;
     private static HashMap<String, NodeRef> lastNodes = new HashMap<String, NodeRef>();
 
     static volatile AgentA11y live;
@@ -71,6 +82,8 @@ public class AgentA11y extends AccessibilityService {
             connectedOnce = true;
             lastToken = 0L;
             lastPackage = "";
+            lastTreeFingerprint = "";
+            lastSnapshotPrivileged = false;
             lastNodes = new HashMap<String, NodeRef>();
             LOCK.notifyAll();
         }
@@ -104,8 +117,16 @@ public class AgentA11y extends AccessibilityService {
     }
 
     static boolean isTargetWindowCurrent(String expectedPkg, int expectedWindowId) {
+        if (cancelled) return false;
+        boolean priv;
+        synchronized (LOCK) { priv = lastSnapshotPrivileged; }
+        if (priv && Boolean.TRUE.equals(RootShell.state())) {
+            String fg = foregroundPackageName();
+            String exp = expectedPkg == null ? "" : expectedPkg.trim();
+            return exp.isEmpty() || fg.isEmpty() || exp.equals(fg) || "com.aissistant.app".equals(fg);
+        }
         AgentA11y s = live;
-        if (s == null || cancelled) return false;
+        if (s == null) return false;
         Target t = s.target(expectedPkg);
         if (t == null) return false;
         return expectedWindowId <= 0 || t.windowId == expectedWindowId;
@@ -149,6 +170,97 @@ public class AgentA11y extends AccessibilityService {
             }
         } catch (Throwable ignored) { }
         return "";
+    }
+
+    static String foregroundPackageName() {
+        AgentA11y s = live;
+        if (s != null) {
+            try {
+                Target t = s.target("");
+                if (t != null && !empty(t.packageName)) return t.packageName;
+            } catch (Throwable ignored) { }
+            String active = activeWindowPackage();
+            if (!empty(active)) return active;
+        }
+        if (Boolean.TRUE.equals(RootShell.state())) {
+            String winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 3);
+            if (winOut != null) {
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("([a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+)/")
+                        .matcher(winOut);
+                String lastPkg = "";
+                while (m.find()) {
+                    lastPkg = m.group(1);
+                }
+                if (!empty(lastPkg)) return lastPkg;
+            }
+        }
+        return "";
+    }
+
+    static boolean isKeyboardVisible() {
+        AgentA11y s = live;
+        if (s != null) {
+            try {
+                List<AccessibilityWindowInfo> windows = s.getWindows();
+                if (windows != null) {
+                    for (AccessibilityWindowInfo w : windows) {
+                        if (w != null && w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                            return true;
+                        }
+                    }
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (Boolean.TRUE.equals(RootShell.state())) {
+            String imOut = RootShell.run("dumpsys input_method | grep -E 'mInputShown=true|isInputViewShown=true'", 3);
+            if (imOut != null && (imOut.contains("mInputShown=true") || imOut.contains("isInputViewShown=true"))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static String currentTreeFingerprint(String packageName) {
+        synchronized (LOCK) {
+            if (lastTreeFingerprint == null || lastTreeFingerprint.isEmpty()) return "";
+            String wanted = packageName == null ? "" : packageName.trim();
+            if (!wanted.isEmpty() && !wanted.equals(lastPackage)) return "";
+            return lastTreeFingerprint;
+        }
+    }
+
+    static File captureTempScreenFile(Context ctx, boolean hasRoot) {
+        if (ctx == null) return null;
+        File dir = new File(ctx.getCacheDir(), "ui_verify");
+        if (!dir.exists()) dir.mkdirs();
+        File tmp = new File(dir, "screen_" + System.currentTimeMillis() + ".png");
+        boolean ok = false;
+        boolean isolated = OverlayView.ensureAgentIsolation(ctx) && AgentBorder.suppressForAgentRun();
+        try {
+            if (ready()) {
+                StringBuilder err = new StringBuilder();
+                ok = takeScreenshotToFile(tmp, err);
+            }
+            if (!ok && hasRoot) {
+                RootShell.run("screencap -p " + shQuoteStatic(tmp.getAbsolutePath())
+                        + " && chmod 644 " + shQuoteStatic(tmp.getAbsolutePath()), 8);
+                ok = tmp.isFile() && tmp.length() > 100;
+            }
+        } finally {
+            if (isolated) {
+                try { OverlayView.finishAgentObservation(ctx); } catch (Throwable ignored) { }
+            }
+        }
+        if (!ok) {
+            try { tmp.delete(); } catch (Throwable ignored) { }
+            return null;
+        }
+        return tmp;
+    }
+
+    private static String shQuoteStatic(String s) {
+        return "'" + (s == null ? "" : s.replace("'", "'\\''")) + "'";
     }
 
     static boolean takeScreenshotToFile(final File outFile, final StringBuilder errorOut) {
@@ -315,6 +427,20 @@ public class AgentA11y extends AccessibilityService {
         }
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
         if (s == null) {
+            boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+            Context ctx = MainActivity.instance;
+            if (hasRoot && ctx != null) {
+                ObservedSnapshot priv = observeViaPrivilegedUi(ctx, packageName);
+                if (priv == null && !empty(packageName)) {
+                    relaunchTarget(ctx, packageName);
+                    long deadline = android.os.SystemClock.elapsedRealtime() + 4500L;
+                    while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < deadline) {
+                        pause(350L);
+                        priv = observeViaPrivilegedUi(ctx, packageName);
+                    }
+                }
+                if (priv != null) return priv;
+            }
             return new ObservedSnapshot(false, false, packageName, unavailable(), "{}");
         }
         if (cancelled) {
@@ -331,6 +457,10 @@ public class AgentA11y extends AccessibilityService {
                 }
                 if (target == null) {
                     clearSnapshot(packageName);
+                    if (Boolean.TRUE.equals(RootShell.state())) {
+                        ObservedSnapshot priv = observeViaPrivilegedUi(s, packageName);
+                        if (priv != null) return priv;
+                    }
                     if (Boolean.TRUE.equals(RootShell.state()) && !empty(packageName)) {
                         String winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
                         if (winOut != null && winOut.contains(packageName)) {
@@ -347,11 +477,11 @@ public class AgentA11y extends AccessibilityService {
                             String txt = "TARGET WINDOW foreground_confirmed=true package=" + packageName
                                     + " accessibility_tree=restricted\n"
                                     + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
-                                    + "Do NOT repeat observe_app or drive_app_fast; use scroll_app (node=\"auto\") or shell input actions. "
-                                    + "For visual inspection, capture once with screencap and run `tesseract <png> stdout tsv` "
-                                    + "(TESSDATA_PREFIX is preconfigured; never call read_file on PNGs). "
-                                    + "When typing via `input text`, encode every space as `%s`. "
-                                    + "Do not re-run `am start` while already inside the target app screen; after a state-changing input/submit action, verify whether the screen reflects it instead of repeating the same submission.";
+                                    + "Do NOT repeat observe_app or drive_app_fast; use take_screenshot (with coordinate grid), gesture_app (tap/swipe/long_press/back), "
+                                    + "type_text (Clipboard+Paste preserving spaces/Unicode/emoji), and scroll_app (node=\"auto\"). "
+                                    + "If the active model is text-only without vision, inspect visually once via screencap + `tesseract <png> stdout tsv` "
+                                    + "(never call read_file on PNGs). "
+                                    + "Do not re-run `am start` while already inside the target app screen; inspect `screen_changed` in verification output instead of repeating submissions.";
                             return new ObservedSnapshot(false, true, packageName, txt, "{}");
                         }
                     }
@@ -366,8 +496,8 @@ public class AgentA11y extends AccessibilityService {
                     android.util.Log.w("AIssistant", "observe_app window not visible req=" + packageName
                             + " winCount=" + winCount + " activePkg=" + activePkg);
                     String fallbackAdvice = Boolean.TRUE.equals(RootShell.state())
-                            ? "if it keeps disappearing, switch to the static (jadx/apktool) or hook (frida) route.]"
-                            : "try inspecting the app APK via inspect_dispatch or re-opening it cleanly.]";
+                            ? "if the app opened visually without exposing Accessibility nodes (common on restricted/custom/game UIs), use take_screenshot + gesture_app + type_text + scroll_app; if it keeps disappearing, switch to static (jadx/apktool) or hook (frida).]"
+                            : "if the app opened visually without exposing Accessibility nodes (restricted/Flutter/WebView/game), use take_screenshot + gesture_app + type_text + scroll_app; otherwise inspect via inspect_dispatch or re-open cleanly.]";
                     String txt = "[target app Accessibility window not visible: "
                             + (empty(packageName) ? "foreground app" : packageName)
                             + ". Launch/wait was attempted but no target application window appeared within "
@@ -437,12 +567,19 @@ public class AgentA11y extends AccessibilityService {
                 } catch (Throwable ignored) { }
             }
             if (emittedCount == 0) {
-                b.append("(no useful target nodes; canvas/game UI may need shell fallback)\n");
+                if (Boolean.TRUE.equals(RootShell.state())) {
+                    ObservedSnapshot priv = observeViaPrivilegedUi(s, target.packageName);
+                    if (priv != null) return priv;
+                }
+                b.append("(no useful target nodes; use take_screenshot + gesture_app + type_text + scroll_app for Flutter/WebView/canvas/game UIs)\n");
             }
             synchronized (LOCK) {
                 lastToken = token;
                 lastPackage = target.packageName;
                 lastNodes = refs;
+                lastSnapshotPrivileged = false;
+                lastTreeFingerprint = NativeCore.callString(
+                        "agent.ui_resolver", "treeFingerprint", jsonNodes.toString());
             }
             String struct = "{}";
             try {
@@ -465,11 +602,23 @@ public class AgentA11y extends AccessibilityService {
     static String performBack() {
         if (cancelled) return "[act_app stopped: cancelled]";
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
-        if (s == null) return unavailable();
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        if (s == null && !hasRoot) return unavailable();
         if (cancelled) return "[act_app stopped: cancelled]";
-        AgentBorder.pulseAccessibilityOperation(s, "Back\u2026");
+        if (s != null) AgentBorder.pulseAccessibilityOperation(s, "Back\u2026");
         boolean ok = false;
-        try { ok = s.performGlobalAction(GLOBAL_ACTION_BACK); } catch (Throwable ignored) { }
+        if (s != null) {
+            try { ok = s.performGlobalAction(GLOBAL_ACTION_BACK); } catch (Throwable ignored) { }
+        }
+        if (!ok && hasRoot) {
+            Context ctx = s != null ? s : MainActivity.instance;
+            if (ctx != null && PrivilegedUiClient.keyEvent(ctx, 4)) {
+                ok = true;
+            } else {
+                String out = RootShell.run("input keyevent 4", 4);
+                ok = out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out);
+            }
+        }
         String pkg;
         synchronized (LOCK) { pkg = lastPackage; }
         if (ok) clearSnapshot(pkg);
@@ -479,8 +628,6 @@ public class AgentA11y extends AccessibilityService {
     static String act(String packageName, String nodeId, String action, String text) {
         if (cancelled) return "[act_app stopped: cancelled]";
         AgentA11y s = awaitLive(CONNECT_WAIT_MS);
-        if (s == null) return unavailable();
-        if (cancelled) return "[act_app stopped: cancelled]";
         try {
             if (empty(nodeId)) return "[act_app error: missing node id. Run observe_app first.]";
             if (empty(action)) return "[act_app error: missing action.]";
@@ -491,10 +638,18 @@ public class AgentA11y extends AccessibilityService {
                 ref = lastNodes.get(nodeId.trim());
                 token = lastToken;
             }
-            if (ref == null) return "[act_app error: stale or unknown node id " + nodeId + ". Run observe_app again.]";
+            if (ref == null) {
+                if (s == null) return unavailable();
+                return "[act_app error: stale or unknown node id " + nodeId + ". Run observe_app again.]";
+            }
             if (!empty(packageName) && !packageName.trim().equals(ref.packageName)) {
                 return "[act_app refused: node belongs to " + ref.packageName + ", not " + packageName + "]";
             }
+            if (ref.privileged) {
+                return actViaPrivilegedUi(s != null ? s : MainActivity.instance, token, nodeId, ref, act, text);
+            }
+            if (s == null) return unavailable();
+            if (cancelled) return "[act_app stopped: cancelled]";
             Target target = waitForTarget(s, ref.packageName, 800L);
             if (target == null) {
                 relaunchTarget(s, ref.packageName);
@@ -504,6 +659,16 @@ public class AgentA11y extends AccessibilityService {
                 target = again;
             }
             AccessibilityNodeInfo node = byPath(target.root, ref.path);
+            boolean drifted = node == null
+                    || (!ref.viewId.isEmpty() && !ref.viewId.equals(clean(text(node.getViewIdResourceName())).replace(":id/", "/")));
+            String recoveredFrom = "";
+            if (drifted) {
+                AccessibilityNodeInfo resolved = recoverDriftedNode(target, ref, act);
+                if (resolved != null) {
+                    node = resolved;
+                    recoveredFrom = " (resolved via UI resolver)";
+                }
+            }
             if (node == null) return "[act_app error: node changed since observe_app. Run observe_app again.]";
             String nodePackage = text(node.getPackageName());
             if (nodePackage.startsWith(s.getPackageName())) {
@@ -522,8 +687,7 @@ public class AgentA11y extends AccessibilityService {
                     return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
                             + " action=click ok=false\n[act_app refused: node is not clickable ("
                             + describe(node, ref.path) + "). Pick a node marked 'click'/'edit', "
-                            + "or if this custom UI lacks Accessibility click semantics, use root shell `input tap "
-                            + cx + " " + cy + "`.]";
+                            + "or use gesture_app(action=\"tap\", x=" + cx + ", y=" + cy + ").]";
                 }
                 AgentBorder.pulseAccessibilityOperation(s, "Clicking\u2026");
                 ok = c.performAction(AccessibilityNodeInfo.ACTION_CLICK);
@@ -540,13 +704,20 @@ public class AgentA11y extends AccessibilityService {
                     return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
                             + " action=set_text ok=false\n[act_app refused: node is not editable ("
                             + describe(node, ref.path) + "). Click the search/input bar first, call observe_app, "
-                            + "then call set_text on the node marked 'edit'.]";
+                            + "then call set_text/type_text on the node marked 'edit'.]";
                 }
+                String payload = text == null ? "" : text;
                 Bundle b = new Bundle();
-                b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text == null ? "" : text);
+                b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, payload);
                 edit.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
                 AgentBorder.pulseAccessibilityOperation(s, "Typing\u2026");
                 ok = edit.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+                if (!ok && !payload.isEmpty() && AgentImeService.ready()) {
+                    ok = AgentImeService.commitText(payload, true, false);
+                }
+                if (!ok && !payload.isEmpty() && setClipboardTextMainThread(s, payload)) {
+                    ok = edit.performAction(AccessibilityNodeInfo.ACTION_PASTE);
+                }
             } else if ("submit".equals(act)) {
                 AccessibilityNodeInfo targetNode = editable(node);
                 if (targetNode == null) targetNode = firstEditableDescendant(node, 3);
@@ -590,7 +761,7 @@ public class AgentA11y extends AccessibilityService {
             // reuse this node map; it must observe a current target snapshot first.
             if (ok) clearSnapshot(ref.packageName);
             return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
-                    + " action=" + act + " ok=" + ok + "\n" + detail;
+                    + " action=" + act + " ok=" + ok + recoveredFrom + "\n" + detail;
         } catch (Throwable t) {
             return "act_app failed: " + t;
         }
@@ -647,6 +818,9 @@ public class AgentA11y extends AccessibilityService {
                     }
                 }
                 if (ref == null) {
+                    if (s != null && Build.VERSION.SDK_INT >= 24) {
+                        return scrollViaDispatchGesture(s, pkgTrimmed, way, durationMs, interval);
+                    }
                     if (Boolean.TRUE.equals(RootShell.state())) {
                         return scrollViaRootShell(s, pkgTrimmed, way, durationMs, interval);
                     }
@@ -668,6 +842,9 @@ public class AgentA11y extends AccessibilityService {
             }
             AccessibilityNodeInfo initialNode = resolveScrollable(initialTarget, ref);
             if (initialNode == null) {
+                if (Build.VERSION.SDK_INT >= 24) {
+                    return scrollViaDispatchGesture(s, ref.packageName, way, durationMs, interval);
+                }
                 if (Boolean.TRUE.equals(RootShell.state())) {
                     return scrollViaRootShell(s, ref.packageName, way, durationMs, interval);
                 }
@@ -793,6 +970,8 @@ public class AgentA11y extends AccessibilityService {
             live = null;
             lastToken = 0L;
             lastPackage = "";
+            lastTreeFingerprint = "";
+            lastSnapshotPrivileged = false;
             lastNodes = new HashMap<String, NodeRef>();
             LOCK.notifyAll();
         }
@@ -825,6 +1004,8 @@ public class AgentA11y extends AccessibilityService {
             if (!wanted.isEmpty() && !wanted.equals(lastPackage)) return;
             lastToken = 0L;
             lastPackage = "";
+            lastTreeFingerprint = "";
+            lastSnapshotPrivileged = false;
             lastNodes = new HashMap<String, NodeRef>();
         }
     }
@@ -971,9 +1152,15 @@ public class AgentA11y extends AccessibilityService {
             long started = android.os.SystemClock.elapsedRealtime();
             long deadline = started + durationMs;
             int steps = 0;
+            boolean usedPrivileged = false;
             while (!cancelled && android.os.SystemClock.elapsedRealtime() < deadline) {
                 long stepStart = android.os.SystemClock.elapsedRealtime();
-                RootShell.run(swipeCmd, 8);
+                boolean stepDone = borderCtx != null && PrivilegedUiClient.swipe(borderCtx, x, yStart, x, yEnd, swipeMs);
+                if (stepDone) {
+                    usedPrivileged = true;
+                } else {
+                    RootShell.run(swipeCmd, 8);
+                }
                 if (cancelled) break;
                 steps++;
                 long elapsedStep = android.os.SystemClock.elapsedRealtime() - stepStart;
@@ -988,11 +1175,475 @@ public class AgentA11y extends AccessibilityService {
                     + " ms). If no further action was requested, give a brief final reply in plain text now without calling more tools.")
                     : "";
             return "scroll_app package=" + (packageName == null ? "" : packageName)
-                    + " mode=root_swipe direction=" + way + " elapsed_ms=" + elapsed
+                    + " mode=" + (usedPrivileged ? "privileged_swipe" : "root_swipe")
+                    + " direction=" + way + " elapsed_ms=" + elapsed
                     + " steps=" + steps + " stopped=duration reached" + doneNote;
         } finally {
             if (borderActive) AgentBorder.endOperation();
         }
+    }
+
+    /** Non-root swipe loop using AccessibilityService.dispatchGesture (API 24+). */
+    private static String scrollViaDispatchGesture(AgentA11y s, String packageName, String way,
+                                                   int durationMs, int intervalMs) {
+        if (s == null || Build.VERSION.SDK_INT < 24) {
+            return Boolean.TRUE.equals(RootShell.state())
+                    ? scrollViaRootShell(s, packageName, way, durationMs, intervalMs)
+                    : unavailable();
+        }
+        int w = 1080;
+        int h = 2400;
+        try {
+            android.util.DisplayMetrics dm = s.getResources().getDisplayMetrics();
+            if (dm != null && dm.widthPixels > 100 && dm.heightPixels > 100) {
+                w = dm.widthPixels;
+                h = dm.heightPixels;
+            }
+        } catch (Throwable ignored) { }
+        int x = w / 2;
+        int yStart = "forward".equals(way) ? (int) (h * 0.72) : (int) (h * 0.28);
+        int yEnd = "forward".equals(way) ? (int) (h * 0.28) : (int) (h * 0.72);
+        int swipeMs = Math.max(180, Math.min(380, intervalMs));
+
+        boolean isolated = OverlayView.ensureAgentIsolation(s) && AgentBorder.suppressForAgentRun();
+        try {
+            long started = android.os.SystemClock.elapsedRealtime();
+            long deadline = started + durationMs;
+            int steps = 0;
+            while (!cancelled && android.os.SystemClock.elapsedRealtime() < deadline) {
+                Path p = new Path();
+                p.moveTo(x, yStart);
+                p.lineTo(x, yEnd);
+                GestureDescription gd = new GestureDescription.Builder()
+                        .addStroke(new GestureDescription.StrokeDescription(p, 0L, swipeMs))
+                        .build();
+                if (!dispatchGestureSync(s, gd, swipeMs + 1500L)) break;
+                steps++;
+                long remain = deadline - android.os.SystemClock.elapsedRealtime();
+                if (remain <= 0L) break;
+                if (!pause(Math.min((long) Math.max(120, intervalMs - swipeMs), remain))) break;
+            }
+            if (steps == 0 && Boolean.TRUE.equals(RootShell.state())) {
+                if (isolated) {
+                    try { OverlayView.finishAgentObservation(s); } catch (Throwable ignored) { }
+                    isolated = false;
+                }
+                return scrollViaRootShell(s, packageName, way, durationMs, intervalMs);
+            }
+            long elapsed = android.os.SystemClock.elapsedRealtime() - started;
+            clearSnapshot(packageName);
+            return "scroll_app package=" + (packageName == null ? "" : packageName)
+                    + " mode=a11y_gesture_swipe direction=" + way + " elapsed_ms=" + elapsed
+                    + " steps=" + steps + " stopped=" + (steps > 0 ? "duration reached" : "gesture failed");
+        } finally {
+            if (isolated) {
+                try { OverlayView.finishAgentObservation(s); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    /** Resolves drifted nodes by feature scoring via Rust agent.ui_resolver. */
+    private static AccessibilityNodeInfo recoverDriftedNode(Target target, NodeRef ref, String requiredAction) {
+        if (target == null || target.root == null || ref == null) return null;
+        try {
+            ArrayList<CapturedNode> collected = new ArrayList<CapturedNode>();
+            walkCaptured(target.root, "", 0, collected, "");
+            if (collected.isEmpty()) return null;
+            JSONArray arr = new JSONArray();
+            HashMap<String, AccessibilityNodeInfo> byId = new HashMap<String, AccessibilityNodeInfo>();
+            int idx = 0;
+            for (CapturedNode c : collected) {
+                if (idx >= MAX_NODES) break;
+                String id = "n" + idx++;
+                byId.put(id, c.node);
+                JSONObject no = new JSONObject();
+                no.put("id", id);
+                no.put("class", c.cls);
+                no.put("text", !c.text.isEmpty() ? c.text : c.descendantLabel);
+                no.put("desc", c.desc);
+                no.put("viewId", c.viewId);
+                no.put("left", c.bounds.left);
+                no.put("top", c.bounds.top);
+                no.put("right", c.bounds.right);
+                no.put("bottom", c.bounds.bottom);
+                no.put("click", c.click);
+                no.put("longClick", c.longClick);
+                no.put("edit", c.edit);
+                no.put("scroll", c.scroll);
+                no.put("check", c.check);
+                arr.put(no);
+            }
+            String resp = NativeCore.callString(
+                    "agent.ui_resolver", "resolveCandidate",
+                    ref.toTargetRefJson(), arr.toString(), requiredAction);
+            JSONObject obj = new JSONObject(resp);
+            if (obj.optBoolean("matched", false)) {
+                String matchId = obj.optString("id", "");
+                return byId.get(matchId);
+            }
+        } catch (Throwable ignored) { }
+        return null;
+    }
+
+    private static boolean setClipboardTextMainThread(final Context ctx, final String text) {
+        if (ctx == null || text == null) return false;
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicBoolean ok = new AtomicBoolean(false);
+        Runnable task = new Runnable() {
+            @Override public void run() {
+                try {
+                    ClipboardManager cm = (ClipboardManager) ctx.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if (cm != null) {
+                        cm.setPrimaryClip(ClipData.newPlainText("aissistant", text));
+                        ok.set(true);
+                    }
+                } catch (Throwable ignored) { }
+                latch.countDown();
+            }
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            task.run();
+            return ok.get();
+        }
+        new Handler(Looper.getMainLooper()).post(task);
+        try { latch.await(2, TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+        return ok.get();
+    }
+
+    private static boolean dispatchGestureSync(AgentA11y s, GestureDescription gd, long timeoutMs) {
+        if (s == null || gd == null || Build.VERSION.SDK_INT < 24) return false;
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicBoolean ok = new AtomicBoolean(false);
+        try {
+            boolean accepted = s.dispatchGesture(gd, new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription gestureDescription) {
+                    ok.set(true);
+                    latch.countDown();
+                }
+                @Override public void onCancelled(GestureDescription gestureDescription) {
+                    ok.set(false);
+                    latch.countDown();
+                }
+            }, null);
+            if (!accepted) return false;
+            latch.await(Math.max(1200L, timeoutMs), TimeUnit.MILLISECONDS);
+            return ok.get();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /** Executes physical coordinate or global gestures with foreground verification and overlay isolation. */
+    static String performGesture(Context ctx, String expectedPkg, String action,
+                                 int x, int y, int x2, int y2, int durationMs) {
+        if (cancelled) return "[gesture_app stopped: cancelled]";
+        String act = action == null ? "" : action.trim().toLowerCase(Locale.ENGLISH);
+        if (empty(act)) return "[gesture_app error: missing action.]";
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+        AgentA11y s = live != null ? live : awaitLive(500L);
+        String exp = expectedPkg == null ? "" : expectedPkg.trim();
+        String selfPkg = ctx != null ? ctx.getPackageName() : "";
+
+        if ("back".equals(act) || "home".equals(act) || "recents".equals(act)) {
+            boolean ok = false;
+            String mode = "global";
+            if (s != null) {
+                int globalId = "home".equals(act) ? GLOBAL_ACTION_HOME
+                        : ("recents".equals(act) ? GLOBAL_ACTION_RECENTS : GLOBAL_ACTION_BACK);
+                try { ok = s.performGlobalAction(globalId); } catch (Throwable ignored) { }
+            }
+            if (!ok && hasRoot) {
+                int key = "home".equals(act) ? 3 : ("recents".equals(act) ? 187 : 4);
+                if (ctx != null && PrivilegedUiClient.keyEvent(ctx, key)) {
+                    ok = true;
+                    mode = "privileged_input";
+                } else {
+                    mode = "root_input";
+                    String out = RootShell.run("input keyevent " + key, 5);
+                    ok = out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out);
+                }
+            }
+            if (ok) clearSnapshot("");
+            return "gesture_app package=" + foregroundPackageName() + " action=" + act
+                    + " mode=" + mode + " ok=" + ok + " kb=" + isKeyboardVisible();
+        }
+
+        if (x < 0 || y < 0) {
+            return "[gesture_app error: x and y coordinates (>= 0) are required for action=" + act + ".]";
+        }
+        String fg = foregroundPackageName();
+        if (!exp.isEmpty() && !fg.isEmpty() && !fg.equals(exp) && !fg.equals(selfPkg)) {
+            return "[gesture_app refused: foreground app is " + fg + ", expected " + exp
+                    + ". Bring the target app back to foreground before dispatching coordinates.]";
+        }
+
+        boolean isolated = ctx != null && OverlayView.ensureAgentIsolation(ctx) && AgentBorder.suppressForAgentRun();
+        boolean ok = false;
+        String mode = "none";
+        try {
+            if (s != null && Build.VERSION.SDK_INT >= 24) {
+                mode = "a11y_gesture";
+                if ("tap".equals(act)) {
+                    int dur = durationMs > 0 ? Math.max(40, Math.min(300, durationMs)) : 60;
+                    Path p = new Path();
+                    p.moveTo(x, y);
+                    GestureDescription gd = new GestureDescription.Builder()
+                            .addStroke(new GestureDescription.StrokeDescription(p, 0L, dur)).build();
+                    ok = dispatchGestureSync(s, gd, dur + 1500L);
+                } else if ("double_tap".equals(act)) {
+                    Path p1 = new Path();
+                    p1.moveTo(x, y);
+                    Path p2 = new Path();
+                    p2.moveTo(x, y);
+                    GestureDescription gd = new GestureDescription.Builder()
+                            .addStroke(new GestureDescription.StrokeDescription(p1, 0L, 50L))
+                            .addStroke(new GestureDescription.StrokeDescription(p2, 130L, 50L)).build();
+                    ok = dispatchGestureSync(s, gd, 2000L);
+                } else if ("long_press".equals(act)) {
+                    int dur = durationMs > 0 ? Math.max(450, Math.min(3000, durationMs)) : 650;
+                    Path p = new Path();
+                    p.moveTo(x, y);
+                    GestureDescription gd = new GestureDescription.Builder()
+                            .addStroke(new GestureDescription.StrokeDescription(p, 0L, dur)).build();
+                    ok = dispatchGestureSync(s, gd, dur + 1500L);
+                } else if ("swipe".equals(act) || "drag".equals(act)) {
+                    if (x2 < 0 || y2 < 0) {
+                        return "[gesture_app error: x2 and y2 are required for swipe/drag.]";
+                    }
+                    int dur = durationMs > 0 ? Math.max(120, Math.min(2500, durationMs))
+                            : ("drag".equals(act) ? 450 : 280);
+                    Path p = new Path();
+                    p.moveTo(x, y);
+                    p.lineTo(x2, y2);
+                    GestureDescription gd = new GestureDescription.Builder()
+                            .addStroke(new GestureDescription.StrokeDescription(p, 0L, dur)).build();
+                    ok = dispatchGestureSync(s, gd, dur + 1500L);
+                } else {
+                    return "[gesture_app error: unsupported action " + act + ".]";
+                }
+            }
+            if (!ok && hasRoot && ctx != null) {
+                if ("tap".equals(act)) {
+                    int dur = durationMs > 0 ? Math.max(40, Math.min(300, durationMs)) : 45;
+                    ok = PrivilegedUiClient.tap(ctx, x, y, dur);
+                } else if ("double_tap".equals(act)) {
+                    ok = PrivilegedUiClient.doubleTap(ctx, x, y);
+                } else if ("long_press".equals(act)) {
+                    int dur = durationMs > 0 ? Math.max(450, Math.min(3000, durationMs)) : 650;
+                    ok = PrivilegedUiClient.longPress(ctx, x, y, dur);
+                } else if ("swipe".equals(act) || "drag".equals(act)) {
+                    if (x2 < 0 || y2 < 0) return "[gesture_app error: x2 and y2 are required for swipe/drag.]";
+                    int dur = durationMs > 0 ? Math.max(120, Math.min(2500, durationMs))
+                            : ("drag".equals(act) ? 450 : 280);
+                    ok = PrivilegedUiClient.swipe(ctx, x, y, x2, y2, dur);
+                }
+                if (ok) mode = "privileged_input";
+            }
+            if (!ok && hasRoot) {
+                mode = "root_input";
+                String cmd;
+                if ("tap".equals(act)) {
+                    cmd = "input tap " + x + " " + y;
+                } else if ("double_tap".equals(act)) {
+                    cmd = "input tap " + x + " " + y + " && input tap " + x + " " + y;
+                } else if ("long_press".equals(act)) {
+                    int dur = durationMs > 0 ? Math.max(450, Math.min(3000, durationMs)) : 650;
+                    cmd = "input swipe " + x + " " + y + " " + x + " " + y + " " + dur;
+                } else if ("swipe".equals(act) || "drag".equals(act)) {
+                    if (x2 < 0 || y2 < 0) return "[gesture_app error: x2 and y2 are required for swipe/drag.]";
+                    int dur = durationMs > 0 ? Math.max(120, Math.min(2500, durationMs))
+                            : ("drag".equals(act) ? 450 : 280);
+                    cmd = "input swipe " + x + " " + y + " " + x2 + " " + y2 + " " + dur;
+                } else {
+                    return "[gesture_app error: unsupported action " + act + ".]";
+                }
+                String out = RootShell.run(cmd, 8);
+                ok = out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out);
+            }
+        } finally {
+            if (isolated) {
+                try { OverlayView.finishAgentObservation(ctx); } catch (Throwable ignored) { }
+            }
+        }
+        if (ok) clearSnapshot(exp);
+        String afterFg = foregroundPackageName();
+        return "gesture_app package=" + (afterFg.isEmpty() ? exp : afterFg)
+                + " action=" + act + " coords=" + x + "," + y
+                + (("swipe".equals(act) || "drag".equals(act)) ? ("->" + x2 + "," + y2) : "")
+                + " mode=" + mode + " ok=" + ok + " kb=" + isKeyboardVisible();
+    }
+
+    /** 3-tier universal text entry: A11y ACTION_SET_TEXT -> Clipboard + Paste (ACTION_PASTE / KEYCODE_PASTE) -> Safe ASCII. */
+    static String typeText(Context ctx, String expectedPkg, String nodeId,
+                           String text, boolean clearFirst, boolean submit) {
+        if (cancelled) return "[type_text stopped: cancelled]";
+        if (text == null) return "[type_text error: text is required.]";
+        String exp = expectedPkg == null ? "" : expectedPkg.trim();
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+        AgentA11y s = live != null ? live : awaitLive(400L);
+        String fg = foregroundPackageName();
+        String selfPkg = ctx != null ? ctx.getPackageName() : "";
+        if (!exp.isEmpty() && !fg.isEmpty() && !fg.equals(exp) && !fg.equals(selfPkg)) {
+            return "[type_text refused: foreground app is " + fg + ", expected " + exp + ".]";
+        }
+
+        boolean ok = false;
+        String method = "none";
+        boolean submitted = false;
+        AccessibilityNodeInfo editNode = null;
+        NodeRef explicitRef = null;
+        if (!empty(nodeId)) {
+            synchronized (LOCK) { explicitRef = lastNodes.get(nodeId.trim()); }
+        }
+
+        if (s != null) {
+            if (explicitRef != null && !explicitRef.privileged) {
+                Target t = waitForTarget(s, explicitRef.packageName, 400L);
+                if (t != null) {
+                    AccessibilityNodeInfo cand = byPath(t.root, explicitRef.path);
+                    if (cand == null) cand = recoverDriftedNode(t, explicitRef, "set_text");
+                    if (cand != null) {
+                        editNode = editable(cand);
+                        if (editNode == null) editNode = firstEditableDescendant(cand, 3);
+                    }
+                }
+            }
+            if (editNode == null) {
+                try {
+                    AccessibilityNodeInfo focused = s.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+                    if (focused != null && safe(focused, "edit")) editNode = focused;
+                } catch (Throwable ignored) { }
+            }
+            if (editNode == null) {
+                Target t = s.target(exp);
+                if (t != null && t.root != null) {
+                    editNode = firstEditableDescendant(t.root, 8);
+                }
+            }
+        }
+
+        // Tier 1: Accessibility ACTION_SET_TEXT (or Privileged UiAutomation node set_text)
+        if (editNode != null) {
+            try {
+                editNode.performAction(AccessibilityNodeInfo.ACTION_FOCUS);
+                String combined = text;
+                if (!clearFirst) {
+                    boolean hintOnly = false;
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        try { hintOnly = editNode.isShowingHintText(); } catch (Throwable ignored) { }
+                    }
+                    String existing = hintOnly ? "" : text(editNode.getText());
+                    if (!existing.isEmpty()) combined = existing + text;
+                }
+                Bundle b = new Bundle();
+                b.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, combined);
+                ok = editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, b);
+                if (ok) method = "a11y_set_text";
+            } catch (Throwable ignored) { }
+        } else if (explicitRef != null && explicitRef.privileged && hasRoot && ctx != null) {
+            String privOut = actViaPrivilegedUi(ctx, lastToken, nodeId, explicitRef, "set_text", text);
+            if (privOut.contains(" ok=true")) {
+                ok = true;
+                method = "privileged_set_text";
+            }
+        }
+
+        // Tier 2: Built-in Automation IME (non-root + root universal Unicode/emoji/newline commitText)
+        if (!ok && AgentImeService.ready()) {
+            if (AgentImeService.commitText(text, clearFirst, submit)) {
+                ok = true;
+                method = "agent_ime";
+                if (submit) submitted = true;
+            }
+        }
+
+        // Tier 3: Clipboard + Paste (exact spaces, symbols, Unicode, emoji)
+        if (!ok && ctx != null && !text.isEmpty() && setClipboardTextMainThread(ctx, text)) {
+            if (editNode != null) {
+                if (clearFirst) {
+                    Bundle clr = new Bundle();
+                    clr.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, "");
+                    try { editNode.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, clr); } catch (Throwable ignored) { }
+                }
+                try {
+                    if (editNode.performAction(AccessibilityNodeInfo.ACTION_PASTE)) {
+                        ok = true;
+                        method = "a11y_paste";
+                    }
+                } catch (Throwable ignored) { }
+            }
+            if (!ok && explicitRef != null && explicitRef.privileged && hasRoot) {
+                JSONObject pRes = PrivilegedUiClient.act(ctx, explicitRef.packageName, explicitRef.path, "paste", "");
+                if (pRes.optBoolean("ok", false)) {
+                    ok = true;
+                    method = "privileged_paste";
+                }
+            }
+            if (!ok && hasRoot) {
+                if (clearFirst) {
+                    RootShell.run("input keyevent 123 && input keycombination 113 29 && input keyevent 67", 4);
+                }
+                if (PrivilegedUiClient.keyEvent(ctx, 279)) {
+                    ok = true;
+                    method = "privileged_clipboard_paste";
+                } else {
+                    String pasteOut = RootShell.run("input keyevent 279", 4);
+                    if (pasteOut != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(pasteOut)) {
+                        ok = true;
+                        method = "clipboard_keycode_paste";
+                    }
+                }
+            }
+        }
+
+        // Tier 4: Safe ASCII-only shell fallback
+        if (!ok && hasRoot && !text.isEmpty()) {
+            boolean pureAscii = true;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c < 0x20 || c > 0x7e) {
+                    pureAscii = false;
+                    break;
+                }
+            }
+            if (!pureAscii) {
+                return "type_text package=" + (fg.isEmpty() ? exp : fg)
+                        + " method=rejected_non_ascii chars=" + text.length() + " submit=" + submit
+                        + " ok=false\n[type_text failed: non-ASCII/Unicode text requires focused editable Accessibility node, Automation IME, or Clipboard+KEYCODE_PASTE.]";
+            }
+            String encoded = text.replace(" ", "%s");
+            String out = RootShell.run("input text " + shQuoteStatic(encoded), 6);
+            if (out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out)) {
+                ok = true;
+                method = "root_input_ascii";
+            }
+        }
+
+        if (ok && submit && !submitted) {
+            if (editNode != null && Build.VERSION.SDK_INT >= 30) {
+                try {
+                    submitted = editNode.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.getId());
+                } catch (Throwable ignored) { }
+            }
+            if (!submitted && explicitRef != null && explicitRef.privileged && hasRoot && ctx != null) {
+                JSONObject sRes = PrivilegedUiClient.act(ctx, explicitRef.packageName, explicitRef.path, "submit", "");
+                submitted = sRes.optBoolean("ok", false);
+            }
+            if (!submitted && hasRoot) {
+                if (ctx != null && PrivilegedUiClient.keyEvent(ctx, 66)) {
+                    submitted = true;
+                } else {
+                    String enterOut = RootShell.run("input keyevent 66", 4);
+                    submitted = enterOut != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(enterOut);
+                }
+            }
+        }
+        if (ok) clearSnapshot(exp);
+        String afterFg = foregroundPackageName();
+        return "type_text package=" + (afterFg.isEmpty() ? exp : afterFg)
+                + " method=" + method + " chars=" + text.length()
+                + " submit=" + (submit ? submitted : false)
+                + " ok=" + ok + " kb=" + isKeyboardVisible();
     }
 
     private static void walkCaptured(AccessibilityNodeInfo n, String path, int depth,
@@ -1299,6 +1950,92 @@ public class AgentA11y extends AccessibilityService {
         }
     }
 
+    /** Attempts privileged root UiAutomation snapshot when AccessibilityService cannot see the tree. */
+    private static ObservedSnapshot observeViaPrivilegedUi(Context ctx, String requestedPkg) {
+        if (ctx == null || (!Boolean.TRUE.equals(RootShell.state()) && !RootShell.ensureDetected())) return null;
+        try {
+            JSONObject resp = PrivilegedUiClient.observe(ctx, requestedPkg);
+            if (!resp.optBoolean("ok", false)) return null;
+            JSONArray rawNodes = resp.optJSONArray("nodes");
+            if (rawNodes == null || rawNodes.length() == 0) return null;
+
+            String pkg = resp.optString("package", requestedPkg == null ? "" : requestedPkg);
+            int wid = resp.optInt("windowId", -1);
+            int sw = resp.optInt("screenWidth", 1080);
+            int sh = resp.optInt("screenHeight", 2400);
+            long token = System.currentTimeMillis();
+
+            PrivilegedUiProtocol.FormattedObservation fmt =
+                    PrivilegedUiProtocol.formatObserveText(token, pkg, wid, sw, sh, rawNodes);
+            if (fmt.emittedCount <= 0) return null;
+
+            HashMap<String, NodeRef> refs = new HashMap<String, NodeRef>();
+            for (int i = 0; i < rawNodes.length() && i < 180; i++) {
+                JSONObject o = rawNodes.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id", "n" + i);
+                refs.put(id, new NodeRef(pkg, o));
+            }
+            String structNodes = "[]";
+            try {
+                structNodes = new JSONObject(fmt.structuredJson).getJSONArray("nodes").toString();
+            } catch (Throwable ignored) { }
+            String fp = NativeCore.callString("agent.ui_resolver", "treeFingerprint", structNodes);
+            synchronized (LOCK) {
+                lastToken = token;
+                lastPackage = pkg;
+                lastNodes = refs;
+                lastSnapshotPrivileged = true;
+                lastTreeFingerprint = fp;
+            }
+            return new ObservedSnapshot(true, false, pkg, fmt.rawObserveText, fmt.structuredJson, wid);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    /** Executes an act_app / type_text node action through PrivilegedUiClient with resolver recovery. */
+    private static String actViaPrivilegedUi(Context ctx, long token, String nodeId, NodeRef ref,
+                                             String act, String text) {
+        if (ctx == null || !Boolean.TRUE.equals(RootShell.state())) {
+            return "[act_app error: root/context unavailable for privileged UI node.]";
+        }
+        String effAct = "set_text".equals(act) ? "set_text" : act;
+        JSONObject res = PrivilegedUiClient.act(ctx, ref.packageName, ref.path, effAct, text == null ? "" : text);
+        String resolvedFrom = "";
+        if (!res.optBoolean("ok", false) && res.optBoolean("drifted", false)) {
+            JSONObject fresh = PrivilegedUiClient.observe(ctx, ref.packageName);
+            JSONArray nodes = fresh.optJSONArray("nodes");
+            if (nodes != null && nodes.length() > 0) {
+                try {
+                    String matchRaw = NativeCore.callString("agent.ui_resolver", "resolveCandidate",
+                            ref.toTargetRefJson(), nodes.toString(), effAct);
+                    JSONObject mObj = new JSONObject(matchRaw);
+                    if (mObj.optBoolean("matched", false)) {
+                        String mid = mObj.optString("id", "");
+                        for (int i = 0; i < nodes.length(); i++) {
+                            JSONObject cand = nodes.optJSONObject(i);
+                            if (cand != null && mid.equals(cand.optString("id", ""))) {
+                                String newPath = cand.optString("path", "");
+                                res = PrivilegedUiClient.act(ctx, ref.packageName, newPath, effAct, text == null ? "" : text);
+                                resolvedFrom = " (resolved via UI resolver)";
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+        }
+        boolean ok = res.optBoolean("ok", false);
+        if (!ok && "set_text".equals(act) && text != null && !text.isEmpty() && setClipboardTextMainThread(ctx, text)) {
+            JSONObject pRes = PrivilegedUiClient.act(ctx, ref.packageName, ref.path, "paste", "");
+            ok = pRes.optBoolean("ok", false);
+        }
+        if (ok) clearSnapshot(ref.packageName);
+        return "act_app token=" + token + " package=" + ref.packageName + " node=" + nodeId
+                + " action=" + act + " ok=" + ok + " privileged=true" + resolvedFrom;
+    }
+
     private static final class Target {
         final AccessibilityNodeInfo root;
         final String packageName;
@@ -1317,14 +2054,67 @@ public class AgentA11y extends AccessibilityService {
         final String scrollViewId;
         final String scrollClassName;
         final boolean hadScrollableAncestor;
+        final String viewId;
+        final String cls;
+        final String text;
+        final String desc;
+        final Rect bounds;
+        final boolean privileged;
 
         NodeRef(String packageName, String path, AccessibilityNodeInfo node) {
             this.packageName = packageName;
             this.path = path == null ? "" : path;
+            this.privileged = false;
             AccessibilityNodeInfo scroll = scrollable(node);
             this.hadScrollableAncestor = scroll != null;
             this.scrollViewId = scroll == null ? "" : text(scroll.getViewIdResourceName());
             this.scrollClassName = scroll == null ? "" : text(scroll.getClassName());
+            String fullCls = node == null ? "" : text(node.getClassName());
+            int dot = fullCls.lastIndexOf('.');
+            this.cls = fullCls.isEmpty() ? "" : (dot >= 0 ? fullCls.substring(dot + 1) : fullCls);
+            this.viewId = node == null ? "" : clean(text(node.getViewIdResourceName())).replace(":id/", "/");
+            this.text = node == null ? "" : clean(text(node.getText()));
+            this.desc = node == null ? "" : clean(text(node.getContentDescription()));
+            Rect r = new Rect();
+            if (node != null) {
+                try { node.getBoundsInScreen(r); } catch (Throwable ignored) { }
+            }
+            this.bounds = r;
+        }
+
+        NodeRef(String packageName, JSONObject privNode) {
+            this.packageName = packageName;
+            this.path = privNode == null ? "" : privNode.optString("path", "");
+            this.privileged = true;
+            this.hadScrollableAncestor = privNode != null && privNode.optBoolean("scroll", false);
+            this.scrollViewId = "";
+            this.scrollClassName = "";
+            this.cls = privNode == null ? "" : privNode.optString("class", "");
+            this.viewId = privNode == null ? "" : privNode.optString("viewId", "");
+            this.text = privNode == null ? "" : privNode.optString("text", "");
+            this.desc = privNode == null ? "" : privNode.optString("desc", "");
+            this.bounds = new Rect(
+                    privNode == null ? 0 : privNode.optInt("left", 0),
+                    privNode == null ? 0 : privNode.optInt("top", 0),
+                    privNode == null ? 0 : privNode.optInt("right", 0),
+                    privNode == null ? 0 : privNode.optInt("bottom", 0));
+        }
+
+        String toTargetRefJson() {
+            try {
+                JSONObject o = new JSONObject();
+                o.put("viewId", viewId);
+                o.put("class", cls);
+                o.put("text", text);
+                o.put("desc", desc);
+                o.put("left", bounds.left);
+                o.put("top", bounds.top);
+                o.put("right", bounds.right);
+                o.put("bottom", bounds.bottom);
+                return o.toString();
+            } catch (Throwable ignored) {
+                return "{}";
+            }
         }
     }
 }

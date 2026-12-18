@@ -167,6 +167,12 @@ fn all_domain_modules_dispatch_live() {
             r#"["https://api.example.com","fast-ui-model"]"#,
         ),
         ("agent.teamwork", "normalizeRole", r#"["researcher"]"#),
+        ("agent.ui_resolver", "treeFingerprint", r#"["[]"]"#),
+        (
+            "agent.ui_verify",
+            "classifyUiActionRisk",
+            r#"["type_text","type","","hi",true]"#,
+        ),
     ];
     assert_eq!(cases.len(), MODULE_COUNT);
     for (module, fn_name, args_json) in cases {

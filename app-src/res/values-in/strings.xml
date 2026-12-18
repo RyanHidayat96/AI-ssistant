@@ -428,7 +428,8 @@
     <string name="a11y_mic_finishing">Menyelesaikan dikte</string>
     <string name="voice_audio_unavailable">Mikrofon tidak tersedia atau sedang dipakai app lain</string>
     <string name="voice_interrupted">Layanan suara berhenti. Coba lagi.</string>
-    <string name="a11y_service_desc">Mengizinkan agent AI-ssistant membaca dan mengoperasikan UI app lain lewat Accessibility, tanpa screenshot.</string>
+    <string name="a11y_service_desc">Mengizinkan agent AI-ssistant memeriksa dan mengoperasikan UI app lain lewat Accessibility, gestur, dan tangkapan layar saat diperlukan.</string>
+    <string name="agent_ime_label">Keyboard Otomasi AI-ssistant</string>
     <string name="runtime_loop_report">Runtime menghentikan loop: terlalu banyak model turn tanpa penyelesaian. Agent harus memberi laporan dari bukti yang sudah ada.</string>
     <string name="runtime_no_executable_action">Runtime menjeda task ini: setelah diarahkan ulang, model tetap tidak memilih langkah berikutnya yang dapat dieksekusi. Bukti yang ada tetap tersimpan untuk resume atau review.</string>
     <string name="runtime_still_working">Masih bekerja - langkah %1$d. Belum ada output baru, lanjut terus.</string>

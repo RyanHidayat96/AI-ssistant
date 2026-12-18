@@ -570,6 +570,8 @@ public class MainActivity extends Activity {
     private int manualToolAcquisitionRedirects;
     private int doomLoopStops;
     private volatile boolean targetA11yRestricted;
+    private volatile String pendingToolVisionDataUrl;
+    private volatile String pendingToolVisionCaption;
     private int uiProbeRedirects;
     private int observationGateRedirects;
     private boolean postBaselineDetourNudged;
@@ -588,6 +590,8 @@ public class MainActivity extends Activity {
         manualToolAcquisitionRedirects = 0;
         doomLoopStops = 0;
         targetA11yRestricted = false;
+        pendingToolVisionDataUrl = null;
+        pendingToolVisionCaption = null;
         uiProbeRedirects = 0;
         observationGateRedirects = 0;
         postBaselineDetourNudged = false;
@@ -871,6 +875,7 @@ public class MainActivity extends Activity {
         if (isFinishing()) {
             try { LocalOpenAiGateway.get().stop(); } catch (Throwable ignored) { }
             try { LocalLlmManager.get().unload(); } catch (Throwable ignored) { }
+            try { com.aissistant.app.execution.PrivilegedUiClient.shutdown(); } catch (Throwable ignored) { }
         }
         if (instance == this) instance = null;
         super.onDestroy();
@@ -8980,7 +8985,9 @@ public class MainActivity extends Activity {
     private String toolProgressText(String name, String phase) {
         // Generated status must not repeat the user's full prompt as if it were an agent reply.
         if ("observe_app".equals(name)) return uiText(R.string.chat_progress_observe_target);
-        if ("act_app".equals(name) || "scroll_app".equals(name)) return uiText(R.string.chat_progress_operate_target);
+        if ("act_app".equals(name) || "scroll_app".equals(name)
+                || "gesture_app".equals(name) || "type_text".equals(name)) return uiText(R.string.chat_progress_operate_target);
+        if ("take_screenshot".equals(name)) return uiText(R.string.chat_progress_observe_target);
         if ("drive_app_fast".equals(name)) return uiText(R.string.chat_progress_fast_ui);
         if ("read_reference".equals(name)) return uiText(R.string.chat_progress_reference);
         if ("search_reference".equals(name)) return uiText(R.string.chat_progress_search);
@@ -10063,7 +10070,7 @@ public class MainActivity extends Activity {
         if (modeProfile != null && modeProfile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
             boolean blockedMutation = "edit_file".equals(name) || "write_file".equals(name)
                     || "revert_file".equals(name) || "act_app".equals(name) || "scroll_app".equals(name)
-                    || "drive_app_fast".equals(name)
+                    || "gesture_app".equals(name) || "type_text".equals(name) || "drive_app_fast".equals(name)
                     || (("run_shell".equals(name) || "inspect_dispatch".equals(name))
                     && TaskStepController.mayHaveSideEffect(name, requestedAction));
             if (blockedMutation) {
@@ -10119,11 +10126,21 @@ public class MainActivity extends Activity {
             String requestedPkg = args.optString("package", "").trim();
             String pkg = packageKey(requestedPkg);
             String result = AgentA11y.observe(requestedPkg);
-            if (result != null && result.contains("accessibility_tree=restricted")) {
+            boolean restricted = result != null && result.contains("accessibility_tree=restricted");
+            if (restricted) {
                 targetA11yRestricted = true;
             } else if (result != null && !result.startsWith("observe_app failed:")
                     && !result.contains("window not visible")) {
                 targetA11yRestricted = false;
+            }
+            if (needsVisualFallback(result) && activeModelVision()) {
+                java.io.File autoPng = AgentA11y.captureTempScreenFile(
+                        this, Boolean.TRUE.equals(RootShell.state()));
+                if (autoPng != null) {
+                    queueToolVisionScreenshot(autoPng, "Screen fallback");
+                    try { autoPng.delete(); } catch (Throwable ignored) { }
+                    result += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
+                }
             }
             if (pkg.equals(packageKey(mentionedTargetPackage())) && result != null && result.startsWith("TARGET WINDOW ")) {
                 observedTargetUi.add(pkg);
@@ -10142,6 +10159,42 @@ public class MainActivity extends Activity {
             }
             return result;
         }
+        if ("gesture_app".equals(name)) {
+            final String requestedPkg = args.optString("package", "").trim();
+            final String action = args.getString("action");
+            final int x = args.optInt("x", -1);
+            final int y = args.optInt("y", -1);
+            final int x2 = args.optInt("x2", -1);
+            final int y2 = args.optInt("y2", -1);
+            final int durMs = args.optInt("duration_ms", 0);
+            final boolean verifyChange = args.optBoolean("verify_change", true);
+            String result = runVerifiedUiAction(requestedPkg, verifyChange, new java.util.concurrent.Callable<String>() {
+                @Override public String call() {
+                    return AgentA11y.performGesture(MainActivity.this, requestedPkg, action, x, y, x2, y2, durMs);
+                }
+            });
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains(" ok=true")) {
+                updateTargetOperationLease(requestedPkg, result, "gesture:" + action);
+            }
+            return result;
+        }
+        if ("type_text".equals(name)) {
+            final String requestedPkg = args.optString("package", "").trim();
+            final String text = args.getString("text");
+            final String nodeId = args.optString("node", "");
+            final boolean clearFirst = args.optBoolean("clear_first", false);
+            final boolean submit = args.optBoolean("submit", false);
+            final boolean verifyChange = args.optBoolean("verify_change", true);
+            String result = runVerifiedUiAction(requestedPkg, verifyChange, new java.util.concurrent.Callable<String>() {
+                @Override public String call() {
+                    return AgentA11y.typeText(MainActivity.this, requestedPkg, nodeId, text, clearFirst, submit);
+                }
+            });
+            if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains(" ok=true")) {
+                updateTargetOperationLease(requestedPkg, result, submit ? "type_submit" : "type_text");
+            }
+            return result;
+        }
         if ("scroll_app".equals(name)) {
             String requestedPkg = args.optString("package", "");
             String result = AgentA11y.scrollFor(requestedPkg, args.getString("node"),
@@ -10153,7 +10206,9 @@ public class MainActivity extends Activity {
             return result;
         }
         if ("take_screenshot".equals(name)) {
-            return captureScreenshotTool(args == null ? "" : args.optString("filename", ""));
+            String fn = args == null ? "" : args.optString("filename", "");
+            boolean withGrid = args == null || args.optBoolean("grid", true);
+            return captureScreenshotTool(fn, withGrid);
         }
         if ("drive_app_fast".equals(name)) {
             if (store == null || !store.isFastUiReady()) {
@@ -10209,6 +10264,15 @@ public class MainActivity extends Activity {
                 if (!pkgKey.isEmpty()) observedTargetUi.add(pkgKey);
             } else if (!pkgKey.isEmpty() && (result.contains("status=done") || result.contains("LATEST SCREEN SNAPSHOT:"))) {
                 observedTargetUi.add(pkgKey);
+            }
+            if (needsVisualFallback(result) && activeModelVision()) {
+                java.io.File autoPng = AgentA11y.captureTempScreenFile(
+                        this, Boolean.TRUE.equals(RootShell.state()));
+                if (autoPng != null) {
+                    queueToolVisionScreenshot(autoPng, "Screen fallback");
+                    try { autoPng.delete(); } catch (Throwable ignored) { }
+                    result += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
+                }
             }
             if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains("steps=")) {
                 updateTargetOperationLease(requestedPkg, result, "drive_app_fast");
@@ -11243,6 +11307,7 @@ public class MainActivity extends Activity {
                             synchronized (messages) { messages.add(tm); }
                         } catch (Throwable ignored) { }
                     }
+                    flushPendingToolVisionMessage();
                     if (stop) break;
                     int bubblesAfterTurn = bubbleCount();
                     silentTurns = bubblesAfterTurn == bubblesBeforeTurn ? silentTurns + 1 : 0;
@@ -11611,7 +11676,131 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    private String captureScreenshotTool(String rawFilename) {
+    private static boolean needsVisualFallback(String result) {
+        if (result == null || result.isEmpty()) return false;
+        return result.contains("accessibility_tree=restricted")
+                || result.contains("hides Accessibility tree")
+                || result.contains("no useful target nodes")
+                || result.contains("No interactive Accessibility controls")
+                || result.contains("Accessibility window not visible");
+    }
+
+    private String runVerifiedUiAction(String expectedPkg, boolean verifyVisual,
+                                       java.util.concurrent.Callable<String> actionCall) throws Exception {
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        String beforePkg = AgentA11y.foregroundPackageName();
+        boolean beforeKb = AgentA11y.isKeyboardVisible();
+        String beforeA11y = targetA11yRestricted ? "" : AgentA11y.currentTreeFingerprint(expectedPkg);
+        String beforeDhash = "";
+        if (verifyVisual) {
+            java.io.File beforePng = AgentA11y.captureTempScreenFile(this, hasRoot);
+            if (beforePng != null) {
+                String lumaHex = com.aissistant.app.execution.ScreenVisualHelper.extractLuma9x8Hex(beforePng);
+                beforeDhash = NativeCore.callString("agent.ui_verify", "computeDhashHex", lumaHex);
+                try { beforePng.delete(); } catch (Throwable ignored) { }
+            }
+        }
+
+        long actionStartElapsed = android.os.SystemClock.elapsedRealtime();
+        String rawResult = actionCall.call();
+        if (rawResult == null || rawResult.startsWith("[") || rawResult.contains(" ok=false")) {
+            return rawResult == null ? "" : rawResult;
+        }
+
+        if (AgentA11y.ready()) {
+            AgentA11y.waitForUiSettle(expectedPkg, actionStartElapsed, 120L, 320L);
+        } else {
+            try { Thread.sleep(220L); } catch (InterruptedException ignored) { }
+        }
+
+        String afterPkg = AgentA11y.foregroundPackageName();
+        boolean afterKb = AgentA11y.isKeyboardVisible();
+        String afterA11y = "";
+        if (!targetA11yRestricted && AgentA11y.ready()) {
+            AgentA11y.ObservedSnapshot post = AgentA11y.observeForFastUi(expectedPkg);
+            if (post.ok && !post.restricted) {
+                afterA11y = AgentA11y.currentTreeFingerprint(expectedPkg);
+            }
+        }
+        String afterDhash = "";
+        if (verifyVisual && !beforeDhash.isEmpty()) {
+            java.io.File afterPng = AgentA11y.captureTempScreenFile(this, hasRoot);
+            if (afterPng != null) {
+                String lumaHex = com.aissistant.app.execution.ScreenVisualHelper.extractLuma9x8Hex(afterPng);
+                afterDhash = NativeCore.callString("agent.ui_verify", "computeDhashHex", lumaHex);
+                try { afterPng.delete(); } catch (Throwable ignored) { }
+            }
+        }
+
+        try {
+            String diffRaw = NativeCore.callString(
+                    "agent.ui_verify", "compareScreenState",
+                    beforeDhash, afterDhash, beforeA11y, afterA11y,
+                    beforePkg, afterPkg, beforeKb, afterKb);
+            JSONObject diff = new JSONObject(diffRaw);
+            String summary = diff.optString("summary", "").trim();
+            if (!summary.isEmpty()) {
+                return rawResult + "\n" + summary;
+            }
+        } catch (Throwable ignored) { }
+        return rawResult;
+    }
+
+    private void queueToolVisionScreenshot(java.io.File rawPng, String label) {
+        if (!activeModelVision() || rawPng == null || !rawPng.isFile()) return;
+        try {
+            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(rawPng.getAbsolutePath(), probe);
+            int w = probe.outWidth;
+            int h = probe.outHeight;
+            java.io.File gridOut = new java.io.File(getCacheDir(), "vision_grid_latest.jpg");
+            java.io.File rendered = com.aissistant.app.execution.ScreenVisualHelper.renderCoordinateGridCopy(rawPng, gridOut);
+            java.io.File targetFile = rendered != null ? rendered : rawPng;
+            String dataUrl = imageDataUrl(targetFile.getAbsolutePath());
+            if (dataUrl != null && !dataUrl.isEmpty()) {
+                pendingToolVisionDataUrl = dataUrl;
+                String dims = (w > 0 && h > 0) ? (" (" + w + "x" + h + ")") : "";
+                pendingToolVisionCaption = "[AUTO_SCREEN_VISION] " + (label == null ? "Screen" : label) + dims
+                        + " with real-pixel coordinate grid along top/left edges. "
+                        + "Read exact (x, y) pixel coordinates from the grid to use gesture_app and type_text.";
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private void flushPendingToolVisionMessage() {
+        String dataUrl = pendingToolVisionDataUrl;
+        String caption = pendingToolVisionCaption;
+        pendingToolVisionDataUrl = null;
+        pendingToolVisionCaption = null;
+        if (dataUrl == null || dataUrl.isEmpty()) return;
+        try {
+            JSONArray parts = new JSONArray();
+            parts.put(new JSONObject().put("type", "text").put("text", caption == null ? "[AUTO_SCREEN_VISION]" : caption));
+            parts.put(new JSONObject().put("type", "image_url")
+                    .put("image_url", new JSONObject().put("url", dataUrl).put("detail", "auto")));
+            JSONObject vm = new JSONObject();
+            vm.put("role", "user");
+            vm.put("content", parts);
+            synchronized (messages) {
+                for (int i = messages.size() - 1; i >= 0; i--) {
+                    JSONObject prev = messages.get(i);
+                    if (prev == null || !"user".equals(prev.optString("role"))) continue;
+                    Object c = prev.opt("content");
+                    if (c instanceof JSONArray) {
+                        JSONArray arr = (JSONArray) c;
+                        if (arr.length() > 0 && arr.optJSONObject(0) != null
+                                && arr.optJSONObject(0).optString("text", "").startsWith("[AUTO_SCREEN_VISION]")) {
+                            prev.put("content", "[Previous auto-attached screen capture omitted]");
+                        }
+                    }
+                }
+                messages.add(vm);
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private String captureScreenshotTool(String rawFilename, boolean withGrid) {
         java.io.File attachDir = new java.io.File(getFilesDir(), "attachments");
         attachDir.mkdirs();
         java.io.File dest = new java.io.File(attachDir, "screenshot_" + System.currentTimeMillis() + ".png");
@@ -11664,9 +11853,16 @@ public class MainActivity extends Activity {
                 wsNote = "\nWorkspace copy: " + wsCopy.getAbsolutePath();
             } catch (Throwable ignored) { }
         }
+        String visualHint;
+        if (activeModelVision() && withGrid) {
+            queueToolVisionScreenshot(dest, "Captured screenshot");
+            visualHint = "\nCoordinate-grid screenshot attached directly for your next turn; read (x, y) from the grid to use gesture_app / type_text (do not call read_file on PNGs).";
+        } else {
+            visualHint = "\nDo not call read_file on this binary PNG; if you need text or coordinates from it, run OCR (e.g., tesseract <path> stdout tsv) via run_shell.";
+        }
         return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)" + wsNote
                 + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
-                + "\nDo not call read_file on this binary PNG; if you need text or coordinates from it, run OCR (e.g., tesseract <path> stdout tsv) via run_shell.";
+                + visualHint;
     }
 
     private String launchApkInstaller(java.io.File apkFile) {

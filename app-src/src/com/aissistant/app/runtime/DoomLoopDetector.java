@@ -70,6 +70,9 @@ public final class DoomLoopDetector {
         } else if (low.contains("no files matched") || low.contains("no matches for")
                 || ("run_shell".equals(toolName) && low.trim().isEmpty())) {
             kind = "empty_probe";
+        } else if (("gesture_app".equals(toolName) || "act_app".equals(toolName))
+                && low.contains("screen_changed=false")) {
+            kind = "noop_ui_action";
         }
         if (kind.isEmpty()) return "";
         try {
@@ -81,6 +84,7 @@ public final class DoomLoopDetector {
             }
             int missingReads = 0;
             int emptyProbes = 0;
+            int noopUiActions = 0;
             for (int i = 0; i < arr.length(); i++) {
                 JSONObject item = arr.optJSONObject(i);
                 if (item == null) continue;
@@ -89,6 +93,8 @@ public final class DoomLoopDetector {
                     missingReads++;
                 } else if ("empty_probe".equals(k)) {
                     emptyProbes++;
+                } else if ("noop_ui_action".equals(k)) {
+                    noopUiActions++;
                 }
             }
             if (missingReads >= 2) {
@@ -98,6 +104,10 @@ public final class DoomLoopDetector {
             if (emptyProbes >= 2) {
                 return "\n[DOOM_LOOP_DETECTED: repeated workspace search probes returned no files/matches. "
                         + "Proceed directly to create the needed artifacts with write_file or run a concrete action command.]";
+            }
+            if (noopUiActions >= 2) {
+                return "\n[DOOM_LOOP_DETECTED: repeated UI actions produced screen_changed=false. "
+                        + "Stop repeating ineffective taps; take a fresh screenshot/observation or change target coordinates.]";
             }
         } catch (Throwable ignored) { }
         return "";

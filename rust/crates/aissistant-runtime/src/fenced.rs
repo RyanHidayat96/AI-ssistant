@@ -9,6 +9,8 @@ const KNOWN_TOOLS: &[&str] = &[
     "observe_app",
     "act_app",
     "scroll_app",
+    "gesture_app",
+    "type_text",
     "take_screenshot",
     "drive_app_fast",
     "update_plan",

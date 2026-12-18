@@ -258,7 +258,7 @@ fn parallel_re() -> &'static Regex {
 fn failed_act_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?s)(?-u:\b)(?:act_app|scroll_app)(?-u:\b).*(?-u:\b)ok=false(?-u:\b)")
+        Regex::new(r"(?s)(?-u:\b)(?:act_app|scroll_app|gesture_app|type_text)(?-u:\b).*(?-u:\b)ok=false(?-u:\b)")
             .expect("INFALLIBLE: constant failed_act regex")
     })
 }
@@ -656,8 +656,8 @@ pub fn failed(output: Option<String>) -> Result<bool, String> {
 pub fn tool_phase(name: Option<String>) -> Result<String, String> {
     let s = name.as_deref().unwrap_or("");
     let phase = match s {
-        "observe_app" => "observe",
-        "act_app" | "scroll_app" | "drive_app_fast" => "operate",
+        "observe_app" | "take_screenshot" => "observe",
+        "act_app" | "scroll_app" | "gesture_app" | "type_text" | "drive_app_fast" => "operate",
         "read_reference" => "reference",
         "read_skill" | "list_skills" => "guidance",
         "read_evidence" | "list_evidence" | "save_checkpoint" => "evidence",
@@ -763,11 +763,13 @@ fn material_progress_re() -> &'static FancyRegex {
 
 fn phase_for_action(action: Option<&str>) -> String {
     let low = normalize(action);
-    if low.starts_with("observe_app") {
+    if low.starts_with("observe_app") || low.starts_with("take_screenshot") {
         return "observe".to_string();
     }
     if low.starts_with("act_app")
         || low.starts_with("scroll_app")
+        || low.starts_with("gesture_app")
+        || low.starts_with("type_text")
         || low.starts_with("drive_app_fast")
     {
         return "operate".to_string();
