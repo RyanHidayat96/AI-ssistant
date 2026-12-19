@@ -83,6 +83,7 @@ public final class PrivilegedUiDaemon {
             System.err.println("PrivilegedUiDaemon loop error: " + t);
         } finally {
             daemon.shutdown();
+            System.exit(0);
         }
     }
 

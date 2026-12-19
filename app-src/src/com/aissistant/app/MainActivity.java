@@ -10133,13 +10133,22 @@ public class MainActivity extends Activity {
                     && !result.contains("window not visible")) {
                 targetA11yRestricted = false;
             }
-            if (needsVisualFallback(result) && activeModelVision()) {
-                java.io.File autoPng = AgentA11y.captureTempScreenFile(
-                        this, Boolean.TRUE.equals(RootShell.state()));
+            if (needsVisualFallback(result)) {
+                boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+                java.io.File autoPng = AgentA11y.captureTempScreenFile(this, hasRoot);
                 if (autoPng != null) {
-                    queueToolVisionScreenshot(autoPng, "Screen fallback");
-                    try { autoPng.delete(); } catch (Throwable ignored) { }
-                    result += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
+                    try {
+                        if (activeModelVision()) {
+                            queueToolVisionScreenshot(autoPng, "Screen fallback");
+                            result += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
+                        }
+                        String ocrMap = extractScreenOcrTapMap(autoPng, hasRoot);
+                        if (!ocrMap.isEmpty()) {
+                            result += "\n" + ocrMap;
+                        }
+                    } finally {
+                        try { autoPng.delete(); } catch (Throwable ignored) { }
+                    }
                 }
             }
             if (pkg.equals(packageKey(mentionedTargetPackage())) && result != null && result.startsWith("TARGET WINDOW ")) {
@@ -11722,27 +11731,42 @@ public class MainActivity extends Activity {
                 afterA11y = AgentA11y.currentTreeFingerprint(expectedPkg);
             }
         }
-        String afterDhash = "";
-        if (verifyVisual && !beforeDhash.isEmpty()) {
-            java.io.File afterPng = AgentA11y.captureTempScreenFile(this, hasRoot);
-            if (afterPng != null) {
-                String lumaHex = com.aissistant.app.execution.ScreenVisualHelper.extractLuma9x8Hex(afterPng);
-                afterDhash = NativeCore.callString("agent.ui_verify", "computeDhashHex", lumaHex);
-                try { afterPng.delete(); } catch (Throwable ignored) { }
-            }
-        }
-
+        java.io.File afterPng = null;
         try {
+            String afterDhash = "";
+            if (verifyVisual && !beforeDhash.isEmpty()) {
+                afterPng = AgentA11y.captureTempScreenFile(this, hasRoot);
+                if (afterPng != null) {
+                    String lumaHex = com.aissistant.app.execution.ScreenVisualHelper.extractLuma9x8Hex(afterPng);
+                    afterDhash = NativeCore.callString("agent.ui_verify", "computeDhashHex", lumaHex);
+                }
+            }
             String diffRaw = NativeCore.callString(
                     "agent.ui_verify", "compareScreenState",
                     beforeDhash, afterDhash, beforeA11y, afterA11y,
                     beforePkg, afterPkg, beforeKb, afterKb);
             JSONObject diff = new JSONObject(diffRaw);
             String summary = diff.optString("summary", "").trim();
+            StringBuilder out = new StringBuilder(rawResult);
             if (!summary.isEmpty()) {
-                return rawResult + "\n" + summary;
+                out.append('\n').append(summary);
             }
-        } catch (Throwable ignored) { }
+            if (afterPng != null && targetA11yRestricted && diff.optBoolean("screenChanged", false)) {
+                String ocrMap = extractScreenOcrTapMap(afterPng, hasRoot);
+                if (!ocrMap.isEmpty()) {
+                    out.append('\n').append(ocrMap);
+                }
+                if (activeModelVision()) {
+                    queueToolVisionScreenshot(afterPng, "Post-action screen");
+                }
+            }
+            return out.toString();
+        } catch (Throwable ignored) {
+        } finally {
+            if (afterPng != null) {
+                try { afterPng.delete(); } catch (Throwable ignored) { }
+            }
+        }
         return rawResult;
     }
 
@@ -11800,6 +11824,29 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
+    private String extractScreenOcrTapMap(java.io.File pngFile, boolean hasRoot) {
+        if (pngFile == null || !pngFile.isFile() || pngFile.length() < 100 || !hasRoot) return "";
+        try {
+            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(pngFile.getAbsolutePath(), probe);
+            int w = probe.outWidth > 0 ? probe.outWidth : 0;
+            int h = probe.outHeight > 0 ? probe.outHeight : 0;
+            String quoted = shQuote(pngFile.getAbsolutePath());
+            String tsv = RootShell.run(
+                    "if [ -x /data/data/com.termux/files/usr/bin/tesseract ]; then "
+                            + "PATH=/data/data/com.termux/files/usr/bin:$PATH "
+                            + "LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib "
+                            + "tesseract " + quoted + " stdout tsv 2>/dev/null; "
+                            + "elif command -v tesseract >/dev/null 2>&1; then "
+                            + "tesseract " + quoted + " stdout tsv 2>/dev/null; fi",
+                    7);
+            return com.aissistant.app.execution.PrivilegedUiProtocol.parseTsvToTapLines(tsv, w, h);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     private String captureScreenshotTool(String rawFilename, boolean withGrid) {
         java.io.File attachDir = new java.io.File(getFilesDir(), "attachments");
         attachDir.mkdirs();
@@ -11814,7 +11861,7 @@ public class MainActivity extends Activity {
         }
         StringBuilder a11yErr = new StringBuilder();
         boolean captured = false;
-        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
         OverlayView.releaseFocus();
         boolean isolated = OverlayView.ensureAgentIsolation(this) && AgentBorder.suppressForAgentRun();
         if (!isolated) {
@@ -11858,11 +11905,17 @@ public class MainActivity extends Activity {
             queueToolVisionScreenshot(dest, "Captured screenshot");
             visualHint = "\nCoordinate-grid screenshot attached directly for your next turn; read (x, y) from the grid to use gesture_app / type_text (do not call read_file on PNGs).";
         } else {
-            visualHint = "\nDo not call read_file on this binary PNG; if you need text or coordinates from it, run OCR (e.g., tesseract <path> stdout tsv) via run_shell.";
+            visualHint = "\nDo not call read_file on this binary PNG; use OCR_TEXT_COORDS below or gesture_app/type_text.";
+        }
+        String ocrSection = "";
+        if (targetA11yRestricted || !activeModelVision()) {
+            String ocrMap = extractScreenOcrTapMap(dest, hasRoot);
+            if (!ocrMap.isEmpty()) ocrSection = "\n" + ocrMap;
         }
         return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)" + wsNote
                 + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
-                + visualHint;
+                + visualHint
+                + ocrSection;
     }
 
     private String launchApkInstaller(java.io.File apkFile) {
@@ -12306,6 +12359,9 @@ public class MainActivity extends Activity {
         if (rawInput && AgentA11y.hasActionableSnapshot()) {
             raw = "[RUNTIME NOT_EXECUTED: ACCESSIBILITY_TARGET_ACTION_REQUIRED. A fresh target node tree is available. "
                     + "Use act_app or scroll_app instead of global input; this preserves target state and keeps the AI-ssistant overlay excluded.]";
+        } else if (rawInput && targetA11yRestricted) {
+            raw = "[RUNTIME NOT_EXECUTED: STRUCTURED_UI_TOOLS_REQUIRED. Do not run raw shell `input tap`/`swipe`/`text` on a restricted UI. "
+                    + "Read exact (x, y) coordinates from OCR_TEXT_COORDS or the coordinate-grid screenshot and use gesture_app (with automatic screen_changed + post-action OCR_TEXT_COORDS), type_text, or take_screenshot.]";
         } else if (rawInput && rawInputWouldHitSelf(cmd)) {
             raw = "[RAW INPUT REFUSED: AI-ssistant is the current foreground window. "
                     + "Relaunch or observe the target app first, and use act_app set_text for text entry when an editable node exists.]";

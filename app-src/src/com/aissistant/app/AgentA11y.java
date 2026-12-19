@@ -456,20 +456,45 @@ public class AgentA11y extends AccessibilityService {
         boolean borderActive = false;
         try {
             if (!empty(packageName)) borderActive = AgentBorder.beginObservingOperation(s, "Observing screen");
+            boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
             Target target = waitForTarget(s, packageName, empty(packageName) ? 800L : 1200L);
             if (target == null) {
+                String winOut = null;
+                boolean alreadyForeground = false;
+                if (hasRoot && !empty(packageName)) {
+                    winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
+                    alreadyForeground = winOut != null && winOut.contains(packageName);
+                }
                 if (!empty(packageName)) {
-                    relaunchTarget(s, packageName);
-                    target = waitForTarget(s, packageName, OBSERVE_LAUNCH_WAIT_MS);
+                    if (alreadyForeground) {
+                        target = waitForTarget(s, packageName, 400L);
+                    } else {
+                        relaunchTarget(s, packageName);
+                        if (hasRoot) {
+                            target = waitForTarget(s, packageName, 2200L);
+                            if (target == null) {
+                                winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
+                                alreadyForeground = winOut != null && winOut.contains(packageName);
+                                if (!alreadyForeground) {
+                                    long remain = Math.max(0L, OBSERVE_LAUNCH_WAIT_MS - 2200L);
+                                    target = waitForTarget(s, packageName, remain);
+                                }
+                            }
+                        } else {
+                            target = waitForTarget(s, packageName, OBSERVE_LAUNCH_WAIT_MS);
+                        }
+                    }
                 }
                 if (target == null) {
                     clearSnapshot(packageName);
-                    if (Boolean.TRUE.equals(RootShell.state())) {
+                    if (hasRoot) {
                         ObservedSnapshot priv = observeViaPrivilegedUi(s, packageName);
                         if (priv != null) return priv;
                     }
-                    if (Boolean.TRUE.equals(RootShell.state()) && !empty(packageName)) {
-                        String winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
+                    if (hasRoot && !empty(packageName)) {
+                        if (winOut == null) {
+                            winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
+                        }
                         if (winOut != null && winOut.contains(packageName)) {
                             int winCount = 0;
                             String activePkg = "";
@@ -484,10 +509,10 @@ public class AgentA11y extends AccessibilityService {
                             String txt = "TARGET WINDOW foreground_confirmed=true package=" + packageName
                                     + " accessibility_tree=restricted\n"
                                     + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
-                                    + "Do NOT repeat observe_app or drive_app_fast; use take_screenshot (with coordinate grid), gesture_app (tap/swipe/long_press/back), "
-                                    + "type_text (Clipboard+Paste preserving spaces/Unicode/emoji), and scroll_app (node=\"auto\"). "
-                                    + "If the active model is text-only without vision, inspect visually once via screencap + `tesseract <png> stdout tsv` "
-                                    + "(never call read_file on PNGs). "
+                                    + "Do NOT repeat observe_app or drive_app_fast, and do NOT run raw shell `screencap`, `tesseract`, or `input tap`/`swipe`/`text`. "
+                                    + "Read exact tap(x, y) coordinates from OCR_TEXT_COORDS and/or the attached coordinate-grid screenshot, "
+                                    + "then operate exclusively via gesture_app (which returns automatic screen_changed + post-action OCR_TEXT_COORDS), "
+                                    + "type_text, scroll_app (node=\"auto\"), and take_screenshot. "
                                     + "Do not re-run `am start` while already inside the target app screen; inspect `screen_changed` in verification output instead of repeating submissions.";
                             return new ObservedSnapshot(false, true, packageName, txt, "{}");
                         }
@@ -502,7 +527,7 @@ public class AgentA11y extends AccessibilityService {
                     } catch (Throwable ignored) { }
                     android.util.Log.w("AIssistant", "observe_app window not visible req=" + packageName
                             + " winCount=" + winCount + " activePkg=" + activePkg);
-                    String fallbackAdvice = Boolean.TRUE.equals(RootShell.state())
+                    String fallbackAdvice = hasRoot
                             ? "if the app opened visually without exposing Accessibility nodes (common on restricted/custom/game UIs), use take_screenshot + gesture_app + type_text + scroll_app; if it keeps disappearing, switch to static (jadx/apktool) or hook (frida).]"
                             : "if the app opened visually without exposing Accessibility nodes (restricted/Flutter/WebView/game), use take_screenshot + gesture_app + type_text + scroll_app; otherwise inspect via inspect_dispatch or re-open cleanly.]";
                     String txt = "[target app Accessibility window not visible: "
@@ -1571,6 +1596,30 @@ public class AgentA11y extends AccessibilityService {
                 ok = true;
                 method = "agent_ime";
                 if (submit) submitted = true;
+            }
+        }
+
+        // Tier 2.5: On Android 10-15 background ClipboardManager.setPrimaryClip is silently blocked.
+        // Prefer direct root `input text` for pure single-line ASCII (excluding '%') when no node is bound.
+        if (!ok && editNode == null && hasRoot && !text.isEmpty()) {
+            boolean pureAsciiSafe = true;
+            for (int i = 0; i < text.length(); i++) {
+                char c = text.charAt(i);
+                if (c < 0x20 || c > 0x7e || c == '%') {
+                    pureAsciiSafe = false;
+                    break;
+                }
+            }
+            if (pureAsciiSafe) {
+                if (clearFirst) {
+                    RootShell.run("input keyevent 123 && input keycombination 113 29 && input keyevent 67", 4);
+                }
+                String encoded = text.replace(" ", "%s");
+                String out = RootShell.run("input text " + shQuoteStatic(encoded), 6);
+                if (out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out)) {
+                    ok = true;
+                    method = "root_input_ascii";
+                }
             }
         }
 

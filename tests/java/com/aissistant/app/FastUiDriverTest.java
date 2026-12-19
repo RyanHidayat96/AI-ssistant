@@ -308,6 +308,27 @@ public final class FastUiDriverTest {
         check(resolvedJson.optBoolean("matched") && "n2".equals(resolvedJson.optString("id")),
                 "expected resolveCandidate matched=true id=n2 JSON, got: " + resolvedRaw);
 
+        // 9. PrivilegedUiProtocol.parseTsvToTapLines merges multi-word lines and filters status-bar/low-conf noise
+        String sampleTsv = "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext\n"
+                + "5\t1\t1\t1\t1\t1\t40\t10\t80\t30\t95.0\t08:10\n"
+                + "5\t1\t2\t1\t1\t1\t200\t394\t80\t40\t92.5\tAsk\n"
+                + "5\t1\t2\t1\t1\t2\t290\t395\t110\t39\t91.0\tMeta\n"
+                + "5\t1\t2\t1\t1\t3\t410\t394\t60\t40\t90.0\tAI\n"
+                + "5\t1\t2\t1\t1\t4\t480\t395\t45\t39\t88.0\tor\n"
+                + "5\t1\t2\t1\t1\t5\t535\t394\t165\t40\t93.0\tSearch\n"
+                + "5\t1\t3\t1\t1\t1\t100\t600\t30\t30\t20.0\tnoise\n"
+                + "5\t1\t4\t1\t1\t1\t236\t789\t219\t52\t91.3\tChagiyaa\n"
+                + "5\t1\t4\t1\t1\t2\t900\t790\t180\t45\t89.1\tYesterday\n"
+                + "5\t1\t5\t1\t1\t1\t50\t900\t12\t28\t95.0\t|\n";
+        String ocrOut = com.aissistant.app.execution.PrivilegedUiProtocol.parseTsvToTapLines(sampleTsv, 1200, 2670);
+        check(ocrOut.contains("OCR_TEXT_COORDS (screen 1200x2670")
+                        && !ocrOut.contains("08:10")
+                        && !ocrOut.contains("noise")
+                        && !ocrOut.contains("\"|\"")
+                        && ocrOut.contains("\"Ask Meta AI or Search\" -> tap(450, 414) [bounds 200,394-700,434]")
+                        && ocrOut.contains("\"Chagiyaa Yesterday\" -> tap(658, 815) [bounds 236,789-1080,841]"),
+                "unexpected parseTsvToTapLines output:\n" + ocrOut);
+
         System.out.println("[PASS] FastUiDriverTest");
     }
 }

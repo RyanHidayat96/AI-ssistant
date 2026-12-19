@@ -3,7 +3,13 @@ package com.aissistant.app.execution;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Pure-JDK single-line JSON protocol & snapshot formatter shared between {@code PrivilegedUiDaemon}
@@ -243,6 +249,94 @@ public final class PrivilegedUiProtocol {
                     .toString();
         } catch (Throwable ignored) { }
         return new FormattedObservation(raw.toString(), structJson, count);
+    }
+
+    /**
+     * Groups Tesseract TSV word rows (level 5) into merged text lines with exact pixel tap centers.
+     * Pure JDK so it runs identically on Android and desktop JVM tests.
+     */
+    public static String parseTsvToTapLines(String tsvOutput, int screenWidth, int screenHeight) {
+        if (tsvOutput == null || tsvOutput.trim().isEmpty()) return "";
+        Map<String, int[]> boundsByLine = new LinkedHashMap<String, int[]>();
+        Map<String, StringBuilder> textByLine = new LinkedHashMap<String, StringBuilder>();
+        String[] rows = tsvOutput.split("\\r?\\n");
+        for (String row : rows) {
+            if (row == null || row.isEmpty()) continue;
+            String[] cols = row.split("\t", -1);
+            if (cols.length < 12) continue;
+            if (!"5".equals(cols[0].trim())) continue;
+            String word = cols[11] == null ? "" : cols[11].trim();
+            if (word.isEmpty()) continue;
+            double conf;
+            int left;
+            int top;
+            int width;
+            int height;
+            try {
+                conf = Double.parseDouble(cols[10].trim());
+                left = Integer.parseInt(cols[6].trim());
+                top = Integer.parseInt(cols[7].trim());
+                width = Integer.parseInt(cols[8].trim());
+                height = Integer.parseInt(cols[9].trim());
+            } catch (Throwable ignored) {
+                continue;
+            }
+            if (conf < 35.0 || width <= 0 || height <= 0) continue;
+            String key = cols[1].trim() + ":" + cols[2].trim() + ":" + cols[3].trim() + ":" + cols[4].trim();
+            int right = left + width;
+            int bottom = top + height;
+            int[] box = boundsByLine.get(key);
+            if (box == null) {
+                boundsByLine.put(key, new int[] { left, top, right, bottom });
+                StringBuilder sb = new StringBuilder();
+                sb.append(word);
+                textByLine.put(key, sb);
+            } else {
+                if (left < box[0]) box[0] = left;
+                if (top < box[1]) box[1] = top;
+                if (right > box[2]) box[2] = right;
+                if (bottom > box[3]) box[3] = bottom;
+                textByLine.get(key).append(' ').append(word);
+            }
+        }
+        if (boundsByLine.isEmpty()) return "";
+        final List<String[]> entries = new ArrayList<String[]>();
+        for (Map.Entry<String, int[]> e : boundsByLine.entrySet()) {
+            int[] b = e.getValue();
+            if (screenHeight >= 1000 && b[3] < 80) continue;
+            String text = limitText(textByLine.get(e.getKey()).toString()).replace('"', '\'');
+            if (text.isEmpty()) continue;
+            if (text.length() == 1 && !Character.isLetterOrDigit(text.charAt(0))) continue;
+            entries.add(new String[] {
+                    String.valueOf(b[0]), String.valueOf(b[1]),
+                    String.valueOf(b[2]), String.valueOf(b[3]),
+                    text
+            });
+        }
+        if (entries.isEmpty()) return "";
+        Collections.sort(entries, new Comparator<String[]>() {
+            @Override public int compare(String[] a, String[] d) {
+                int topCmp = Integer.compare(Integer.parseInt(a[1]), Integer.parseInt(d[1]));
+                if (topCmp != 0) return topCmp;
+                return Integer.compare(Integer.parseInt(a[0]), Integer.parseInt(d[0]));
+            }
+        });
+        StringBuilder out = new StringBuilder();
+        out.append("OCR_TEXT_COORDS (screen ").append(screenWidth).append('x').append(screenHeight)
+                .append(", tap exact x,y with gesture_app):");
+        int count = Math.min(entries.size(), 45);
+        for (int i = 0; i < count; i++) {
+            String[] e = entries.get(i);
+            int l = Integer.parseInt(e[0]);
+            int t = Integer.parseInt(e[1]);
+            int r = Integer.parseInt(e[2]);
+            int b = Integer.parseInt(e[3]);
+            int cx = (l + r) / 2;
+            int cy = (t + b) / 2;
+            out.append("\n- \"").append(e[4]).append("\" -> tap(").append(cx).append(", ").append(cy)
+                    .append(") [bounds ").append(l).append(',').append(t).append('-').append(r).append(',').append(b).append(']');
+        }
+        return out.toString();
     }
 
     private static String limitText(String s) {
