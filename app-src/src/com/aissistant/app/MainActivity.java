@@ -11687,7 +11687,7 @@ public class MainActivity extends Activity {
 
     private String runVerifiedUiAction(String expectedPkg, boolean verifyVisual,
                                        java.util.concurrent.Callable<String> actionCall) throws Exception {
-        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
         String beforePkg = AgentA11y.foregroundPackageName();
         boolean beforeKb = AgentA11y.isKeyboardVisible();
         String beforeA11y = targetA11yRestricted ? "" : AgentA11y.currentTreeFingerprint(expectedPkg);
@@ -11716,7 +11716,7 @@ public class MainActivity extends Activity {
         String afterPkg = AgentA11y.foregroundPackageName();
         boolean afterKb = AgentA11y.isKeyboardVisible();
         String afterA11y = "";
-        if (!targetA11yRestricted && AgentA11y.ready()) {
+        if (!targetA11yRestricted && (AgentA11y.ready() || hasRoot)) {
             AgentA11y.ObservedSnapshot post = AgentA11y.observeForFastUi(expectedPkg);
             if (post.ok && !post.restricted) {
                 afterA11y = AgentA11y.currentTreeFingerprint(expectedPkg);

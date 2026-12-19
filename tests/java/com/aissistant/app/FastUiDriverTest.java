@@ -280,6 +280,34 @@ public final class FastUiDriverTest {
                         && actions.size() == 2 && "set_text:n1:akulaku".equals(actions.get(0)) && "click:n3:".equals(actions.get(1)),
                 "expected full Play Store autocomplete loop to complete via margin gate, got: " + psOut);
 
+        // 8. NativeCore JNI JSON-string contract for agent.ui_verify & agent.ui_resolver
+        String changedRaw = com.aissistant.core.NativeCore.callString(
+                "agent.ui_verify", "compareScreenState",
+                "ffffffffffffffff", "0000000000000000", "aaa", "bbb",
+                "com.android.settings", "com.android.settings", false, false);
+        JSONObject changedJson = new JSONObject(changedRaw);
+        check(changedJson.optBoolean("screenChanged")
+                        && changedJson.optString("summary").contains("verified: screen_changed=true"),
+                "expected compareScreenState true summary JSON, got: " + changedRaw);
+
+        String unchangedRaw = com.aissistant.core.NativeCore.callString(
+                "agent.ui_verify", "compareScreenState",
+                "ffffffffffffffff", "ffffffffffffffff", "aaa", "aaa",
+                "com.android.settings", "com.android.settings", false, false);
+        JSONObject unchangedJson = new JSONObject(unchangedRaw);
+        check(!unchangedJson.optBoolean("screenChanged")
+                        && unchangedJson.optString("summary").contains("verified: screen_changed=false"),
+                "expected compareScreenState false summary JSON, got: " + unchangedRaw);
+
+        String resolvedRaw = com.aissistant.core.NativeCore.callString(
+                "agent.ui_resolver", "resolveCandidate",
+                "{\"viewId\":\"com.example/btn\",\"class\":\"Button\",\"text\":\"Save\",\"left\":100,\"top\":200,\"right\":300,\"bottom\":260}",
+                "[{\"id\":\"n2\",\"viewId\":\"com.example/btn\",\"class\":\"Button\",\"text\":\"Save\",\"left\":100,\"top\":200,\"right\":300,\"bottom\":260,\"click\":true}]",
+                "click");
+        JSONObject resolvedJson = new JSONObject(resolvedRaw);
+        check(resolvedJson.optBoolean("matched") && "n2".equals(resolvedJson.optString("id")),
+                "expected resolveCandidate matched=true id=n2 JSON, got: " + resolvedRaw);
+
         System.out.println("[PASS] FastUiDriverTest");
     }
 }

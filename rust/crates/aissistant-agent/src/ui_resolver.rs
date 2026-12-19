@@ -313,7 +313,8 @@ pub fn tree_fingerprint(nodes_json: Option<String>) -> Result<String, String> {
 
 pub(crate) fn dispatch(fn_name: &str, args: &[Value]) -> Result<Value, String> {
     match fn_name {
-        "resolveCandidate" => resolve_candidate(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?),
+        "resolveCandidate" => resolve_candidate(arg(args, 0)?, arg(args, 1)?, arg(args, 2)?)
+            .map(|v| Value::String(v.to_string())),
         "treeFingerprint" => to_json(tree_fingerprint(arg(args, 0)?)),
         _ => Err(format!("no function `{fn_name}`")),
     }
@@ -449,5 +450,46 @@ mod tests {
         assert_eq!(fp_a, fp_b);
         assert_ne!(fp_a, fp_c);
         assert_eq!(tree_fingerprint(Some("[]".into())).unwrap(), "");
+    }
+
+    #[test]
+    fn dispatch_resolve_candidate_returns_json_string() {
+        let target = json!({
+            "viewId": "com.example/btn",
+            "class": "Button",
+            "text": "Save",
+            "left": 100,
+            "top": 200,
+            "right": 300,
+            "bottom": 260
+        })
+        .to_string();
+        let live = json!([
+            {
+                "id": "n2",
+                "viewId": "com.example/btn",
+                "class": "Button",
+                "text": "Save",
+                "left": 100,
+                "top": 200,
+                "right": 300,
+                "bottom": 260,
+                "click": true
+            }
+        ])
+        .to_string();
+        let out = dispatch(
+            "resolveCandidate",
+            &[
+                Value::String(target),
+                Value::String(live),
+                Value::String("click".into()),
+            ],
+        )
+        .unwrap();
+        let raw = out.as_str().expect("dispatch must return JSON string");
+        let parsed: Value = serde_json::from_str(raw).expect("valid JSON");
+        assert_eq!(parsed["matched"], true);
+        assert_eq!(parsed["id"], "n2");
     }
 }

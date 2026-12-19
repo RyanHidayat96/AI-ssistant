@@ -174,7 +174,8 @@ pub(crate) fn dispatch(fn_name: &str, args: &[Value]) -> Result<Value, String> {
             arg(args, 5)?,
             arg::<Option<bool>>(args, 6)?.unwrap_or(false),
             arg::<Option<bool>>(args, 7)?.unwrap_or(false),
-        ),
+        )
+        .map(|v| Value::String(v.to_string())),
         "classifyUiActionRisk" => to_json(classify_ui_action_risk(
             arg(args, 0)?,
             arg(args, 1)?,
@@ -274,6 +275,34 @@ mod tests {
             )
             .unwrap(),
             "normal"
+        );
+    }
+
+    #[test]
+    fn dispatch_compare_screen_state_returns_json_string() {
+        let dec = hex_from_pattern(|_, c| (200 - c * 20) as u8);
+        let inc = hex_from_pattern(|_, c| (c * 20) as u8);
+        let h_dec = compute_dhash_hex(Some(dec)).unwrap();
+        let h_inc = compute_dhash_hex(Some(inc)).unwrap();
+        let args = vec![
+            Value::String(h_dec),
+            Value::String(h_inc),
+            Value::String("aaa".into()),
+            Value::String("bbb".into()),
+            Value::String("com.android.settings".into()),
+            Value::String("com.android.settings".into()),
+            Value::Bool(false),
+            Value::Bool(false),
+        ];
+        let out = dispatch("compareScreenState", &args).unwrap();
+        let raw = out.as_str().expect("dispatch must return JSON string");
+        let parsed: Value = serde_json::from_str(raw).expect("valid JSON");
+        assert_eq!(parsed["screenChanged"], true);
+        assert!(
+            parsed["summary"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("verified: screen_changed=true")
         );
     }
 }

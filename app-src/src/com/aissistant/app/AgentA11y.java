@@ -432,6 +432,13 @@ public class AgentA11y extends AccessibilityService {
             if (hasRoot && ctx != null) {
                 ObservedSnapshot priv = observeViaPrivilegedUi(ctx, packageName);
                 if (priv == null && !empty(packageName)) {
+                    long settleDeadline = android.os.SystemClock.elapsedRealtime() + 1200L;
+                    while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < settleDeadline) {
+                        pause(250L);
+                        priv = observeViaPrivilegedUi(ctx, packageName);
+                    }
+                }
+                if (priv == null && !empty(packageName)) {
                     relaunchTarget(ctx, packageName);
                     long deadline = android.os.SystemClock.elapsedRealtime() + 4500L;
                     while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < deadline) {
@@ -1074,8 +1081,17 @@ public class AgentA11y extends AccessibilityService {
         List<AccessibilityWindowInfo> windows = getWindows();
         if (windows == null) return null;
         String want = requestedPackage == null ? "" : requestedPackage.trim();
+        AccessibilityNodeInfo activeRoot = null;
+        int activeWid = -1;
+        try {
+            activeRoot = getRootInActiveWindow();
+            if (activeRoot != null) activeWid = activeRoot.getWindowId();
+        } catch (Throwable ignored) { }
+
         Target best = null;
         int bestScore = Integer.MIN_VALUE;
+        int bestLayer = Integer.MIN_VALUE;
+        int bestWid = Integer.MIN_VALUE;
         for (AccessibilityWindowInfo window : windows) {
             if (window == null) continue;
             // Only app windows can be the target. System/overlay/input-method windows are not
@@ -1089,28 +1105,29 @@ public class AgentA11y extends AccessibilityService {
             String pkg = text(root.getPackageName());
             if (pkg.isEmpty() || pkg.equals(getPackageName())) continue;
             if (!want.isEmpty() && !want.equals(pkg)) continue;
+            int id = -1;
+            try { id = window.getId(); } catch (Throwable ignored) { }
+            int layer = 0;
+            try { layer = window.getLayer(); } catch (Throwable ignored) { }
             int score = 0;
+            if (!want.isEmpty() && want.equals(pkg)) score += 20;
+            if (activeWid != -1 && id == activeWid) score += 16;
             try { if (window.isActive()) score += 8; } catch (Throwable ignored) { }
             try { if (window.isFocused()) score += 4; } catch (Throwable ignored) { }
-            if (!want.isEmpty() && want.equals(pkg)) score += 20;
-            if (best == null || score > bestScore) {
-                int id;
-                try { id = window.getId(); } catch (Throwable t) { id = -1; }
+            if (best == null
+                    || score > bestScore
+                    || (score == bestScore && (layer > bestLayer || (layer == bestLayer && id > bestWid)))) {
                 best = new Target(root, pkg, id);
                 bestScore = score;
+                bestLayer = layer;
+                bestWid = id;
             }
         }
-        if (best == null) {
-            AccessibilityNodeInfo activeRoot = null;
-            try { activeRoot = getRootInActiveWindow(); } catch (Throwable ignored) { }
-            if (activeRoot != null) {
-                String pkg = text(activeRoot.getPackageName());
-                if (!pkg.isEmpty() && !pkg.equals(getPackageName())
-                        && (want.isEmpty() || want.equals(pkg))) {
-                    int id = -1;
-                    try { id = activeRoot.getWindowId(); } catch (Throwable ignored) { }
-                    best = new Target(activeRoot, pkg, id);
-                }
+        if (best == null && activeRoot != null) {
+            String pkg = text(activeRoot.getPackageName());
+            if (!pkg.isEmpty() && !pkg.equals(getPackageName())
+                    && (want.isEmpty() || want.equals(pkg))) {
+                best = new Target(activeRoot, pkg, activeWid);
             }
         }
         return best;

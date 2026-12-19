@@ -135,6 +135,14 @@ public final class PrivilegedUiDaemon {
                 Method connectPlain = UiAutomation.class.getMethod("connect");
                 connectPlain.invoke(uia);
             }
+            try {
+                android.accessibilityservice.AccessibilityServiceInfo info = uia.getServiceInfo();
+                if (info != null) {
+                    info.flags |= android.accessibilityservice.AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                            | android.accessibilityservice.AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
+                    uia.setServiceInfo(info);
+                }
+            } catch (Throwable ignored) { }
             uiAutomation = uia;
             return true;
         } catch (Throwable t) {
@@ -368,9 +376,21 @@ public final class PrivilegedUiDaemon {
 
     private Target findTarget(String requestedPackage) {
         if (uiAutomation == null) return null;
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { uiAutomation.clearCache(); } catch (Throwable ignored) { }
+        }
         String want = requestedPackage == null ? "" : requestedPackage.trim();
+        AccessibilityNodeInfo activeRoot = null;
+        int activeWid = -1;
+        try {
+            activeRoot = uiAutomation.getRootInActiveWindow();
+            if (activeRoot != null) activeWid = activeRoot.getWindowId();
+        } catch (Throwable ignored) { }
+
         Target best = null;
         int bestScore = Integer.MIN_VALUE;
+        int bestLayer = Integer.MIN_VALUE;
+        int bestWid = Integer.MIN_VALUE;
         try {
             List<AccessibilityWindowInfo> windows = uiAutomation.getWindows();
             if (windows != null) {
@@ -385,31 +405,31 @@ public final class PrivilegedUiDaemon {
                     String pkg = str(root.getPackageName());
                     if (pkg.isEmpty() || pkg.equals(SELF_PKG)) continue;
                     if (!want.isEmpty() && !want.equals(pkg)) continue;
+                    int wid = -1;
+                    try { wid = w.getId(); } catch (Throwable ignored) { }
+                    int layer = 0;
+                    try { layer = w.getLayer(); } catch (Throwable ignored) { }
                     int score = 0;
+                    if (!want.isEmpty() && want.equals(pkg)) score += 20;
+                    if (activeWid != -1 && wid == activeWid) score += 16;
                     try { if (w.isActive()) score += 8; } catch (Throwable ignored) { }
                     try { if (w.isFocused()) score += 4; } catch (Throwable ignored) { }
-                    if (!want.isEmpty() && want.equals(pkg)) score += 20;
-                    if (best == null || score > bestScore) {
-                        int wid = -1;
-                        try { wid = w.getId(); } catch (Throwable ignored) { }
+                    if (best == null
+                            || score > bestScore
+                            || (score == bestScore && (layer > bestLayer || (layer == bestLayer && wid > bestWid)))) {
                         best = new Target(root, pkg, wid);
                         bestScore = score;
+                        bestLayer = layer;
+                        bestWid = wid;
                     }
                 }
             }
         } catch (Throwable ignored) { }
-        if (best == null) {
-            try {
-                AccessibilityNodeInfo ar = uiAutomation.getRootInActiveWindow();
-                if (ar != null) {
-                    String pkg = str(ar.getPackageName());
-                    if (!pkg.isEmpty() && !pkg.equals(SELF_PKG) && (want.isEmpty() || want.equals(pkg))) {
-                        int wid = -1;
-                        try { wid = ar.getWindowId(); } catch (Throwable ignored) { }
-                        best = new Target(ar, pkg, wid);
-                    }
-                }
-            } catch (Throwable ignored) { }
+        if (best == null && activeRoot != null) {
+            String pkg = str(activeRoot.getPackageName());
+            if (!pkg.isEmpty() && !pkg.equals(SELF_PKG) && (want.isEmpty() || want.equals(pkg))) {
+                best = new Target(activeRoot, pkg, activeWid);
+            }
         }
         return best;
     }
