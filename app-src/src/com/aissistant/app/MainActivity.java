@@ -1279,17 +1279,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 case OPEN_BATTERY_SETTINGS:
-                    try {
-                        Intent appInfo = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:" + getPackageName()))
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                        startActivity(appInfo);
-                    } catch (Throwable fallback) {
-                        if (android.os.Build.VERSION.SDK_INT >= 23) {
-                            startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                        }
-                    }
+                    handleBatteryOptimizationSetup();
                     return;
                 case OPEN_AUTOSTART_SETTINGS: {
                     Intent oem = findOemAutostartIntent();
@@ -1535,7 +1525,7 @@ public class MainActivity extends Activity {
                 : uiText(R.string.readiness_mode_checking));
         modeRow.addView(modeLabel, new LinearLayout.LayoutParams(0, -2, 1f));
 
-        if (!Boolean.TRUE.equals(rootState) && RootShell.suBinaryExists()) {
+        if (!Boolean.TRUE.equals(rootState)) {
             TextView rootBtn = tv(11, ACCENT, Typeface.BOLD);
             rootBtn.setText(uiText(R.string.readiness_request_root_cta));
             rootBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -8767,8 +8757,139 @@ public class MainActivity extends Activity {
                 addBubble("tool", out);
                 final boolean ok = out != null && out.contains("uid=0");
                 onRootStateChangedWorker(prev, ok);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+                        if (ok) {
+                            toast(uiText(R.string.toast_root_granted));
+                        } else if (RootShell.lastSuPermissionDenied()
+                                || RootShell.isSuPermissionDeniedOutput(out)) {
+                            showRootRestartRequiredDialog();
+                        }
+                    }
+                });
             }
         }).start();
+    }
+
+    private void showRootRestartRequiredDialog() {
+        AppSheetDialog.showConfirm(
+                this,
+                themePalette,
+                uiText(R.string.root_restart_required_title),
+                uiText(R.string.root_restart_required_message),
+                uiText(R.string.root_restart_now_cta),
+                false,
+                uiText(R.string.root_restart_later_cta),
+                new Runnable() {
+                    @Override public void run() { relaunchAppProcess(); }
+                },
+                null,
+                null);
+    }
+
+    private void relaunchAppProcess() {
+        try {
+            Intent launch = getPackageManager() != null
+                    ? getPackageManager().getLaunchIntentForPackage(getPackageName())
+                    : null;
+            Intent restart = launch != null && launch.getComponent() != null
+                    ? Intent.makeRestartActivityTask(launch.getComponent())
+                    : new Intent(this, MainActivity.class)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            startActivity(restart);
+        } catch (Throwable ignored) { }
+        finishAffinity();
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                android.os.Process.killProcess(android.os.Process.myPid());
+                System.exit(0);
+            }
+        }, 120L);
+    }
+
+    private void handleBatteryOptimizationSetup() {
+        if (Boolean.TRUE.equals(RootShell.state())
+                && !isBatteryUnrestricted()
+                && android.os.Build.VERSION.SDK_INT >= 23) {
+            AppSheetDialog.showConfirm(
+                    this,
+                    themePalette,
+                    uiText(R.string.battery_root_prompt_title),
+                    uiText(R.string.battery_root_prompt_message),
+                    uiText(R.string.battery_root_grant_now_cta),
+                    false,
+                    uiText(R.string.battery_open_settings_cta),
+                    new Runnable() {
+                        @Override public void run() { grantBatteryUnrestrictedViaRoot(); }
+                    },
+                    new Runnable() {
+                        @Override public void run() { openBatteryOptimizationSettingsUi(); }
+                    },
+                    null);
+            return;
+        }
+        openBatteryOptimizationSettingsUi();
+    }
+
+    private void grantBatteryUnrestrictedViaRoot() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String out = RootShell.run("dumpsys deviceidle whitelist +" + getPackageName(), 6);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+                        if (isBatteryUnrestricted()) {
+                            toast(uiText(R.string.toast_battery_root_granted));
+                            refreshReadinessUi();
+                            if (readinessSheetDialog != null && readinessSheetDialog.isShowing()) {
+                                showSystemReadinessSheet();
+                            }
+                        } else {
+                            toast(uiText(R.string.toast_battery_root_failed, out == null ? "" : out.trim()));
+                            openBatteryOptimizationSettingsUi();
+                        }
+                    }
+                });
+            }
+        }).start();
+    }
+
+    private void openBatteryOptimizationSettingsUi() {
+        if (android.os.Build.VERSION.SDK_INT >= 23) {
+            try {
+                Intent req = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:" + getPackageName()))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                android.content.pm.PackageManager pm = getPackageManager();
+                android.content.pm.ResolveInfo ri = pm == null ? null : pm.resolveActivity(req, 0);
+                String resolvedPkg = (ri != null && ri.activityInfo != null && ri.activityInfo.packageName != null)
+                        ? ri.activityInfo.packageName : "";
+                if (!resolvedPkg.isEmpty() && !resolvedPkg.contains("miui.securitycenter")) {
+                    startActivity(req);
+                    return;
+                }
+                Intent aospList = new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                if (pm != null && pm.resolveActivity(aospList, 0) != null) {
+                    if (resolvedPkg.contains("miui.securitycenter")) {
+                        toast(uiText(R.string.toast_battery_aosp_hint));
+                    }
+                    startActivity(aospList);
+                    return;
+                }
+            } catch (Throwable ignored) { }
+        }
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    android.net.Uri.parse("package:" + getPackageName()))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        } catch (Throwable fallback) {
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            }
+        }
     }
 
     // ==================== sessions ====================
@@ -11369,7 +11490,9 @@ public class MainActivity extends Activity {
             final int y2 = args.optInt("y2", -1);
             final int durMs = args.optInt("duration_ms", 0);
             final boolean verifyChange = args.optBoolean("verify_change", true);
-            String result = runVerifiedUiAction(requestedPkg, verifyChange, new java.util.concurrent.Callable<String>() {
+            final int tapMarkerX = ("tap".equals(action) || "double_tap".equals(action) || "long_press".equals(action)) ? x : -1;
+            final int tapMarkerY = ("tap".equals(action) || "double_tap".equals(action) || "long_press".equals(action)) ? y : -1;
+            String result = runVerifiedUiAction(requestedPkg, verifyChange, tapMarkerX, tapMarkerY, new java.util.concurrent.Callable<String>() {
                 @Override public String call() {
                     return AgentA11y.performGesture(MainActivity.this, requestedPkg, action, x, y, x2, y2, durMs);
                 }
@@ -12901,6 +13024,12 @@ public class MainActivity extends Activity {
 
     private String runVerifiedUiAction(String expectedPkg, boolean verifyVisual,
                                        java.util.concurrent.Callable<String> actionCall) throws Exception {
+        return runVerifiedUiAction(expectedPkg, verifyVisual, -1, -1, actionCall);
+    }
+
+    private String runVerifiedUiAction(String expectedPkg, boolean verifyVisual,
+                                       int tapX, int tapY,
+                                       java.util.concurrent.Callable<String> actionCall) throws Exception {
         boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
         String beforePkg = AgentA11y.foregroundPackageName();
         boolean beforeKb = AgentA11y.isKeyboardVisible();
@@ -12956,7 +13085,8 @@ public class MainActivity extends Activity {
             if (!summary.isEmpty()) {
                 out.append('\n').append(summary);
             }
-            if (afterPng != null && targetA11yRestricted && diff.optBoolean("screenChanged", false)) {
+            boolean changed = diff.optBoolean("screenChanged", false);
+            if (afterPng != null && targetA11yRestricted && changed) {
                 String ocrMap = extractScreenOcrTapMap(afterPng, hasRoot);
                 if (!ocrMap.isEmpty()) {
                     out.append('\n').append(ocrMap);
@@ -12964,6 +13094,9 @@ public class MainActivity extends Activity {
                 if (activeModelVision()) {
                     queueToolVisionScreenshot(afterPng, "Post-action screen");
                 }
+            } else if (afterPng != null && targetA11yRestricted && !changed
+                    && tapX >= 0 && tapY >= 0 && activeModelVision()) {
+                queueToolVisionScreenshot(afterPng, "Unchanged after tap", tapX, tapY);
             }
             return out.toString();
         } catch (Throwable ignored) {
@@ -12976,6 +13109,10 @@ public class MainActivity extends Activity {
     }
 
     private void queueToolVisionScreenshot(java.io.File rawPng, String label) {
+        queueToolVisionScreenshot(rawPng, label, -1, -1);
+    }
+
+    private void queueToolVisionScreenshot(java.io.File rawPng, String label, int tapX, int tapY) {
         if (!activeModelVision() || rawPng == null || !rawPng.isFile()) return;
         try {
             android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
@@ -12984,15 +13121,26 @@ public class MainActivity extends Activity {
             int w = probe.outWidth;
             int h = probe.outHeight;
             java.io.File gridOut = new java.io.File(getCacheDir(), "vision_grid_latest.jpg");
-            java.io.File rendered = com.aissistant.app.execution.ScreenVisualHelper.renderCoordinateGridCopy(rawPng, gridOut);
-            java.io.File targetFile = rendered != null ? rendered : rawPng;
-            String dataUrl = imageDataUrl(targetFile.getAbsolutePath());
+            java.io.File rendered = com.aissistant.app.execution.ScreenVisualHelper.renderCoordinateGridCopy(
+                    rawPng, gridOut, tapX, tapY);
+            String dataUrl = null;
+            if (rendered != null && rendered.isFile() && rendered.length() > 100) {
+                byte[] jpegBytes = java.nio.file.Files.readAllBytes(rendered.toPath());
+                dataUrl = "data:image/jpeg;base64," + android.util.Base64.encodeToString(
+                        jpegBytes, android.util.Base64.NO_WRAP);
+            } else {
+                dataUrl = imageDataUrl(rawPng.getAbsolutePath());
+            }
             if (dataUrl != null && !dataUrl.isEmpty()) {
                 pendingToolVisionDataUrl = dataUrl;
                 String dims = (w > 0 && h > 0) ? (" (" + w + "x" + h + ")") : "";
+                String missNote = (tapX >= 0 && tapY >= 0)
+                        ? (" Magenta crosshair shows previous tap (" + tapX + "," + tapY + ") that did not change screen; adjust coordinates from the 5%/10% grid.")
+                        : "";
                 pendingToolVisionCaption = "[AUTO_SCREEN_VISION] " + (label == null ? "Screen" : label) + dims
-                        + " with real-pixel coordinate grid along top/left edges. "
-                        + "Read exact (x, y) pixel coordinates from the grid to use gesture_app and type_text.";
+                        + " with real-pixel coordinate grid along top/left edges."
+                        + " Read exact (x, y) pixel coordinates from the grid to use gesture_app and type_text."
+                        + missNote;
             }
         } catch (Throwable ignored) { }
     }
@@ -13030,7 +13178,9 @@ public class MainActivity extends Activity {
     }
 
     private String extractScreenOcrTapMap(java.io.File pngFile, boolean hasRoot) {
-        if (pngFile == null || !pngFile.isFile() || pngFile.length() < 100 || !hasRoot) return "";
+        boolean hasCachedTesseract = new java.io.File(toolsDir(), "bin/tesseract").canExecute();
+        if (pngFile == null || !pngFile.isFile() || pngFile.length() < 100
+                || (!hasRoot && !hasCachedTesseract)) return "";
         try {
             android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
             probe.inJustDecodeBounds = true;

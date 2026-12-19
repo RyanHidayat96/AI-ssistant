@@ -25,6 +25,7 @@ public final class RootShell {
 
     /** null = unknown, TRUE = su works, FALSE = denied (then fail fast instead of hanging) */
     private static volatile Boolean granted = null;
+    private static volatile boolean lastPermissionDenied = false;
 
     /** the command running right now, so Stop can kill it instead of waiting the timeout out */
     private static volatile Process live;
@@ -68,6 +69,15 @@ public final class RootShell {
     }
 
     static Boolean state() { return granted; }
+
+    static boolean lastSuPermissionDenied() { return lastPermissionDenied; }
+
+    static boolean isSuPermissionDeniedOutput(String output) {
+        if (output == null) return false;
+        return output.contains("Permission denied")
+                || output.contains("error=13")
+                || output.contains("Operation not permitted");
+    }
 
     static void cancel() {
         cancelled = true;
@@ -155,6 +165,7 @@ public final class RootShell {
 
     /** probe `su` with a short budget so a denied request cannot block the UI thread */
     static boolean available() {
+        lastPermissionDenied = false;
         if (!suBinaryExists()) {
             granted = Boolean.FALSE;
             closeShell();
@@ -165,6 +176,7 @@ public final class RootShell {
         String out = run("id -u", 10, true);
         boolean ok = out != null && out.trim().startsWith("0");
         granted = ok ? Boolean.TRUE : Boolean.FALSE;
+        lastPermissionDenied = !ok && isSuPermissionDeniedOutput(out);
         if (ok) shellBroken = false;
         else closeShell();
         return ok;
@@ -180,9 +192,11 @@ public final class RootShell {
     /** explicitly ask the root manager again after a cached denial */
     static String requestRoot(int timeoutSec) {
         resetCancel();
+        lastPermissionDenied = false;
         String out = run("id", timeoutSec, true);
         boolean ok = out != null && out.trim().startsWith("uid=0");
         granted = ok ? Boolean.TRUE : Boolean.FALSE;
+        lastPermissionDenied = !ok && isSuPermissionDeniedOutput(out);
         if (ok) shellBroken = false;
         return out;
     }

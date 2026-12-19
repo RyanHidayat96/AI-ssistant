@@ -19,7 +19,7 @@ import java.util.Locale;
  */
 public final class ScreenVisualHelper {
 
-    private static final int VISION_MAX_EDGE = 1080;
+    private static final int VISION_MAX_EDGE = 1280;
 
     private ScreenVisualHelper() { }
 
@@ -72,6 +72,14 @@ public final class ScreenVisualHelper {
      * coordinate grid labeled in original real-screen pixel coordinates.
      */
     public static File renderCoordinateGridCopy(File rawPng, File outJpeg) {
+        return renderCoordinateGridCopy(rawPng, outJpeg, -1, -1);
+    }
+
+    /**
+     * Produces a downscaled JPEG visual copy of {@code rawPng} with a 5%/10% real-pixel
+     * coordinate grid and optional marker showing where a non-advancing tap landed.
+     */
+    public static File renderCoordinateGridCopy(File rawPng, File outJpeg, int tapX, int tapY) {
         if (rawPng == null || !rawPng.isFile() || outJpeg == null) return null;
         Bitmap decoded = null;
         Bitmap canvasBmp = null;
@@ -109,12 +117,12 @@ public final class ScreenVisualHelper {
             }
             if (canvasBmp == null) return null;
 
-            drawCoordinateGrid(canvasBmp, origW, origH);
+            drawCoordinateGrid(canvasBmp, origW, origH, tapX, tapY);
 
             File parent = outJpeg.getParentFile();
             if (parent != null && !parent.exists()) parent.mkdirs();
             try (FileOutputStream fos = new FileOutputStream(outJpeg)) {
-                if (!canvasBmp.compress(Bitmap.CompressFormat.JPEG, 82, fos)) return null;
+                if (!canvasBmp.compress(Bitmap.CompressFormat.JPEG, 85, fos)) return null;
                 fos.flush();
             }
             try { outJpeg.setReadable(true, false); } catch (Throwable ignored) { }
@@ -127,7 +135,7 @@ public final class ScreenVisualHelper {
         }
     }
 
-    private static void drawCoordinateGrid(Bitmap bmp, int origW, int origH) {
+    private static void drawCoordinateGrid(Bitmap bmp, int origW, int origH, int tapX, int tapY) {
         int w = bmp.getWidth();
         int h = bmp.getHeight();
         Canvas c = new Canvas(bmp);
@@ -137,21 +145,37 @@ public final class ScreenVisualHelper {
         shadowLine.setStrokeWidth(2.2f);
 
         Paint gridLine = new Paint(Paint.ANTI_ALIAS_FLAG);
-        gridLine.setColor(Color.argb(115, 0, 229, 255));
+        gridLine.setColor(Color.argb(120, 0, 229, 255));
         gridLine.setStrokeWidth(1.2f);
 
+        Paint minorGridLine = new Paint(Paint.ANTI_ALIAS_FLAG);
+        minorGridLine.setColor(Color.argb(58, 0, 229, 255));
+        minorGridLine.setStrokeWidth(0.9f);
+
         Paint pillBg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pillBg.setColor(Color.argb(180, 12, 16, 22));
+        pillBg.setColor(Color.argb(185, 12, 16, 22));
+
+        Paint minorPillBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        minorPillBg.setColor(Color.argb(150, 12, 16, 22));
 
         Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        textPaint.setColor(Color.argb(240, 160, 250, 255));
+        textPaint.setColor(Color.argb(242, 160, 250, 255));
         float textSize = Math.max(15f, Math.min(22f, w * 0.022f));
         textPaint.setTextSize(textSize);
 
-        // 10% columns along X
-        for (int i = 1; i < 10; i++) {
-            float vx = (w * i) / 10.0f;
-            int realX = Math.round((origW * i) / 10.0f);
+        Paint minorTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        minorTextPaint.setColor(Color.argb(215, 130, 228, 245));
+        float minorTextSize = Math.max(12f, textSize * 0.82f);
+        minorTextPaint.setTextSize(minorTextSize);
+
+        // 5% hairline columns & 10% labeled columns along X
+        for (int i = 1; i < 20; i++) {
+            float vx = (w * i) / 20.0f;
+            if ((i & 1) == 1) {
+                c.drawLine(vx, 0f, vx, h, minorGridLine);
+                continue;
+            }
+            int realX = Math.round((origW * i) / 20.0f);
             c.drawLine(vx, 0f, vx, h, shadowLine);
             c.drawLine(vx, 0f, vx, h, gridLine);
             String label = String.valueOf(realX);
@@ -162,19 +186,46 @@ public final class ScreenVisualHelper {
             c.drawText(label, bx, textSize + 4f, textPaint);
         }
 
-        // 10% rows along Y (with 5% thin ticks for tall screens)
-        int rows = h > w ? 10 : 8;
+        // 5% labeled rows along Y (e.g. 134, 267, 401, 534...) so search/toolbars have exact guides
+        int rows = h > w ? 20 : 12;
         for (int i = 1; i < rows; i++) {
             float vy = (h * i) / (float) rows;
             int realY = Math.round((origH * i) / (float) rows);
-            c.drawLine(0f, vy, w, vy, shadowLine);
-            c.drawLine(0f, vy, w, vy, gridLine);
+            boolean major = (i & 1) == 0 || rows <= 12;
+            if (major) {
+                c.drawLine(0f, vy, w, vy, shadowLine);
+                c.drawLine(0f, vy, w, vy, gridLine);
+            } else {
+                c.drawLine(0f, vy, w, vy, minorGridLine);
+            }
+            Paint pTxt = major ? textPaint : minorTextPaint;
+            Paint pBg = major ? pillBg : minorPillBg;
+            float sz = major ? textSize : minorTextSize;
             String label = String.valueOf(realY);
-            float tw = textPaint.measureText(label);
-            float by = Math.max(textSize + 8f, Math.min(h - 6f, vy + textSize * 0.35f));
-            RectF rLeft = new RectF(4f, by - textSize + 1f, 10f + tw, by + 5f);
-            c.drawRoundRect(rLeft, 4f, 4f, pillBg);
-            c.drawText(label, 7f, by, textPaint);
+            float tw = pTxt.measureText(label);
+            float by = Math.max(sz + 8f, Math.min(h - 6f, vy + sz * 0.35f));
+            RectF rLeft = new RectF(4f, by - sz + 1f, 10f + tw, by + 5f);
+            c.drawRoundRect(rLeft, 4f, 4f, pBg);
+            c.drawText(label, 7f, by, pTxt);
+        }
+
+        if (tapX >= 0 && tapY >= 0 && origW > 0 && origH > 0) {
+            float mx = Math.max(2f, Math.min(w - 2f, (tapX * (float) w) / (float) origW));
+            float my = Math.max(2f, Math.min(h - 2f, (tapY * (float) h) / (float) origH));
+            Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            ringPaint.setStyle(Paint.Style.STROKE);
+            ringPaint.setStrokeWidth(3.0f);
+            ringPaint.setColor(Color.argb(240, 255, 64, 160));
+            c.drawCircle(mx, my, 14f, ringPaint);
+            c.drawLine(mx - 20f, my, mx + 20f, my, ringPaint);
+            c.drawLine(mx, my - 20f, mx, my + 20f, ringPaint);
+            String tag = "MISS " + tapX + "," + tapY;
+            float tw = minorTextPaint.measureText(tag);
+            float tx = mx + 18f + tw + 8f <= w ? mx + 18f : Math.max(6f, mx - tw - 22f);
+            float ty = Math.max(minorTextSize + 10f, Math.min(h - 8f, my - 10f));
+            RectF tagBox = new RectF(tx - 4f, ty - minorTextSize, tx + tw + 4f, ty + 5f);
+            c.drawRoundRect(tagBox, 4f, 4f, pillBg);
+            c.drawText(tag, tx, ty, minorTextPaint);
         }
     }
 }

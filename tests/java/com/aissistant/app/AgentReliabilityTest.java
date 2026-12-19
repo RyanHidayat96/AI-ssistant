@@ -1526,6 +1526,16 @@ public final class AgentReliabilityTest {
             pipe.close();
             reader.close();
         }
+        check(RootShell.isSuPermissionDeniedOutput("Cannot run program \"su\": error=13, Permission denied"),
+                "detects su error=13 permission denied");
+        check(RootShell.isSuPermissionDeniedOutput("Permission denied"),
+                "detects generic permission denied");
+        check(!RootShell.isSuPermissionDeniedOutput("No such file or directory")
+                        && !RootShell.isSuPermissionDeniedOutput(null),
+                "does not misclassify non-permission su failures");
+        String manifest = Files.readString(Path.of("app-src", "manifest", "AndroidManifest.xml"));
+        check(manifest.contains("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"),
+                "manifest declares REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");
     }
 
     private static JSONObject call(String name, String args) throws Exception {
