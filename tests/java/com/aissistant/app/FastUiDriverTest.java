@@ -329,6 +329,12 @@ public final class FastUiDriverTest {
                         && ocrOut.contains("\"Chagiyaa Yesterday\" -> tap(658, 815) [bounds 236,789-1080,841]"),
                 "unexpected parseTsvToTapLines output:\n" + ocrOut);
 
+        // 10. take_screenshot is read-only and never blocked by idempotency keys across screen updates
+        check("".equals(AgentTools.idempotencyKey("take_screenshot", "take_screenshot {}")),
+                "expected empty idempotency key for take_screenshot");
+        check(!com.aissistant.app.runtime.TaskStepController.mayHaveSideEffect("take_screenshot", "take_screenshot {}"),
+                "expected take_screenshot to be read-only");
+
         System.out.println("[PASS] FastUiDriverTest");
     }
 }

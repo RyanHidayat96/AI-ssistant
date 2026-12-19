@@ -139,6 +139,7 @@ pub fn may_have_side_effect(
     Ok(!matches!(
         name,
         "observe_app"
+            | "take_screenshot"
             | "read_file"
             | "glob_files"
             | "grep_files"
@@ -1073,5 +1074,16 @@ mod tests {
         assert_eq!(after_ls["phase"], "VERIFY");
         assert_eq!(after_ls["verified"], true);
         assert_eq!(after_ls["outcomeCheckRequired"], false);
+    }
+
+    #[test]
+    fn take_screenshot_is_read_only() {
+        assert_eq!(
+            may_have_side_effect(
+                Some("take_screenshot".into()),
+                Some("take_screenshot {}".into())
+            ),
+            Ok(false)
+        );
     }
 }

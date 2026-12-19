@@ -11832,15 +11832,23 @@ public class MainActivity extends Activity {
             android.graphics.BitmapFactory.decodeFile(pngFile.getAbsolutePath(), probe);
             int w = probe.outWidth > 0 ? probe.outWidth : 0;
             int h = probe.outHeight > 0 ? probe.outHeight : 0;
+            String tools = shQuote(toolsDir());
             String quoted = shQuote(pngFile.getAbsolutePath());
-            String tsv = RootShell.run(
-                    "if [ -x /data/data/com.termux/files/usr/bin/tesseract ]; then "
-                            + "PATH=/data/data/com.termux/files/usr/bin:$PATH "
-                            + "LD_LIBRARY_PATH=/data/data/com.termux/files/usr/lib "
-                            + "tesseract " + quoted + " stdout tsv 2>/dev/null; "
-                            + "elif command -v tesseract >/dev/null 2>&1; then "
-                            + "tesseract " + quoted + " stdout tsv 2>/dev/null; fi",
-                    7);
+            String cmd = "TESS_BIN=''; TESS_LIB=''; TESS_DATA=''; "
+                    + "for TP in " + tools + " /data/data/com.termux/files/usr /data_mirror/data_ce/null/0/com.termux/files/usr; do "
+                    + "if [ -x \"$TP/bin/tesseract\" ]; then "
+                    + "TESS_BIN=\"$TP/bin/tesseract\"; "
+                    + "TESS_LIB=\"$TP/lib\"; "
+                    + "for TD in \"$TP/share/tessdata\" \"$TP/shared/tessdata\"; do "
+                    + "if [ -d \"$TD\" ]; then TESS_DATA=\"$TD\"; break; fi; done; "
+                    + "break; fi; done; "
+                    + "if [ -n \"$TESS_BIN\" ]; then "
+                    + "LD_LIBRARY_PATH=\"$TESS_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}\" "
+                    + "TESSDATA_PREFIX=\"${TESS_DATA:-$TESSDATA_PREFIX}\" "
+                    + "\"$TESS_BIN\" " + quoted + " stdout tsv 2>/dev/null; "
+                    + "elif command -v tesseract >/dev/null 2>&1; then "
+                    + "tesseract " + quoted + " stdout tsv 2>/dev/null; fi";
+            String tsv = RootShell.run(cmd, 8);
             return com.aissistant.app.execution.PrivilegedUiProtocol.parseTsvToTapLines(tsv, w, h);
         } catch (Throwable ignored) {
             return "";
@@ -12647,6 +12655,7 @@ public class MainActivity extends Activity {
 
     /** State-changing UI tools are only repeatable within the exact observed node snapshot. */
     private static String toolIdempotencyKey(String toolName, String command, JSONObject args) {
+        if ("take_screenshot".equals(toolName)) return "";
         String base = command == null ? "" : command;
         if ("act_app".equals(toolName) || "scroll_app".equals(toolName)) {
             String pkg = args == null ? "" : args.optString("package", "");

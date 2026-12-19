@@ -1053,6 +1053,7 @@ pub fn tools_idempotency_key(tool_name: Option<&str>, action: Option<&str>) -> S
         tool_name,
         Some(
             "observe_app"
+                | "take_screenshot"
                 | "read_file"
                 | "glob_files"
                 | "grep_files"
