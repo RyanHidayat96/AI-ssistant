@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -15,6 +16,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Display;
 import android.view.accessibility.AccessibilityEvent;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -35,6 +37,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -63,11 +66,63 @@ public class AgentA11y extends AccessibilityService {
     private static boolean lastSnapshotPrivileged;
     private static HashMap<String, NodeRef> lastNodes = new HashMap<String, NodeRef>();
 
+    interface StatusListener {
+        void onAccessibilityStatusChanged(boolean ready);
+    }
+
     static volatile AgentA11y live;
+    private static volatile Context appContext;
+    private static final CopyOnWriteArrayList<StatusListener> STATUS_LISTENERS =
+            new CopyOnWriteArrayList<StatusListener>();
     private static volatile boolean connectedOnce;
     private static volatile boolean cancelled;
     private static final Object UI_EVENT_LOCK = new Object();
     private static volatile long lastTargetUiEventMs = 0L;
+
+    static void initContext(Context ctx) {
+        if (ctx != null) {
+            Context app = ctx.getApplicationContext();
+            appContext = app != null ? app : ctx;
+        }
+    }
+
+    static void addStatusListener(StatusListener listener) {
+        if (listener != null && !STATUS_LISTENERS.contains(listener)) {
+            STATUS_LISTENERS.add(listener);
+        }
+    }
+
+    static void removeStatusListener(StatusListener listener) {
+        if (listener != null) {
+            STATUS_LISTENERS.remove(listener);
+        }
+    }
+
+    private static void notifyStatusListeners(boolean ready) {
+        for (StatusListener l : STATUS_LISTENERS) {
+            try {
+                l.onAccessibilityStatusChanged(ready);
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    static boolean isEnabledInSettings(Context ctx) {
+        Context c = ctx != null ? ctx : appContext;
+        if (c == null) return false;
+        try {
+            String enabled = Settings.Secure.getString(
+                    c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null || enabled.trim().isEmpty()) return false;
+            ComponentName service = new ComponentName(c, AgentA11y.class);
+            String full = service.flattenToString();
+            String shortName = service.flattenToShortString();
+            for (String name : enabled.split(":")) {
+                String item = name == null ? "" : name.trim();
+                if (full.equals(item) || shortName.equals(item)) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
 
     static void cancel() {
         cancelled = true;
@@ -77,6 +132,7 @@ public class AgentA11y extends AccessibilityService {
     static boolean isCancelled() { return cancelled; }
 
     @Override public void onServiceConnected() {
+        initContext(this);
         synchronized (LOCK) {
             live = this;
             connectedOnce = true;
@@ -88,6 +144,7 @@ public class AgentA11y extends AccessibilityService {
             LOCK.notifyAll();
         }
         android.util.Log.i("AIssistant", "Accessibility connected");
+        notifyStatusListeners(true);
     }
 
     @Override public boolean onUnbind(Intent intent) {
@@ -360,9 +417,13 @@ public class AgentA11y extends AccessibilityService {
     }
 
     static String statusLine() {
-        return ready()
-                ? "target-window accessibility: enabled"
-                : "target-window accessibility: disabled; enable AI-ssistant in Android Accessibility settings";
+        if (ready()) {
+            return "target-window accessibility: enabled";
+        }
+        if (appContext != null && isEnabledInSettings(appContext)) {
+            return "target-window accessibility: disconnected/crashed (enabled in Settings, needs OFF->ON toggle)";
+        }
+        return "target-window accessibility: disabled; enable AI-ssistant in Android Accessibility settings";
     }
 
     /** When the target window vanished, relaunch it once and give it a moment. Usual cause: the
@@ -997,6 +1058,7 @@ public class AgentA11y extends AccessibilityService {
     }
 
     private static void clearLive(AgentA11y service) {
+        boolean cleared = false;
         synchronized (LOCK) {
             if (live != service) return; // Never let a stale instance clear a newly rebound one.
             live = null;
@@ -1006,14 +1068,20 @@ public class AgentA11y extends AccessibilityService {
             lastSnapshotPrivileged = false;
             lastNodes = new HashMap<String, NodeRef>();
             LOCK.notifyAll();
+            cleared = true;
         }
         android.util.Log.i("AIssistant", "Accessibility disconnected");
+        if (cleared) notifyStatusListeners(false);
     }
 
     private static String unavailable() {
-        return connectedOnce
-                ? "[accessibility service reconnecting; wait briefly and retry the same target-window action]"
-                : "[accessibility service not enabled]";
+        if (connectedOnce) {
+            return "[accessibility service reconnecting; wait briefly and retry the same target-window action]";
+        }
+        if (appContext != null && isEnabledInSettings(appContext)) {
+            return "[accessibility service is enabled in Android Settings but disconnected/crashed by the OS. Stop shell retries and ask the user to open Android Accessibility settings and toggle AI-ssistant OFF then ON.]";
+        }
+        return "[accessibility service not enabled. Stop shell retries without root and ask the user to enable AI-ssistant in Android Accessibility settings.]";
     }
 
     /** Token for the currently actionable tree. Empty means raw/canvas fallback may be considered. */
@@ -1706,10 +1774,14 @@ public class AgentA11y extends AccessibilityService {
         }
         if (ok) clearSnapshot(exp);
         String afterFg = foregroundPackageName();
+        String imeHint = (!ok && !hasRoot && !AgentImeService.ready())
+                ? "\n[hint: non-root typing into restricted views without an editable Accessibility node requires AI-ssistant Automation IME enabled in Android Keyboard settings]"
+                : "";
         return "type_text package=" + (afterFg.isEmpty() ? exp : afterFg)
                 + " method=" + method + " chars=" + text.length()
                 + " submit=" + (submit ? submitted : false)
-                + " ok=" + ok + " kb=" + isKeyboardVisible();
+                + " ok=" + ok + " kb=" + isKeyboardVisible()
+                + imeHint;
     }
 
     private static void walkCaptured(AccessibilityNodeInfo n, String path, int depth,

@@ -1,21 +1,25 @@
 package com.aissistant.app;
 
+import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.inputmethodservice.InputMethodService;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputConnection;
+import android.view.inputmethod.InputMethodInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -99,6 +103,33 @@ public class AgentImeService extends InputMethodService {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    public static boolean isEnabledInSystem(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            Object svc = ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (!(svc instanceof InputMethodManager)) return false;
+            List<InputMethodInfo> list = ((InputMethodManager) svc).getEnabledInputMethodList();
+            if (list == null) return false;
+            String pkg = ctx.getPackageName();
+            for (InputMethodInfo imi : list) {
+                if (imi != null && pkg.equals(imi.getPackageName())) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
+    public static boolean isSelectedAsDefault(Context ctx) {
+        if (ctx == null) return false;
+        try {
+            String def = Settings.Secure.getString(
+                    ctx.getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+            if (def == null || def.trim().isEmpty()) return false;
+            String pkg = ctx.getPackageName();
+            return def.startsWith(pkg + "/") || def.contains("AgentImeService");
+        } catch (Throwable ignored) { }
+        return false;
     }
 
     public static boolean commitText(final String text, final boolean clearFirst, final boolean submit) {

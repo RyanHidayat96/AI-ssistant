@@ -117,6 +117,7 @@ public final class AgentReliabilityTest {
         QuickAgentEvalTest.run();
         AgentTeamworkTest.run();
         FastUiDriverTest.run();
+        UiReadinessAdvisorTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }

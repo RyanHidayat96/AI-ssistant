@@ -98,6 +98,7 @@ import com.aissistant.app.runtime.TurnSnapshot;
 import com.aissistant.app.runtime.ContextCompactor;
 import com.aissistant.app.runtime.RuntimeDiagnostics;
 import com.aissistant.app.runtime.RunActivityShadow;
+import com.aissistant.app.runtime.UiReadinessAdvisor;
 import com.aissistant.app.ui.model.ToolPresentation;
 import com.aissistant.app.ui.model.UiMessageItem;
 import com.aissistant.app.ui.render.AndroidBubbleRenderer;
@@ -226,6 +227,26 @@ public class MainActivity extends Activity {
     private AmbientActivityBar chatActivityBar;
     private ImageButton tempToggleChip;
     private TextView tempBanner;
+    private LinearLayout readinessBanner;
+    private Dialog readinessSheetDialog;
+    private final java.util.HashSet<UiReadinessAdvisor.IssueId> dismissedReadinessWarnings = new java.util.HashSet<>();
+    private final long processStartedElapsedMs = android.os.SystemClock.elapsedRealtime();
+    private boolean readinessGraceScheduled;
+    private int startupPermissionDialogNeed = STARTUP_NEEDS_NONE;
+    private final AgentA11y.StatusListener a11yStatusListener = new AgentA11y.StatusListener() {
+        @Override public void onAccessibilityStatusChanged(final boolean ready) {
+            ui.post(new Runnable() {
+                @Override public void run() {
+                    if (ready && startupPermissionDialog != null && startupPermissionDialog.isShowing()
+                            && (startupPermissionDialogNeed == STARTUP_NEEDS_ACCESSIBILITY
+                            || startupPermissionDialogNeed == STARTUP_NEEDS_ACCESSIBILITY_REBIND)) {
+                        try { startupPermissionDialog.dismiss(); } catch (Throwable ignored) { }
+                    }
+                    refreshReadinessUi();
+                }
+            });
+        }
+    };
     private int regeneratingBubbleIndex = -1;
     private boolean temporaryChat;
     /** Session navigation remains layered over chat; it must never replace an active transcript. */
@@ -715,6 +736,8 @@ public class MainActivity extends Activity {
     private static final int STARTUP_NEEDS_ACCESSIBILITY = 1;
     private static final int STARTUP_NEEDS_OVERLAY = 2;
     private static final int STARTUP_NEEDS_NOTIFICATIONS = 3;
+    private static final int STARTUP_NEEDS_ACCESSIBILITY_REBIND = 4;
+    private static final long A11Y_BIND_GRACE_MS = 1500L;
 
     // ==================== lifecycle ====================
 
@@ -753,6 +776,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        AgentA11y.initContext(this);
+        AgentA11y.addStatusListener(a11yStatusListener);
         RootShell.setAppCacheDir(getCacheDir());
         initializeAgentDocuments();
         store = new Store(this);
@@ -871,6 +896,8 @@ public class MainActivity extends Activity {
         try { if (sessionDrawer != null && sessionDrawer.isShowing()) sessionDrawer.dismiss(); } catch (Throwable ignored) { }
         try { if (modelTeamPopover != null && modelTeamPopover.isShowing()) modelTeamPopover.dismiss(); } catch (Throwable ignored) { }
         try { if (startupPermissionDialog != null && startupPermissionDialog.isShowing()) startupPermissionDialog.dismiss(); } catch (Throwable ignored) { }
+        try { if (readinessSheetDialog != null && readinessSheetDialog.isShowing()) readinessSheetDialog.dismiss(); } catch (Throwable ignored) { }
+        AgentA11y.removeStatusListener(a11yStatusListener);
         if (chatActivityBar != null) chatActivityBar.setActive(false, false);
         if (isFinishing()) {
             try { LocalOpenAiGateway.get().stop(); } catch (Throwable ignored) { }
@@ -928,6 +955,8 @@ public class MainActivity extends Activity {
             });
         }
         scheduleStartupPermissionCheck();
+        scheduleReadinessGraceCheckIfNeeded();
+        refreshReadinessUi();
         if (!busy && RootShell.state() == null) {
             long now = System.currentTimeMillis();
             if (now - lastAutoRootProbeMs >= 5000L) {
@@ -941,6 +970,8 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (chatActivityBar != null) chatActivityBar.setPaused(false);
+        scheduleReadinessGraceCheckIfNeeded();
+        refreshReadinessUi();
         // A fast Home/app-switch resumes the existing activity without a new onStart.
         if (lockOnForeground && !busy && store != null && store.appLockEnabled()) {
             ui.post(new Runnable() {
@@ -972,29 +1003,39 @@ public class MainActivity extends Activity {
         }, 300L);
     }
 
-    /** Automation needs these three capabilities; mic, contacts, and calls stay just-in-time. */
+    private boolean isA11yBindGraceElapsed() {
+        return (android.os.SystemClock.elapsedRealtime() - processStartedElapsedMs) >= A11Y_BIND_GRACE_MS;
+    }
+
+    private void scheduleReadinessGraceCheckIfNeeded() {
+        if (readinessGraceScheduled || isA11yBindGraceElapsed()) return;
+        if (!AgentA11y.isEnabledInSettings(this) || AgentA11y.ready()) return;
+        readinessGraceScheduled = true;
+        long delay = Math.max(150L, A11Y_BIND_GRACE_MS - (android.os.SystemClock.elapsedRealtime() - processStartedElapsedMs) + 50L);
+        ui.postDelayed(new Runnable() {
+            @Override public void run() {
+                readinessGraceScheduled = false;
+                refreshReadinessUi();
+                scheduleStartupPermissionCheck();
+            }
+        }, delay);
+    }
+
+    /** Automation needs these capabilities; mic, contacts, and calls stay just-in-time. */
     private int missingStartupRequirement() {
-        if (!agentAccessibilityEnabled()) return STARTUP_NEEDS_ACCESSIBILITY;
+        if (!AgentA11y.ready()) {
+            if (AgentA11y.isEnabledInSettings(this)) {
+                return isA11yBindGraceElapsed() ? STARTUP_NEEDS_ACCESSIBILITY_REBIND : STARTUP_NEEDS_NONE;
+            }
+            return STARTUP_NEEDS_ACCESSIBILITY;
+        }
         if (!OverlayView.canDraw(this)) return STARTUP_NEEDS_OVERLAY;
         if (!agentNotificationsEnabled()) return STARTUP_NEEDS_NOTIFICATIONS;
         return STARTUP_NEEDS_NONE;
     }
 
     private boolean agentAccessibilityEnabled() {
-        if (AgentA11y.ready()) return true;
-        try {
-            String enabled = android.provider.Settings.Secure.getString(getContentResolver(),
-                    android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            if (enabled == null || enabled.trim().isEmpty()) return false;
-            android.content.ComponentName service = new android.content.ComponentName(this, AgentA11y.class);
-            String full = service.flattenToString();
-            String shortName = service.flattenToShortString();
-            for (String name : enabled.split(":")) {
-                String item = name == null ? "" : name.trim();
-                if (full.equals(item) || shortName.equals(item)) return true;
-            }
-        } catch (Throwable ignored) { }
-        return false;
+        return AgentA11y.ready();
     }
 
     private boolean agentNotificationsEnabled() {
@@ -1011,6 +1052,50 @@ public class MainActivity extends Activity {
         return true;
     }
 
+    private boolean isBatteryUnrestricted() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
+        try {
+            Object pm = getSystemService(POWER_SERVICE);
+            return !(pm instanceof android.os.PowerManager)
+                    || ((android.os.PowerManager) pm).isIgnoringBatteryOptimizations(getPackageName());
+        } catch (Throwable ignored) { }
+        return true;
+    }
+
+    private boolean hasAllFilesAccess() {
+        if (android.os.Build.VERSION.SDK_INT < 30) return true;
+        try {
+            return android.os.Environment.isExternalStorageManager();
+        } catch (Throwable ignored) { }
+        return true;
+    }
+
+    private UiReadinessAdvisor.Snapshot captureReadinessSnapshot() {
+        JSONObject active = activeModelObj();
+        boolean hasModel = active != null;
+        boolean modelEnabled = active != null && active.optBoolean("enabled", true);
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state());
+        boolean a11ySettings = AgentA11y.isEnabledInSettings(this);
+        boolean a11yBound = AgentA11y.ready();
+        boolean fastUiOn = store != null && store.fastUiEnabled();
+        boolean fastUiReady = store != null && store.isFastUiReady();
+        return new UiReadinessAdvisor.Snapshot(
+                hasModel,
+                modelEnabled,
+                hasRoot,
+                a11ySettings,
+                a11yBound,
+                isA11yBindGraceElapsed(),
+                OverlayView.canDraw(this),
+                agentNotificationsEnabled(),
+                fastUiOn,
+                fastUiReady,
+                AgentImeService.isEnabledInSystem(this),
+                AgentImeService.isSelectedAsDefault(this),
+                isBatteryUnrestricted(),
+                hasAllFilesAccess());
+    }
+
     private void showStartupPermissionDialogIfNeeded() {
         if (isFinishing() || lockVisible || !appUnlocked || busy) return;
         if (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed()) return;
@@ -1020,13 +1105,17 @@ public class MainActivity extends Activity {
 
         int title = R.string.startup_permission_accessibility_title;
         int message = R.string.startup_permission_accessibility_message;
-        if (need == STARTUP_NEEDS_OVERLAY) {
+        if (need == STARTUP_NEEDS_ACCESSIBILITY_REBIND) {
+            title = R.string.startup_permission_accessibility_rebind_title;
+            message = R.string.startup_permission_accessibility_rebind_message;
+        } else if (need == STARTUP_NEEDS_OVERLAY) {
             title = R.string.startup_permission_overlay_title;
             message = R.string.startup_permission_overlay_message;
         } else if (need == STARTUP_NEEDS_NOTIFICATIONS) {
             title = R.string.startup_permission_notifications_title;
             message = R.string.startup_permission_notifications_message;
         }
+        startupPermissionDialogNeed = need;
         startupPermissionDialog = AppSheetDialog.showConfirm(
                 this,
                 themePalette,
@@ -1044,26 +1133,532 @@ public class MainActivity extends Activity {
             startupPermissionDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
                 @Override public void onDismiss(DialogInterface dialog) {
                     startupPermissionDialog = null;
+                    startupPermissionDialogNeed = STARTUP_NEEDS_NONE;
                 }
             });
         }
     }
 
     private void openStartupPermissionSettings(int need) {
+        if (need == STARTUP_NEEDS_ACCESSIBILITY || need == STARTUP_NEEDS_ACCESSIBILITY_REBIND) {
+            performReadinessAction(UiReadinessAdvisor.Action.OPEN_ACCESSIBILITY);
+        } else if (need == STARTUP_NEEDS_OVERLAY) {
+            performReadinessAction(UiReadinessAdvisor.Action.OPEN_OVERLAY);
+        } else {
+            performReadinessAction(UiReadinessAdvisor.Action.OPEN_NOTIFICATION_SETTINGS);
+        }
+    }
+
+    private void performReadinessAction(UiReadinessAdvisor.Action action) {
+        if (action == null) return;
         try {
-            Intent settings;
-            if (need == STARTUP_NEEDS_ACCESSIBILITY) {
-                settings = new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS);
-            } else if (need == STARTUP_NEEDS_OVERLAY) {
-                settings = OverlayView.permissionIntent(this);
-            } else {
-                settings = new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName());
+            switch (action) {
+                case OPEN_MODELS:
+                    lastModelsScrollY = 0;
+                    showModels();
+                    return;
+                case OPEN_ACCESSIBILITY:
+                    startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    return;
+                case OPEN_OVERLAY:
+                    startActivity(OverlayView.permissionIntent(this));
+                    return;
+                case OPEN_FAST_UI_SETTINGS:
+                    showSettings();
+                    return;
+                case OPEN_IME_SETTINGS:
+                    startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    return;
+                case SHOW_IME_PICKER: {
+                    Object svc = getSystemService(INPUT_METHOD_SERVICE);
+                    if (svc instanceof android.view.inputmethod.InputMethodManager) {
+                        ((android.view.inputmethod.InputMethodManager) svc).showInputMethodPicker();
+                    } else {
+                        startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    }
+                    return;
+                }
+                case OPEN_BATTERY_SETTINGS:
+                    try {
+                        Intent appInfo = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:" + getPackageName()));
+                        startActivity(appInfo);
+                    } catch (Throwable fallback) {
+                        if (android.os.Build.VERSION.SDK_INT >= 23) {
+                            startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        }
+                    }
+                    return;
+                case OPEN_NOTIFICATION_SETTINGS:
+                    startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                    return;
+                case OPEN_ALL_FILES_SETTINGS:
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                android.net.Uri.parse("package:" + getPackageName())));
+                    } catch (Throwable fallback) {
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    }
+                    return;
+                case REQUEST_ROOT:
+                    requestRoot();
+                    return;
             }
-            startActivity(settings);
         } catch (Throwable t) {
             toast(uiText(R.string.toast_open_settings_failed, t));
         }
+    }
+
+    private int readinessTitleRes(UiReadinessAdvisor.IssueId id) {
+        switch (id) {
+            case NO_ACTIVE_MODEL: return R.string.readiness_no_model_title;
+            case ACTIVE_MODEL_DISABLED: return R.string.readiness_model_disabled_title;
+            case A11Y_CRASHED_UNBOUND: return R.string.readiness_a11y_crashed_title;
+            case A11Y_DISABLED: return R.string.readiness_a11y_disabled_title;
+            case OVERLAY_MISSING: return R.string.readiness_overlay_title;
+            case FAST_UI_INCOMPLETE: return R.string.readiness_fast_ui_title;
+            case NON_ROOT_IME_RECOMMENDED: return R.string.readiness_ime_title;
+            case BATTERY_OPTIMIZED: return R.string.readiness_battery_title;
+            case NOTIFICATIONS_DISABLED: return R.string.readiness_notif_title;
+            case ALL_FILES_NON_ROOT: return R.string.readiness_all_files_title;
+            default: return R.string.readiness_sheet_title;
+        }
+    }
+
+    private int readinessDescRes(UiReadinessAdvisor.IssueId id) {
+        switch (id) {
+            case NO_ACTIVE_MODEL: return R.string.readiness_no_model_desc;
+            case ACTIVE_MODEL_DISABLED: return R.string.readiness_model_disabled_desc;
+            case A11Y_CRASHED_UNBOUND: return R.string.readiness_a11y_crashed_desc;
+            case A11Y_DISABLED: return R.string.readiness_a11y_disabled_desc;
+            case OVERLAY_MISSING: return R.string.readiness_overlay_desc;
+            case FAST_UI_INCOMPLETE: return R.string.readiness_fast_ui_desc;
+            case NON_ROOT_IME_RECOMMENDED: return R.string.readiness_ime_desc;
+            case BATTERY_OPTIMIZED: return R.string.readiness_battery_desc;
+            case NOTIFICATIONS_DISABLED: return R.string.readiness_notif_desc;
+            case ALL_FILES_NON_ROOT: return R.string.readiness_all_files_desc;
+            default: return R.string.readiness_sheet_subtitle_ready;
+        }
+    }
+
+    private int readinessCtaRes(UiReadinessAdvisor.IssueId id) {
+        switch (id) {
+            case NO_ACTIVE_MODEL: return R.string.readiness_no_model_cta;
+            case ACTIVE_MODEL_DISABLED: return R.string.readiness_model_disabled_cta;
+            case A11Y_CRASHED_UNBOUND: return R.string.readiness_a11y_crashed_cta;
+            case A11Y_DISABLED: return R.string.readiness_a11y_disabled_cta;
+            case OVERLAY_MISSING: return R.string.readiness_overlay_cta;
+            case FAST_UI_INCOMPLETE: return R.string.readiness_fast_ui_cta;
+            case NON_ROOT_IME_RECOMMENDED: return R.string.readiness_ime_cta;
+            case BATTERY_OPTIMIZED: return R.string.readiness_battery_cta;
+            case NOTIFICATIONS_DISABLED: return R.string.readiness_notif_cta;
+            case ALL_FILES_NON_ROOT: return R.string.readiness_all_files_cta;
+            default: return R.string.startup_permission_open_settings;
+        }
+    }
+
+    private void refreshReadinessUi() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            ui.post(new Runnable() { @Override public void run() { refreshReadinessUi(); } });
+            return;
+        }
+        if (readinessBanner == null) return;
+        if (busy || lockVisible) {
+            readinessBanner.setVisibility(View.GONE);
+            return;
+        }
+        UiReadinessAdvisor.Snapshot snap = captureReadinessSnapshot();
+        UiReadinessAdvisor.Report report = UiReadinessAdvisor.evaluate(snap);
+        final UiReadinessAdvisor.Item primary = report.primaryBannerItem(dismissedReadinessWarnings);
+        if (primary == null) {
+            readinessBanner.setVisibility(View.GONE);
+            readinessBanner.removeAllViews();
+            return;
+        }
+
+        readinessBanner.removeAllViews();
+        final boolean isBlocker = primary.severity == UiReadinessAdvisor.Severity.BLOCKER;
+        final int tone = isBlocker ? DANGER : WARN;
+        int strokeColor = (tone & 0x00FFFFFF) | (themePalette.dark ? 0x66000000 : 0x55000000);
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(12), dp(9), dp(10), dp(9));
+        card.setBackground(ripple(themePalette.surfaceCard, strokeColor, 14));
+
+        View dot = new View(this);
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(tone);
+        dot.setBackground(dotBg);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dotLp.setMargins(0, 0, dp(10), 0);
+        card.addView(dot, dotLp);
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout titleRow = new LinearLayout(this);
+        titleRow.setOrientation(LinearLayout.HORIZONTAL);
+        titleRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView titleTv = tv(13, FG, Typeface.NORMAL);
+        titleTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        titleTv.setText(uiText(readinessTitleRes(primary.id)));
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(TextUtils.TruncateAt.END);
+        titleRow.addView(titleTv, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        int extraAttention = report.attentionCount() - 1;
+        if (extraAttention > 0) {
+            TextView morePill = tv(10, tone, Typeface.BOLD);
+            morePill.setText(uiText(R.string.readiness_banner_more, extraAttention));
+            morePill.setPadding(dp(6), dp(2), dp(6), dp(2));
+            morePill.setBackground(round((tone & 0x00FFFFFF) | 0x22000000, Color.TRANSPARENT, 8));
+            LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(-2, -2);
+            mlp.setMargins(dp(6), 0, 0, 0);
+            titleRow.addView(morePill, mlp);
+        }
+        textCol.addView(titleRow, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView descTv = tv(11, MUTED, Typeface.NORMAL);
+        descTv.setText(uiText(readinessDescRes(primary.id)));
+        descTv.setMaxLines(2);
+        descTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.setMargins(0, dp(2), 0, 0);
+        textCol.addView(descTv, dlp);
+
+        textCol.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showSystemReadinessSheet(); }
+        });
+        card.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView ctaBtn = tv(12, isBlocker ? ON_ACCENT : FG, Typeface.BOLD);
+        ctaBtn.setText(uiText(readinessCtaRes(primary.id)));
+        ctaBtn.setPadding(dp(11), dp(6), dp(11), dp(6));
+        ctaBtn.setBackground(isBlocker
+                ? ripple(ACCENT, Color.TRANSPARENT, 12)
+                : ripple(themePalette.surfaceElevated, themePalette.border, 12));
+        ctaBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { performReadinessAction(primary.action); }
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+        clp.setMargins(dp(8), 0, 0, 0);
+        card.addView(ctaBtn, clp);
+
+        if (primary.dismissible) {
+            TextView dismissBtn = tv(15, MUTED, Typeface.BOLD);
+            dismissBtn.setText("\u00D7");
+            dismissBtn.setGravity(Gravity.CENTER);
+            dismissBtn.setContentDescription(uiText(R.string.readiness_banner_dismiss_a11y));
+            dismissBtn.setBackground(ripple(Color.TRANSPARENT, 0, 14));
+            dismissBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissedReadinessWarnings.add(primary.id);
+                    refreshReadinessUi();
+                }
+            });
+            LinearLayout.LayoutParams xlp = new LinearLayout.LayoutParams(dp(28), dp(28));
+            xlp.setMargins(dp(4), 0, 0, 0);
+            card.addView(dismissBtn, xlp);
+        }
+
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(-1, -2);
+        cardLp.setMargins(dp(GUTTER), dp(6), dp(GUTTER), dp(2));
+        readinessBanner.addView(card, cardLp);
+        readinessBanner.setVisibility(View.VISIBLE);
+    }
+
+    private void showSystemReadinessSheet() {
+        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+        try { if (readinessSheetDialog != null && readinessSheetDialog.isShowing()) readinessSheetDialog.dismiss(); }
+        catch (Throwable ignored) { }
+
+        final UiReadinessAdvisor.Snapshot snap = captureReadinessSnapshot();
+        final UiReadinessAdvisor.Report report = UiReadinessAdvisor.evaluate(snap);
+        final Dialog[] holder = new Dialog[1];
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(16), dp(6), dp(16), dp(18));
+        scroll.addView(sheet, new ScrollView.LayoutParams(-1, -2));
+
+        // Header
+        TextView title = tv(18, FG, Typeface.BOLD);
+        title.setText(uiText(R.string.readiness_sheet_title));
+        sheet.addView(title);
+
+        TextView sub = tv(12, report.attentionCount() > 0 ? WARN : OK, Typeface.NORMAL);
+        sub.setText(report.attentionCount() > 0
+                ? uiText(R.string.readiness_sheet_subtitle_attention, report.attentionCount())
+                : uiText(R.string.readiness_sheet_subtitle_ready));
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.setMargins(0, dp(3), 0, dp(12));
+        sheet.addView(sub, subLp);
+
+        // Mode strip (Root / Non-Root + quick root check/request)
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setGravity(Gravity.CENTER_VERTICAL);
+        modeRow.setPadding(dp(12), dp(10), dp(12), dp(10));
+        modeRow.setBackground(round(themePalette.surfaceCard, themePalette.border, 14));
+
+        Boolean rootState = RootShell.state();
+        TextView modeLabel = tv(13, FG, Typeface.NORMAL);
+        modeLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        modeLabel.setText(Boolean.TRUE.equals(rootState)
+                ? uiText(R.string.readiness_mode_root)
+                : Boolean.FALSE.equals(rootState)
+                ? uiText(R.string.readiness_mode_non_root)
+                : uiText(R.string.readiness_mode_checking));
+        modeRow.addView(modeLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (!Boolean.TRUE.equals(rootState) && RootShell.suBinaryExists()) {
+            TextView rootBtn = tv(11, ACCENT, Typeface.BOLD);
+            rootBtn.setText(uiText(R.string.readiness_request_root_cta));
+            rootBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            rootBtn.setBackground(ripple(themePalette.accentBg, Color.TRANSPARENT, 10));
+            rootBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (holder[0] != null) holder[0].dismiss();
+                    performReadinessAction(UiReadinessAdvisor.Action.REQUEST_ROOT);
+                }
+            });
+            modeRow.addView(rootBtn);
+        }
+        LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(-1, -2);
+        mrLp.setMargins(0, 0, 0, dp(14));
+        sheet.addView(modeRow, mrLp);
+
+        // Checklist section
+        TextView chkHeader = sectionLabel(uiText(R.string.readiness_section_checklist));
+        LinearLayout.LayoutParams chkHLp = new LinearLayout.LayoutParams(-1, -2);
+        chkHLp.setMargins(dp(4), 0, 0, dp(6));
+        sheet.addView(chkHeader, chkHLp);
+
+        LinearLayout checklistCard = settingsCard();
+        // 1. Active Model
+        String modelDetail = !snap.hasConfiguredModel
+                ? uiText(R.string.readiness_no_model_desc)
+                : (!snap.activeModelEnabled ? uiText(R.string.readiness_model_disabled_desc) : activeLabel());
+        addReadinessChecklistRow(checklistCard, false,
+                uiText(R.string.readiness_item_model_label),
+                modelDetail,
+                snap.hasConfiguredModel && snap.activeModelEnabled ? OK : DANGER,
+                snap.hasConfiguredModel && snap.activeModelEnabled
+                        ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_off),
+                snap.hasConfiguredModel && snap.activeModelEnabled ? null : uiText(R.string.readiness_no_model_cta),
+                UiReadinessAdvisor.Action.OPEN_MODELS, holder);
+
+        // 2. Accessibility Service
+        int a11yColor = snap.a11yBound ? OK : DANGER;
+        String a11yBadge = snap.a11yBound
+                ? uiText(R.string.readiness_status_ok)
+                : (snap.a11yEnabledInSettings ? uiText(R.string.readiness_status_rebind) : uiText(R.string.readiness_status_off));
+        String a11yDetail = snap.a11yBound
+                ? uiText(R.string.readiness_status_ready)
+                : (snap.a11yEnabledInSettings ? uiText(R.string.readiness_a11y_crashed_desc) : uiText(R.string.readiness_a11y_disabled_desc));
+        String a11yCta = snap.a11yBound
+                ? null
+                : uiText(snap.a11yEnabledInSettings ? R.string.readiness_a11y_crashed_cta : R.string.readiness_a11y_disabled_cta);
+        addReadinessChecklistRow(checklistCard, true,
+                uiText(R.string.readiness_item_a11y_label),
+                a11yDetail, a11yColor, a11yBadge, a11yCta,
+                UiReadinessAdvisor.Action.OPEN_ACCESSIBILITY, holder);
+
+        // 3. Floating Overlay
+        addReadinessChecklistRow(checklistCard, true,
+                uiText(R.string.readiness_item_overlay_label),
+                snap.overlayGranted ? uiText(R.string.readiness_status_ready) : uiText(R.string.readiness_overlay_desc),
+                snap.overlayGranted ? OK : WARN,
+                snap.overlayGranted ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_off),
+                snap.overlayGranted ? null : uiText(R.string.readiness_overlay_cta),
+                UiReadinessAdvisor.Action.OPEN_OVERLAY, holder);
+
+        // 4. Automation Keyboard (IME)
+        int imeColor = snap.imeSelected ? OK : (snap.imeEnabled ? ACCENT : (snap.hasRoot ? MUTED : WARN));
+        String imeBadge = snap.imeSelected
+                ? uiText(R.string.readiness_status_ok)
+                : (snap.imeEnabled ? uiText(R.string.readiness_status_ready) : uiText(R.string.readiness_status_optional));
+        String imeDetail = snap.imeSelected
+                ? uiText(R.string.readiness_status_ready)
+                : (snap.imeEnabled ? uiText(R.string.readiness_item_ime_enabled_not_selected) : uiText(R.string.readiness_ime_desc));
+        String imeCta = snap.imeSelected
+                ? null
+                : uiText(snap.imeEnabled ? R.string.readiness_ime_picker_cta : R.string.readiness_ime_cta);
+        UiReadinessAdvisor.Action imeAction = snap.imeEnabled
+                ? UiReadinessAdvisor.Action.SHOW_IME_PICKER : UiReadinessAdvisor.Action.OPEN_IME_SETTINGS;
+        addReadinessChecklistRow(checklistCard, true,
+                uiText(R.string.readiness_item_ime_label),
+                imeDetail, imeColor, imeBadge, imeCta, imeAction, holder);
+
+        // 5. Battery Unrestricted
+        addReadinessChecklistRow(checklistCard, true,
+                uiText(R.string.readiness_item_battery_label),
+                snap.ignoringBatteryOptimizations ? uiText(R.string.readiness_status_ready) : uiText(R.string.readiness_battery_desc),
+                snap.ignoringBatteryOptimizations ? OK : WARN,
+                snap.ignoringBatteryOptimizations ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_optional),
+                snap.ignoringBatteryOptimizations ? null : uiText(R.string.readiness_battery_cta),
+                UiReadinessAdvisor.Action.OPEN_BATTERY_SETTINGS, holder);
+
+        // 6. Notifications
+        addReadinessChecklistRow(checklistCard, true,
+                uiText(R.string.readiness_item_notif_label),
+                snap.notificationsEnabled ? uiText(R.string.readiness_status_ready) : uiText(R.string.readiness_notif_desc),
+                snap.notificationsEnabled ? OK : WARN,
+                snap.notificationsEnabled ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_off),
+                snap.notificationsEnabled ? null : uiText(R.string.readiness_notif_cta),
+                UiReadinessAdvisor.Action.OPEN_NOTIFICATION_SETTINGS, holder);
+
+        // 7. Fast UI Accelerator (shown when enabled)
+        if (snap.fastUiEnabled) {
+            addReadinessChecklistRow(checklistCard, true,
+                    uiText(R.string.readiness_item_fast_ui_label),
+                    snap.fastUiConfigured ? uiText(R.string.readiness_status_ready) : uiText(R.string.readiness_fast_ui_desc),
+                    snap.fastUiConfigured ? OK : WARN,
+                    snap.fastUiConfigured ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_off),
+                    snap.fastUiConfigured ? null : uiText(R.string.readiness_fast_ui_cta),
+                    UiReadinessAdvisor.Action.OPEN_FAST_UI_SETTINGS, holder);
+        }
+
+        // 8. All Files Access (shown in non-root mode on Android 11+)
+        if (!snap.hasRoot && android.os.Build.VERSION.SDK_INT >= 30) {
+            addReadinessChecklistRow(checklistCard, true,
+                    uiText(R.string.readiness_item_files_label),
+                    snap.allFilesAccessGranted ? uiText(R.string.readiness_status_ready) : uiText(R.string.readiness_all_files_desc),
+                    snap.allFilesAccessGranted ? OK : WARN,
+                    snap.allFilesAccessGranted ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_optional),
+                    snap.allFilesAccessGranted ? null : uiText(R.string.readiness_all_files_cta),
+                    UiReadinessAdvisor.Action.OPEN_ALL_FILES_SETTINGS, holder);
+        }
+
+        LinearLayout.LayoutParams ccLp = new LinearLayout.LayoutParams(-1, -2);
+        ccLp.setMargins(0, 0, 0, dp(16));
+        sheet.addView(checklistCard, ccLp);
+
+        // Quick Troubleshooting Guide section
+        TextView guideHeader = sectionLabel(uiText(R.string.readiness_section_guide));
+        LinearLayout.LayoutParams ghLp = new LinearLayout.LayoutParams(-1, -2);
+        ghLp.setMargins(dp(4), 0, 0, dp(6));
+        sheet.addView(guideHeader, ghLp);
+
+        LinearLayout guideCard = settingsCard();
+        addReadinessGuideRow(guideCard, false,
+                uiText(R.string.readiness_guide_a11y_title),
+                uiText(R.string.readiness_guide_a11y_body));
+        addReadinessGuideRow(guideCard, true,
+                uiText(R.string.readiness_guide_ime_title),
+                uiText(R.string.readiness_guide_ime_body));
+        addReadinessGuideRow(guideCard, true,
+                uiText(R.string.readiness_guide_mode_title),
+                uiText(R.string.readiness_guide_mode_body));
+        sheet.addView(guideCard, new LinearLayout.LayoutParams(-1, -2));
+
+        readinessSheetDialog = AppSheetDialog.showCustomSheet(
+                this,
+                themePalette,
+                true,
+                scroll,
+                null,
+                new DialogInterface.OnDismissListener() {
+                    @Override public void onDismiss(DialogInterface dialog) {
+                        readinessSheetDialog = null;
+                    }
+                });
+        holder[0] = readinessSheetDialog;
+    }
+
+    private void addReadinessChecklistRow(LinearLayout card, boolean withDivider, String label,
+                                          String detail, int statusColor, String badgeText,
+                                          String ctaText, final UiReadinessAdvisor.Action action,
+                                          final Dialog[] holder) {
+        if (withDivider) card.addView(cardDivider());
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(14), dp(11), dp(12), dp(11));
+
+        View dot = new View(this);
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(statusColor);
+        dot.setBackground(d);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        dlp.setMargins(0, 0, dp(10), 0);
+        row.addView(dot, dlp);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lbl = tv(13, FG, Typeface.NORMAL);
+        lbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        lbl.setText(label);
+        top.addView(lbl, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (badgeText != null && !badgeText.isEmpty()) {
+            TextView b = tv(10, statusColor, Typeface.BOLD);
+            b.setText(badgeText);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-2, -2);
+            blp.setMargins(dp(6), 0, 0, 0);
+            top.addView(b, blp);
+        }
+        col.addView(top, new LinearLayout.LayoutParams(-1, -2));
+
+        if (detail != null && !detail.isEmpty()) {
+            TextView sub = tv(11, MUTED, Typeface.NORMAL);
+            sub.setText(detail);
+            sub.setSingleLine(false);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+            slp.setMargins(0, dp(2), 0, 0);
+            col.addView(sub, slp);
+        }
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (ctaText != null && !ctaText.isEmpty() && action != null) {
+            TextView btn = tv(11, FG, Typeface.BOLD);
+            btn.setText(ctaText);
+            btn.setPadding(dp(10), dp(6), dp(10), dp(6));
+            btn.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (holder != null && holder.length > 0 && holder[0] != null) holder[0].dismiss();
+                    performReadinessAction(action);
+                }
+            });
+            LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(-2, -2);
+            btnLp.setMargins(dp(8), 0, 0, 0);
+            row.addView(btn, btnLp);
+        }
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+    }
+
+    private void addReadinessGuideRow(LinearLayout card, boolean withDivider, String title, String body) {
+        if (withDivider) card.addView(cardDivider());
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(14), dp(11), dp(14), dp(11));
+
+        TextView t = tv(13, FG, Typeface.NORMAL);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setText(title);
+        row.addView(t);
+
+        TextView b = tv(11, MUTED, Typeface.NORMAL);
+        b.setText(body);
+        b.setSingleLine(false);
+        b.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, -2);
+        blp.setMargins(0, dp(3), 0, 0);
+        row.addView(b, blp);
+
+        card.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
     /** automation hooks: `--es run "<script>"` asks for in-app approval before executing as root. */
@@ -2798,8 +3393,64 @@ public class MainActivity extends Activity {
         });
         modelsHero.addView(heroRow);
         LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(-1, -2);
-        mhLp.setMargins(0, 0, 0, dp(18));
+        mhLp.setMargins(0, 0, 0, dp(12));
         panel.addView(modelsHero, mhLp);
+
+        // 1b. System Status & Guide Entry Card
+        UiReadinessAdvisor.Report settingsReadiness = UiReadinessAdvisor.evaluate(captureReadinessSnapshot());
+        int settingsAttention = settingsReadiness.attentionCount();
+        int readinessTone = settingsReadiness.blockerCount() > 0
+                ? DANGER : (settingsAttention > 0 ? WARN : OK);
+        String modeBrief = rootStatus.isEmpty() ? uiText(R.string.root_checking) : rootStatus;
+
+        LinearLayout readinessHero = settingsCard();
+        LinearLayout rRow = new LinearLayout(this);
+        rRow.setOrientation(LinearLayout.HORIZONTAL);
+        rRow.setGravity(Gravity.CENTER_VERTICAL);
+        rRow.setPadding(dp(14), dp(14), dp(12), dp(14));
+        rRow.setBackground(ripple(Color.TRANSPARENT, 0, 16));
+
+        FrameLayout rIconBox = new FrameLayout(this);
+        rIconBox.setBackground(round((readinessTone & 0x00FFFFFF) | 0x22000000, Color.TRANSPARENT, 10));
+        ImageView rIc = new ImageView(this);
+        rIc.setImageResource(R.drawable.ic_info_20);
+        rIc.setImageTintList(ColorStateList.valueOf(readinessTone));
+        rIc.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        rIconBox.addView(rIc, new FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER));
+        LinearLayout.LayoutParams ribLp = new LinearLayout.LayoutParams(dp(38), dp(38));
+        ribLp.setMargins(0, 0, dp(12), 0);
+        rRow.addView(rIconBox, ribLp);
+
+        LinearLayout rText = new LinearLayout(this);
+        rText.setOrientation(LinearLayout.VERTICAL);
+        TextView rTitle = tv(15, FG, Typeface.NORMAL);
+        rTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        rTitle.setText(uiText(R.string.readiness_settings_card_title));
+        rText.addView(rTitle);
+
+        TextView rSub = tv(12, settingsAttention > 0 ? readinessTone : MUTED, Typeface.NORMAL);
+        rSub.setText(settingsAttention > 0
+                ? uiText(R.string.readiness_settings_card_issues, settingsAttention, modeBrief)
+                : uiText(R.string.readiness_settings_card_ready, modeBrief));
+        rSub.setSingleLine(true);
+        rSub.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams rsLp = new LinearLayout.LayoutParams(-1, -2);
+        rsLp.setMargins(0, dp(2), 0, 0);
+        rText.addView(rSub, rsLp);
+        rRow.addView(rText, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageView rChev = new ImageView(this);
+        rChev.setImageResource(R.drawable.ic_chevron_right_20);
+        rChev.setImageTintList(ColorStateList.valueOf(MUTED));
+        rRow.addView(rChev, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        rRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) { showSystemReadinessSheet(); }
+        });
+        readinessHero.addView(rRow);
+        LinearLayout.LayoutParams rhLp = new LinearLayout.LayoutParams(-1, -2);
+        rhLp.setMargins(0, 0, 0, dp(18));
+        panel.addView(readinessHero, rhLp);
 
         // 2. Appearance & Language Card
         LinearLayout.LayoutParams appHeaderLp = new LinearLayout.LayoutParams(-1, -2);
@@ -3675,7 +4326,13 @@ public class MainActivity extends Activity {
         tempBanner.setVisibility(View.GONE);
         chatScreen.addView(tempBanner, new LinearLayout.LayoutParams(-1, -2));
 
+        readinessBanner = new LinearLayout(this);
+        readinessBanner.setOrientation(LinearLayout.VERTICAL);
+        readinessBanner.setVisibility(View.GONE);
+        chatScreen.addView(readinessBanner, new LinearLayout.LayoutParams(-1, -2));
+
         refreshTopBarChips();
+        refreshReadinessUi();
 
         chatScroll = new ScrollView(this);
         chatScroll.setFillViewport(true);
@@ -3877,11 +4534,16 @@ public class MainActivity extends Activity {
     }
 
     private void menu(View anchor) {
+        UiReadinessAdvisor.Report rep = UiReadinessAdvisor.evaluate(captureReadinessSnapshot());
+        int att = rep.attentionCount();
+        String readinessMenuTitle = att > 0
+                ? uiText(R.string.menu_system_readiness_issues, att)
+                : uiText(R.string.menu_system_readiness_ready);
         ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
         items.add(new AppPopupMenu.MenuItem(8,
-                uiText(R.string.menu_root_status, rootStatus.isEmpty() ? uiText(R.string.root_checking) : rootStatus),
-                R.drawable.ic_cpu_20, false, new Runnable() {
-                    @Override public void run() { requestRoot(); }
+                readinessMenuTitle,
+                R.drawable.ic_info_20, false, new Runnable() {
+                    @Override public void run() { showSystemReadinessSheet(); }
                 }));
         items.add(new AppPopupMenu.MenuItem(3, uiText(R.string.common_settings),
                 R.drawable.ic_tune_24, false, new Runnable() {
@@ -6751,6 +7413,7 @@ public class MainActivity extends Activity {
             }
         }
         refreshComposerModelChip();
+        refreshReadinessUi();
     }
 
     private void refreshComposerModelChip() {
@@ -7555,6 +8218,7 @@ public class MainActivity extends Activity {
         ui.post(new Runnable() {
             @Override public void run() {
                 setRootStatus(hasRoot ? uiText(R.string.root_available) : uiText(R.string.root_unavailable));
+                refreshReadinessUi();
                 if (!busy && screen == 0 && cur != null && bubblesOf(cur).length() == 0) {
                     renderTranscript();
                 }
@@ -9339,6 +10003,7 @@ public class MainActivity extends Activity {
                 if (chatActivityBar != null) chatActivityBar.setActive(b, true);
                 refreshSendBtn();
                 refreshAutoApprovalVisibility();
+                refreshReadinessUi();
             }
         });
     }
@@ -11879,6 +12544,8 @@ public class MainActivity extends Activity {
         try {
             if (AgentA11y.ready()) {
                 captured = AgentA11y.takeScreenshotToFile(dest, a11yErr);
+            } else if (AgentA11y.isEnabledInSettings(this)) {
+                a11yErr.append("Accessibility service is enabled in Settings but disconnected/crashed by OS — toggle AI-ssistant OFF then ON in Android Accessibility settings");
             } else {
                 a11yErr.append("Accessibility service not enabled");
             }
