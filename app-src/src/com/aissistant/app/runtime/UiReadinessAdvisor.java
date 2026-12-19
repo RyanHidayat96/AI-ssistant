@@ -256,4 +256,23 @@ public final class UiReadinessAdvisor {
         if (cleaned.isEmpty()) return full;
         return cleaned + ":" + full;
     }
+
+    /**
+     * Appends {@code imeId} to {@code Settings.Secure.ENABLED_INPUT_METHODS} only if not already
+     * listed, preserving all existing entries and {@code ;subtypeHash} suffixes verbatim.
+     */
+    public static String addImeEntryIfMissing(String currentEnabled, String imeId) {
+        String id = imeId == null ? "" : imeId.trim();
+        String cur = currentEnabled == null ? "" : currentEnabled.trim();
+        if (id.isEmpty()) return cur;
+        if (cur.isEmpty()) return id;
+        String[] entries = cur.split(":");
+        for (String entry : entries) {
+            if (entry == null) continue;
+            int semi = entry.indexOf(';');
+            String base = (semi >= 0 ? entry.substring(0, semi) : entry).trim();
+            if (id.equals(base)) return cur;
+        }
+        return cur + ":" + id;
+    }
 }

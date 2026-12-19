@@ -461,8 +461,22 @@ public final class AgentBorder {
         return lp;
     }
 
-    /** Prefer TYPE_ACCESSIBILITY_OVERLAY when Accessibility is live, falling back to TYPE_APPLICATION_OVERLAY. */
+    /** Prefer TYPE_APPLICATION_OVERLAY when granted (avoids OEM a11y window-add timeouts), falling back to a11y overlay. */
     private static boolean addBorderWindow(Context fallbackCtx, Edge e, String modeTag) {
+        if (fallbackCtx != null && android.provider.Settings.canDrawOverlays(fallbackCtx)) {
+            try {
+                WindowManager appWm = (WindowManager) fallbackCtx.getSystemService(Context.WINDOW_SERVICE);
+                if (appWm != null) {
+                    appWm.addView(e, buildOverlayParams(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY));
+                    wm = appWm;
+                    attachedWindowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+                    android.util.Log.i("AIssistant", modeTag + " (overlay)");
+                    return true;
+                }
+            } catch (Throwable t) {
+                android.util.Log.w("AIssistant", "overlay border attach failed, trying a11y: " + t);
+            }
+        }
         AgentA11y a11y = AgentA11y.live;
         if (a11y != null) {
             try {
@@ -472,20 +486,6 @@ public final class AgentBorder {
                     wm = a11yWm;
                     attachedWindowType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
                     android.util.Log.i("AIssistant", modeTag + " (a11y)");
-                    return true;
-                }
-            } catch (Throwable t) {
-                android.util.Log.w("AIssistant", "a11y border attach failed, trying overlay: " + t);
-            }
-        }
-        if (fallbackCtx != null && android.provider.Settings.canDrawOverlays(fallbackCtx)) {
-            try {
-                WindowManager appWm = (WindowManager) fallbackCtx.getSystemService(Context.WINDOW_SERVICE);
-                if (appWm != null) {
-                    appWm.addView(e, buildOverlayParams(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY));
-                    wm = appWm;
-                    attachedWindowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
-                    android.util.Log.i("AIssistant", modeTag + " (overlay)");
                     return true;
                 }
             } catch (Throwable t) {

@@ -69,6 +69,8 @@ public class AgentA11y extends AccessibilityService {
     private static String lastTreeFingerprint = "";
     private static boolean lastSnapshotPrivileged;
     private static HashMap<String, NodeRef> lastNodes = new HashMap<String, NodeRef>();
+    private static volatile String lastLaunchedTargetPkg = "";
+    private static volatile long lastLaunchedTargetAtMs = 0L;
 
     interface StatusListener {
         void onAccessibilityStatusChanged(boolean ready);
@@ -492,6 +494,8 @@ public class AgentA11y extends AccessibilityService {
             if (i == null) return;
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             ctx.startActivity(i);
+            lastLaunchedTargetPkg = pkg == null ? "" : pkg.trim();
+            lastLaunchedTargetAtMs = android.os.SystemClock.elapsedRealtime();
         } catch (Throwable ignored) { }
     }
 
@@ -610,40 +614,49 @@ public class AgentA11y extends AccessibilityService {
                         ObservedSnapshot priv = observeViaPrivilegedUi(s, packageName);
                         if (priv != null) return priv;
                     }
-                    if (hasRoot && !empty(packageName)) {
-                        if (winOut == null) {
-                            winOut = RootShell.run("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", 4);
-                        }
-                        if (winOut != null && winOut.contains(packageName)) {
-                            int winCount = 0;
-                            String activePkg = "";
-                            try {
-                                List<AccessibilityWindowInfo> ws = s.getWindows();
-                                winCount = ws == null ? -1 : ws.size();
-                                AccessibilityNodeInfo ar = s.getRootInActiveWindow();
-                                if (ar != null) activePkg = text(ar.getPackageName());
-                            } catch (Throwable ignored) { }
-                            android.util.Log.w("AIssistant", "observe_app accessibility_tree=restricted req="
-                                    + packageName + " winCount=" + winCount + " activePkg=" + activePkg);
-                            String txt = "TARGET WINDOW foreground_confirmed=true package=" + packageName
-                                    + " accessibility_tree=restricted\n"
-                                    + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
-                                    + "Do NOT repeat observe_app or drive_app_fast, and do NOT run raw shell `screencap`, `tesseract`, or `input tap`/`swipe`/`text`. "
-                                    + "Read exact tap(x, y) coordinates from OCR_TEXT_COORDS and/or the attached coordinate-grid screenshot, "
-                                    + "then operate exclusively via gesture_app (which returns automatic screen_changed + post-action OCR_TEXT_COORDS), "
-                                    + "type_text, scroll_app (node=\"auto\"), and take_screenshot. "
-                                    + "Do not re-run `am start` while already inside the target app screen; inspect `screen_changed` in verification output instead of repeating submissions.";
-                            return new ObservedSnapshot(false, true, packageName, txt, "{}");
-                        }
-                    }
                     int winCount = 0;
+                    int otherAppWins = 0;
                     String activePkg = "";
                     try {
                         List<AccessibilityWindowInfo> ws = s.getWindows();
                         winCount = ws == null ? -1 : ws.size();
+                        if (ws != null) {
+                            String selfPkg = s.getPackageName();
+                            for (AccessibilityWindowInfo w : ws) {
+                                if (w == null || w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                                AccessibilityNodeInfo wr = null;
+                                try { wr = w.getRoot(); } catch (Throwable ignored) { }
+                                String wp = wr != null ? text(wr.getPackageName()) : "";
+                                if (!wp.isEmpty() && !wp.equals(selfPkg)) otherAppWins++;
+                            }
+                        }
                         AccessibilityNodeInfo ar = s.getRootInActiveWindow();
                         if (ar != null) activePkg = text(ar.getPackageName());
                     } catch (Throwable ignored) { }
+
+                    boolean restrictedForeground = false;
+                    if (!empty(packageName)) {
+                        if (winOut != null && winOut.contains(packageName)) {
+                            restrictedForeground = true;
+                        } else if (!hasRoot && !MainActivity.appVisible && otherAppWins == 0 && activePkg.isEmpty()
+                                && packageName.equals(lastLaunchedTargetPkg)
+                                && (android.os.SystemClock.elapsedRealtime() - lastLaunchedTargetAtMs) <= 45000L) {
+                            restrictedForeground = true;
+                        }
+                    }
+                    if (restrictedForeground) {
+                        android.util.Log.w("AIssistant", "observe_app accessibility_tree=restricted req="
+                                + packageName + " winCount=" + winCount + " activePkg=" + activePkg);
+                        String txt = "TARGET WINDOW foreground_confirmed=true package=" + packageName
+                                + " accessibility_tree=restricted\n"
+                                + "The target app is open in foreground, but the OS/app hides its Accessibility tree. "
+                                + "Do NOT repeat observe_app or drive_app_fast, and do NOT run raw shell `screencap`, `tesseract`, or `input tap`/`swipe`/`text`. "
+                                + "Read exact tap(x, y) coordinates from OCR_TEXT_COORDS and/or the attached coordinate-grid screenshot, "
+                                + "then operate exclusively via gesture_app (which returns automatic screen_changed + post-action OCR_TEXT_COORDS), "
+                                + "type_text, scroll_app (node=\"auto\"), and take_screenshot. "
+                                + "Do not re-run `am start` while already inside the target app screen; inspect `screen_changed` in verification output instead of repeating submissions.";
+                        return new ObservedSnapshot(false, true, packageName, txt, "{}");
+                    }
                     android.util.Log.w("AIssistant", "observe_app window not visible req=" + packageName
                             + " winCount=" + winCount + " activePkg=" + activePkg);
                     String fallbackAdvice = hasRoot
@@ -1716,12 +1729,17 @@ public class AgentA11y extends AccessibilityService {
             }
         }
 
-        // Tier 2: Built-in Automation IME (non-root + root universal Unicode/emoji/newline commitText)
-        if (!ok && AgentImeService.ready()) {
-            if (AgentImeService.commitText(text, clearFirst, submit)) {
+        // Tier 2: Built-in Automation IME (uses existing IME session or auto-switches temporarily)
+        String imeFailReason = "";
+        if (!ok) {
+            AgentImeService.TextCommitResult imeRes =
+                    AgentImeService.commitBestEffort(ctx, text, clearFirst, submit);
+            if (imeRes.ok) {
                 ok = true;
-                method = "agent_ime";
+                method = imeRes.method;
                 if (submit) submitted = true;
+            } else {
+                imeFailReason = imeRes.reason;
             }
         }
 
@@ -1832,9 +1850,17 @@ public class AgentA11y extends AccessibilityService {
         }
         if (ok) clearSnapshot(exp);
         String afterFg = foregroundPackageName();
-        String imeHint = (!ok && !hasRoot && !AgentImeService.ready())
-                ? "\n[hint: non-root typing into restricted views without an editable Accessibility node requires AI-ssistant Automation IME enabled in Android Keyboard settings]"
-                : "";
+        String imeHint = "";
+        if (!ok && !hasRoot && !AgentImeService.ready()) {
+            boolean canAutoIme = (s != null && Build.VERSION.SDK_INT >= 33)
+                    || AgentImeService.isEnabledInSystem(ctx)
+                    || (Build.VERSION.SDK_INT < 34 && AgentA11y.hasWriteSecureSettings(ctx));
+            if ("no_input_connection".equals(imeFailReason) || canAutoIme) {
+                imeHint = "\n[hint: target input box had no active keyboard InputConnection. Tap inside the editable input box with gesture_app(action='tap') so cursor focus opens, then retry type_text.]";
+            } else {
+                imeHint = "\n[BLOCKER: AUTOMATION_IME_REQUIRED] Non-root typing into views without an editable Accessibility node failed (method=none). Do NOT inspect APKs, DEX files, agent-memory, or run shell input commands. Stop now and instruct the user to enable AI-ssistant Automation IME in Keyboard settings OR enable Accessibility Service.]";
+            }
+        }
         return "type_text package=" + (afterFg.isEmpty() ? exp : afterFg)
                 + " method=" + method + " chars=" + text.length()
                 + " submit=" + (submit ? submitted : false)

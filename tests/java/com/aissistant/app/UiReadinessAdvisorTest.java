@@ -24,6 +24,7 @@ public final class UiReadinessAdvisorTest {
         testNonRootOnlyRecommendations();
         testBatteryAndNotificationsAreInfoOnly();
         testAccessibilityServiceListCodec();
+        testImeListCodec();
         System.out.println("UiReadinessAdvisorTest: PASS");
     }
 
@@ -221,6 +222,22 @@ public final class UiReadinessAdvisorTest {
         check((other + ":" + full).equals(
                 UiReadinessAdvisor.addServiceEntry(shortName + ":" + other + ":" + full, full, shortName)),
                 "addServiceEntry must deduplicate both short and full entries");
+    }
+
+    private static void testImeListCodec() {
+        String imeId = "com.aissistant.app/.AgentImeService";
+        String gboardWithSubtypes = "com.google.android.inputmethod.latin/com.google.android.inputmethod.latin.LatinIME;105749194;-921088104";
+
+        check(imeId.equals(UiReadinessAdvisor.addImeEntryIfMissing("", imeId)),
+                "empty enabled IMEs should become imeId");
+        check(imeId.equals(UiReadinessAdvisor.addImeEntryIfMissing(null, imeId)),
+                "null enabled IMEs should become imeId");
+        check((gboardWithSubtypes + ":" + imeId).equals(
+                UiReadinessAdvisor.addImeEntryIfMissing(gboardWithSubtypes, imeId)),
+                "existing IME subtype suffixes must stay intact when appending");
+        check((gboardWithSubtypes + ":" + imeId + ";1").equals(
+                UiReadinessAdvisor.addImeEntryIfMissing(gboardWithSubtypes + ":" + imeId + ";1", imeId)),
+                "existing imeId with subtype suffix must not be duplicated");
     }
 
     private static boolean contains(Report r, IssueId id) {

@@ -230,6 +230,7 @@ public class MainActivity extends Activity {
     private LinearLayout readinessBanner;
     private Dialog readinessSheetDialog;
     private Dialog wirelessAdbSheetDialog;
+    private int blockedImeTypeAttempts;
     private final WirelessAdbHelper.Listener wadbMainListener = new WirelessAdbHelper.Listener() {
         @Override public void onWirelessAdbStateChanged(WirelessAdbHelper.State state) {
             if (state != null && state.permissionGranted) {
@@ -620,6 +621,7 @@ public class MainActivity extends Activity {
         manualToolAcquisitionRedirects = 0;
         doomLoopStops = 0;
         targetA11yRestricted = false;
+        blockedImeTypeAttempts = 0;
         pendingToolVisionDataUrl = null;
         pendingToolVisionCaption = null;
         uiProbeRedirects = 0;
@@ -11389,6 +11391,16 @@ public class MainActivity extends Activity {
                     return AgentA11y.typeText(MainActivity.this, requestedPkg, nodeId, text, clearFirst, submit);
                 }
             });
+            if (result != null && result.contains("[BLOCKER: AUTOMATION_IME_REQUIRED]")) {
+                blockedImeTypeAttempts++;
+                if (blockedImeTypeAttempts >= 2) {
+                    stuckRun = true;
+                    reportOnly = true;
+                    loopBroken = true;
+                }
+            } else if (result != null && result.contains(" ok=true")) {
+                blockedImeTypeAttempts = 0;
+            }
             if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains(" ok=true")) {
                 updateTargetOperationLease(requestedPkg, result, submit ? "type_submit" : "type_text");
             }
@@ -11527,6 +11539,9 @@ public class MainActivity extends Activity {
         }
         if ("list_evidence".equals(name)) return taskMemory.listEvidence(args.optInt("page", 1));
         if ("inspect_dispatch".equals(name) || name.startsWith("mcp__inspect__")) {
+            if (isSelfIntrospectionAttempt("", args)) {
+                return "[RUNTIME NOT_EXECUTED: SELF_INSPECTION_BLOCKED. Do not inspect or decompile AI-ssistant's own APK while running a target app task. Continue with the target app or report any permission/IME blocker directly.]";
+            }
             // Inspection launches share the identical lifecycle as `am start`; stop and
             // analysis-only inspection operations deliberately do not claim target-screen control.
             boolean borderOperation = inspectLaunchesTargetApp(args) && Boolean.TRUE.equals(RootShell.state());
@@ -13530,6 +13545,12 @@ public class MainActivity extends Activity {
                     + cached + "\n" + next + "]";
         }
         runCounts.put(cmd, n + 1);
+        if (isSelfIntrospectionAttempt(cmdLower, null)) {
+            String blocked = "[RUNTIME NOT_EXECUTED: SELF_INSPECTION_BLOCKED. Do not decompile or inspect AI-ssistant's own APK/DEX/memory to troubleshoot OS permissions or IME state. Continue with the target app or report the blocker cleanly.]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
+        }
         String semanticGuard = observeMeaninglessProbe(cmd);
         if (!semanticGuard.isEmpty()) {
             loopBroken = true;
@@ -13549,7 +13570,6 @@ public class MainActivity extends Activity {
         boolean targetScreenCommand = AgentBorder.drivesTargetAppCommand(cmd);
         boolean retainTargetForFollowup = !targetScreenCommand
                 && AgentBorder.supportsImmediateTargetFollowup(cmd);
-        if (!targetScreenCommand && !retainTargetForFollowup) AgentBorder.handoffToSessionIfIdle();
         if (rawInput || rawVisual) OverlayView.releaseFocus();
         long commandStartedAt = System.currentTimeMillis();
         String raw;
@@ -13562,10 +13582,14 @@ public class MainActivity extends Activity {
         } else if (rawInput && targetA11yRestricted) {
             raw = "[RUNTIME NOT_EXECUTED: STRUCTURED_UI_TOOLS_REQUIRED. Do not run raw shell `input tap`/`swipe`/`text` on a restricted UI. "
                     + "Read exact (x, y) coordinates from OCR_TEXT_COORDS or the coordinate-grid screenshot and use gesture_app (with automatic screen_changed + post-action OCR_TEXT_COORDS), type_text, or take_screenshot.]";
+        } else if (rawInput && !Boolean.TRUE.equals(RootShell.state())) {
+            raw = "[RUNTIME NOT_EXECUTED: NON_ROOT_USE_STRUCTURED_UI_TOOLS. Shell `input tap/swipe/text/keyevent` requires root. "
+                    + "Use gesture_app or type_text instead.]";
         } else if (rawInput && rawInputWouldHitSelf(cmd)) {
             raw = "[RAW INPUT REFUSED: AI-ssistant is the current foreground window. "
                     + "Relaunch or observe the target app first, and use act_app set_text for text entry when an editable node exists.]";
         } else {
+            if (!targetScreenCommand && !retainTargetForFollowup) AgentBorder.handoffToSessionIfIdle();
             boolean isolated = true;
             if (rawVisual) {
                 isolated = OverlayView.ensureAgentIsolation(this) && AgentBorder.suppressForAgentRun();
@@ -13936,6 +13960,27 @@ public class MainActivity extends Activity {
     }
 
     /** Raw coordinate input needs a touch-through panel; node Accessibility actions do not. */
+    private boolean isSelfIntrospectionAttempt(String cmdLower, JSONObject inspectArgs) {
+        AgentExecutionRouter.ExecutionProfile modeProfile = currentExecutionProfile;
+        if (modeProfile == null || modeProfile.intent != AgentExecutionRouter.TurnIntent.DEVICE_OPS) return false;
+        String selfPkg = getPackageName().toLowerCase(Locale.US);
+        String taskLower = runTaskText == null ? "" : runTaskText.toLowerCase(Locale.US);
+        if (taskLower.contains(selfPkg)) return false;
+        if (inspectArgs != null) {
+            String argsLower = inspectArgs.toString().toLowerCase(Locale.US);
+            return argsLower.contains(selfPkg);
+        }
+        if (cmdLower == null || cmdLower.isEmpty()) return false;
+        boolean targetsSelfArtifacts = cmdLower.contains(selfPkg)
+                && (cmdLower.contains("pm path") || cmdLower.contains("apk")
+                || cmdLower.contains("dex") || cmdLower.contains("unzip")
+                || cmdLower.contains("jadx") || cmdLower.contains("apktool")
+                || cmdLower.contains("agent-memory"));
+        boolean dexExtraction = cmdLower.contains("classes.dex") || cmdLower.contains("dexstr")
+                || cmdLower.contains("ai.apk");
+        return targetsSelfArtifacts || dexExtraction;
+    }
+
     private static boolean needsRawInputPassThrough(String cmd) {
         return NativeCore.callBoolean("runtime.gates", "needsRawInputPassThrough", cmd);
     }
