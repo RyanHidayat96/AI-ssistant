@@ -12,6 +12,7 @@ pub mod reference_reader;
 pub mod rollout;
 pub mod security;
 pub mod window_filter;
+pub mod wireless_adb;
 
 /// Dispatches `(module, fn_name, args_json)` to a platform module.
 pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
@@ -24,6 +25,7 @@ pub fn dispatch_json(module: &str, fn_name: &str, args_json: &str) -> String {
         "rollout" => rollout::dispatch(fn_name, args),
         "window_filter" => window_filter::dispatch(fn_name, args),
         "security" => security::dispatch(fn_name, args),
+        "wireless_adb" => wireless_adb::dispatch(fn_name, args),
         _ => Err(format!("unknown platform module: {module}")),
     })
 }

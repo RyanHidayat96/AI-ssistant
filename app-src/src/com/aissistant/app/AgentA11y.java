@@ -24,6 +24,7 @@ import android.view.accessibility.AccessibilityWindowInfo;
 
 import com.aissistant.app.execution.PrivilegedUiClient;
 import com.aissistant.app.execution.PrivilegedUiProtocol;
+import com.aissistant.app.runtime.UiReadinessAdvisor;
 import com.aissistant.core.NativeCore;
 
 import org.json.JSONArray;
@@ -60,6 +61,9 @@ public class AgentA11y extends AccessibilityService {
     private static final long ACTION_RELAUNCH_WAIT_MS = 4000L;
     private static final long RECOVERY_WAIT_MS = 3000L;
     private static final long RECOVERY_PAUSE_MS = 120L;
+    private static final long AUTO_REBIND_COOLDOWN_MS = 4000L;
+    private static volatile long lastAutoRebindAttemptMs = 0L;
+    private static final AtomicBoolean autoRebindInFlight = new AtomicBoolean(false);
     private static long lastToken;
     private static String lastPackage = "";
     private static String lastTreeFingerprint = "";
@@ -122,6 +126,60 @@ public class AgentA11y extends AccessibilityService {
             }
         } catch (Throwable ignored) { }
         return false;
+    }
+
+    static boolean hasWriteSecureSettings(Context ctx) {
+        Context c = ctx != null ? ctx : appContext;
+        if (c == null) return false;
+        try {
+            return c.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Self-heals an OS-killed/crashed Accessibility binding when {@code WRITE_SECURE_SETTINGS}
+     * has been granted (once via ADB, Shizuku, or root). Preserves every other enabled service.
+     */
+    static boolean tryAutoRebind(Context ctx, boolean forceEvenIfMissingFromSettings) {
+        if (ready()) return true;
+        Context c = ctx != null ? (ctx.getApplicationContext() != null ? ctx.getApplicationContext() : ctx) : appContext;
+        if (c == null || !hasWriteSecureSettings(c)) return false;
+        if (!forceEvenIfMissingFromSettings && !isEnabledInSettings(c)) return false;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (!forceEvenIfMissingFromSettings
+                && lastAutoRebindAttemptMs > 0L
+                && (now - lastAutoRebindAttemptMs) < AUTO_REBIND_COOLDOWN_MS) {
+            return false;
+        }
+        if (!autoRebindInFlight.compareAndSet(false, true)) return false;
+        try {
+            lastAutoRebindAttemptMs = android.os.SystemClock.elapsedRealtime();
+            ComponentName cn = new ComponentName(c, AgentA11y.class);
+            String full = cn.flattenToString();
+            String shortName = cn.flattenToShortString();
+            String current = Settings.Secure.getString(
+                    c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            String withoutSelf = UiReadinessAdvisor.removeServiceEntry(current, full, shortName);
+            Settings.Secure.putString(
+                    c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, withoutSelf);
+            sleepQuiet(150L);
+            String withSelf = UiReadinessAdvisor.addServiceEntry(withoutSelf, full, shortName);
+            Settings.Secure.putString(
+                    c.getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, withSelf);
+            Settings.Secure.putInt(
+                    c.getContentResolver(), Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+            boolean bound = awaitLive(1500L) != null;
+            android.util.Log.i("AIssistant", "Accessibility auto-rebind ok=" + bound);
+            return bound;
+        } catch (Throwable t) {
+            android.util.Log.w("AIssistant", "Accessibility auto-rebind failed: " + t);
+            return false;
+        } finally {
+            autoRebindInFlight.set(false);
+        }
     }
 
     static void cancel() {

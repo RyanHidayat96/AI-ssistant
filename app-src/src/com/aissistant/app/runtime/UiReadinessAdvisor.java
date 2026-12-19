@@ -41,8 +41,11 @@ public final class UiReadinessAdvisor {
         OPEN_IME_SETTINGS,
         SHOW_IME_PICKER,
         OPEN_BATTERY_SETTINGS,
+        OPEN_AUTOSTART_SETTINGS,
         OPEN_NOTIFICATION_SETTINGS,
         OPEN_ALL_FILES_SETTINGS,
+        COPY_ADB_GRANT,
+        OPEN_WIRELESS_ADB_SETUP,
         REQUEST_ROOT
     }
 
@@ -219,5 +222,38 @@ public final class UiReadinessAdvisor {
 
         boolean automationReady = s.hasConfiguredModel && s.activeModelEnabled && s.a11yBound;
         return new Report(items, blockers, warnings, infos, automationReady);
+    }
+
+    /**
+     * Removes any full or short component entry matching the given service from Android's
+     * colon-separated {@code ENABLED_ACCESSIBILITY_SERVICES} setting while preserving all others.
+     */
+    public static String removeServiceEntry(String currentList, String fullComponent, String shortComponent) {
+        if (currentList == null || currentList.trim().isEmpty()) return "";
+        String full = fullComponent == null ? "" : fullComponent.trim();
+        String shortName = shortComponent == null ? "" : shortComponent.trim();
+        StringBuilder out = new StringBuilder();
+        String[] parts = currentList.split(":");
+        for (int i = 0; i < parts.length; i++) {
+            String item = parts[i] == null ? "" : parts[i].trim();
+            if (item.isEmpty()) continue;
+            if (!full.isEmpty() && full.equals(item)) continue;
+            if (!shortName.isEmpty() && shortName.equals(item)) continue;
+            if (out.length() > 0) out.append(':');
+            out.append(item);
+        }
+        return out.toString();
+    }
+
+    /**
+     * Appends {@code fullComponent} to Android's colon-separated
+     * {@code ENABLED_ACCESSIBILITY_SERVICES} setting without duplicates or stray colons.
+     */
+    public static String addServiceEntry(String currentList, String fullComponent, String shortComponent) {
+        String full = fullComponent == null ? "" : fullComponent.trim();
+        String cleaned = removeServiceEntry(currentList, full, shortComponent);
+        if (full.isEmpty()) return cleaned;
+        if (cleaned.isEmpty()) return full;
+        return cleaned + ":" + full;
     }
 }

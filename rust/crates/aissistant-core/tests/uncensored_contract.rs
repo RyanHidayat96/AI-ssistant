@@ -42,6 +42,11 @@ fn all_domain_modules_dispatch_live() {
             r#"["secret","00112233","PBKDF2WithHmacSHA256",10000]"#,
         ),
         (
+            "platform.wireless_adb",
+            "validatePairInput",
+            r#"["123456",37123]"#,
+        ),
+        (
             "execution.workspace",
             "hasBackgroundProcess",
             r#"["sleep 5 &"]"#,

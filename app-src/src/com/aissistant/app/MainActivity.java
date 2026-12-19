@@ -229,6 +229,15 @@ public class MainActivity extends Activity {
     private TextView tempBanner;
     private LinearLayout readinessBanner;
     private Dialog readinessSheetDialog;
+    private Dialog wirelessAdbSheetDialog;
+    private final WirelessAdbHelper.Listener wadbMainListener = new WirelessAdbHelper.Listener() {
+        @Override public void onWirelessAdbStateChanged(WirelessAdbHelper.State state) {
+            if (state != null && state.permissionGranted) {
+                maybeAutoRebindAccessibilityAsync(false, null);
+            }
+            refreshReadinessUi();
+        }
+    };
     private final java.util.HashSet<UiReadinessAdvisor.IssueId> dismissedReadinessWarnings = new java.util.HashSet<>();
     private final long processStartedElapsedMs = android.os.SystemClock.elapsedRealtime();
     private boolean readinessGraceScheduled;
@@ -778,6 +787,7 @@ public class MainActivity extends Activity {
         super.onCreate(state);
         AgentA11y.initContext(this);
         AgentA11y.addStatusListener(a11yStatusListener);
+        WirelessAdbHelper.get().addListener(wadbMainListener);
         RootShell.setAppCacheDir(getCacheDir());
         initializeAgentDocuments();
         store = new Store(this);
@@ -897,7 +907,9 @@ public class MainActivity extends Activity {
         try { if (modelTeamPopover != null && modelTeamPopover.isShowing()) modelTeamPopover.dismiss(); } catch (Throwable ignored) { }
         try { if (startupPermissionDialog != null && startupPermissionDialog.isShowing()) startupPermissionDialog.dismiss(); } catch (Throwable ignored) { }
         try { if (readinessSheetDialog != null && readinessSheetDialog.isShowing()) readinessSheetDialog.dismiss(); } catch (Throwable ignored) { }
+        try { if (wirelessAdbSheetDialog != null && wirelessAdbSheetDialog.isShowing()) wirelessAdbSheetDialog.dismiss(); } catch (Throwable ignored) { }
         AgentA11y.removeStatusListener(a11yStatusListener);
+        WirelessAdbHelper.get().removeListener(wadbMainListener);
         if (chatActivityBar != null) chatActivityBar.setActive(false, false);
         if (isFinishing()) {
             try { LocalOpenAiGateway.get().stop(); } catch (Throwable ignored) { }
@@ -955,6 +967,7 @@ public class MainActivity extends Activity {
             });
         }
         scheduleStartupPermissionCheck();
+        maybeAutoRebindAccessibilityAsync(false, null);
         scheduleReadinessGraceCheckIfNeeded();
         refreshReadinessUi();
         if (!busy && RootShell.state() == null) {
@@ -970,6 +983,7 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (chatActivityBar != null) chatActivityBar.setPaused(false);
+        maybeAutoRebindAccessibilityAsync(false, null);
         scheduleReadinessGraceCheckIfNeeded();
         refreshReadinessUi();
         // A fast Home/app-switch resumes the existing activity without a new onStart.
@@ -1149,6 +1163,58 @@ public class MainActivity extends Activity {
         }
     }
 
+    private Intent findOemAutostartIntent() {
+        String[][] targets = new String[][] {
+                { "com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity" },
+                { "com.coloros.safecenter", "com.coloros.safecenter.permission.startup.StartupAppListActivity" },
+                { "com.oplus.safecenter", "com.oplus.safecenter.permission.startup.StartupAppListActivity" },
+                { "com.iqoo.secure", "com.iqoo.secure.ui.phoneoptimize.AddWhiteListActivity" },
+                { "com.huawei.systemmanager", "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity" },
+                { "com.samsung.android.lool", "com.samsung.android.sm.battery.ui.BatteryActivity" }
+        };
+        android.content.pm.PackageManager pm = getPackageManager();
+        if (pm == null) return null;
+        for (int i = 0; i < targets.length; i++) {
+            Intent candidate = new Intent()
+                    .setComponent(new android.content.ComponentName(targets[i][0], targets[i][1]))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            try {
+                if (pm.resolveActivity(candidate, 0) != null) return candidate;
+            } catch (Throwable ignored) { }
+        }
+        return null;
+    }
+
+    private boolean hasOemAutostartScreen() {
+        return findOemAutostartIntent() != null;
+    }
+
+    private void maybeAutoRebindAccessibilityAsync(final boolean force, final Runnable onFailed) {
+        if (AgentA11y.ready()) return;
+        if (!AgentA11y.hasWriteSecureSettings(this)) {
+            if (onFailed != null) onFailed.run();
+            return;
+        }
+        if (!force && !AgentA11y.isEnabledInSettings(this)) return;
+        final Context appCtx = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final boolean ok = AgentA11y.tryAutoRebind(appCtx, force);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (ok && startupPermissionDialog != null && startupPermissionDialog.isShowing()
+                                && (startupPermissionDialogNeed == STARTUP_NEEDS_ACCESSIBILITY
+                                || startupPermissionDialogNeed == STARTUP_NEEDS_ACCESSIBILITY_REBIND)) {
+                            try { startupPermissionDialog.dismiss(); } catch (Throwable ignored) { }
+                        }
+                        refreshReadinessUi();
+                        if (!ok && onFailed != null) onFailed.run();
+                    }
+                });
+            }
+        }).start();
+    }
+
     private void performReadinessAction(UiReadinessAdvisor.Action action) {
         if (action == null) return;
         try {
@@ -1157,48 +1223,98 @@ public class MainActivity extends Activity {
                     lastModelsScrollY = 0;
                     showModels();
                     return;
-                case OPEN_ACCESSIBILITY:
-                    startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                case OPEN_ACCESSIBILITY: {
+                    final Runnable openSettings = new Runnable() {
+                        @Override public void run() {
+                            try {
+                                startActivity(new Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                            } catch (Throwable t) {
+                                toast(uiText(R.string.toast_open_settings_failed, t));
+                            }
+                        }
+                    };
+                    if (!AgentA11y.ready() && AgentA11y.hasWriteSecureSettings(this)) {
+                        toast(uiText(R.string.readiness_autorebind_reconnecting));
+                        maybeAutoRebindAccessibilityAsync(true, openSettings);
+                    } else {
+                        openSettings.run();
+                    }
+                    return;
+                }
+                case COPY_ADB_GRANT: {
+                    String cmd = WirelessAdbHelper.adbGrantPcCommand(this);
+                    Object cmObj = getSystemService(CLIPBOARD_SERVICE);
+                    if (cmObj instanceof android.content.ClipboardManager) {
+                        ((android.content.ClipboardManager) cmObj).setPrimaryClip(
+                                android.content.ClipData.newPlainText("adb_grant", cmd));
+                    }
+                    toast(uiText(R.string.readiness_autorebind_copied));
+                    return;
+                }
+                case OPEN_WIRELESS_ADB_SETUP:
+                    showWirelessAdbSetupSheet();
                     return;
                 case OPEN_OVERLAY:
-                    startActivity(OverlayView.permissionIntent(this));
+                    startActivity(OverlayView.permissionIntent(this)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     return;
                 case OPEN_FAST_UI_SETTINGS:
                     showSettings();
                     return;
                 case OPEN_IME_SETTINGS:
-                    startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+                    startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     return;
                 case SHOW_IME_PICKER: {
                     Object svc = getSystemService(INPUT_METHOD_SERVICE);
                     if (svc instanceof android.view.inputmethod.InputMethodManager) {
                         ((android.view.inputmethod.InputMethodManager) svc).showInputMethodPicker();
                     } else {
-                        startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS));
+                        startActivity(new Intent(android.provider.Settings.ACTION_INPUT_METHOD_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     }
                     return;
                 }
                 case OPEN_BATTERY_SETTINGS:
                     try {
                         Intent appInfo = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                android.net.Uri.parse("package:" + getPackageName()));
+                                android.net.Uri.parse("package:" + getPackageName()))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         startActivity(appInfo);
                     } catch (Throwable fallback) {
                         if (android.os.Build.VERSION.SDK_INT >= 23) {
-                            startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                         }
                     }
                     return;
+                case OPEN_AUTOSTART_SETTINGS: {
+                    Intent oem = findOemAutostartIntent();
+                    if (oem != null) {
+                        try {
+                            startActivity(oem);
+                            return;
+                        } catch (Throwable ignored) { }
+                    }
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            android.net.Uri.parse("package:" + getPackageName()))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    return;
+                }
                 case OPEN_NOTIFICATION_SETTINGS:
                     startActivity(new Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName()));
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, getPackageName())
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     return;
                 case OPEN_ALL_FILES_SETTINGS:
                     try {
                         startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
-                                android.net.Uri.parse("package:" + getPackageName())));
+                                android.net.Uri.parse("package:" + getPackageName()))
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     } catch (Throwable fallback) {
-                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                        startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
                     }
                     return;
                 case REQUEST_ROOT:
@@ -1470,6 +1586,21 @@ public class MainActivity extends Activity {
                 a11yDetail, a11yColor, a11yBadge, a11yCta,
                 UiReadinessAdvisor.Action.OPEN_ACCESSIBILITY, holder);
 
+        // 2b. Auto-Recover Accessibility (WRITE_SECURE_SETTINGS)
+        boolean autoRebindGranted = AgentA11y.hasWriteSecureSettings(this);
+        boolean autoRebindWirelessSupported = WirelessAdbHelper.isSupported();
+        addReadinessChecklistRow(checklistCard, true,
+                uiText(R.string.readiness_item_autorebind_label),
+                uiText(autoRebindGranted ? R.string.readiness_autorebind_active_desc : R.string.readiness_autorebind_missing_desc),
+                autoRebindGranted ? OK : WARN,
+                autoRebindGranted ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_optional),
+                autoRebindGranted ? null : uiText(autoRebindWirelessSupported
+                        ? R.string.readiness_autorebind_setup_cta : R.string.readiness_autorebind_copy_cta),
+                autoRebindWirelessSupported
+                        ? UiReadinessAdvisor.Action.OPEN_WIRELESS_ADB_SETUP
+                        : UiReadinessAdvisor.Action.COPY_ADB_GRANT,
+                holder);
+
         // 3. Floating Overlay
         addReadinessChecklistRow(checklistCard, true,
                 uiText(R.string.readiness_item_overlay_label),
@@ -1504,6 +1635,17 @@ public class MainActivity extends Activity {
                 snap.ignoringBatteryOptimizations ? uiText(R.string.readiness_status_ok) : uiText(R.string.readiness_status_optional),
                 snap.ignoringBatteryOptimizations ? null : uiText(R.string.readiness_battery_cta),
                 UiReadinessAdvisor.Action.OPEN_BATTERY_SETTINGS, holder);
+
+        // 5b. OEM Background Autostart shortcut (Xiaomi/Oppo/Vivo/Huawei/Samsung)
+        if (hasOemAutostartScreen()) {
+            addReadinessChecklistRow(checklistCard, true,
+                    uiText(R.string.readiness_item_autostart_label),
+                    uiText(R.string.readiness_autostart_desc),
+                    MUTED,
+                    uiText(R.string.readiness_status_optional),
+                    uiText(R.string.readiness_autostart_cta),
+                    UiReadinessAdvisor.Action.OPEN_AUTOSTART_SETTINGS, holder);
+        }
 
         // 6. Notifications
         addReadinessChecklistRow(checklistCard, true,
@@ -1570,6 +1712,378 @@ public class MainActivity extends Activity {
                     }
                 });
         holder[0] = readinessSheetDialog;
+    }
+
+    private EditText makeWadbInput(String hint, int inputType) {
+        EditText e = new EditText(this);
+        e.setHint(hint);
+        e.setTextColor(FG);
+        e.setHintTextColor(MUTED);
+        e.setTextSize(13);
+        e.setSingleLine(true);
+        e.setInputType(inputType);
+        e.setMinHeight(dp(44));
+        e.setPadding(dp(12), 0, dp(12), 0);
+        e.setBackground(round(BG, LINE, 10));
+        return e;
+    }
+
+    private void showWirelessAdbSetupSheet() {
+        if (isFinishing() || (android.os.Build.VERSION.SDK_INT >= 17 && isDestroyed())) return;
+        try { if (wirelessAdbSheetDialog != null && wirelessAdbSheetDialog.isShowing()) wirelessAdbSheetDialog.dismiss(); }
+        catch (Throwable ignored) { }
+
+        final ScrollView scroll = new ScrollView(this);
+        final LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(16), dp(6), dp(16), dp(18));
+        scroll.addView(sheet, new ScrollView.LayoutParams(-1, -2));
+
+        TextView title = tv(18, FG, Typeface.BOLD);
+        title.setText(uiText(R.string.wadb_sheet_title));
+        sheet.addView(title);
+
+        TextView sub = tv(12, MUTED, Typeface.NORMAL);
+        sub.setText(uiText(R.string.wadb_sheet_subtitle));
+        sub.setSingleLine(false);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(-1, -2);
+        subLp.setMargins(0, dp(4), 0, dp(12));
+        sheet.addView(sub, subLp);
+
+        if (!WirelessAdbHelper.isSupported()) {
+            LinearLayout fallbackCard = settingsCard();
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setPadding(dp(14), dp(12), dp(14), dp(12));
+            TextView msg = tv(12, FG, Typeface.NORMAL);
+            msg.setText(uiText(R.string.wadb_unsupported_desc));
+            msg.setSingleLine(false);
+            wrap.addView(msg);
+
+            TextView copyBtn = tv(12, FG, Typeface.BOLD);
+            copyBtn.setText(uiText(R.string.wadb_copy_pc_cta));
+            copyBtn.setGravity(Gravity.CENTER);
+            copyBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+            copyBtn.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
+            copyBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    performReadinessAction(UiReadinessAdvisor.Action.COPY_ADB_GRANT);
+                }
+            });
+            LinearLayout.LayoutParams cbLp = new LinearLayout.LayoutParams(-1, -2);
+            cbLp.setMargins(0, dp(10), 0, 0);
+            wrap.addView(copyBtn, cbLp);
+            fallbackCard.addView(wrap);
+            sheet.addView(fallbackCard);
+
+            wirelessAdbSheetDialog = AppSheetDialog.showCustomSheet(this, themePalette, true, scroll, null,
+                    new DialogInterface.OnDismissListener() {
+                        @Override public void onDismiss(DialogInterface d) { wirelessAdbSheetDialog = null; }
+                    });
+            return;
+        }
+
+        final boolean[] keepBackgroundSession = new boolean[] { false };
+        final WirelessAdbHelper wadb = WirelessAdbHelper.get();
+        wadb.startDiscovery(this, true);
+
+        // Notification permission notice (needed for inline reply over Developer Options)
+        final LinearLayout notifWarnRow = new LinearLayout(this);
+        notifWarnRow.setOrientation(LinearLayout.HORIZONTAL);
+        notifWarnRow.setGravity(Gravity.CENTER_VERTICAL);
+        notifWarnRow.setPadding(dp(12), dp(10), dp(12), dp(10));
+        notifWarnRow.setBackground(round(themePalette.surfaceCard, WARN, 12));
+        TextView notifWarnTv = tv(11, FG, Typeface.NORMAL);
+        notifWarnTv.setText(uiText(R.string.wadb_notif_perm_warn));
+        notifWarnTv.setSingleLine(false);
+        notifWarnRow.addView(notifWarnTv, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView notifBtn = tv(11, WARN, Typeface.BOLD);
+        notifBtn.setText(uiText(R.string.wadb_enable_notif_cta));
+        notifBtn.setPadding(dp(10), dp(6), dp(10), dp(6));
+        notifBtn.setBackground(ripple(themePalette.surfaceElevated, WARN, 8));
+        notifBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                keepBackgroundSession[0] = true;
+                if (android.os.Build.VERSION.SDK_INT >= 33
+                        && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{ android.Manifest.permission.POST_NOTIFICATIONS }, 1);
+                } else {
+                    performReadinessAction(UiReadinessAdvisor.Action.OPEN_NOTIFICATION_SETTINGS);
+                }
+            }
+        });
+        LinearLayout.LayoutParams nbLp = new LinearLayout.LayoutParams(-2, -2);
+        nbLp.setMargins(dp(8), 0, 0, 0);
+        notifWarnRow.addView(notifBtn, nbLp);
+        LinearLayout.LayoutParams nwLp = new LinearLayout.LayoutParams(-1, -2);
+        nwLp.setMargins(0, 0, 0, dp(12));
+        sheet.addView(notifWarnRow, nwLp);
+
+        // Card 1: Recommended Notification Flow + Open Developer Options CTA
+        TextView stepsHeader = sectionLabel(uiText(R.string.wadb_steps_header));
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(-1, -2);
+        shLp.setMargins(dp(4), 0, 0, dp(6));
+        sheet.addView(stepsHeader, shLp);
+
+        LinearLayout stepsCard = settingsCard();
+        LinearLayout stepsBody = new LinearLayout(this);
+        stepsBody.setOrientation(LinearLayout.VERTICAL);
+        stepsBody.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        TextView stepsTv = tv(12, FG, Typeface.NORMAL);
+        stepsTv.setText(uiText(R.string.wadb_steps_body));
+        stepsTv.setSingleLine(false);
+        stepsTv.setLineSpacing(dp(2), 1f);
+        stepsBody.addView(stepsTv);
+
+        TextView openDevBtn = tv(13, ACCENT, Typeface.BOLD);
+        openDevBtn.setText(uiText(R.string.wadb_open_dev_cta));
+        openDevBtn.setGravity(Gravity.CENTER);
+        openDevBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        openDevBtn.setBackground(ripple(themePalette.accentBg, ACCENT, 10));
+        openDevBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                keepBackgroundSession[0] = true;
+                wadb.startDiscovery(MainActivity.this, true);
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Throwable t) {
+                    toast(uiText(R.string.wadb_dev_options_missing));
+                    try {
+                        startActivity(new Intent(android.provider.Settings.ACTION_DEVICE_INFO_SETTINGS)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    } catch (Throwable ignored) { }
+                }
+            }
+        });
+        LinearLayout.LayoutParams odLp = new LinearLayout.LayoutParams(-1, -2);
+        odLp.setMargins(0, dp(10), 0, 0);
+        stepsBody.addView(openDevBtn, odLp);
+        stepsCard.addView(stepsBody);
+        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(-1, -2);
+        scLp.setMargins(0, 0, 0, dp(12));
+        sheet.addView(stepsCard, scLp);
+
+        // Card 2: Live mDNS Detection & Execution Feedback
+        TextView liveHeader = sectionLabel(uiText(R.string.wadb_live_status_header));
+        LinearLayout.LayoutParams lhLp = new LinearLayout.LayoutParams(-1, -2);
+        lhLp.setMargins(dp(4), 0, 0, dp(6));
+        sheet.addView(liveHeader, lhLp);
+
+        LinearLayout liveCard = settingsCard();
+        LinearLayout liveBody = new LinearLayout(this);
+        liveBody.setOrientation(LinearLayout.VERTICAL);
+        liveBody.setPadding(dp(14), dp(11), dp(14), dp(11));
+
+        final TextView pairStatusTv = tv(12, MUTED, Typeface.NORMAL);
+        pairStatusTv.setSingleLine(false);
+        liveBody.addView(pairStatusTv);
+
+        final TextView connectStatusTv = tv(12, MUTED, Typeface.NORMAL);
+        connectStatusTv.setSingleLine(false);
+        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(-1, -2);
+        csLp.setMargins(0, dp(4), 0, 0);
+        liveBody.addView(connectStatusTv, csLp);
+
+        final TextView opStatusTv = tv(12, ACCENT, Typeface.BOLD);
+        opStatusTv.setSingleLine(false);
+        opStatusTv.setVisibility(View.GONE);
+        LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(-1, -2);
+        osLp.setMargins(0, dp(8), 0, 0);
+        liveBody.addView(opStatusTv, osLp);
+
+        liveCard.addView(liveBody);
+        LinearLayout.LayoutParams lcLp = new LinearLayout.LayoutParams(-1, -2);
+        lcLp.setMargins(0, 0, 0, dp(12));
+        sheet.addView(liveCard, lcLp);
+
+        // Card 3: Manual / Split-Screen Inputs
+        TextView manualHeader = sectionLabel(uiText(R.string.wadb_manual_header));
+        LinearLayout.LayoutParams mhLp = new LinearLayout.LayoutParams(-1, -2);
+        mhLp.setMargins(dp(4), 0, 0, dp(6));
+        sheet.addView(manualHeader, mhLp);
+
+        LinearLayout manualCard = settingsCard();
+        LinearLayout manualBody = new LinearLayout(this);
+        manualBody.setOrientation(LinearLayout.VERTICAL);
+        manualBody.setPadding(dp(14), dp(12), dp(14), dp(12));
+
+        final EditText hostEt = makeWadbInput(uiText(R.string.wadb_hint_host),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        manualBody.addView(hostEt, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout portCodeRow = new LinearLayout(this);
+        portCodeRow.setOrientation(LinearLayout.HORIZONTAL);
+        final EditText pairPortEt = makeWadbInput(uiText(R.string.wadb_hint_pair_port), InputType.TYPE_CLASS_NUMBER);
+        final EditText pairCodeEt = makeWadbInput(uiText(R.string.wadb_hint_pair_code), InputType.TYPE_CLASS_NUMBER);
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ppLp.setMargins(0, 0, dp(6), 0);
+        portCodeRow.addView(pairPortEt, ppLp);
+        portCodeRow.addView(pairCodeEt, new LinearLayout.LayoutParams(0, -2, 1f));
+        LinearLayout.LayoutParams pcrLp = new LinearLayout.LayoutParams(-1, -2);
+        pcrLp.setMargins(0, dp(8), 0, 0);
+        manualBody.addView(portCodeRow, pcrLp);
+
+        final EditText connectPortEt = makeWadbInput(uiText(R.string.wadb_hint_connect_port), InputType.TYPE_CLASS_NUMBER);
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(-1, -2);
+        cpLp.setMargins(0, dp(8), 0, 0);
+        manualBody.addView(connectPortEt, cpLp);
+
+        final TextView pairGrantBtn = tv(13, FG, Typeface.BOLD);
+        pairGrantBtn.setText(uiText(R.string.wadb_pair_grant_cta));
+        pairGrantBtn.setGravity(Gravity.CENTER);
+        pairGrantBtn.setPadding(dp(12), dp(11), dp(12), dp(11));
+        pairGrantBtn.setBackground(ripple(themePalette.accentBg, ACCENT, 10));
+        LinearLayout.LayoutParams pgLp = new LinearLayout.LayoutParams(-1, -2);
+        pgLp.setMargins(0, dp(10), 0, 0);
+        manualBody.addView(pairGrantBtn, pgLp);
+
+        final TextView grantOnlyBtn = tv(12, FG, Typeface.BOLD);
+        grantOnlyBtn.setText(uiText(R.string.wadb_grant_only_cta));
+        grantOnlyBtn.setGravity(Gravity.CENTER);
+        grantOnlyBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        grantOnlyBtn.setBackground(ripple(themePalette.surfaceElevated, themePalette.border, 10));
+        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(-1, -2);
+        goLp.setMargins(0, dp(8), 0, 0);
+        manualBody.addView(grantOnlyBtn, goLp);
+
+        manualCard.addView(manualBody);
+        LinearLayout.LayoutParams mcLp = new LinearLayout.LayoutParams(-1, -2);
+        mcLp.setMargins(0, 0, 0, dp(12));
+        sheet.addView(manualCard, mcLp);
+
+        // Xiaomi / HyperOS hint + PC Fallback button
+        TextView tipTv = tv(11, MUTED, Typeface.NORMAL);
+        tipTv.setText(uiText(R.string.wadb_xiaomi_tip));
+        tipTv.setSingleLine(false);
+        tipTv.setLineSpacing(dp(2), 1f);
+        LinearLayout.LayoutParams tipLp = new LinearLayout.LayoutParams(-1, -2);
+        tipLp.setMargins(dp(4), 0, dp(4), dp(10));
+        sheet.addView(tipTv, tipLp);
+
+        TextView copyPcBtn = tv(12, MUTED, Typeface.BOLD);
+        copyPcBtn.setText(uiText(R.string.wadb_copy_pc_cta));
+        copyPcBtn.setGravity(Gravity.CENTER);
+        copyPcBtn.setPadding(dp(12), dp(10), dp(12), dp(10));
+        copyPcBtn.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 10));
+        copyPcBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                performReadinessAction(UiReadinessAdvisor.Action.COPY_ADB_GRANT);
+            }
+        });
+        sheet.addView(copyPcBtn, new LinearLayout.LayoutParams(-1, -2));
+
+        final Dialog[] holder = new Dialog[1];
+        final WirelessAdbHelper.Listener sheetListener = new WirelessAdbHelper.Listener() {
+            @Override public void onWirelessAdbStateChanged(WirelessAdbHelper.State s) {
+                if (s == null || isFinishing()) return;
+                notifWarnRow.setVisibility(s.notificationsAllowed ? View.GONE : View.VISIBLE);
+
+                if (s.pairingPort > 0) {
+                    String hostShown = (s.pairingHost == null || s.pairingHost.isEmpty()) ? "127.0.0.1" : s.pairingHost;
+                    pairStatusTv.setText(uiText(R.string.wadb_detect_pair_found, hostShown, s.pairingPort));
+                    pairStatusTv.setTextColor(OK);
+                    if (pairPortEt.getText().toString().trim().isEmpty()) {
+                        pairPortEt.setText(String.valueOf(s.pairingPort));
+                    }
+                } else {
+                    pairStatusTv.setText(uiText(R.string.wadb_detect_pair_waiting));
+                    pairStatusTv.setTextColor(MUTED);
+                }
+
+                if (s.connectPort > 0) {
+                    String hostShown = (s.connectHost == null || s.connectHost.isEmpty()) ? "127.0.0.1" : s.connectHost;
+                    connectStatusTv.setText(uiText(R.string.wadb_detect_connect_found, hostShown, s.connectPort));
+                    connectStatusTv.setTextColor(OK);
+                    if (connectPortEt.getText().toString().trim().isEmpty()) {
+                        connectPortEt.setText(String.valueOf(s.connectPort));
+                    }
+                } else {
+                    connectStatusTv.setText(uiText(R.string.wadb_detect_connect_waiting));
+                    connectStatusTv.setTextColor(MUTED);
+                }
+
+                if (s.statusDetail != null && !s.statusDetail.isEmpty()) {
+                    opStatusTv.setVisibility(View.VISIBLE);
+                    opStatusTv.setText(s.statusDetail);
+                    if (s.permissionGranted
+                            || s.lastOutcome == com.aissistant.app.runtime.WirelessAdbParsing.GrantOutcome.GRANTED) {
+                        opStatusTv.setTextColor(OK);
+                    } else if (s.busy) {
+                        opStatusTv.setTextColor(ACCENT);
+                    } else {
+                        opStatusTv.setTextColor(DANGER);
+                    }
+                } else {
+                    opStatusTv.setVisibility(View.GONE);
+                }
+
+                pairGrantBtn.setEnabled(!s.busy);
+                grantOnlyBtn.setEnabled(!s.busy);
+                pairGrantBtn.setAlpha(s.busy ? 0.55f : 1f);
+                grantOnlyBtn.setAlpha(s.busy ? 0.55f : 1f);
+
+                if (s.permissionGranted && holder[0] != null && holder[0].isShowing()) {
+                    toast(uiText(R.string.wadb_grant_success_title));
+                    try { holder[0].dismiss(); } catch (Throwable ignored) { }
+                    refreshReadinessUi();
+                }
+            }
+        };
+
+        pairGrantBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                keepBackgroundSession[0] = true;
+                WirelessAdbHelper.State cur = wadb.snapshot(MainActivity.this);
+                int pPort = com.aissistant.app.runtime.WirelessAdbParsing.parsePortText(pairPortEt.getText().toString());
+                if (pPort <= 0) pPort = cur.pairingPort;
+                String code = com.aissistant.app.runtime.WirelessAdbParsing.sanitizeCode(pairCodeEt.getText().toString());
+                int cPort = com.aissistant.app.runtime.WirelessAdbParsing.parsePortText(connectPortEt.getText().toString());
+                if (cPort <= 0) cPort = cur.connectPort;
+                if (pPort <= 0 || code.isEmpty()) {
+                    toast(uiText(R.string.wadb_err_need_port_and_code));
+                    return;
+                }
+                wadb.pairAndGrantAsync(MainActivity.this, hostEt.getText().toString(), pPort, code, cPort);
+            }
+        });
+
+        grantOnlyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                keepBackgroundSession[0] = true;
+                WirelessAdbHelper.State cur = wadb.snapshot(MainActivity.this);
+                int cPort = com.aissistant.app.runtime.WirelessAdbParsing.parsePortText(connectPortEt.getText().toString());
+                if (cPort <= 0) cPort = cur.connectPort;
+                if (cPort <= 0) {
+                    toast(uiText(R.string.wadb_err_need_connect_port));
+                    return;
+                }
+                wadb.grantOnlyAsync(MainActivity.this, hostEt.getText().toString(), cPort);
+            }
+        });
+
+        wadb.addListener(sheetListener);
+        sheetListener.onWirelessAdbStateChanged(wadb.snapshot(this));
+
+        wirelessAdbSheetDialog = AppSheetDialog.showCustomSheet(
+                this,
+                themePalette,
+                true,
+                scroll,
+                null,
+                new DialogInterface.OnDismissListener() {
+                    @Override public void onDismiss(DialogInterface dialog) {
+                        wirelessAdbSheetDialog = null;
+                        wadb.removeListener(sheetListener);
+                        WirelessAdbHelper.State s = wadb.snapshot(MainActivity.this);
+                        if (!keepBackgroundSession[0] && !s.busy) {
+                            wadb.stopDiscovery(MainActivity.this, true);
+                        }
+                    }
+                });
+        holder[0] = wirelessAdbSheetDialog;
     }
 
     private void addReadinessChecklistRow(LinearLayout card, boolean withDivider, String label,
@@ -4540,6 +5054,11 @@ public class MainActivity extends Activity {
                 ? uiText(R.string.menu_system_readiness_issues, att)
                 : uiText(R.string.menu_system_readiness_ready);
         ArrayList<AppPopupMenu.MenuItem> items = new ArrayList<>();
+        items.add(new AppPopupMenu.MenuItem(9,
+                uiText(R.string.menu_root_status, rootStatus.isEmpty() ? uiText(R.string.root_checking) : rootStatus),
+                R.drawable.ic_cpu_20, false, new Runnable() {
+                    @Override public void run() { requestRoot(); }
+                }));
         items.add(new AppPopupMenu.MenuItem(8,
                 readinessMenuTitle,
                 R.drawable.ic_info_20, false, new Runnable() {
@@ -8214,6 +8733,12 @@ public class MainActivity extends Activity {
             toolsCache = "";
             ensureWorkDir();
             refreshToolProbeNow();
+        }
+        if (hasRoot && !AgentA11y.hasWriteSecureSettings(this)) {
+            try {
+                RootShell.run("pm grant " + getPackageName()
+                        + " android.permission.WRITE_SECURE_SETTINGS", 5);
+            } catch (Throwable ignored) { }
         }
         ui.post(new Runnable() {
             @Override public void run() {

@@ -21,6 +21,13 @@ $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER = $Armv7Linker
 $env:CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 $env:CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_RUSTFLAGS = "-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-z,common-page-size=16384"
 
+$LlvmAr = Join-Path $ToolchainBin "llvm-ar.exe"
+if (-not (Test-Path $LlvmAr)) { throw "Missing NDK archiver: $LlvmAr" }
+$env:CC_aarch64_linux_android = $Aarch64Linker
+$env:AR_aarch64_linux_android = $LlvmAr
+$env:CC_armv7_linux_androideabi = $Armv7Linker
+$env:AR_armv7_linux_androideabi = $LlvmAr
+
 $unifiedDefault = (-not $Crates -or $Crates.Count -eq 0) -and -not $AllPerCrate
 if ($AllPerCrate) {
   $Crates = @(Get-ChildItem -LiteralPath (Join-Path $RustRoot "crates") -Directory | Sort-Object Name | ForEach-Object { $_.FullName })

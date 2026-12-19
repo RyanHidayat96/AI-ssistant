@@ -118,6 +118,7 @@ public final class AgentReliabilityTest {
         AgentTeamworkTest.run();
         FastUiDriverTest.run();
         UiReadinessAdvisorTest.run();
+        WirelessAdbTest.run();
         testPersistentShellMarker();
         System.out.println("AgentReliabilityTest: PASS");
     }

@@ -23,6 +23,7 @@ public final class UiReadinessAdvisorTest {
         testWarningsDismissibleBlockersNotDismissible();
         testNonRootOnlyRecommendations();
         testBatteryAndNotificationsAreInfoOnly();
+        testAccessibilityServiceListCodec();
         System.out.println("UiReadinessAdvisorTest: PASS");
     }
 
@@ -195,6 +196,31 @@ public final class UiReadinessAdvisorTest {
         check(contains(r, IssueId.BATTERY_OPTIMIZED) && contains(r, IssueId.NOTIFICATIONS_DISABLED),
                 "expected BATTERY_OPTIMIZED and NOTIFICATIONS_DISABLED");
         check(r.primaryBannerItem(null) == null, "INFO items must not show chat banner");
+    }
+
+    private static void testAccessibilityServiceListCodec() {
+        String full = "com.aissistant.app/com.aissistant.app.AgentA11y";
+        String shortName = "com.aissistant.app/.AgentA11y";
+        String other = "com.miui.screenshot/com.miui.screenshot.accessibility.ScreenshotAccessibilityService";
+
+        check("".equals(UiReadinessAdvisor.removeServiceEntry(null, full, shortName)),
+                "null list should normalize to empty");
+        check("".equals(UiReadinessAdvisor.removeServiceEntry(full, full, shortName)),
+                "single full entry removed should be empty");
+        check(other.equals(UiReadinessAdvisor.removeServiceEntry(other + ":" + full, full, shortName)),
+                "removeServiceEntry must preserve other services (full)");
+        check(other.equals(UiReadinessAdvisor.removeServiceEntry(shortName + ":" + other, full, shortName)),
+                "removeServiceEntry must preserve other services (short)");
+
+        check(full.equals(UiReadinessAdvisor.addServiceEntry("", full, shortName)),
+                "addServiceEntry to empty should return full component");
+        check(full.equals(UiReadinessAdvisor.addServiceEntry(null, full, shortName)),
+                "addServiceEntry to null should return full component");
+        check((other + ":" + full).equals(UiReadinessAdvisor.addServiceEntry(other, full, shortName)),
+                "addServiceEntry should append with single colon");
+        check((other + ":" + full).equals(
+                UiReadinessAdvisor.addServiceEntry(shortName + ":" + other + ":" + full, full, shortName)),
+                "addServiceEntry must deduplicate both short and full entries");
     }
 
     private static boolean contains(Report r, IssueId id) {
