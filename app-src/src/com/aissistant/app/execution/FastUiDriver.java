@@ -33,20 +33,27 @@ public final class FastUiDriver {
         public final String rawText;
         public final String structuredJson;
         public final int windowId;
+        public final boolean ocrBacked;
 
         public Observation(boolean ok, boolean restricted, String packageName,
                            String rawText, String structuredJson) {
-            this(ok, restricted, packageName, rawText, structuredJson, -1);
+            this(ok, restricted, packageName, rawText, structuredJson, -1, false);
         }
 
         public Observation(boolean ok, boolean restricted, String packageName,
                            String rawText, String structuredJson, int windowId) {
+            this(ok, restricted, packageName, rawText, structuredJson, windowId, false);
+        }
+
+        public Observation(boolean ok, boolean restricted, String packageName,
+                           String rawText, String structuredJson, int windowId, boolean ocrBacked) {
             this.ok = ok;
             this.restricted = restricted;
             this.packageName = packageName == null ? "" : packageName;
             this.rawText = rawText == null ? "" : rawText;
             this.structuredJson = structuredJson == null ? "{}" : structuredJson;
             this.windowId = windowId;
+            this.ocrBacked = ocrBacked;
         }
     }
 
@@ -179,18 +186,20 @@ public final class FastUiDriver {
         int staleRetries = 0;
         int stepsDone = 0;
         boolean actedSinceObserve = false;
+        boolean usedOcr = false;
 
         for (int step = 1; step <= cfg.maxSteps; step++) {
             if (bridge.isCancelled()) {
                 return formatResult("escalate", "Stopped by user cancellation.",
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
             if (System.currentTimeMillis() >= deadline) {
                 return formatResult("escalate", "timeout: exceeded " + cfg.deadlineMs + "ms budget.",
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
 
             Observation obs = bridge.observe(packageName);
+            if (obs.ocrBacked) usedOcr = true;
             actedSinceObserve = false;
             lastSnapshotText = obs.rawText;
             if (!obs.ok || obs.restricted) {
@@ -198,7 +207,7 @@ public final class FastUiDriver {
                         ? "Target app hides Accessibility tree; use take_screenshot (with grid), gesture_app, type_text, and scroll_app."
                         : "Target Accessibility window unavailable; fallback to observe_app / take_screenshot / gesture_app.";
                 return formatResult("escalate", why,
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
 
             JSONObject built;
@@ -213,13 +222,14 @@ public final class FastUiDriver {
                     sleepCapped(600L, deadline, bridge);
                     if (bridge.isCancelled() || System.currentTimeMillis() >= deadline) break;
                     obs = bridge.observe(packageName);
+                    if (obs.ocrBacked) usedOcr = true;
                     lastSnapshotText = obs.rawText;
                     if (!obs.ok || obs.restricted) {
                         String why = obs.restricted
                                 ? "Target app hides Accessibility tree; use take_screenshot (with grid), gesture_app, type_text, and scroll_app."
                                 : "Target Accessibility window unavailable; fallback to observe_app / take_screenshot / gesture_app.";
                         return formatResult("escalate", why,
-                                stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                                stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
                     }
                     built = new JSONObject(NativeCore.callString(
                             "agent.fast_ui", "fastUiBuildRequest",
@@ -228,11 +238,11 @@ public final class FastUiDriver {
                 }
             } catch (Throwable e) {
                 return formatResult("escalate", "Failed building Fast UI request: " + trimError(e.getMessage()),
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
             if (!built.optBoolean("ok", false)) {
                 return formatResult("escalate", built.optString("error", "No interactive controls available."),
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
 
             String backend = built.optString("backend", "direct");
@@ -250,13 +260,13 @@ public final class FastUiDriver {
             } catch (Throwable e) {
                 totalFastUiMs += Math.max(0L, System.currentTimeMillis() - callStarted);
                 return formatResult("escalate", "Fast UI endpoint request failed: " + trimError(e.getMessage()),
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
             long callMs = Math.max(1L, System.currentTimeMillis() - callStarted);
             totalFastUiMs += callMs;
             if (resp.status < 200 || resp.status >= 300) {
                 return formatResult("escalate", "Fast UI endpoint HTTP " + resp.status + ": " + trimError(resp.body),
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
 
             JSONObject decision;
@@ -266,7 +276,7 @@ public final class FastUiDriver {
                         resp.body, candidatesJson, valuesJson, history.toString(), cfg.baseUrl));
             } catch (Throwable e) {
                 return formatResult("escalate", "Failed parsing Fast UI decision: " + trimError(e.getMessage()),
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
 
             String dm = decision.optString("servedModel", "");
@@ -278,10 +288,12 @@ public final class FastUiDriver {
                 trace.append("- step ").append(step).append(": ").append(status)
                         .append(" [").append(callMs).append("ms] ").append(reason).append('\n');
                 if (actedSinceObserve && !bridge.isCancelled()) {
-                    lastSnapshotText = bridge.observe(packageName).rawText;
+                    Observation freshObs = bridge.observe(packageName);
+                    if (freshObs.ocrBacked) usedOcr = true;
+                    lastSnapshotText = freshObs.rawText;
                 }
                 return formatResult(status, reason,
-                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                        stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
             }
 
             if ("wait".equals(status)) {
@@ -310,7 +322,7 @@ public final class FastUiDriver {
                 if (staleRetries >= 2) {
                     String fresh = bridge.isCancelled() ? lastSnapshotText : bridge.observe(packageName).rawText;
                     return formatResult("escalate", "Target window changed repeatedly while acting.",
-                            stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, fresh);
+                            stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, fresh, usedOcr);
                 }
                 continue;
             }
@@ -334,7 +346,7 @@ public final class FastUiDriver {
             boolean ok = actOut != null && (actOut.contains(" ok=true") || actOut.endsWith("ok=true"));
             history.put(hEntry);
             trace.append("- step ").append(step).append(": ").append(op).append(' ').append(label)
-                    .append(" (").append(nodeId.isEmpty() ? "global" : nodeId).append(") ")
+                    .append(" (").append(nodeId.isEmpty() ? "global" : ("step" + step + ":" + nodeId)).append(") ")
                     .append("[fast_ui=").append(callMs).append("ms] ok=").append(ok).append('\n');
 
             if (ok) {
@@ -344,7 +356,7 @@ public final class FastUiDriver {
                 if (actionFailures >= 2) {
                     String fresh = bridge.isCancelled() ? lastSnapshotText : bridge.observe(packageName).rawText;
                     return formatResult("escalate", "Two consecutive UI actions failed.",
-                            stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, fresh);
+                            stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, fresh, usedOcr);
                 }
             }
 
@@ -352,10 +364,12 @@ public final class FastUiDriver {
         }
 
         if (actedSinceObserve && !bridge.isCancelled()) {
-            lastSnapshotText = bridge.observe(packageName).rawText;
+            Observation freshObs = bridge.observe(packageName);
+            if (freshObs.ocrBacked) usedOcr = true;
+            lastSnapshotText = freshObs.rawText;
         }
         return formatResult("max_steps", "Reached max_steps=" + cfg.maxSteps + "; verify current screen and continue if needed.",
-                stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText);
+                stepsDone, System.currentTimeMillis() - started, totalFastUiMs, servedModel, trace, lastSnapshotText, usedOcr);
     }
 
     private static String findFallbackScrollNode(String structuredJson) {
@@ -419,9 +433,16 @@ public final class FastUiDriver {
 
     private static String formatResult(String status, String reason, int steps, long totalMs,
                                        long fastUiMs, String model, StringBuilder trace, String snapshot) {
+        return formatResult(status, reason, steps, totalMs, fastUiMs, model, trace, snapshot, false);
+    }
+
+    private static String formatResult(String status, String reason, int steps, long totalMs,
+                                       long fastUiMs, String model, StringBuilder trace, String snapshot,
+                                       boolean usedOcr) {
         StringBuilder out = new StringBuilder();
-        out.append("drive_app_fast status=").append(status)
-                .append(" steps=").append(steps)
+        out.append("drive_app_fast status=").append(status);
+        if (usedOcr) out.append(" mode=ocr");
+        out.append(" steps=").append(steps)
                 .append(" total_ms=").append(totalMs)
                 .append(" fast_ui_ms=").append(fastUiMs);
         if (model != null && !model.isEmpty()) out.append(" model=").append(model);
@@ -431,7 +452,9 @@ public final class FastUiDriver {
             out.append("trace:\n").append(trace);
         }
         if (snapshot != null && !snapshot.isEmpty()) {
-            out.append("LATEST SCREEN SNAPSHOT:\n").append(snapshot);
+            out.append("LATEST SCREEN SNAPSHOT:\n")
+                    .append("(node ids below apply only to this current screen, not earlier trace steps)\n")
+                    .append(snapshot);
         }
         return out.toString().trim();
     }

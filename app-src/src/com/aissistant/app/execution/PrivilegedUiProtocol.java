@@ -252,11 +252,11 @@ public final class PrivilegedUiProtocol {
     }
 
     /**
-     * Groups Tesseract TSV word rows (level 5) into merged text lines with exact pixel tap centers.
-     * Pure JDK so it runs identically on Android and desktop JVM tests.
+     * Extracts merged Tesseract TSV word rows (level 5) sorted top-to-bottom then left-to-right.
+     * Each entry is {@code [left, top, right, bottom, text]}.
      */
-    public static String parseTsvToTapLines(String tsvOutput, int screenWidth, int screenHeight) {
-        if (tsvOutput == null || tsvOutput.trim().isEmpty()) return "";
+    private static List<String[]> extractOcrEntries(String tsvOutput, int screenWidth, int screenHeight) {
+        if (tsvOutput == null || tsvOutput.trim().isEmpty()) return Collections.emptyList();
         Map<String, int[]> boundsByLine = new LinkedHashMap<String, int[]>();
         Map<String, StringBuilder> textByLine = new LinkedHashMap<String, StringBuilder>();
         String[] rows = tsvOutput.split("\\r?\\n");
@@ -299,7 +299,7 @@ public final class PrivilegedUiProtocol {
                 textByLine.get(key).append(' ').append(word);
             }
         }
-        if (boundsByLine.isEmpty()) return "";
+        if (boundsByLine.isEmpty()) return Collections.emptyList();
         final List<String[]> entries = new ArrayList<String[]>();
         for (Map.Entry<String, int[]> e : boundsByLine.entrySet()) {
             int[] b = e.getValue();
@@ -313,7 +313,7 @@ public final class PrivilegedUiProtocol {
                     text
             });
         }
-        if (entries.isEmpty()) return "";
+        if (entries.isEmpty()) return Collections.emptyList();
         Collections.sort(entries, new Comparator<String[]>() {
             @Override public int compare(String[] a, String[] d) {
                 int topCmp = Integer.compare(Integer.parseInt(a[1]), Integer.parseInt(d[1]));
@@ -321,6 +321,11 @@ public final class PrivilegedUiProtocol {
                 return Integer.compare(Integer.parseInt(a[0]), Integer.parseInt(d[0]));
             }
         });
+        return entries;
+    }
+
+    private static String formatTapLines(List<String[]> entries, int screenWidth, int screenHeight) {
+        if (entries == null || entries.isEmpty()) return "";
         StringBuilder out = new StringBuilder();
         out.append("OCR_TEXT_COORDS (screen ").append(screenWidth).append('x').append(screenHeight)
                 .append(", tap exact x,y with gesture_app):");
@@ -337,6 +342,135 @@ public final class PrivilegedUiProtocol {
                     .append(") [bounds ").append(l).append(',').append(t).append('-').append(r).append(',').append(b).append(']');
         }
         return out.toString();
+    }
+
+    /**
+     * Groups Tesseract TSV word rows (level 5) into merged text lines with exact pixel tap centers.
+     * Pure JDK so it runs identically on Android and desktop JVM tests.
+     */
+    public static String parseTsvToTapLines(String tsvOutput, int screenWidth, int screenHeight) {
+        List<String[]> entries = extractOcrEntries(tsvOutput, screenWidth, screenHeight);
+        return formatTapLines(entries, screenWidth, screenHeight);
+    }
+
+    /**
+     * Builds a synthetic Fast UI observation from Tesseract TSV OCR output for restricted apps
+     * that hide their Accessibility tree. Skips soft-keyboard rows when {@code keyboardVisible}
+     * is true and exposes a synthetic focused textbox ({@code o_input}) plus scroll container
+     * ({@code o_scroll}).
+     */
+    public static FormattedObservation parseTsvToFastUiObservation(
+            String packageName, String tsvOutput, int screenWidth, int screenHeight,
+            boolean keyboardVisible, String lastTypedText) {
+        String pkg = packageName == null ? "" : packageName.trim();
+        int sw = screenWidth > 0 ? screenWidth : 1080;
+        int sh = screenHeight > 0 ? screenHeight : 2400;
+        List<String[]> entries = extractOcrEntries(tsvOutput, sw, sh);
+        if (entries.isEmpty() && !keyboardVisible) {
+            return new FormattedObservation("", "{}", 0);
+        }
+
+        JSONArray jsonNodes = new JSONArray();
+        int ocrCount = 0;
+        int maxLines = Math.min(entries.size(), 45);
+        for (int i = 0; i < maxLines; i++) {
+            String[] e = entries.get(i);
+            int l = Integer.parseInt(e[0]);
+            int t = Integer.parseInt(e[1]);
+            int r = Integer.parseInt(e[2]);
+            int b = Integer.parseInt(e[3]);
+            if (keyboardVisible && sh >= 800 && ((t + b) / 2) > (sh * 61) / 100) {
+                continue;
+            }
+            try {
+                JSONObject no = new JSONObject();
+                no.put("id", "o" + ocrCount);
+                no.put("class", "Button");
+                no.put("text", e[4]);
+                no.put("desc", "");
+                no.put("viewId", "");
+                no.put("left", l);
+                no.put("top", t);
+                no.put("right", r);
+                no.put("bottom", b);
+                no.put("click", true);
+                no.put("longClick", false);
+                no.put("edit", false);
+                no.put("scroll", false);
+                no.put("check", false);
+                jsonNodes.put(no);
+                ocrCount++;
+            } catch (Throwable ignored) { }
+        }
+
+        if (keyboardVisible) {
+            try {
+                JSONObject inputNode = new JSONObject();
+                inputNode.put("id", "o_input");
+                inputNode.put("class", "EditText");
+                inputNode.put("text", "Focused text input");
+                inputNode.put("desc", "");
+                inputNode.put("viewId", "");
+                inputNode.put("left", sw / 8);
+                inputNode.put("top", (sh * 50) / 100);
+                inputNode.put("right", (sw * 7) / 8);
+                inputNode.put("bottom", (sh * 58) / 100);
+                inputNode.put("click", true);
+                inputNode.put("longClick", false);
+                inputNode.put("edit", true);
+                inputNode.put("focused", true);
+                inputNode.put("scroll", false);
+                inputNode.put("check", false);
+                if (lastTypedText != null && !lastTypedText.trim().isEmpty()) {
+                    inputNode.put("currentValue", lastTypedText.trim());
+                }
+                jsonNodes.put(inputNode);
+                ocrCount++;
+            } catch (Throwable ignored) { }
+        }
+
+        if (ocrCount == 0) {
+            return new FormattedObservation("", "{}", 0);
+        }
+
+        try {
+            JSONObject scrollNode = new JSONObject();
+            scrollNode.put("id", "o_scroll");
+            scrollNode.put("class", "ScrollView");
+            scrollNode.put("text", "");
+            scrollNode.put("desc", "");
+            scrollNode.put("viewId", "");
+            scrollNode.put("left", 0);
+            scrollNode.put("top", sh / 8);
+            scrollNode.put("right", sw);
+            scrollNode.put("bottom", (sh * 7) / 8);
+            scrollNode.put("click", false);
+            scrollNode.put("longClick", false);
+            scrollNode.put("edit", false);
+            scrollNode.put("scroll", true);
+            scrollNode.put("check", false);
+            jsonNodes.put(scrollNode);
+        } catch (Throwable ignored) { }
+
+        StringBuilder raw = new StringBuilder();
+        raw.append("TARGET WINDOW foreground_confirmed=true package=").append(pkg)
+                .append(" accessibility_tree=restricted (ocr_fast_ui=").append(ocrCount)
+                .append(" lines, kb=").append(keyboardVisible).append(")\n");
+        String tapLines = formatTapLines(entries, sw, sh);
+        if (!tapLines.isEmpty()) {
+            raw.append(tapLines);
+        }
+
+        String structJson = "{}";
+        try {
+            structJson = new JSONObject()
+                    .put("package", pkg)
+                    .put("screenWidth", sw)
+                    .put("screenHeight", sh)
+                    .put("nodes", jsonNodes)
+                    .toString();
+        } catch (Throwable ignored) { }
+        return new FormattedObservation(raw.toString(), structJson, ocrCount);
     }
 
     private static String limitText(String s) {

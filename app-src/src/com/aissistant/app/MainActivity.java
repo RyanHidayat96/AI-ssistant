@@ -11447,22 +11447,7 @@ public class MainActivity extends Activity {
                 targetA11yRestricted = false;
             }
             if (needsVisualFallback(result)) {
-                boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
-                java.io.File autoPng = AgentA11y.captureTempScreenFile(this, hasRoot);
-                if (autoPng != null) {
-                    try {
-                        if (activeModelVision()) {
-                            queueToolVisionScreenshot(autoPng, "Screen fallback");
-                            result += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
-                        }
-                        String ocrMap = extractScreenOcrTapMap(autoPng, hasRoot);
-                        if (!ocrMap.isEmpty()) {
-                            result += "\n" + ocrMap;
-                        }
-                    } finally {
-                        try { autoPng.delete(); } catch (Throwable ignored) { }
-                    }
-                }
+                result = appendAutoVisualFallback(result);
             }
             if (pkg.equals(packageKey(mentionedTargetPackage())) && result != null && result.startsWith("TARGET WINDOW ")) {
                 observedTargetUi.add(pkg);
@@ -11556,14 +11541,123 @@ public class MainActivity extends Activity {
                     new com.aissistant.app.execution.FastUiDriver.Config(
                             store.fastUiBaseUrl(), store.fastUiModel(), store.fastUiApiKey(),
                             maxSteps, 45_000L, 12_000);
+            final java.util.Map<String, int[]> ocrNodeBounds = new java.util.HashMap<>();
+            final int[] ocrScreenDims = new int[] { 1080, 2400 };
+            final boolean[] ocrModeActive = new boolean[] { false };
+            final String[] ocrLastTyped = new String[] { "" };
             com.aissistant.app.execution.FastUiDriver.UiBridge bridge =
                     new com.aissistant.app.execution.FastUiDriver.UiBridge() {
                         @Override public com.aissistant.app.execution.FastUiDriver.Observation observe(String pkg) {
                             AgentA11y.ObservedSnapshot s = AgentA11y.observeForFastUi(pkg);
+                            if (s.ok && !s.restricted) {
+                                ocrModeActive[0] = false;
+                                ocrNodeBounds.clear();
+                                ocrLastTyped[0] = "";
+                                return new com.aissistant.app.execution.FastUiDriver.Observation(
+                                        s.ok, false, s.packageName, s.rawObserveText, s.structuredJson, s.windowId, false);
+                            }
+                            if (s.restricted) {
+                                boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+                                boolean canOcr = hasRoot || new java.io.File(toolsDir(), "bin/tesseract").canExecute();
+                                if (canOcr) {
+                                    java.io.File png = AgentA11y.captureTempScreenFile(MainActivity.this, hasRoot);
+                                    if (png != null) {
+                                        int w = 1080;
+                                        int h = 2400;
+                                        String tsv = "";
+                                        try {
+                                            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
+                                            probe.inJustDecodeBounds = true;
+                                            android.graphics.BitmapFactory.decodeFile(png.getAbsolutePath(), probe);
+                                            if (probe.outWidth > 0) w = probe.outWidth;
+                                            if (probe.outHeight > 0) h = probe.outHeight;
+                                            tsv = extractScreenOcrTsv(png, hasRoot);
+                                        } finally {
+                                            try { png.delete(); } catch (Throwable ignored) { }
+                                        }
+                                        boolean kb = AgentA11y.isKeyboardVisible();
+                                        com.aissistant.app.execution.PrivilegedUiProtocol.FormattedObservation ocrObs =
+                                                com.aissistant.app.execution.PrivilegedUiProtocol.parseTsvToFastUiObservation(
+                                                        pkg, tsv, w, h, kb, ocrLastTyped[0]);
+                                        if (ocrObs.emittedCount > 0) {
+                                            ocrNodeBounds.clear();
+                                            try {
+                                                JSONObject parsed = new JSONObject(ocrObs.structuredJson);
+                                                JSONArray arr = parsed.optJSONArray("nodes");
+                                                if (arr != null) {
+                                                    for (int i = 0; i < arr.length(); i++) {
+                                                        JSONObject n = arr.optJSONObject(i);
+                                                        if (n == null) continue;
+                                                        String nid = n.optString("id", "");
+                                                        if (!nid.isEmpty()) {
+                                                            ocrNodeBounds.put(nid, new int[] {
+                                                                    n.optInt("left", 0), n.optInt("top", 0),
+                                                                    n.optInt("right", 0), n.optInt("bottom", 0)
+                                                            });
+                                                        }
+                                                    }
+                                                }
+                                            } catch (Throwable ignored) { }
+                                            ocrScreenDims[0] = w;
+                                            ocrScreenDims[1] = h;
+                                            ocrModeActive[0] = true;
+                                            return new com.aissistant.app.execution.FastUiDriver.Observation(
+                                                    true, false, pkg, ocrObs.rawObserveText, ocrObs.structuredJson, -1, true);
+                                        }
+                                    }
+                                }
+                                ocrModeActive[0] = false;
+                            }
                             return new com.aissistant.app.execution.FastUiDriver.Observation(
-                                    s.ok, s.restricted, s.packageName, s.rawObserveText, s.structuredJson, s.windowId);
+                                    s.ok, s.restricted, s.packageName, s.rawObserveText, s.structuredJson, s.windowId, false);
                         }
                         @Override public String act(String pkg, String nodeId, String action, String text) {
+                            if (ocrModeActive[0] || (nodeId != null && nodeId.startsWith("o"))) {
+                                if ("click".equals(action)) {
+                                    int[] b = ocrNodeBounds.get(nodeId);
+                                    if (b == null) return "gesture_app ok=false";
+                                    int cx = (b[0] + b[2]) / 2;
+                                    int cy = (b[1] + b[3]) / 2;
+                                    ocrLastTyped[0] = "";
+                                    return AgentA11y.performGesture(MainActivity.this, pkg, "tap", cx, cy, -1, -1, 0);
+                                }
+                                if ("set_text".equals(action)) {
+                                    if (!"o_input".equals(nodeId) && !AgentA11y.isKeyboardVisible()) {
+                                        int[] b = ocrNodeBounds.get(nodeId);
+                                        if (b != null) {
+                                            AgentA11y.performGesture(MainActivity.this, pkg, "tap",
+                                                    (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, -1, -1, 0);
+                                            try { Thread.sleep(250L); } catch (InterruptedException ignored) { }
+                                        }
+                                    }
+                                    String res = AgentA11y.typeText(MainActivity.this, pkg, "", text, false, false);
+                                    if (res != null && res.contains(" ok=true")) {
+                                        ocrLastTyped[0] = text == null ? "" : text;
+                                    }
+                                    return res;
+                                }
+                                if ("submit".equals(action)) {
+                                    ocrLastTyped[0] = "";
+                                    String res = AgentA11y.typeText(MainActivity.this, pkg, "", "", false, true);
+                                    if ((res == null || !res.contains(" ok=true"))
+                                            && Boolean.TRUE.equals(RootShell.state())) {
+                                        boolean sent = com.aissistant.app.execution.PrivilegedUiClient.keyEvent(MainActivity.this, 66);
+                                        if (!sent) {
+                                            String enterOut = RootShell.run("input keyevent 66", 4);
+                                            sent = enterOut != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(enterOut);
+                                        }
+                                        return "type_text package=" + pkg + " method=root_enter submit=true ok=" + sent;
+                                    }
+                                    return res;
+                                }
+                                if ("scroll_forward".equals(action)) {
+                                    ocrLastTyped[0] = "";
+                                    int sx = ocrScreenDims[0] / 2;
+                                    int sy1 = (ocrScreenDims[1] * 72) / 100;
+                                    int sy2 = (ocrScreenDims[1] * 28) / 100;
+                                    return AgentA11y.performGesture(MainActivity.this, pkg, "swipe", sx, sy1, sx, sy2, 280);
+                                }
+                            }
                             return AgentA11y.act(pkg, nodeId, action, text);
                         }
                         @Override public String performBack() {
@@ -11576,11 +11670,25 @@ public class MainActivity extends Activity {
                             setRunStatus(status);
                         }
                         @Override public boolean isSnapshotFresh(String pkg, int windowId) {
+                            if (ocrModeActive[0] || windowId < 0) {
+                                String fg = AgentA11y.foregroundPackageName();
+                                return fg.isEmpty() || fg.equals(pkg);
+                            }
                             return AgentA11y.isTargetWindowCurrent(pkg, windowId);
                         }
                         @Override public void waitForSettle(String pkg, String action, long actionTimeMs, long deadlineMs) {
                             long rem = deadlineMs - System.currentTimeMillis();
                             if (rem <= 0L) return;
+                            if (ocrModeActive[0]) {
+                                long cap = "set_text".equals(action) ? 260L : 420L;
+                                long end = System.currentTimeMillis() + Math.min(rem, cap);
+                                while (!stop && !AgentA11y.isCancelled() && System.currentTimeMillis() < end) {
+                                    long chunk = Math.min(50L, end - System.currentTimeMillis());
+                                    if (chunk <= 0L) break;
+                                    try { Thread.sleep(chunk); } catch (InterruptedException ignored) { break; }
+                                }
+                                return;
+                            }
                             boolean textOrScroll = "set_text".equals(action) || "scroll_forward".equals(action);
                             long quietMs = textOrScroll ? 140L : 75L;
                             long maxWaitMs = Math.min(rem, textOrScroll ? 400L : 240L);
@@ -11593,20 +11701,15 @@ public class MainActivity extends Activity {
                     requestedPkg, goal, valuesObj, cfg, bridge, null);
             String pkgKey = packageKey(requestedPkg);
             if (result != null && (result.contains("hides Accessibility tree")
-                    || result.contains("accessibility_tree=restricted"))) {
+                    || result.contains("accessibility_tree=restricted")
+                    || result.contains("mode=ocr"))) {
                 targetA11yRestricted = true;
                 if (!pkgKey.isEmpty()) observedTargetUi.add(pkgKey);
             } else if (!pkgKey.isEmpty() && (result.contains("status=done") || result.contains("LATEST SCREEN SNAPSHOT:"))) {
                 observedTargetUi.add(pkgKey);
             }
-            if (needsVisualFallback(result) && activeModelVision()) {
-                java.io.File autoPng = AgentA11y.captureTempScreenFile(
-                        this, Boolean.TRUE.equals(RootShell.state()));
-                if (autoPng != null) {
-                    queueToolVisionScreenshot(autoPng, "Screen fallback");
-                    try { autoPng.delete(); } catch (Throwable ignored) { }
-                    result += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
-                }
+            if (needsVisualFallback(result)) {
+                result = appendAutoVisualFallback(result);
             }
             if (store.releaseFlagEnabled(ReleaseRollout.TARGET_LEASE) && result.contains("steps=")) {
                 updateTargetOperationLease(requestedPkg, result, "drive_app_fast");
@@ -13022,6 +13125,28 @@ public class MainActivity extends Activity {
                 || result.contains("Accessibility window not visible");
     }
 
+    private String appendAutoVisualFallback(String result) {
+        String out = result == null ? "" : result;
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+        java.io.File autoPng = AgentA11y.captureTempScreenFile(this, hasRoot);
+        if (autoPng == null) return out;
+        try {
+            if (activeModelVision()) {
+                queueToolVisionScreenshot(autoPng, "Screen fallback");
+                out += "\n[Visual coordinate-grid screenshot attached automatically; read exact (x, y) pixel coordinates from the grid edges and use gesture_app + type_text instead of raw shell input.]";
+            }
+            if (!out.contains("OCR_TEXT_COORDS (")) {
+                String ocrMap = extractScreenOcrTapMap(autoPng, hasRoot);
+                if (!ocrMap.isEmpty()) {
+                    out += "\n" + ocrMap;
+                }
+            }
+        } finally {
+            try { autoPng.delete(); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
     private String runVerifiedUiAction(String expectedPkg, boolean verifyVisual,
                                        java.util.concurrent.Callable<String> actionCall) throws Exception {
         return runVerifiedUiAction(expectedPkg, verifyVisual, -1, -1, actionCall);
@@ -13177,16 +13302,11 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    private String extractScreenOcrTapMap(java.io.File pngFile, boolean hasRoot) {
+    private String extractScreenOcrTsv(java.io.File pngFile, boolean hasRoot) {
         boolean hasCachedTesseract = new java.io.File(toolsDir(), "bin/tesseract").canExecute();
         if (pngFile == null || !pngFile.isFile() || pngFile.length() < 100
                 || (!hasRoot && !hasCachedTesseract)) return "";
         try {
-            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
-            probe.inJustDecodeBounds = true;
-            android.graphics.BitmapFactory.decodeFile(pngFile.getAbsolutePath(), probe);
-            int w = probe.outWidth > 0 ? probe.outWidth : 0;
-            int h = probe.outHeight > 0 ? probe.outHeight : 0;
             String tools = shQuote(toolsDir());
             String quoted = shQuote(pngFile.getAbsolutePath());
             String cmd = "TESS_BIN=''; TESS_LIB=''; TESS_DATA=''; "
@@ -13204,6 +13324,23 @@ public class MainActivity extends Activity {
                     + "elif command -v tesseract >/dev/null 2>&1; then "
                     + "tesseract " + quoted + " stdout tsv 2>/dev/null; fi";
             String tsv = RootShell.run(cmd, 8);
+            return tsv == null ? "" : tsv;
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private String extractScreenOcrTapMap(java.io.File pngFile, boolean hasRoot) {
+        boolean hasCachedTesseract = new java.io.File(toolsDir(), "bin/tesseract").canExecute();
+        if (pngFile == null || !pngFile.isFile() || pngFile.length() < 100
+                || (!hasRoot && !hasCachedTesseract)) return "";
+        try {
+            android.graphics.BitmapFactory.Options probe = new android.graphics.BitmapFactory.Options();
+            probe.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeFile(pngFile.getAbsolutePath(), probe);
+            int w = probe.outWidth > 0 ? probe.outWidth : 0;
+            int h = probe.outHeight > 0 ? probe.outHeight : 0;
+            String tsv = extractScreenOcrTsv(pngFile, hasRoot);
             return com.aissistant.app.execution.PrivilegedUiProtocol.parseTsvToTapLines(tsv, w, h);
         } catch (Throwable ignored) {
             return "";
