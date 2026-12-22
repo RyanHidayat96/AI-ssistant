@@ -31,4 +31,10 @@ public final class FencedToolCallParser {
         return NativeCore.callString(
                 "runtime.fenced", "stripToolFences", text);
     }
+
+    public static boolean hasMalformedToolFence(String text) {
+        if (text == null || text.isEmpty()) return false;
+        return NativeCore.callBoolean(
+                "runtime.fenced", "hasMalformedToolFence", text);
+    }
 }

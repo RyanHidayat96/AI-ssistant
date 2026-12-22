@@ -1533,6 +1533,15 @@ public final class AgentReliabilityTest {
         check(!RootShell.isSuPermissionDeniedOutput("No such file or directory")
                         && !RootShell.isSuPermissionDeniedOutput(null),
                 "does not misclassify non-permission su failures");
+        check(java.util.Arrays.asList("su", "--mount-master", "-c", "id")
+                        .equals(RootShell.suCommand(true, "-c", "id")),
+                "mount-master suCommand places --mount-master before -c");
+        check(java.util.Arrays.asList("su", "-c", "id")
+                        .equals(RootShell.suCommand(false, "-c", "id")),
+                "fallback suCommand omits --mount-master");
+        check(RootShell.looksLikeUnsupportedSuMountMaster("su: unrecognized option '--mount-master'")
+                        && !RootShell.looksLikeUnsupportedSuMountMaster("No such file or directory"),
+                "detects unsupported --mount-master su flags without misclassifying path errors");
         String manifest = Files.readString(Path.of("app-src", "manifest", "AndroidManifest.xml"));
         check(manifest.contains("REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"),
                 "manifest declares REQUEST_IGNORE_BATTERY_OPTIMIZATIONS permission");

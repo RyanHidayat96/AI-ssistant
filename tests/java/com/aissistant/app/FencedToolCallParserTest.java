@@ -17,6 +17,7 @@ public final class FencedToolCallParserTest {
         testOpenAiShapeJsonBlock();
         testArrayAndMultiLineBlocks();
         testIgnoresRegularAndUnknownJson();
+        testToolJsonAndMalformedToolFence();
         testCoalesceConsecutiveUserMessages();
         System.out.println("FencedToolCallParserTest: PASS");
     }
@@ -72,6 +73,27 @@ public final class FencedToolCallParserTest {
         check(calls.length() == 0, "ordinary and unknown JSON blocks must NOT become tool calls");
         String stripped = FencedToolCallParser.stripToolFences(reply);
         check(stripped.contains("\"hello\":\"world\""), "ordinary JSON block stays visible to user");
+    }
+
+    private static void testToolJsonAndMalformedToolFence() throws Exception {
+        String validToolJson = "```tool_json\n{\"tool\":\"run_shell\",\"command\":\"id\"}\n```";
+        JSONArray calls = FencedToolCallParser.extractToolCalls(validToolJson);
+        check(calls.length() == 1, "valid tool_json with known tool should parse");
+        check(!FencedToolCallParser.hasMalformedToolFence(validToolJson),
+                "valid tool_json should not trigger malformed fence retry");
+
+        String brokenToolJson = "```tool_json\n{\n"
+                + "  \"command\": \"cat /data/user/0/com.example.app/files/error.log\",\n"
+                + "  \"read_file\": \"/data/user/0/com.example.app/files/error.log\"\n"
+                + "}\n```";
+        check(FencedToolCallParser.extractToolCalls(brokenToolJson).length() == 0,
+                "ambiguous tool_json keys must not be guessed into tool execution");
+        check(FencedToolCallParser.hasMalformedToolFence(brokenToolJson),
+                "malformed tool_json must be flagged for FENCED_TEXT format retry");
+
+        String ordinaryJson = "```json\n{\"status\":\"ok\"}\n```";
+        check(!FencedToolCallParser.hasMalformedToolFence(ordinaryJson),
+                "ordinary json code block must not trigger malformed tool fence retry");
     }
 
     private static void testCoalesceConsecutiveUserMessages() throws Exception {

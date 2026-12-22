@@ -152,13 +152,13 @@ pub fn prompt_build_local_fenced_agent(
         );
     }
     prompt.push_str(
-        "To run an on-device Android shell command directly (never prefix `adb shell`), output:\n```bash\n<command>\n```\n",
+        "To run Android shell (never prefix `adb shell`), output:\n```bash\n<command>\n```\n",
     );
     prompt.push_str(
-        "Before installing any CLI tool or third-party app, check with `agent_tool_resolve <tool>` or `agent_app_resolve <app>`.\n",
+        "Check `agent_tool_resolve <tool>` or `agent_app_resolve <app>` before installs.\n",
     );
     prompt.push_str(
-        "To inspect or edit workspace files cleanly, output a ```tool JSON block with `read_file`, `grep_files`, or `edit_file`.\n",
+        "Inspect/edit workspace files via ```tool JSON (`read_file`, `grep_files`, `edit_file`).\n",
     );
     if include_inspect {
         prompt.push_str(
@@ -167,9 +167,9 @@ pub fn prompt_build_local_fenced_agent(
         );
     }
     prompt.push_str(
-        "Emit ONE concrete action block per turn (never emit scroll_app before observe_app returns node IDs, \
-         or pass \"node\":\"auto\" when scrolling an app directly; never ask to continue). \
-         Wait for TOOL OUTPUT, then run the next action or report the verified result briefly.",
+        "Emit ONE action block per turn (only ```bash or ```tool with key \"tool\", never ```tool_json; never emit scroll_app before observe_app node IDs, \
+         or pass \"node\":\"auto\"; never ask to continue). \
+         Wait for TOOL OUTPUT, then act or report briefly.",
     );
     append_section(&mut prompt, "TASK", task_policy, 220);
     append_section(&mut prompt, "DEVICE", device_facts, 280);

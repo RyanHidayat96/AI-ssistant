@@ -91,8 +91,8 @@ public final class RootShell {
                 Process q = null;
                 try {
                     if (killAsRoot) {
-                        q = new ProcessBuilder("su", "-c",
-                                "kill -9 -$(cat " + PGFILE + " 2>/dev/null) 2>/dev/null; rm -f " + PGFILE).start();
+                        q = new ProcessBuilder(suCommand(Boolean.TRUE.equals(mountMasterSupported),
+                                "-c", "kill -9 -$(cat " + PGFILE + " 2>/dev/null) 2>/dev/null; rm -f " + PGFILE)).start();
                     } else if (!localPg.isEmpty()) {
                         String qpg = posixQuote(localPg);
                         q = new ProcessBuilder("/system/bin/sh", "-c",
@@ -114,8 +114,8 @@ public final class RootShell {
         Process q = null;
         try {
             if (asRoot) {
-                q = new ProcessBuilder("su", "-c",
-                        "kill -9 -$(cat " + pgFile + " 2>/dev/null) 2>/dev/null; rm -f " + pgFile).start();
+                q = new ProcessBuilder(suCommand(Boolean.TRUE.equals(mountMasterSupported),
+                        "-c", "kill -9 -$(cat " + pgFile + " 2>/dev/null) 2>/dev/null; rm -f " + pgFile)).start();
             } else {
                 String qpg = posixQuote(pgFile);
                 q = new ProcessBuilder("/system/bin/sh", "-c",
@@ -178,7 +178,10 @@ public final class RootShell {
         granted = ok ? Boolean.TRUE : Boolean.FALSE;
         lastPermissionDenied = !ok && isSuPermissionDeniedOutput(out);
         if (ok) shellBroken = false;
-        else closeShell();
+        else {
+            mountMasterSupported = null;
+            closeShell();
+        }
         return ok;
     }
 
@@ -216,6 +219,28 @@ public final class RootShell {
     private static final Object shellLock = new Object();
     private static final String MARK = "__AISS_RC_";
     private static volatile boolean shellBroken = false;
+    private static volatile Boolean mountMasterSupported = null;
+
+    static java.util.List<String> suCommand(boolean useMountMaster, String... args) {
+        java.util.List<String> cmd = new java.util.ArrayList<>(2 + (args == null ? 0 : args.length));
+        cmd.add("su");
+        if (useMountMaster) cmd.add("--mount-master");
+        if (args != null) {
+            for (String a : args) {
+                if (a != null) cmd.add(a);
+            }
+        }
+        return cmd;
+    }
+
+    static boolean looksLikeUnsupportedSuMountMaster(String output) {
+        if (output == null || output.isEmpty()) return false;
+        String low = output.toLowerCase(java.util.Locale.US);
+        return low.contains("unrecognized option")
+                || low.contains("unknown option")
+                || low.contains("invalid option")
+                || low.contains("usage: su");
+    }
 
     static void closeShell() {
         synchronized (shellLock) {
@@ -227,13 +252,34 @@ public final class RootShell {
         }
     }
 
-    /** start `su` once and confirm we really are uid 0; false = caller must spawn instead */
+    /** start `su` once (preferring global mount namespace) and confirm uid 0. */
     private static boolean openShellLocked() {
         if (shell != null) return true;
         if (shellBroken) return false;
+        if (!Boolean.FALSE.equals(mountMasterSupported)) {
+            int probe = tryOpenShellLocked(true);
+            if (probe == 1) {
+                mountMasterSupported = Boolean.TRUE;
+                return true;
+            }
+            if (probe == -1) {
+                shellBroken = true;
+                return false;
+            }
+            mountMasterSupported = Boolean.FALSE;
+        }
+        if (tryOpenShellLocked(false) == 1) {
+            return true;
+        }
+        shellBroken = true;
+        return false;
+    }
+
+    /** Returns 1 when uid=0 shell is up, -1 on hard permission denial, 0 on handshake/flag failure. */
+    private static int tryOpenShellLocked(boolean useMountMaster) {
         Process p = null;
         try {
-            ProcessBuilder pb = new ProcessBuilder("su");
+            ProcessBuilder pb = new ProcessBuilder(suCommand(useMountMaster));
             pb.redirectErrorStream(true);
             p = pb.start();
             final java.io.Writer w = new java.io.OutputStreamWriter(p.getOutputStream(), "UTF-8");
@@ -242,7 +288,7 @@ public final class RootShell {
             final String id = String.valueOf(System.nanoTime());
             w.write("id -u < /dev/null; echo " + MARK + id + "_$?\n");
             w.flush();
-            final String[] lines = new String[4];
+            final String[] lines = new String[6];
             final int[] n = new int[1];
             Thread t = new Thread(new Runnable() {
                 @Override public void run() {
@@ -259,9 +305,11 @@ public final class RootShell {
             t.start();
             t.join(5000);
             boolean uid0 = false, done = false;
+            StringBuilder diag = new StringBuilder();
             for (int i = 0; i < n[0]; i++) {
                 String line = lines[i];
                 if (line == null) continue;
+                diag.append(line).append('\n');
                 if (line.startsWith(MARK + id + "_")) done = true;
                 else if (line.trim().equals("0")) uid0 = true;
             }
@@ -270,16 +318,25 @@ public final class RootShell {
                 shellIn = w;
                 shellOut = r;
                 granted = Boolean.TRUE;
-                android.util.Log.i("AIssistant", "root shell: persistent session up");
-                return true;
+                android.util.Log.i("AIssistant", "root shell: persistent session up (mountMaster=" + useMountMaster + ")");
+                return 1;
             }
-            android.util.Log.e("AIssistant", "root shell: handshake failed (uid0=" + uid0 + ")");
+            String diagStr = diag.toString();
+            android.util.Log.e("AIssistant", "root shell: handshake failed (uid0=" + uid0 + ", mountMaster=" + useMountMaster + ")");
+            if (isSuPermissionDeniedOutput(diagStr)) {
+                if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) { } }
+                return -1;
+            }
         } catch (Throwable t) {
             android.util.Log.e("AIssistant", "root shell: " + t);
+            if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) { } }
+            if (isSuPermissionDeniedOutput(t.getMessage())) {
+                return -1;
+            }
+            return 0;
         }
         if (p != null) { try { p.destroyForcibly(); } catch (Throwable ignored) { } }
-        shellBroken = true;
-        return false;
+        return 0;
     }
 
     /** null = the persistent shell could not serve this call (caller falls back to spawning) */
@@ -439,9 +496,20 @@ public final class RootShell {
 
     /** fallback: one `su -c` process per call (used when the persistent shell is unavailable) */
     private static String runSpawn(String script, int timeoutSec) {
+        boolean tryMm = !Boolean.FALSE.equals(mountMasterSupported);
+        String result = runSpawnWithFlag(script, timeoutSec, tryMm);
+        if (tryMm && mountMasterSupported == null && looksLikeUnsupportedSuMountMaster(result)) {
+            mountMasterSupported = Boolean.FALSE;
+            return runSpawnWithFlag(script, timeoutSec, false);
+        }
+        return result;
+    }
+
+    private static String runSpawnWithFlag(String script, int timeoutSec, boolean useMountMaster) {
         Process p = null;
         try {
-            ProcessBuilder pb = new ProcessBuilder("su", "-c", wrapSpawnCommand(PGFILE, script));
+            ProcessBuilder pb = new ProcessBuilder(
+                    suCommand(useMountMaster, "-c", wrapSpawnCommand(PGFILE, script)));
             pb.redirectErrorStream(true);
             p = pb.start();
             live = p;

@@ -46,7 +46,16 @@ const KNOWN_TOOLS: &[&str] = &[
 fn fenced_block_re() -> Option<&'static Regex> {
     static RE: OnceLock<Option<Regex>> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?si)```(tool_call|tool|json|function_call)\s*\r?\n([\s\S]*?)```").ok()
+        Regex::new(r"(?si)```(tool_call|tool_json|tool|json|function_call)\s*\r?\n([\s\S]*?)```")
+            .ok()
+    })
+    .as_ref()
+}
+
+fn explicit_tool_intent_re() -> Option<&'static Regex> {
+    static RE: OnceLock<Option<Regex>> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?is)(?:```(?:tool_call|tool_json|tool|function_call)\b|<tool_call>)").ok()
     })
     .as_ref()
 }
@@ -277,6 +286,22 @@ pub fn strip_tool_fences(text: Option<String>) -> Result<String, String> {
     Ok(final_out.trim().to_string())
 }
 
+/// Returns true when text contains an explicit tool fence/tag that produced zero valid tool calls.
+pub fn has_malformed_tool_fence(text: Option<String>) -> Result<bool, String> {
+    let Some(raw) = text.as_deref() else {
+        return Ok(false);
+    };
+    if raw.trim().is_empty() {
+        return Ok(false);
+    }
+    let has_intent = explicit_tool_intent_re().is_some_and(|re| re.is_match(raw));
+    if !has_intent {
+        return Ok(false);
+    }
+    let extracted = extract_tool_calls(Some(raw.to_string()))?;
+    Ok(extracted == "[]")
+}
+
 pub(crate) fn dispatch(
     name: &str,
     args: &[serde_json::Value],
@@ -289,6 +314,9 @@ pub(crate) fn dispatch(
             crate::codec::arg(args, 0)?,
         )?)),
         "stripToolFences" => Ok(serde_json::Value::String(strip_tool_fences(
+            crate::codec::arg(args, 0)?,
+        )?)),
+        "hasMalformedToolFence" => Ok(serde_json::Value::Bool(has_malformed_tool_fence(
             crate::codec::arg(args, 0)?,
         )?)),
         _ => Err(format!("no function `{name}`")),
@@ -357,5 +385,33 @@ mod tests {
             strip_tool_fences(Some(tag_reply.to_string())).unwrap(),
             "Ambil layar."
         );
+    }
+
+    #[test]
+    fn handles_tool_json_strictly_and_flags_malformed_tool_intent() {
+        let valid_tool_json =
+            "```tool_json\n{\"tool\":\"run_shell\",\"command\":\"logcat -d\"}\n```";
+        let valid_calls: Vec<Value> =
+            serde_json::from_str(&extract_tool_calls(Some(valid_tool_json.to_string())).unwrap())
+                .unwrap();
+        assert_eq!(valid_calls.len(), 1);
+        assert_eq!(valid_calls[0]["function"]["name"], "run_shell");
+        assert!(!has_malformed_tool_fence(Some(valid_tool_json.to_string())).unwrap());
+
+        let doc_tool_json = "Example:\n```tool_json\n{\"hello\":\"world\"}\n```";
+        assert_eq!(
+            strip_tool_fences(Some(doc_tool_json.to_string())).unwrap(),
+            doc_tool_json
+        );
+
+        let broken_gemma = "```tool_json\n{\n  \"command\": \"cat /data/user/0/pkg/files/error.log\",\n  \"read_file\": \"/data/user/0/pkg/files/error.log\"\n}\n```";
+        let broken_calls: Vec<Value> =
+            serde_json::from_str(&extract_tool_calls(Some(broken_gemma.to_string())).unwrap())
+                .unwrap();
+        assert!(broken_calls.is_empty());
+        assert!(has_malformed_tool_fence(Some(broken_gemma.to_string())).unwrap());
+
+        let ordinary_json = "```json\n{\"status\":\"ok\"}\n```";
+        assert!(!has_malformed_tool_fence(Some(ordinary_json.to_string())).unwrap());
     }
 }

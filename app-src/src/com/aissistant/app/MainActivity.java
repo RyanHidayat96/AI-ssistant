@@ -11862,6 +11862,7 @@ public class MainActivity extends Activity {
             // A prose-only model turn does not prove an operation succeeded. Allow one bounded
             // redirect to a concrete next action; otherwise preserve the run as paused.
             int unverifiedConclusionPushes = 0;
+            int malformedToolRetries = 0;
             int lengthContinuations = 0;
             String pendingLengthPrefix = "";
             final int maxAgentTurns = TaskRunPolicy.maxAgentTurns();
@@ -12478,14 +12479,21 @@ public class MainActivity extends Activity {
                         && execProfile.toolDispatchMode != AgentExecutionRouter.ToolDispatchMode.NONE
                         && hasUncheckedEffect
                         && unverifiedConclusionPushes == 0;
+                boolean malformedFencedRetry = !finalTurn && !hasToolCalls && cmds.isEmpty()
+                        && effectiveDispatch == AgentExecutionRouter.ToolDispatchMode.FENCED_TEXT
+                        && !awaitingCompletionReview
+                        && !unverifiedActionConclusion
+                        && malformedToolRetries < 1
+                        && com.aissistant.app.runtime.FencedToolCallParser.hasMalformedToolFence(reply.text);
                 boolean truncatedTextContinue = reply.ok && "length".equals(reply.finishReason)
                         && !finalTurn && !hasToolCalls && cmds.isEmpty()
                         && !visible.isEmpty() && !isRefusal
                         && !awaitingCompletionReview && !unverifiedActionConclusion
+                        && !malformedFencedRetry
                         && lengthContinuations < 1;
                 LiveStreamBuffer.Result streamMeta = liveStreamBuffer.finish(System.currentTimeMillis());
                 if (!visible.isEmpty() && !isRefusal && !awaitingCompletionReview
-                        && !unverifiedActionConclusion && !truncatedTextContinue) {
+                        && !unverifiedActionConclusion && !malformedFencedRetry && !truncatedTextContinue) {
                     if (!finalTurn && (hasToolCalls || !cmds.isEmpty())) {
                         // Complete model narration becomes a durable phase entry. Raw chunks never flash.
                         retainStreamingProgress(visible, true);
@@ -12769,6 +12777,18 @@ public class MainActivity extends Activity {
                             cm.put("content", "[RUNTIME: your previous output hit the max_tokens limit mid-response. "
                                     + "Continue seamlessly from the exact point where you stopped without repeating earlier text.]");
                             synchronized (messages) { messages.add(cm); }
+                        } catch (Throwable ignored) { }
+                        continue;
+                    }
+                    if (malformedFencedRetry) {
+                        malformedToolRetries++;
+                        try {
+                            JSONObject rm = new JSONObject();
+                            rm.put("role", "user");
+                            rm.put("content", "[RUNTIME: invalid tool fence or schema. "
+                                    + "Output ONE valid ```bash command block or ```tool JSON block using key \"tool\" (never \"tool_json\"). "
+                                    + "Example: ```tool\n{\"tool\":\"run_shell\",\"command\":\"...\"}\n```]");
+                            synchronized (messages) { messages.add(rm); }
                         } catch (Throwable ignored) { }
                         continue;
                     }
