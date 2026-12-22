@@ -259,6 +259,9 @@ public final class LocalLlmManager {
             }
         }
         pb.environment().put("LD_LIBRARY_PATH", LocalHardwareProfile.buildNativeLibraryPath(libDir));
+        // Disable upstream llama.cpp A8X coopk_dp4a Q4_K prefill kernel that miscompiles
+        // on Adreno 830 OpenCL compiler E031.47 (already off on A6X/A7X).
+        pb.environment().put("GGML_OPENCL_COOPK_DP4A", "0");
         File cacheRoot = ctx != null ? ctx.getCacheDir() : null;
         if (cacheRoot != null) {
             File llamaCache = new File(cacheRoot, "llama-cache");

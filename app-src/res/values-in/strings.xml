@@ -587,7 +587,7 @@
     <string name="local_accel_detected_none">Backend GPU: tidak terdeteksi di HP ini (CPU optimal siap)</string>
     <string name="local_accel_detected_list">GPU terdeteksi: %1$s</string>
     <string name="local_accel_probing">Mendeteksi backend GPU\u2026</string>
-    <string name="local_accel_fallback_help">Otomatis memakai CPU ARM64 teroptimasi untuk semua chipset (Snapdragon, MediaTek, Exynos, Tensor). Vulkan mendukung GPU Mali, Exynos, Tensor &amp; Adreno; OpenCL khusus Snapdragon Adreno (paling stabil di Q4_0). Jika GPU gagal atau teks rusak, AI-ssistant otomatis kembali ke CPU.</string>
+    <string name="local_accel_fallback_help">Otomatis memakai CPU ARM64 teroptimasi untuk semua chipset (Snapdragon, MediaTek, Exynos, Tensor). Vulkan mendukung GPU Mali, Exynos, Tensor &amp; Adreno; OpenCL khusus Snapdragon Adreno. Jika GPU gagal atau teks rusak, AI-ssistant otomatis kembali ke CPU.</string>
     <string name="local_accel_fallback_toast">Backend GPU gagal; otomatis beralih aman ke CPU</string>
     <string name="local_accel_degenerate_fallback_toast">Output GPU rusak untuk model ini; otomatis beralih aman ke CPU</string>
     <string name="local_config_accel_section">Override akselerasi hardware</string>

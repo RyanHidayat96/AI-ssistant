@@ -587,7 +587,7 @@
     <string name="local_accel_detected_none">GPU backends: none detected on this device (CPU optimal ready)</string>
     <string name="local_accel_detected_list">Detected GPU: %1$s</string>
     <string name="local_accel_probing">Detecting GPU backends\u2026</string>
-    <string name="local_accel_fallback_help">Auto uses optimized ARM64 CPU for all chipsets (Snapdragon, MediaTek, Exynos, Tensor). Vulkan supports Mali, Exynos, Tensor &amp; Adreno GPUs; OpenCL is tuned for Snapdragon Adreno (best on Q4_0). If GPU fails or produces corrupted text, AI-ssistant switches back to CPU automatically.</string>
+    <string name="local_accel_fallback_help">Auto uses optimized ARM64 CPU for all chipsets (Snapdragon, MediaTek, Exynos, Tensor). Vulkan supports Mali, Exynos, Tensor &amp; Adreno GPUs; OpenCL is tuned for Snapdragon Adreno. If GPU fails or produces corrupted text, AI-ssistant switches back to CPU automatically.</string>
     <string name="local_accel_fallback_toast">GPU backend failed; switched safely to CPU</string>
     <string name="local_accel_degenerate_fallback_toast">GPU output corrupted for this model; switched safely to CPU</string>
     <string name="local_config_accel_section">Hardware acceleration override</string>

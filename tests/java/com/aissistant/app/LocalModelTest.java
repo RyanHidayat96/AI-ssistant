@@ -275,6 +275,8 @@ public final class LocalModelTest {
                 StandardCharsets.UTF_8);
         check(mgr.contains("TRIM_MEMORY_COMPLETE") && !mgr.contains("TRIM_MEMORY_RUNNING_CRITICAL"),
                 "trim memory only unloads at TRIM_MEMORY_COMPLETE");
+        check(mgr.contains("\"GGML_OPENCL_COOPK_DP4A\", \"0\""),
+                "LocalLlmManager disables buggy Adreno A8X coopk_dp4a Q4_K prefill kernel");
         check(!LocalModelFiles.shouldEnableJinja("/models/gemma-2-2b-it-abliterated-Q4_K_M.gguf", false),
                 "Gemma 2 without tools disables --jinja");
         check(!LocalModelFiles.shouldEnableJinja("/models/gemma-2-2b-it-abliterated-Q4_K_M.gguf", true),
