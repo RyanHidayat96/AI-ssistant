@@ -40,6 +40,7 @@ AI-ssistant runs OpenAI- and Anthropic-compatible cloud models or local `.gguf` 
 ## Features
 
 - **Cloud, on-device GGUF, and Local API.** Organizes model setup into three tabs under **Models & providers** (**Cloud**, **On-Device**, and **Local API**). Works with any OpenAI-compatible (`/chat/completions`) or Anthropic-compatible (`/v1/messages`) endpoint (with per-provider error cooldowns, refusal recovery, and per-item `TEST` checks) or runs local `.gguf` models on device via `llama.cpp`, backed by a full-screen **Local Model Library** sorted by device RAM fit, resumable downloads, and local `.gguf` import. The dedicated **Local API** tab exposes a loopback OpenAI-compatible gateway (`127.0.0.1:4891/v1`) so Termux or other local apps can call either your Cloud or On-Device models.
+- **Local hardware acceleration (`arm64-v8a`).** Ships multi-variant ARM64 CPU backends (`ARMv8.0`–`ARMv9.2` + Arm KleidiAI) with automatic performance-core pinning (`--cpu-mask`) and `Q8_0` KV caching, plus optional **OpenCL** (Snapdragon/Adreno) and **Vulkan** (Mali, Immortalis, Exynos Xclipse, Tensor, and Adreno, experimental) GPU backends. Configure globally under **On-Device** or override per model with a `0–99` GPU offload layer slider, live `--list-devices` probing, persistent OpenCL kernel caching, the Adreno 830 `GGML_OPENCL_COOPK_DP4A=0` fix, and automatic one-shot fallback to CPU on backend crashes, timeouts, or corrupted output.
 - **Build and Plan modes.** Switch between active edits/commands and read-only planning (`Plan`), where the agent inspects the workspace and writes a plan without modifying files or running shell commands until approved.
 - **Workspaces, snapshots, and Non-Root / Root parity.** Bind any directory as a project workspace, apply source patches with per-turn file snapshots for rewind, run direct `$` shell commands, and bootstrap portable CLI tools on demand. Workspaces, tools, and chat history use a shared layout so switching between Non-Root and Root keeps your setup intact.
 - **Sessions and mobile controls.** Project-grouped history drawer, bulk delete, incognito temporary chats, response branching, and session export. The composer `+` menu switches thinking effort, agent mode, teamwork, auto-approve, and context compaction; risky actions open a scrollable command approval sheet with per-action or per-chat permission rules, and commands open in a full-screen viewer with syntax highlighting and line wrapping. Supports OLED dark/light themes, accent presets, English/Indonesian UI, and app lock.
@@ -51,7 +52,8 @@ AI-ssistant runs OpenAI- and Anthropic-compatible cloud models or local `.gguf` 
 | Target | Support |
 | :--- | :--- |
 | **Android Version** | Android 8.0+ (`minSdk 26`, `targetSdk 35`) |
-| **ABIs** | `arm64-v8a`, `armeabi-v7a` |
+| **ABIs** | `arm64-v8a`, `armeabi-v7a` (on-device GGUF runtime requires `arm64-v8a`) |
+| **Local GGUF Acceleration** | `Auto (CPU)` + Arm KleidiAI on all ARM64 SoCs; `OpenCL` on Snapdragon/Adreno; `Vulkan` (experimental) on Mali, Exynos, Tensor, and Adreno GPUs |
 | **Non-Root** | Cloud and local GGUF chat, Build and Plan modes, workspaces, on-demand CLI tools, file/vision parsing, binary inspection, Accessibility UI automation |
 | **Root** (Magisk / KernelSU / APatch) | Everything in Non-Root plus approval-gated privileged shell execution and system inspection, sharing the same workspace, tools, and history |
 
@@ -137,6 +139,9 @@ powershell -ExecutionPolicy Bypass -File tests\run-reliability.ps1
 
 # 3. Cross-compile Android native libraries (arm64-v8a & armeabi-v7a)
 powershell -ExecutionPolicy Bypass -File rust\build-android-libs.ps1
+
+# Optional: rebuild arm64-v8a llama.cpp backends (multi-variant CPU + KleidiAI, OpenCL, Vulkan)
+powershell -ExecutionPolicy Bypass -File rust\build-llama-android.ps1
 
 # 4. Build and optionally deploy signed APK -> release\AI-ssistant-v<ver>.apk
 powershell -ExecutionPolicy Bypass -File build.ps1
