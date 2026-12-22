@@ -72,6 +72,7 @@ import com.aissistant.app.data.SessionSearch;
 import com.aissistant.app.data.WorkspaceRegistry;
 import com.aissistant.app.data.run.*;
 import com.aissistant.app.data.Store;
+import com.aissistant.app.local.LocalHardwareProfile;
 import com.aissistant.app.local.LocalLlmManager;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelDownloader;
