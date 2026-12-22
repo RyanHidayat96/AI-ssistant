@@ -39,26 +39,54 @@ public final class LocalLlmManager {
         public final int batchThreads;
         public final boolean exposeExternalApi;
         public final boolean useJinja;
+        public final String cpuMask;
+        public final String batchCpuMask;
+        public final String kvCacheTypeK;
+        public final String kvCacheTypeV;
 
         public Config(String modelPath, int ctxSize, int threads, boolean exposeExternalApi) {
             this(modelPath, ctxSize, threads,
                     Math.max(threads, LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors())),
-                    exposeExternalApi, shouldEnableJinja(modelPath, true));
+                    exposeExternalApi, shouldEnableJinja(modelPath, true),
+                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
         }
 
         public Config(String modelPath, int ctxSize, int threads, int batchThreads, boolean exposeExternalApi) {
             this(modelPath, ctxSize, threads, batchThreads, exposeExternalApi,
-                    shouldEnableJinja(modelPath, true));
+                    shouldEnableJinja(modelPath, true),
+                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
         }
 
         public Config(String modelPath, int ctxSize, int threads, int batchThreads,
                       boolean exposeExternalApi, boolean useJinja) {
+            this(modelPath, ctxSize, threads, batchThreads, exposeExternalApi, useJinja,
+                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
+        }
+
+        public Config(String modelPath, int ctxSize, int threads, int batchThreads,
+                      boolean exposeExternalApi, boolean useJinja,
+                      String cpuMask, String batchCpuMask, String kvCacheTypeK, String kvCacheTypeV) {
             this.modelPath = modelPath == null ? "" : modelPath.trim();
             this.ctxSize = Math.max(1024, ctxSize);
             this.threads = Math.max(1, threads);
             this.batchThreads = Math.max(this.threads, batchThreads);
             this.exposeExternalApi = exposeExternalApi;
             this.useJinja = useJinja;
+            this.cpuMask = cpuMask == null ? "" : cpuMask.trim();
+            this.batchCpuMask = batchCpuMask == null ? "" : batchCpuMask.trim();
+            this.kvCacheTypeK = (kvCacheTypeK == null || kvCacheTypeK.trim().isEmpty())
+                    ? LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE : kvCacheTypeK.trim();
+            this.kvCacheTypeV = (kvCacheTypeV == null || kvCacheTypeV.trim().isEmpty())
+                    ? LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE : kvCacheTypeV.trim();
+        }
+
+        boolean hasOptionalTuningFlags() {
+            return !cpuMask.isEmpty() || !batchCpuMask.isEmpty() || !"f16".equalsIgnoreCase(kvCacheTypeV);
+        }
+
+        Config withoutOptionalTuningFlags() {
+            return new Config(modelPath, ctxSize, threads, batchThreads, exposeExternalApi, useJinja,
+                    "", "", kvCacheTypeK, "f16");
         }
 
         boolean matches(Config other) {
@@ -68,7 +96,11 @@ public final class LocalLlmManager {
                     && threads == other.threads
                     && batchThreads == other.batchThreads
                     && exposeExternalApi == other.exposeExternalApi
-                    && useJinja == other.useJinja;
+                    && useJinja == other.useJinja
+                    && cpuMask.equals(other.cpuMask)
+                    && batchCpuMask.equals(other.batchCpuMask)
+                    && kvCacheTypeK.equals(other.kvCacheTypeK)
+                    && kvCacheTypeV.equals(other.kvCacheTypeV);
         }
     }
 
@@ -268,107 +300,102 @@ public final class LocalLlmManager {
                     }
                 } catch (Throwable ignored) { }
 
-                List<String> cmd = new ArrayList<>();
-                cmd.add(bin.getAbsolutePath());
-                cmd.add("--model");
-                cmd.add(modelFile.getAbsolutePath());
-                cmd.add("--host");
-                cmd.add("127.0.0.1");
-                cmd.add("--port");
-                cmd.add(String.valueOf(port));
-                cmd.add("--api-key");
-                cmd.add(token);
-                cmd.add("--ctx-size");
-                cmd.add(String.valueOf(cfg.ctxSize));
-                cmd.add("--threads");
-                cmd.add(String.valueOf(cfg.threads));
-                cmd.add("--threads-batch");
-                cmd.add(String.valueOf(cfg.batchThreads));
-                cmd.add("--parallel");
-                cmd.add("1");
-                cmd.add("--batch-size");
-                cmd.add("512");
-                cmd.add("--ubatch-size");
-                cmd.add("512");
-                cmd.add("--flash-attn");
-                cmd.add("auto");
-                cmd.add("--cache-type-k");
-                cmd.add("q8_0");
-                if (cfg.useJinja) {
-                    cmd.add("--jinja");
-                    cmd.add("--reasoning-format");
-                    cmd.add("auto");
-                    cmd.add("--no-context-shift");
-                } else {
-                    cmd.add("--context-shift");
-                }
-                cmd.add("--cache-reuse");
-                cmd.add("256");
-                cmd.add("--repeat-penalty");
-                cmd.add("1.1");
-                cmd.add("--no-webui");
-                cmd.add("--log-colors");
-                cmd.add("off");
+                Config effectiveCfg = cfg;
+                boolean retriedSafeFlags = false;
+                while (true) {
+                    List<String> cmd = LocalHardwareProfile.buildLlamaServerArgs(
+                            bin.getAbsolutePath(),
+                            modelFile.getAbsolutePath(),
+                            port,
+                            token,
+                            effectiveCfg.ctxSize,
+                            effectiveCfg.threads,
+                            effectiveCfg.batchThreads,
+                            effectiveCfg.useJinja,
+                            effectiveCfg.cpuMask,
+                            effectiveCfg.batchCpuMask,
+                            effectiveCfg.kvCacheTypeK,
+                            effectiveCfg.kvCacheTypeV);
 
-                ProcessBuilder pb = new ProcessBuilder(cmd);
-                pb.redirectErrorStream(true);
-                String libDir = ctx.getApplicationInfo().nativeLibraryDir;
-                if (libDir != null && !libDir.isEmpty()) {
-                    pb.environment().put("LD_LIBRARY_PATH", libDir);
-                }
-                synchronized (stderrTail) { stderrTail.clear(); }
-                lastExitCodeValue = null;
-                Process p = pb.start();
-                process = p;
-                startOutputDrain(p);
-
-                long deadline = System.currentTimeMillis() + 90_000L;
-                while (System.currentTimeMillis() < deadline) {
-                    if (loadCancelled) {
-                        synchronized (stateLock) { oldProc = detachProcessLocked(); }
-                        terminateProcess(oldProc);
-                        throw new IOException("stopped");
-                    }
-                    if (!p.isAlive()) {
-                        int exit = p.exitValue();
-                        lastExitCodeValue = exit;
-                        String tail = recentLogs();
-                        synchronized (stateLock) { oldProc = detachProcessLocked(); }
-                        terminateProcess(oldProc);
-                        String oomHint = wasLikelyOom() ? " (low memory / OOM)" : "";
-                        throw new IOException("local engine exited (" + exit + ")" + oomHint
-                                + (tail.isEmpty() ? "" : ": " + tail));
-                    }
-                    if (checkHealth(port)) {
-                        Endpoint readyEp = new Endpoint(
-                                "http://127.0.0.1:" + port + "/v1",
-                                token,
-                                modelFile.getAbsolutePath(),
-                                port,
-                                cfg.exposeExternalApi
-                        );
-                        synchronized (stateLock) {
-                            activeConfig = cfg;
-                            activeEndpoint = readyEp;
-                            pendingTrimUnload = false;
-                            if (acquireRequest) beginRequestLocked();
+                    ProcessBuilder pb = new ProcessBuilder(cmd);
+                    pb.redirectErrorStream(true);
+                    String libDir = ctx.getApplicationInfo().nativeLibraryDir;
+                    if (libDir != null && !libDir.isEmpty()) {
+                        File libDirFile = new File(libDir);
+                        if (libDirFile.isDirectory()) {
+                            pb.directory(libDirFile);
                         }
-                        android.util.Log.i("AIssistant", "local engine ready port=" + port
-                                + " ctx=" + cfg.ctxSize + " threads=" + cfg.threads);
-                        return readyEp;
+                        pb.environment().put("LD_LIBRARY_PATH", libDir);
                     }
-                    try {
-                        Thread.sleep(250L);
-                    } catch (InterruptedException ie) {
-                        Thread.currentThread().interrupt();
-                        synchronized (stateLock) { oldProc = detachProcessLocked(); }
-                        terminateProcess(oldProc);
-                        throw new IOException("interrupted while loading local model");
+                    synchronized (stderrTail) { stderrTail.clear(); }
+                    lastExitCodeValue = null;
+                    Process p = pb.start();
+                    process = p;
+                    startOutputDrain(p);
+
+                    boolean retrySafe = false;
+                    long deadline = System.currentTimeMillis() + 90_000L;
+                    while (System.currentTimeMillis() < deadline) {
+                        if (loadCancelled) {
+                            synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                            terminateProcess(oldProc);
+                            throw new IOException("stopped");
+                        }
+                        if (!p.isAlive()) {
+                            int exit = p.exitValue();
+                            lastExitCodeValue = exit;
+                            String tail = recentLogs();
+                            synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                            terminateProcess(oldProc);
+                            if (!retriedSafeFlags && effectiveCfg.hasOptionalTuningFlags()
+                                    && LocalHardwareProfile.looksLikeUnsupportedFlagError(tail)) {
+                                retriedSafeFlags = true;
+                                retrySafe = true;
+                                android.util.Log.w("AIssistant",
+                                        "local engine rejected optional tuning flags; retrying safe defaults: " + tail);
+                                effectiveCfg = effectiveCfg.withoutOptionalTuningFlags();
+                                break;
+                            }
+                            String oomHint = wasLikelyOom() ? " (low memory / OOM)" : "";
+                            throw new IOException("local engine exited (" + exit + ")" + oomHint
+                                    + (tail.isEmpty() ? "" : ": " + tail));
+                        }
+                        if (checkHealth(port)) {
+                            Endpoint readyEp = new Endpoint(
+                                    "http://127.0.0.1:" + port + "/v1",
+                                    token,
+                                    modelFile.getAbsolutePath(),
+                                    port,
+                                    cfg.exposeExternalApi
+                            );
+                            synchronized (stateLock) {
+                                activeConfig = cfg;
+                                activeEndpoint = readyEp;
+                                pendingTrimUnload = false;
+                                if (acquireRequest) beginRequestLocked();
+                            }
+                            android.util.Log.i("AIssistant", "local engine ready port=" + port
+                                    + " ctx=" + effectiveCfg.ctxSize
+                                    + " threads=" + effectiveCfg.threads
+                                    + " batchThreads=" + effectiveCfg.batchThreads
+                                    + " mask=" + (effectiveCfg.cpuMask.isEmpty() ? "none" : effectiveCfg.cpuMask)
+                                    + " kv=" + effectiveCfg.kvCacheTypeK + "/" + effectiveCfg.kvCacheTypeV);
+                            return readyEp;
+                        }
+                        try {
+                            Thread.sleep(250L);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                            terminateProcess(oldProc);
+                            throw new IOException("interrupted while loading local model");
+                        }
                     }
+                    if (retrySafe) continue;
+                    synchronized (stateLock) { oldProc = detachProcessLocked(); }
+                    terminateProcess(oldProc);
+                    throw new IOException("local model load timed out after 90s");
                 }
-                synchronized (stateLock) { oldProc = detachProcessLocked(); }
-                terminateProcess(oldProc);
-                throw new IOException("local model load timed out after 90s");
             }
         } finally {
             if (wake != null && wake.isHeld()) {
@@ -534,7 +561,21 @@ public final class LocalLlmManager {
             @Override public void run() {
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
                     String line;
+                    int loggedCaps = 0;
                     while ((line = br.readLine()) != null) {
+                        if (loggedCaps < 12) {
+                            String low = line.toLowerCase(java.util.Locale.US);
+                            if (low.contains("load_backend")
+                                    || low.contains("system_info")
+                                    || low.contains("dotprod")
+                                    || low.contains("i8mm")
+                                    || low.contains("kleidiai")
+                                    || low.contains("cpu :")
+                                    || low.contains("ggml-cpu")) {
+                                loggedCaps++;
+                                android.util.Log.i("AIssistant", "llama: " + line);
+                            }
+                        }
                         synchronized (stderrTail) {
                             if (stderrTail.size() >= 20) stderrTail.removeFirst();
                             stderrTail.addLast(line);

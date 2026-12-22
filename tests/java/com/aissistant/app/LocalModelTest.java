@@ -4,6 +4,7 @@ import com.aissistant.app.data.ModelRepository;
 import com.aissistant.app.data.ModelStore;
 import com.aissistant.app.data.SessionMetadata;
 import com.aissistant.app.data.WorkspaceRegistry;
+import com.aissistant.app.local.LocalHardwareProfile;
 import com.aissistant.app.local.LocalModelCatalog;
 import com.aissistant.app.local.LocalModelFiles;
 import com.aissistant.app.local.LocalModelGuard;
@@ -41,6 +42,7 @@ public final class LocalModelTest {
         testLocalLlamaSseTimingsAndTools();
         testLocalModelGuardAndSafetyChecks();
         testLocalOpenAiGatewayCloudAndLocalRouting();
+        testHardwareProfileAndServerArgs();
         System.out.println("LocalModelTest: PASS");
     }
 
@@ -281,7 +283,10 @@ public final class LocalModelTest {
                 "non-tool local model disables --jinja");
         check(LocalModelFiles.shouldEnableJinja("/models/Qwen3.5-4B-SOMPOA-heresy-v2.Q4_K_M.gguf", true),
                 "Qwen3.5 with toolsEnabled enables --jinja");
-        check(mgr.contains("if (cfg.useJinja)") && mgr.contains("LocalModelFiles.shouldEnableJinja("),
+        String hwSrc = Files.readString(Path.of("app-src/src/com/aissistant/app/local/LocalHardwareProfile.java"),
+                StandardCharsets.UTF_8);
+        check(hwSrc.contains("if (useJinja)") && mgr.contains("LocalModelFiles.shouldEnableJinja(")
+                        && mgr.contains("effectiveCfg.useJinja"),
                 "LocalLlmManager gates --jinja via LocalModelFiles.shouldEnableJinja");
 
         JSONArray rawMsgs = new JSONArray()
@@ -687,6 +692,64 @@ public final class LocalModelTest {
             cloudUpstream.stop(0);
             localUpstream.stop(0);
         }
+    }
+
+    private static void testHardwareProfileAndServerArgs() {
+        LocalHardwareProfile.Plan flagship = LocalHardwareProfile.planFromMaxFreqKhz(
+                java.util.Arrays.asList(1804800L, 1804800L, 1804800L, 1804800L,
+                        2803200L, 2803200L, 2803200L, 3302400L));
+        check(flagship.decodeThreads == 4 && flagship.batchThreads == 6
+                        && "f0".equals(flagship.decodeCpuMask) && flagship.perfCores == 4,
+                "1P+3B+4L topology pins decode to f0 (4 threads): " + flagship.summary);
+
+        LocalHardwareProfile.Plan allBig = LocalHardwareProfile.planFromMaxFreqKhz(
+                java.util.Arrays.asList(3532800L, 3532800L, 3532800L, 3532800L,
+                        3532800L, 3532800L, 4320000L, 4320000L));
+        check(allBig.decodeThreads == 6 && allBig.batchThreads == 6 && allBig.decodeCpuMask.isEmpty(),
+                "2P+6B all-big topology avoids pinning to only 2 prime cores");
+
+        LocalHardwareProfile.Plan mid44 = LocalHardwareProfile.planFromMaxFreqKhz(
+                java.util.Arrays.asList(1800000L, 1800000L, 1800000L, 1800000L,
+                        2600000L, 2600000L, 2600000L, 2600000L));
+        check(mid44.decodeThreads == 4 && "f0".equals(mid44.decodeCpuMask),
+                "4+4 mid-range topology pins decode to big cluster f0");
+
+        LocalHardwareProfile.Plan homo4 = LocalHardwareProfile.planFromMaxFreqKhz(
+                java.util.Arrays.asList(1500000L, 1500000L, 1500000L, 1500000L));
+        check(homo4.decodeThreads == 2 && homo4.batchThreads == 2 && homo4.decodeCpuMask.isEmpty(),
+                "homogeneous 4-core low-end omits cpu mask");
+
+        LocalHardwareProfile.Plan empty = LocalHardwareProfile.planFromMaxFreqKhz(java.util.Collections.emptyList());
+        check(empty.decodeThreads == 4 && empty.decodeCpuMask.isEmpty(),
+                "empty sysfs topology falls back safely");
+
+        check("f0".equals(LocalHardwareProfile.resolveEffectiveCpuMask(0, flagship)),
+                "auto thread mode applies detected mask");
+        check("f0".equals(LocalHardwareProfile.resolveEffectiveCpuMask(3, flagship)),
+                "manual threads <= perfCores keeps mask");
+        check("".equals(LocalHardwareProfile.resolveEffectiveCpuMask(6, flagship)),
+                "manual threads > perfCores drops mask to prevent oversubscription");
+
+        List<String> args = LocalHardwareProfile.buildLlamaServerArgs(
+                "/lib/libllama_server.so", "/models/m.gguf", 8080, "tok",
+                16384, 4, 6, true, "f0", "", "q8_0", "q8_0");
+        check(args.contains("--cpu-mask") && "f0".equals(args.get(args.indexOf("--cpu-mask") + 1)),
+                "server args include --cpu-mask f0");
+        check(args.contains("--cache-type-k") && "q8_0".equals(args.get(args.indexOf("--cache-type-k") + 1))
+                        && args.contains("--cache-type-v") && "q8_0".equals(args.get(args.indexOf("--cache-type-v") + 1)),
+                "server args enable Q8_0 for both K and V caches");
+        check(!args.contains("--cpu-mask-batch"), "empty batch cpu mask is omitted");
+
+        List<String> noMaskArgs = LocalHardwareProfile.buildLlamaServerArgs(
+                "/lib/libllama_server.so", "/models/m.gguf", 8080, "tok",
+                4096, 2, 2, false, "", "", "q8_0", "f16");
+        check(!noMaskArgs.contains("--cpu-mask") && noMaskArgs.contains("--context-shift"),
+                "no-mask args omit --cpu-mask and keep --context-shift without jinja");
+
+        check(LocalHardwareProfile.looksLikeUnsupportedFlagError("error: unknown argument: --cpu-mask")
+                        && LocalHardwareProfile.looksLikeUnsupportedFlagError("invalid argument for --cache-type-v")
+                        && !LocalHardwareProfile.looksLikeUnsupportedFlagError("failed to allocate memory"),
+                "unsupported flag detector classifies CLI errors cleanly");
     }
 
     private static final class MemModelStore implements ModelStore {

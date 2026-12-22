@@ -103,6 +103,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\ProviderRetryPolicy.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\data\ProviderCooldownStore.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelCatalog.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalHardwareProfile.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelFiles.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalModelGuard.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\local\LocalOpenAiGateway.java"),

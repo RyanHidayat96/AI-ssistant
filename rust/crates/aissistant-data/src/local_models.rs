@@ -361,6 +361,104 @@ pub fn recommended_batch_threads(available_processors: i32) -> Result<i32, Strin
     Ok(base.max(cpus - 2).min(8))
 }
 
+pub fn compute_cpu_topology_plan(max_khz_json: Option<String>) -> Result<String, String> {
+    let parsed: Vec<i64> = max_khz_json
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .and_then(|s| serde_json::from_str::<Vec<i64>>(s).ok())
+        .unwrap_or_default();
+    let n = parsed.len();
+    let positive: Vec<i64> = parsed.iter().copied().filter(|&f| f > 0).collect();
+    if n == 0 || positive.is_empty() {
+        return Ok(serde_json::json!({
+            "decodeThreads": 4,
+            "batchThreads": 6,
+            "decodeCpuMask": "",
+            "batchCpuMask": "",
+            "perfCores": 0,
+            "totalCores": 0,
+            "summary": "auto"
+        })
+        .to_string());
+    }
+
+    let min_f = *positive.iter().min().unwrap_or(&0);
+    let max_f = *positive.iter().max().unwrap_or(&0);
+    let is_hetero = max_f > min_f && (max_f - min_f) * 100 / max_f >= 10;
+
+    let mut perf_indices: Vec<usize> = parsed
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| **f > min_f && **f > 0)
+        .map(|(i, _)| i)
+        .collect();
+
+    let is_all_big = is_hetero && perf_indices.len() < 3 && n >= 6 && min_f >= 2_400_000;
+
+    let (decode_threads, batch_threads, decode_cpu_mask, batch_cpu_mask, perf_cores, summary) =
+        if is_hetero && !is_all_big && perf_indices.len() >= 2 && perf_indices.len() < n && n <= 64
+        {
+            perf_indices.sort_by(|&a, &b| parsed[b].cmp(&parsed[a]).then_with(|| b.cmp(&a)));
+            let max_decode = (n - 1).max(1).min(6);
+            let mut decode_cores: Vec<usize> =
+                perf_indices.iter().copied().take(max_decode).collect();
+            decode_cores.sort_unstable();
+            let mut mask = 0u64;
+            for &idx in &decode_cores {
+                mask |= 1u64 << idx;
+            }
+            let mask_hex = format!("{mask:x}");
+            let d_threads = (decode_cores.len() as i32).clamp(2, 6);
+            let b_threads = recommended_batch_threads(n as i32)?;
+            let summary = format!(
+                "{}P+{}E cores (mask 0x{mask_hex})",
+                perf_indices.len(),
+                n - perf_indices.len()
+            );
+            (
+                d_threads,
+                b_threads,
+                mask_hex,
+                String::new(),
+                perf_indices.len() as i32,
+                summary,
+            )
+        } else {
+            let d_threads = if is_all_big {
+                (n as i32 - 2).clamp(2, 6)
+            } else {
+                recommended_threads(n as i32)?
+            };
+            let b_threads = recommended_batch_threads(n as i32)?;
+            let p_cores = if is_all_big { n as i32 } else { 0 };
+            let summary = if is_all_big {
+                format!("{n} all-big cores")
+            } else {
+                format!("{n} cores")
+            };
+            (
+                d_threads,
+                b_threads,
+                String::new(),
+                String::new(),
+                p_cores,
+                summary,
+            )
+        };
+
+    Ok(serde_json::json!({
+        "decodeThreads": decode_threads,
+        "batchThreads": batch_threads,
+        "decodeCpuMask": decode_cpu_mask,
+        "batchCpuMask": batch_cpu_mask,
+        "perfCores": perf_cores,
+        "totalCores": n as i32,
+        "summary": summary
+    })
+    .to_string())
+}
+
 pub fn recommended_ctx_size(total_ram_bytes: i64) -> Result<i32, String> {
     if total_ram_bytes <= 0 {
         return Ok(4096);
@@ -561,6 +659,9 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
         "recommendedBatchThreads" => {
             crate::codec::to_json(recommended_batch_threads(crate::codec::arg(args, 0)?))
         }
+        "computeCpuTopologyPlan" => {
+            crate::codec::to_json(compute_cpu_topology_plan(crate::codec::arg(args, 0)?))
+        }
         "recommendedCtxSize" => {
             crate::codec::to_json(recommended_ctx_size(crate::codec::arg(args, 0)?))
         }
@@ -747,5 +848,74 @@ mod tests {
                 .unwrap(),
             16384
         );
+    }
+
+    #[test]
+    fn computes_cpu_topology_plans() {
+        let flagship: Value = serde_json::from_str(
+            &compute_cpu_topology_plan(Some(
+                "[1804800,1804800,1804800,1804800,2803200,2803200,2803200,3302400]".into(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(flagship["decodeThreads"], 4);
+        assert_eq!(flagship["batchThreads"], 6);
+        assert_eq!(flagship["decodeCpuMask"], "f0");
+        assert_eq!(flagship["batchCpuMask"], "");
+        assert_eq!(flagship["perfCores"], 4);
+        assert_eq!(flagship["totalCores"], 8);
+
+        let all_big: Value = serde_json::from_str(
+            &compute_cpu_topology_plan(Some(
+                "[3532800,3532800,3532800,3532800,3532800,3532800,4320000,4320000]".into(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(all_big["decodeThreads"], 6);
+        assert_eq!(all_big["batchThreads"], 6);
+        assert_eq!(all_big["decodeCpuMask"], "");
+
+        let mid_2_6: Value = serde_json::from_str(
+            &compute_cpu_topology_plan(Some(
+                "[1800000,1800000,1800000,1800000,1800000,1800000,2400000,2400000]".into(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(mid_2_6["decodeThreads"], 2);
+        assert_eq!(mid_2_6["batchThreads"], 6);
+        assert_eq!(mid_2_6["decodeCpuMask"], "c0");
+
+        let mid_4_4: Value = serde_json::from_str(
+            &compute_cpu_topology_plan(Some(
+                "[1800000,1800000,1800000,1800000,2600000,2600000,2600000,2600000]".into(),
+            ))
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(mid_4_4["decodeThreads"], 4);
+        assert_eq!(mid_4_4["batchThreads"], 6);
+        assert_eq!(mid_4_4["decodeCpuMask"], "f0");
+
+        let homo_4: Value = serde_json::from_str(
+            &compute_cpu_topology_plan(Some("[1500000,1500000,1500000,1500000]".into())).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(homo_4["decodeThreads"], 2);
+        assert_eq!(homo_4["batchThreads"], 2);
+        assert_eq!(homo_4["decodeCpuMask"], "");
+
+        let empty: Value =
+            serde_json::from_str(&compute_cpu_topology_plan(Some("[]".into())).unwrap()).unwrap();
+        assert_eq!(empty["decodeThreads"], 4);
+        assert_eq!(empty["batchThreads"], 6);
+        assert_eq!(empty["decodeCpuMask"], "");
+        assert_eq!(empty["summary"], "auto");
+
+        let none_val: Value =
+            serde_json::from_str(&compute_cpu_topology_plan(None).unwrap()).unwrap();
+        assert_eq!(none_val["decodeCpuMask"], "");
     }
 }

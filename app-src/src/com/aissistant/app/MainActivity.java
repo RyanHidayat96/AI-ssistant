@@ -12111,18 +12111,25 @@ public class MainActivity extends Activity {
                                     && LocalLlmManager.shouldEnableJinja(
                                     localPath, requestModel.optBoolean("toolsEnabled", false));
                             int cfgCtx = activeLocalCtx;
-                            int cfgThreads = requestModel.optInt("threads", 0);
-                            if (cfgThreads <= 0) cfgThreads = store.localThreads() > 0
-                                    ? store.localThreads() : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
-                            int cfgBatchThreads = Math.max(cfgThreads,
-                                    LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
+                            LocalHardwareProfile.Plan hw = LocalHardwareProfile.detect();
+                            int manualThreads = requestModel.optInt("threads", 0);
+                            if (manualThreads <= 0 && store.localThreads() > 0) {
+                                manualThreads = store.localThreads();
+                            }
+                            int cfgThreads = manualThreads > 0 ? manualThreads : hw.decodeThreads;
+                            int cfgBatchThreads = Math.max(cfgThreads, hw.batchThreads);
+                            String cfgCpuMask = LocalHardwareProfile.resolveEffectiveCpuMask(manualThreads, hw);
                             LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
                                     localPath,
                                     cfgCtx,
                                     cfgThreads,
                                     cfgBatchThreads,
                                     false,
-                                    localUseJinja
+                                    localUseJinja,
+                                    cfgCpuMask,
+                                    hw.batchCpuMask,
+                                    LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                                    LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE
                             );
                             try {
                                 LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
@@ -18157,18 +18164,21 @@ public class MainActivity extends Activity {
             @Override public LocalOpenAiGateway.LocalLease acquireLocalEndpoint(JSONObject model) throws java.io.IOException {
                 String localPath = model.optString("localPath", "");
                 int cfgCtx = activeLocalCtxForModel(model);
-                int cfgThreads = model.optInt("threads", 0);
-                if (cfgThreads <= 0) {
-                    cfgThreads = store.localThreads() > 0
-                            ? store.localThreads()
-                            : LocalModelCatalog.recommendedThreads(Runtime.getRuntime().availableProcessors());
+                LocalHardwareProfile.Plan hw = LocalHardwareProfile.detect();
+                int manualThreads = model.optInt("threads", 0);
+                if (manualThreads <= 0 && store.localThreads() > 0) {
+                    manualThreads = store.localThreads();
                 }
-                int cfgBatchThreads = Math.max(cfgThreads,
-                        LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors()));
+                int cfgThreads = manualThreads > 0 ? manualThreads : hw.decodeThreads;
+                int cfgBatchThreads = Math.max(cfgThreads, hw.batchThreads);
+                String cfgCpuMask = LocalHardwareProfile.resolveEffectiveCpuMask(manualThreads, hw);
                 boolean useJinja = LocalLlmManager.shouldEnableJinja(
                         localPath, model.optBoolean("toolsEnabled", false));
                 LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
-                        localPath, cfgCtx, cfgThreads, cfgBatchThreads, false, useJinja);
+                        localPath, cfgCtx, cfgThreads, cfgBatchThreads, false, useJinja,
+                        cfgCpuMask, hw.batchCpuMask,
+                        LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                        LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
                 LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
                         MainActivity.this, localCfg, null, true);
                 String name = model.optString("name", "").trim();
