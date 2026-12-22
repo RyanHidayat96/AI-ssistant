@@ -227,6 +227,30 @@ public final class LocalLlmManager {
 
     private static volatile List<LocalHardwareProfile.GpuDevice> cachedGpuDevices;
 
+    private static void configureChildProcessEnv(Context ctx, ProcessBuilder pb) {
+        String libDir = (ctx != null && ctx.getApplicationInfo() != null)
+                ? ctx.getApplicationInfo().nativeLibraryDir : null;
+        if (libDir != null && !libDir.isEmpty()) {
+            File libDirFile = new File(libDir);
+            if (libDirFile.isDirectory()) {
+                pb.directory(libDirFile);
+            }
+        }
+        pb.environment().put("LD_LIBRARY_PATH", LocalHardwareProfile.buildNativeLibraryPath(libDir));
+        File cacheRoot = ctx != null ? ctx.getCacheDir() : null;
+        if (cacheRoot != null) {
+            File llamaCache = new File(cacheRoot, "llama-cache");
+            if (!llamaCache.isDirectory()) {
+                try { llamaCache.mkdirs(); } catch (Throwable ignored) { }
+            }
+            File target = llamaCache.isDirectory() ? llamaCache : cacheRoot;
+            String cachePath = target.getAbsolutePath();
+            pb.environment().put("HOME", cachePath);
+            pb.environment().put("XDG_CACHE_HOME", cachePath);
+            pb.environment().put("TMPDIR", cachePath);
+        }
+    }
+
     public static List<LocalHardwareProfile.GpuDevice> probeAvailableGpuDevices(Context ctx) {
         List<LocalHardwareProfile.GpuDevice> cached = cachedGpuDevices;
         if (cached != null) return cached;
@@ -240,12 +264,7 @@ public final class LocalLlmManager {
         try {
             ProcessBuilder pb = new ProcessBuilder(bin.getAbsolutePath(), "--list-devices");
             pb.redirectErrorStream(true);
-            String libDir = ctx.getApplicationInfo().nativeLibraryDir;
-            if (libDir != null && !libDir.isEmpty()) {
-                File libDirFile = new File(libDir);
-                if (libDirFile.isDirectory()) pb.directory(libDirFile);
-                pb.environment().put("LD_LIBRARY_PATH", libDir);
-            }
+            configureChildProcessEnv(ctx, pb);
             p = pb.start();
             final Process proc = p;
             final StringBuilder out = new StringBuilder();
@@ -261,7 +280,7 @@ public final class LocalLlmManager {
             }, "llama-gpu-probe");
             dr.setDaemon(true);
             dr.start();
-            if (!p.waitFor(4L, TimeUnit.SECONDS)) {
+            if (!p.waitFor(6L, TimeUnit.SECONDS)) {
                 p.destroyForcibly();
                 return empty;
             }
@@ -429,14 +448,7 @@ public final class LocalLlmManager {
 
                     ProcessBuilder pb = new ProcessBuilder(cmd);
                     pb.redirectErrorStream(true);
-                    String libDir = ctx.getApplicationInfo().nativeLibraryDir;
-                    if (libDir != null && !libDir.isEmpty()) {
-                        File libDirFile = new File(libDir);
-                        if (libDirFile.isDirectory()) {
-                            pb.directory(libDirFile);
-                        }
-                        pb.environment().put("LD_LIBRARY_PATH", libDir);
-                    }
+                    configureChildProcessEnv(ctx, pb);
                     synchronized (stderrTail) { stderrTail.clear(); }
                     lastExitCodeValue = null;
                     Process p = pb.start();

@@ -799,6 +799,13 @@ public final class LocalModelTest {
                         && LocalHardwareProfile.looksLikeGpuBackendFailure("clBuildProgram failed: -11")
                         && !LocalHardwareProfile.looksLikeGpuBackendFailure("HTTP 401 unauthorized"),
                 "GPU backend failure detector classifies driver/shader crashes");
+
+        check("/app/lib/arm64:/system/lib64:/vendor/lib64:/system/vendor/lib64"
+                        .equals(LocalHardwareProfile.buildNativeLibraryPath("/app/lib/arm64")),
+                "buildNativeLibraryPath appends system and vendor paths after app lib dir");
+        check("/system/lib64:/vendor/lib64:/system/vendor/lib64"
+                        .equals(LocalHardwareProfile.buildNativeLibraryPath("")),
+                "buildNativeLibraryPath falls back to system and vendor paths when app dir empty");
     }
 
     private static final class MemModelStore implements ModelStore {

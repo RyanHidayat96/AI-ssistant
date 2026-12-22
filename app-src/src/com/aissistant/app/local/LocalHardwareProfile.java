@@ -352,6 +352,14 @@ public final class LocalHardwareProfile {
                 || low.contains("segmentation fault");
     }
 
+    public static String buildNativeLibraryPath(String nativeLibDir) {
+        String base = "/system/lib64:/vendor/lib64:/system/vendor/lib64";
+        if (nativeLibDir == null || nativeLibDir.trim().isEmpty()) {
+            return base;
+        }
+        return nativeLibDir.trim() + ":" + base;
+    }
+
     private static List<Long> readMaxFreqsKhz() {
         List<Long> freqs = new ArrayList<>();
         for (int i = 0; i < 64; i++) {
