@@ -155,9 +155,11 @@ public final class LocalLlmManager {
         public final String activeBackendLabel;
         public final boolean fellBackToCpu;
         public final String fallbackReason;
+        public final boolean activeGpuOffload;
 
         Endpoint(String baseUrl, String apiKey, String modelPath, int port, boolean externalExposed,
-                 String activeBackendLabel, boolean fellBackToCpu, String fallbackReason) {
+                 String activeBackendLabel, boolean fellBackToCpu, String fallbackReason,
+                 boolean activeGpuOffload) {
             this.baseUrl = baseUrl;
             this.apiKey = apiKey;
             this.modelPath = modelPath;
@@ -166,6 +168,7 @@ public final class LocalLlmManager {
             this.activeBackendLabel = activeBackendLabel == null ? "CPU" : activeBackendLabel;
             this.fellBackToCpu = fellBackToCpu;
             this.fallbackReason = fallbackReason == null ? "" : fallbackReason;
+            this.activeGpuOffload = activeGpuOffload;
         }
     }
 
@@ -226,6 +229,25 @@ public final class LocalLlmManager {
     }
 
     private static volatile List<LocalHardwareProfile.GpuDevice> cachedGpuDevices;
+    private static final java.util.Set<String> gpuBlockedModels =
+            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+
+    private static String gpuBlockKey(String modelPath, String backendMode) {
+        return (modelPath == null ? "" : modelPath.trim())
+                + "|" + LocalHardwareProfile.normalizeBackendMode(backendMode, false);
+    }
+
+    public static boolean isGpuBlockedFor(String modelPath, String backendMode) {
+        return gpuBlockedModels.contains(gpuBlockKey(modelPath, backendMode));
+    }
+
+    public static void markGpuBlockedFor(String modelPath, String backendMode) {
+        gpuBlockedModels.add(gpuBlockKey(modelPath, backendMode));
+    }
+
+    public static void clearGpuBlockedCache() {
+        gpuBlockedModels.clear();
+    }
 
     private static void configureChildProcessEnv(Context ctx, ProcessBuilder pb) {
         String libDir = (ctx != null && ctx.getApplicationInfo() != null)
@@ -429,6 +451,12 @@ public final class LocalLlmManager {
                 boolean retriedSafeFlags = false;
                 boolean retriedGpuFallback = false;
                 String gpuFallbackReason = "";
+                if (effectiveCfg.gpuLayers > 0
+                        && isGpuBlockedFor(effectiveCfg.modelPath, effectiveCfg.backendMode)) {
+                    retriedGpuFallback = true;
+                    gpuFallbackReason = "GPU disabled for this model after previous failure";
+                    effectiveCfg = effectiveCfg.withCpuFallback();
+                }
                 while (true) {
                     List<String> cmd = LocalHardwareProfile.buildLlamaServerArgs(
                             bin.getAbsolutePath(),
@@ -474,6 +502,7 @@ public final class LocalLlmManager {
                                 retryLoop = true;
                                 gpuFallbackReason = "exit " + exit
                                         + (tail.isEmpty() ? "" : ": " + tail);
+                                markGpuBlockedFor(cfg.modelPath, cfg.backendMode);
                                 android.util.Log.w("AIssistant",
                                         "local GPU backend failed (" + effectiveCfg.backendMode
                                                 + ", " + effectiveCfg.gpuLayers + "L); falling back to CPU: "
@@ -504,7 +533,8 @@ public final class LocalLlmManager {
                                     cfg.exposeExternalApi,
                                     activeLabel,
                                     retriedGpuFallback,
-                                    gpuFallbackReason
+                                    gpuFallbackReason,
+                                    effectiveCfg.gpuLayers > 0 && !retriedGpuFallback
                             );
                             synchronized (stateLock) {
                                 activeConfig = cfg;
@@ -538,6 +568,7 @@ public final class LocalLlmManager {
                     if (!retriedGpuFallback && effectiveCfg.gpuLayers > 0) {
                         retriedGpuFallback = true;
                         gpuFallbackReason = "timeout after 90s on " + effectiveCfg.backendMode;
+                        markGpuBlockedFor(cfg.modelPath, cfg.backendMode);
                         android.util.Log.w("AIssistant",
                                 "local GPU backend timed out; falling back to CPU: " + gpuFallbackReason);
                         effectiveCfg = effectiveCfg.withCpuFallback();

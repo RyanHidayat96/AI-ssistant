@@ -12029,6 +12029,8 @@ public class MainActivity extends Activity {
                 int emptyLengthRetries = 0;
                 int localJinjaRetries = 0;
                 int localOomRetries = 0;
+                int localGpuDegenerateRetries = 0;
+                boolean suppressFallbackToastOnce = false;
                 int localCtxOverrideThisTurn = 0;
                 boolean forceDisableJinjaThisTurn = false;
                 boolean shedOptionalToolsThisTurn = false;
@@ -12101,6 +12103,9 @@ public class MainActivity extends Activity {
                     boolean localUseJinja = false;
                     boolean localRequestHeld = false;
                     boolean localLoadFailed = false;
+                    boolean activeGpuThisAttempt = false;
+                    String activeGpuBackendMode = "";
+                    final boolean[] degenerateGpuDetected = new boolean[]{false};
                     try {
                         if (!isLocal && LocalLlmManager.get().currentEndpoint() != null) {
                             LocalLlmManager.get().unload();
@@ -12113,16 +12118,19 @@ public class MainActivity extends Activity {
                                     localPath, requestModel.optBoolean("toolsEnabled", false));
                             int cfgCtx = activeLocalCtx;
                             LocalLlmManager.Config localCfg = buildLocalLlmConfig(requestModel, cfgCtx, localUseJinja);
+                            activeGpuBackendMode = localCfg.backendMode;
                             try {
                                 LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
                                         MainActivity.this, localCfg, null, true);
-                                if (ep.fellBackToCpu) {
+                                activeGpuThisAttempt = ep.activeGpuOffload;
+                                if (ep.fellBackToCpu && !suppressFallbackToastOnce) {
                                     ui.post(new Runnable() {
                                         @Override public void run() {
                                             if (!isFinishing()) toast(uiText(R.string.local_accel_fallback_toast));
                                         }
                                     });
                                 }
+                                suppressFallbackToastOnce = false;
                                 localRequestHeld = true;
                                 reqBaseUrl = ep.baseUrl;
                                 reqApiKey = ep.apiKey;
@@ -12222,15 +12230,62 @@ public class MainActivity extends Activity {
                             final String reqApiFormat = isLocal
                                     ? com.aissistant.app.data.ModelRepository.API_FORMAT_OPENAI
                                     : com.aissistant.app.data.ModelRepository.apiFormatFor(provider);
+                            AiClient.StreamCb effectiveStreamCb = streamCb;
+                            if (activeGpuThisAttempt && localGpuDegenerateRetries < 1) {
+                                final StringBuilder gpuTextBuf = new StringBuilder();
+                                final StringBuilder gpuReasonBuf = new StringBuilder();
+                                effectiveStreamCb = new AiClient.StreamCb() {
+                                    @Override public void onDelta(String text, String reasoning) {
+                                        if (degenerateGpuDetected[0]) return;
+                                        if (text != null && gpuTextBuf.length() < 4096) {
+                                            gpuTextBuf.append(text);
+                                        }
+                                        if (reasoning != null && gpuReasonBuf.length() < 4096) {
+                                            gpuReasonBuf.append(reasoning);
+                                        }
+                                        if (gpuTextBuf.length() + gpuReasonBuf.length() >= 24
+                                                && LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                                                gpuTextBuf.toString(), gpuReasonBuf.toString())) {
+                                            degenerateGpuDetected[0] = true;
+                                            AiClient.cancel();
+                                            return;
+                                        }
+                                        streamCb.onDelta(text, reasoning);
+                                    }
+                                };
+                            }
                             reply = AiClient.complete(reqBaseUrl, reqApiKey,
                                     reqModelName, outboundMsgs, reqTools,
                                     effectiveTemp, effectiveThink, isLocal ? 180 : (fallbackModels ? 30 : 60),
-                                    effectiveMaxOut, streamCb, false, statusCb, effectiveUsePrefill, reqApiFormat);
+                                    effectiveMaxOut, effectiveStreamCb, false, statusCb, effectiveUsePrefill, reqApiFormat);
                         }
                     } finally {
                         if (localRequestHeld) {
                             LocalLlmManager.get().endRequest(store.localIdleUnloadMinutes() * 60_000L);
                         }
+                    }
+                    boolean gpuDegenerateNow = !stop && isLocal && activeGpuThisAttempt
+                            && localGpuDegenerateRetries < 1
+                            && (degenerateGpuDetected[0]
+                            || (reply != null && reply.ok
+                            && LocalHardwareProfile.looksLikeDegenerateGpuOutput(reply.text, reply.reasoning)));
+                    if (gpuDegenerateNow) {
+                        localGpuDegenerateRetries++;
+                        suppressFallbackToastOnce = true;
+                        AiClient.resetCancel();
+                        streamReset();
+                        LocalLlmManager.markGpuBlockedFor(
+                                requestModel.optString("localPath", ""), activeGpuBackendMode);
+                        LocalLlmManager.get().unload();
+                        android.util.Log.w("AIssistant",
+                                "local GPU backend produced degenerate output (" + activeGpuBackendMode
+                                        + "); switching safely to CPU");
+                        ui.post(new Runnable() {
+                            @Override public void run() {
+                                if (!isFinishing()) toast(uiText(R.string.local_accel_degenerate_fallback_toast));
+                            }
+                        });
+                        continue;
                     }
                     if (stop) break;
                     if (localLoadFailed) {
@@ -19148,6 +19203,7 @@ public class MainActivity extends Activity {
                         int newLayers = gpuSelected ? seek.getProgress() : 0;
                         store.setLocalBackendMode(sel);
                         store.setLocalGpuLayers(newLayers);
+                        LocalLlmManager.clearGpuBlockedCache();
                         if (!sel.equals(oldMode) || newLayers != oldLayers) {
                             new Thread(new Runnable() {
                                 @Override public void run() { LocalLlmManager.get().unload(); }
@@ -19321,6 +19377,7 @@ public class MainActivity extends Activity {
                                 curM.put("backendMode", newBackend);
                                 curM.put("gpuLayers", newLayers);
                                 saveModels(ms);
+                                LocalLlmManager.clearGpuBlockedCache();
                                 int newEffCtx = activeLocalCtxForModel(curM);
                                 if (oldCtx != newEffCtx || oldTh != th || oldTools != toolsSw.isChecked()
                                         || !newBackend.equals(oldBackendOverride) || newLayers != oldLayersOverride) {

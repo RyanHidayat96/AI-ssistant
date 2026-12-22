@@ -806,6 +806,32 @@ public final class LocalModelTest {
         check("/system/lib64:/vendor/lib64:/system/vendor/lib64"
                         .equals(LocalHardwareProfile.buildNativeLibraryPath("")),
                 "buildNativeLibraryPath falls back to system and vendor paths when app dir empty");
+
+        // Degenerate GPU output detector (Adreno OpenCL/Vulkan corruption guard)
+        check(LocalHardwareProfile.looksLikeDegenerateGpuOutput("@".repeat(32), ""),
+                "detects repeated @ flood in text");
+        check(LocalHardwareProfile.looksLikeDegenerateGpuOutput("", "8".repeat(32)),
+                "detects repeated 8 flood in reasoning");
+        check(LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                        "En purpose of the good times OGNDOGNDOGNDOGNDOGNDOGNDOGND to be", ""),
+                "detects repeating short gibberish motif");
+        check(LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                        "Bad output " + "\uFFFD".repeat(6) + " end of stream test", ""),
+                "detects Unicode replacement flood");
+        check(!LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                        "Halo, saya dapat membantu memeriksa aplikasi, file, dan menjalankan perintah shell di perangkat Anda.", ""),
+                "normal Indonesian text is not flagged degenerate");
+        check(!LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                        "| Col A | Col B |\n|-------|-------|\n| 1 | 2 |", ""),
+                "markdown table dividers are not flagged degenerate");
+        check(!LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                        "--------------------------------", ""),
+                "horizontal rule divider is not flagged degenerate");
+        check(!LocalHardwareProfile.looksLikeDegenerateGpuOutput(
+                        "Fault at 0x0000000000000000 in libfoo.so during call", ""),
+                "64-bit hex address is not flagged degenerate");
+        check(!LocalHardwareProfile.looksLikeDegenerateGpuOutput("OK", ""),
+                "short reply is not flagged degenerate");
     }
 
     private static final class MemModelStore implements ModelStore {

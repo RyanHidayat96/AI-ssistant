@@ -360,6 +360,94 @@ public final class LocalHardwareProfile {
         return nativeLibDir.trim() + ":" + base;
     }
 
+    public static boolean looksLikeDegenerateGpuOutput(String text, String reasoning) {
+        return isDegenerateSample(text) || isDegenerateSample(reasoning);
+    }
+
+    private static boolean isDividerChar(char c) {
+        return c == '-' || c == '=' || c == '_' || c == '*' || c == '#'
+                || c == '~' || c == '.' || c == '|' || c == '/' || c == '\\';
+    }
+
+    private static boolean isDegenerateSample(String s) {
+        if (s == null) return false;
+        String trimmed = s.trim();
+        int len = trimmed.length();
+        if (len < 24) return false;
+
+        // Rule 1: Unicode replacement / C0 control-char flood
+        int badChars = 0;
+        for (int i = 0; i < len; i++) {
+            char c = trimmed.charAt(i);
+            if (c == '\uFFFD' || (c < 0x20 && c != '\n' && c != '\r' && c != '\t')) {
+                badChars++;
+                if (badChars >= 6) return true;
+            }
+        }
+
+        // Rule 2: Single non-whitespace, non-divider character collapse
+        int run = 0;
+        char prev = 0;
+        for (int i = 0; i < len; i++) {
+            char c = trimmed.charAt(i);
+            if (Character.isWhitespace(c) || isDividerChar(c)) {
+                run = 0;
+                prev = 0;
+                continue;
+            }
+            if (c == prev) {
+                run++;
+            } else {
+                prev = c;
+                run = 1;
+            }
+            boolean hexLike = (c == '0' || c == 'f' || c == 'F');
+            if (hexLike) {
+                if (run >= 40 || (run >= 24 && run * 10 >= len * 6)) return true;
+            } else if (run >= 24) {
+                return true;
+            }
+        }
+
+        // Rule 3: Repeating short gibberish motif (periods 2..12 over last 256 chars)
+        if (len >= 48) {
+            int start = Math.max(0, len - 256);
+            String tail = trimmed.substring(start);
+            int tLen = tail.length();
+            for (int p = 2; p <= 12; p++) {
+                int minTotal = Math.max(24, p * 6);
+                if (tLen < minTotal) continue;
+                for (int i = 0; i <= tLen - minTotal; i++) {
+                    boolean hasContent = false;
+                    for (int k = 0; k < p; k++) {
+                        char kc = tail.charAt(i + k);
+                        if (!Character.isWhitespace(kc) && !isDividerChar(kc)) {
+                            hasContent = true;
+                            break;
+                        }
+                    }
+                    if (!hasContent) continue;
+                    int reps = 1;
+                    while (i + (reps + 1) * p <= tLen) {
+                        boolean match = true;
+                        for (int k = 0; k < p; k++) {
+                            if (tail.charAt(i + k) != tail.charAt(i + reps * p + k)) {
+                                match = false;
+                                break;
+                            }
+                        }
+                        if (!match) break;
+                        reps++;
+                    }
+                    if (reps >= 6 && reps * p >= 24) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     private static List<Long> readMaxFreqsKhz() {
         List<Long> freqs = new ArrayList<>();
         for (int i = 0; i < 64; i++) {

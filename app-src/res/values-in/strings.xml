@@ -587,8 +587,9 @@
     <string name="local_accel_detected_none">Backend GPU: tidak terdeteksi di HP ini (CPU optimal siap)</string>
     <string name="local_accel_detected_list">GPU terdeteksi: %1$s</string>
     <string name="local_accel_probing">Mendeteksi backend GPU\u2026</string>
-    <string name="local_accel_fallback_help">Mode Otomatis memakai CPU ARM64 + KleidiAI. Jika OpenCL atau Vulkan gagal atau crash di ROM Anda, AI-ssistant otomatis kembali ke CPU dengan aman.</string>
+    <string name="local_accel_fallback_help">Mode Otomatis memakai CPU ARM64 + KleidiAI. OpenCL Adreno paling stabil untuk model Q4_0; model Q4_K_M, IQ4_XS, dan Qwen3.5 lebih akurat di Otomatis (CPU). Jika GPU crash atau mengeluarkan teks rusak, AI-ssistant otomatis beralih ke CPU.</string>
     <string name="local_accel_fallback_toast">Backend GPU gagal; otomatis beralih aman ke CPU</string>
+    <string name="local_accel_degenerate_fallback_toast">Output GPU rusak untuk model ini; otomatis beralih aman ke CPU</string>
     <string name="local_config_accel_section">Override akselerasi hardware</string>
     <string name="local_accel_not_detected_tag">tidak terdeteksi</string>
     <string name="local_loading_model">Memuat model lokal %1$s\u2026</string>
