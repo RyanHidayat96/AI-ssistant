@@ -70,6 +70,21 @@ public final class Store implements ModelStore, SessionStore, ProviderCooldownSt
     public void setLocalThreads(int threads) { sp.edit().putInt("localThreads", Math.max(0, threads)).apply(); }
     public int localIdleUnloadMinutes() { return Math.max(0, sp.getInt("localIdleUnloadMinutes", 10)); }
     public void setLocalIdleUnloadMinutes(int mins) { sp.edit().putInt("localIdleUnloadMinutes", Math.max(0, mins)).apply(); }
+    public String localBackendMode() {
+        return com.aissistant.app.local.LocalHardwareProfile.normalizeBackendMode(
+                sp.getString("localBackendMode", com.aissistant.app.local.LocalHardwareProfile.BACKEND_AUTO), false);
+    }
+    public void setLocalBackendMode(String mode) {
+        sp.edit().putString("localBackendMode",
+                com.aissistant.app.local.LocalHardwareProfile.normalizeBackendMode(mode, false)).apply();
+    }
+    public int localGpuLayers() {
+        return com.aissistant.app.local.LocalHardwareProfile.clampGpuLayers(sp.getInt("localGpuLayers", 0));
+    }
+    public void setLocalGpuLayers(int layers) {
+        sp.edit().putInt("localGpuLayers",
+                com.aissistant.app.local.LocalHardwareProfile.clampGpuLayers(layers)).apply();
+    }
     public boolean localApiServerExposed() { return sp.getBoolean("localApiServerExposed", false); }
     public void setLocalApiServerExposed(boolean exposed) { sp.edit().putBoolean("localApiServerExposed", exposed).apply(); }
     public int localApiPort() {

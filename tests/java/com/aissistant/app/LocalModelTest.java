@@ -750,6 +750,55 @@ public final class LocalModelTest {
                         && LocalHardwareProfile.looksLikeUnsupportedFlagError("invalid argument for --cache-type-v")
                         && !LocalHardwareProfile.looksLikeUnsupportedFlagError("failed to allocate memory"),
                 "unsupported flag detector classifies CLI errors cleanly");
+
+        // GPU backend discovery parser, resolver, CLI flags, and failure classifier
+        String devOut = "Available devices:\n"
+                + "  GPUOpenCL: QUALCOMM Adreno(TM) 830 (11109 MiB, 8000 MiB free)\n"
+                + "  Vulkan0: Adreno (TM) 830 (11109 MiB, 8000 MiB free)\n";
+        List<LocalHardwareProfile.GpuDevice> devs = LocalHardwareProfile.parseListDevicesOutput(devOut);
+        check(devs.size() == 2
+                        && "GPUOpenCL".equals(devs.get(0).name) && "opencl".equals(devs.get(0).kind)
+                        && "Vulkan0".equals(devs.get(1).name) && "vulkan".equals(devs.get(1).kind),
+                "parseListDevicesOutput extracts OpenCL and Vulkan devices");
+        check(LocalHardwareProfile.parseListDevicesOutput("Available devices:\n  (none)\n").isEmpty(),
+                "parseListDevicesOutput ignores (none)");
+
+        LocalHardwareProfile.AccelResolution autoRes = LocalHardwareProfile.resolveAcceleration(
+                "auto", 99, "", -1, devs);
+        check("none".equals(autoRes.deviceArg) && autoRes.gpuLayers == 0,
+                "auto mode forces --device none --n-gpu-layers 0");
+
+        LocalHardwareProfile.AccelResolution oclRes = LocalHardwareProfile.resolveAcceleration(
+                "opencl", 99, "", -1, devs);
+        check("GPUOpenCL".equals(oclRes.deviceArg) && oclRes.gpuLayers == 99,
+                "global opencl mode resolves GPUOpenCL and 99 layers");
+
+        LocalHardwareProfile.AccelResolution vkOverride = LocalHardwareProfile.resolveAcceleration(
+                "auto", 0, "vulkan", 24, devs);
+        check("Vulkan0".equals(vkOverride.deviceArg) && vkOverride.gpuLayers == 24,
+                "per-model vulkan override beats global auto");
+
+        LocalHardwareProfile.AccelResolution cpuOverride = LocalHardwareProfile.resolveAcceleration(
+                "opencl", 99, "cpu", 0, devs);
+        check("none".equals(cpuOverride.deviceArg) && cpuOverride.gpuLayers == 0,
+                "per-model cpu override disables GPU offload");
+
+        LocalHardwareProfile.AccelResolution zeroLayers = LocalHardwareProfile.resolveAcceleration(
+                "opencl", 0, "", -1, devs);
+        check("none".equals(zeroLayers.deviceArg) && zeroLayers.gpuLayers == 0,
+                "0 gpu layers disables GPU offload");
+
+        List<String> gpuArgs = LocalHardwareProfile.buildLlamaServerArgs(
+                "/lib/libllama_server.so", "/models/m.gguf", 8080, "tok",
+                16384, 6, 6, true, "", "", "q8_0", "q8_0", "GPUOpenCL", 99);
+        check(gpuArgs.contains("--device") && "GPUOpenCL".equals(gpuArgs.get(gpuArgs.indexOf("--device") + 1))
+                        && gpuArgs.contains("--n-gpu-layers") && "99".equals(gpuArgs.get(gpuArgs.indexOf("--n-gpu-layers") + 1)),
+                "server args emit --device GPUOpenCL --n-gpu-layers 99");
+
+        check(LocalHardwareProfile.looksLikeGpuBackendFailure("ggml_vulkan: device lost on Adreno")
+                        && LocalHardwareProfile.looksLikeGpuBackendFailure("clBuildProgram failed: -11")
+                        && !LocalHardwareProfile.looksLikeGpuBackendFailure("HTTP 401 unauthorized"),
+                "GPU backend failure detector classifies driver/shader crashes");
     }
 
     private static final class MemModelStore implements ModelStore {

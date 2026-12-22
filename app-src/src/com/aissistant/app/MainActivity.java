@@ -12112,29 +12112,17 @@ public class MainActivity extends Activity {
                                     && LocalLlmManager.shouldEnableJinja(
                                     localPath, requestModel.optBoolean("toolsEnabled", false));
                             int cfgCtx = activeLocalCtx;
-                            LocalHardwareProfile.Plan hw = LocalHardwareProfile.detect();
-                            int manualThreads = requestModel.optInt("threads", 0);
-                            if (manualThreads <= 0 && store.localThreads() > 0) {
-                                manualThreads = store.localThreads();
-                            }
-                            int cfgThreads = manualThreads > 0 ? manualThreads : hw.decodeThreads;
-                            int cfgBatchThreads = Math.max(cfgThreads, hw.batchThreads);
-                            String cfgCpuMask = LocalHardwareProfile.resolveEffectiveCpuMask(manualThreads, hw);
-                            LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
-                                    localPath,
-                                    cfgCtx,
-                                    cfgThreads,
-                                    cfgBatchThreads,
-                                    false,
-                                    localUseJinja,
-                                    cfgCpuMask,
-                                    hw.batchCpuMask,
-                                    LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
-                                    LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE
-                            );
+                            LocalLlmManager.Config localCfg = buildLocalLlmConfig(requestModel, cfgCtx, localUseJinja);
                             try {
                                 LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
                                         MainActivity.this, localCfg, null, true);
+                                if (ep.fellBackToCpu) {
+                                    ui.post(new Runnable() {
+                                        @Override public void run() {
+                                            if (!isFinishing()) toast(uiText(R.string.local_accel_fallback_toast));
+                                        }
+                                    });
+                                }
                                 localRequestHeld = true;
                                 reqBaseUrl = ep.baseUrl;
                                 reqApiKey = ep.apiKey;
@@ -16669,6 +16657,7 @@ public class MainActivity extends Activity {
             if (isLocal) {
                 meta.append(uiText(R.string.models_badge_local));
                 if (ep != null) {
+                    meta.append(" \u00b7 ").append(ep.activeBackendLabel);
                     double tps = LocalLlmManager.get().lastTokensPerSec();
                     if (tps > 0.0) {
                         meta.append(String.format(Locale.US, " \u00b7 %.1f tok/s", tps));
@@ -17671,6 +17660,9 @@ public class MainActivity extends Activity {
         runtimeCard.addView(buildLibraryNavigationRow());
 
         runtimeCard.addView(cardDivider());
+        runtimeCard.addView(buildHardwareAccelRow());
+
+        runtimeCard.addView(cardDivider());
         LinearLayout testWrap = new LinearLayout(this);
         testWrap.setOrientation(LinearLayout.VERTICAL);
         testWrap.setPadding(dp(16), dp(12), dp(14), dp(12));
@@ -18165,23 +18157,18 @@ public class MainActivity extends Activity {
             @Override public LocalOpenAiGateway.LocalLease acquireLocalEndpoint(JSONObject model) throws java.io.IOException {
                 String localPath = model.optString("localPath", "");
                 int cfgCtx = activeLocalCtxForModel(model);
-                LocalHardwareProfile.Plan hw = LocalHardwareProfile.detect();
-                int manualThreads = model.optInt("threads", 0);
-                if (manualThreads <= 0 && store.localThreads() > 0) {
-                    manualThreads = store.localThreads();
-                }
-                int cfgThreads = manualThreads > 0 ? manualThreads : hw.decodeThreads;
-                int cfgBatchThreads = Math.max(cfgThreads, hw.batchThreads);
-                String cfgCpuMask = LocalHardwareProfile.resolveEffectiveCpuMask(manualThreads, hw);
                 boolean useJinja = LocalLlmManager.shouldEnableJinja(
                         localPath, model.optBoolean("toolsEnabled", false));
-                LocalLlmManager.Config localCfg = new LocalLlmManager.Config(
-                        localPath, cfgCtx, cfgThreads, cfgBatchThreads, false, useJinja,
-                        cfgCpuMask, hw.batchCpuMask,
-                        LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
-                        LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
+                LocalLlmManager.Config localCfg = buildLocalLlmConfig(model, cfgCtx, useJinja);
                 LocalLlmManager.Endpoint ep = LocalLlmManager.get().ensureLoaded(
                         MainActivity.this, localCfg, null, true);
+                if (ep.fellBackToCpu) {
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            if (!isFinishing()) toast(uiText(R.string.local_accel_fallback_toast));
+                        }
+                    });
+                }
                 String name = model.optString("name", "").trim();
                 if (name.isEmpty()) name = "local";
                 return new LocalOpenAiGateway.LocalLease(ep.baseUrl, ep.apiKey, name) {
@@ -18908,6 +18895,272 @@ public class MainActivity extends Activity {
         }, "import-gguf").start();
     }
 
+    private LocalLlmManager.Config buildLocalLlmConfig(JSONObject model, int cfgCtx, boolean useJinja) {
+        String localPath = model == null ? "" : model.optString("localPath", "");
+        LocalHardwareProfile.Plan hw = LocalHardwareProfile.detect();
+        int manualThreads = model == null ? 0 : model.optInt("threads", 0);
+        if (manualThreads <= 0 && store.localThreads() > 0) {
+            manualThreads = store.localThreads();
+        }
+        int cfgThreads = manualThreads > 0 ? manualThreads : hw.decodeThreads;
+        int cfgBatchThreads = Math.max(cfgThreads, hw.batchThreads);
+        String cfgCpuMask = LocalHardwareProfile.resolveEffectiveCpuMask(manualThreads, hw);
+        java.util.List<LocalHardwareProfile.GpuDevice> gpus =
+                LocalLlmManager.probeAvailableGpuDevices(MainActivity.this);
+        String modelBackend = model == null ? "" : model.optString("backendMode", "");
+        int modelLayers = (model != null && model.has("gpuLayers")) ? model.optInt("gpuLayers", -1) : -1;
+        LocalHardwareProfile.AccelResolution accel = LocalHardwareProfile.resolveAcceleration(
+                store.localBackendMode(), store.localGpuLayers(), modelBackend, modelLayers, gpus);
+        return new LocalLlmManager.Config(
+                localPath, cfgCtx, cfgThreads, cfgBatchThreads, false, useJinja,
+                cfgCpuMask, hw.batchCpuMask,
+                LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                accel.backendMode, accel.deviceArg, accel.gpuLayers);
+    }
+
+    private String gpuLayerTierLabel(int layers) {
+        if (layers <= 0) return uiText(R.string.local_accel_layers_cpu_only);
+        if (layers >= LocalHardwareProfile.MAX_GPU_LAYERS) return uiText(R.string.local_accel_layers_full);
+        return uiText(R.string.local_accel_layers_partial);
+    }
+
+    private String backendDisplayName(String mode, boolean allowInherit,
+                                      java.util.List<LocalHardwareProfile.GpuDevice> gpus, boolean annotateMissing) {
+        String norm = LocalHardwareProfile.normalizeBackendMode(mode, allowInherit);
+        if (allowInherit && norm.isEmpty()) return uiText(R.string.local_accel_mode_inherit);
+        if (LocalHardwareProfile.BACKEND_CPU.equals(norm)) return uiText(R.string.local_accel_mode_cpu);
+        if (LocalHardwareProfile.BACKEND_OPENCL.equals(norm)) {
+            String base = uiText(R.string.local_accel_mode_opencl);
+            if (annotateMissing && gpus != null && !gpus.isEmpty()
+                    && !LocalHardwareProfile.hasDeviceKind(gpus, LocalHardwareProfile.BACKEND_OPENCL)) {
+                return base + " (" + uiText(R.string.local_accel_not_detected_tag) + ")";
+            }
+            return base;
+        }
+        if (LocalHardwareProfile.BACKEND_VULKAN.equals(norm)) {
+            String base = uiText(R.string.local_accel_mode_vulkan);
+            if (annotateMissing && gpus != null && !gpus.isEmpty()
+                    && !LocalHardwareProfile.hasDeviceKind(gpus, LocalHardwareProfile.BACKEND_VULKAN)) {
+                return base + " (" + uiText(R.string.local_accel_not_detected_tag) + ")";
+            }
+            return base;
+        }
+        return uiText(R.string.local_accel_mode_auto);
+    }
+
+    private View buildHardwareAccelRow() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(14), dp(12));
+        row.setBackground(ripple(Color.TRANSPARENT, 0, 0));
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = tv(14, FG, Typeface.NORMAL);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        title.setText(uiText(R.string.local_accel_row_title));
+        textCol.addView(title);
+
+        LocalHardwareProfile.AccelResolution curAccel = LocalHardwareProfile.resolveAcceleration(
+                store.localBackendMode(), store.localGpuLayers(), "", -1, LocalLlmManager.cachedGpuDevices());
+        final TextView sub = tv(12, MUTED, Typeface.NORMAL);
+        sub.setText(curAccel.label);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.setMargins(0, dp(2), 0, 0);
+        textCol.addView(sub, slp);
+        row.addView(textCol, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        ImageView chev = new ImageView(this);
+        chev.setImageResource(R.drawable.ic_chevron_right_20);
+        chev.setImageTintList(ColorStateList.valueOf(MUTED));
+        row.addView(chev, new LinearLayout.LayoutParams(dp(20), dp(20)));
+
+        row.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showLocalHardwareAccelDialog(); }
+        });
+
+        final String modeLabel = curAccel.label;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final java.util.List<LocalHardwareProfile.GpuDevice> gpus =
+                        LocalLlmManager.probeAvailableGpuDevices(MainActivity.this);
+                final String summary = LocalHardwareProfile.formatDetectedGpusSummary(gpus);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing()) return;
+                        sub.setText(summary.isEmpty() ? modeLabel : (modeLabel + " \u00b7 " + summary));
+                    }
+                });
+            }
+        }, "gpu-probe-row").start();
+        return row;
+    }
+
+    private void showLocalHardwareAccelDialog() {
+        final String oldMode = store.localBackendMode();
+        final int oldLayers = store.localGpuLayers();
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+
+        final TextView gpuStatus = tv(12, MUTED, Typeface.NORMAL);
+        java.util.List<LocalHardwareProfile.GpuDevice> initialGpus = LocalLlmManager.cachedGpuDevices();
+        gpuStatus.setText(initialGpus.isEmpty()
+                ? uiText(R.string.local_accel_probing)
+                : uiText(R.string.local_accel_detected_list,
+                LocalHardwareProfile.formatDetectedGpusSummary(initialGpus)));
+        LinearLayout.LayoutParams gslp = new LinearLayout.LayoutParams(-1, -2);
+        gslp.setMargins(0, 0, 0, dp(10));
+        box.addView(gpuStatus, gslp);
+
+        TextView modeHdr = tv(12, MUTED, Typeface.NORMAL);
+        modeHdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        modeHdr.setText(uiText(R.string.local_accel_backend_label));
+        box.addView(modeHdr);
+
+        final String[] modes = new String[]{
+                LocalHardwareProfile.BACKEND_AUTO,
+                LocalHardwareProfile.BACKEND_CPU,
+                LocalHardwareProfile.BACKEND_OPENCL,
+                LocalHardwareProfile.BACKEND_VULKAN
+        };
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        rg.setOrientation(LinearLayout.VERTICAL);
+        final android.widget.RadioButton[] buttons = new android.widget.RadioButton[modes.length];
+        int selectedIdx = 0;
+        for (int i = 0; i < modes.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(backendDisplayName(modes[i], false, initialGpus, false));
+            rb.setTextColor(FG);
+            rb.setTextSize(14);
+            rb.setMinHeight(dp(42));
+            rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            buttons[i] = rb;
+            rg.addView(rb);
+            if (modes[i].equals(oldMode)) selectedIdx = i;
+        }
+        rg.check(buttons[selectedIdx].getId());
+        box.addView(rg);
+
+        final TextView layersTitle = tv(13, FG, Typeface.NORMAL);
+        layersTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        layersTitle.setText(uiText(R.string.local_accel_gpu_layers));
+        LinearLayout.LayoutParams ltlp = new LinearLayout.LayoutParams(-1, -2);
+        ltlp.setMargins(0, dp(12), 0, dp(2));
+        box.addView(layersTitle, ltlp);
+
+        final TextView layersVal = tv(12, ACCENT, Typeface.NORMAL);
+        box.addView(layersVal);
+
+        final android.widget.SeekBar seek = new android.widget.SeekBar(this);
+        seek.setMax(LocalHardwareProfile.MAX_GPU_LAYERS);
+        seek.setProgress(oldLayers);
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        LinearLayout.LayoutParams sklp = new LinearLayout.LayoutParams(-1, -2);
+        sklp.setMargins(0, dp(4), 0, dp(8));
+        box.addView(seek, sklp);
+
+        final Runnable syncSlider = new Runnable() {
+            @Override public void run() {
+                int checked = rg.getCheckedRadioButtonId();
+                String sel = LocalHardwareProfile.BACKEND_AUTO;
+                for (int i = 0; i < buttons.length; i++) {
+                    if (buttons[i].getId() == checked) { sel = modes[i]; break; }
+                }
+                boolean gpuSelected = LocalHardwareProfile.BACKEND_OPENCL.equals(sel)
+                        || LocalHardwareProfile.BACKEND_VULKAN.equals(sel);
+                seek.setEnabled(gpuSelected);
+                int prog = gpuSelected ? seek.getProgress() : 0;
+                layersVal.setText(uiText(R.string.local_accel_gpu_layers_val, prog, gpuLayerTierLabel(prog)));
+                layersVal.setAlpha(gpuSelected ? 1.0f : 0.5f);
+                layersTitle.setAlpha(gpuSelected ? 1.0f : 0.6f);
+            }
+        };
+        rg.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.RadioGroup group, int checkedId) {
+                String sel = LocalHardwareProfile.BACKEND_AUTO;
+                for (int i = 0; i < buttons.length; i++) {
+                    if (buttons[i].getId() == checkedId) { sel = modes[i]; break; }
+                }
+                boolean gpuSelected = LocalHardwareProfile.BACKEND_OPENCL.equals(sel)
+                        || LocalHardwareProfile.BACKEND_VULKAN.equals(sel);
+                if (gpuSelected && seek.getProgress() == 0) {
+                    seek.setProgress(LocalHardwareProfile.DEFAULT_GPU_LAYERS_ON_ENABLE);
+                }
+                syncSlider.run();
+            }
+        });
+        seek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int progress, boolean fromUser) {
+                syncSlider.run();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { }
+        });
+        syncSlider.run();
+
+        TextView help = tv(12, MUTED, Typeface.NORMAL);
+        help.setText(uiText(R.string.local_accel_fallback_help));
+        box.addView(help);
+
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final java.util.List<LocalHardwareProfile.GpuDevice> probed =
+                        LocalLlmManager.probeAvailableGpuDevices(MainActivity.this);
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing()) return;
+                        gpuStatus.setText(probed.isEmpty()
+                                ? uiText(R.string.local_accel_detected_none)
+                                : uiText(R.string.local_accel_detected_list,
+                                LocalHardwareProfile.formatDetectedGpusSummary(probed)));
+                        for (int i = 0; i < modes.length; i++) {
+                            buttons[i].setText(backendDisplayName(modes[i], false, probed, true));
+                        }
+                    }
+                });
+            }
+        }, "gpu-probe-dlg").start();
+
+        AppSheetDialog.showForm(
+                this,
+                themePalette,
+                uiText(R.string.local_accel_dialog_title),
+                null,
+                box,
+                uiText(R.string.common_save),
+                false,
+                uiText(R.string.common_cancel),
+                new AppSheetDialog.FormSubmitListener() {
+                    @Override public boolean onSubmit(Dialog dialog) {
+                        int checked = rg.getCheckedRadioButtonId();
+                        String sel = LocalHardwareProfile.BACKEND_AUTO;
+                        for (int i = 0; i < buttons.length; i++) {
+                            if (buttons[i].getId() == checked) { sel = modes[i]; break; }
+                        }
+                        boolean gpuSelected = LocalHardwareProfile.BACKEND_OPENCL.equals(sel)
+                                || LocalHardwareProfile.BACKEND_VULKAN.equals(sel);
+                        int newLayers = gpuSelected ? seek.getProgress() : 0;
+                        store.setLocalBackendMode(sel);
+                        store.setLocalGpuLayers(newLayers);
+                        if (!sel.equals(oldMode) || newLayers != oldLayers) {
+                            new Thread(new Runnable() {
+                                @Override public void run() { LocalLlmManager.get().unload(); }
+                            }, "local-accel-unload").start();
+                        }
+                        toast(uiText(R.string.settings_saved));
+                        refreshModelsPreservingScroll();
+                        return true;
+                    }
+                },
+                null);
+    }
+
     private void localModelConfigDialog(final JSONObject m) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -18929,12 +19182,101 @@ public class MainActivity extends Activity {
         styleSwitch(toolsSw);
         box.addView(toolsSw);
 
+        final String oldBackendOverride = LocalHardwareProfile.normalizeBackendMode(
+                m.optString("backendMode", ""), true);
+        final int oldLayersOverride = m.has("gpuLayers") ? m.optInt("gpuLayers", -1) : -1;
+
+        TextView accelHdr = tv(13, FG, Typeface.NORMAL);
+        accelHdr.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        accelHdr.setText(uiText(R.string.local_config_accel_section));
+        LinearLayout.LayoutParams ahlp = new LinearLayout.LayoutParams(-1, -2);
+        ahlp.setMargins(0, dp(10), 0, dp(2));
+        box.addView(accelHdr, ahlp);
+
+        final String[] modes = new String[]{
+                LocalHardwareProfile.BACKEND_INHERIT,
+                LocalHardwareProfile.BACKEND_AUTO,
+                LocalHardwareProfile.BACKEND_CPU,
+                LocalHardwareProfile.BACKEND_OPENCL,
+                LocalHardwareProfile.BACKEND_VULKAN
+        };
+        final android.widget.RadioGroup rg = new android.widget.RadioGroup(this);
+        rg.setOrientation(LinearLayout.VERTICAL);
+        final android.widget.RadioButton[] buttons = new android.widget.RadioButton[modes.length];
+        java.util.List<LocalHardwareProfile.GpuDevice> cachedGpus = LocalLlmManager.cachedGpuDevices();
+        int selIdx = 0;
+        for (int i = 0; i < modes.length; i++) {
+            android.widget.RadioButton rb = new android.widget.RadioButton(this);
+            rb.setId(View.generateViewId());
+            rb.setText(backendDisplayName(modes[i], true, cachedGpus, true));
+            rb.setTextColor(FG);
+            rb.setTextSize(13);
+            rb.setMinHeight(dp(38));
+            rb.setButtonTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+            buttons[i] = rb;
+            rg.addView(rb);
+            if (modes[i].equals(oldBackendOverride)) selIdx = i;
+        }
+        rg.check(buttons[selIdx].getId());
+        box.addView(rg);
+
+        final TextView layersVal = tv(12, ACCENT, Typeface.NORMAL);
+        box.addView(layersVal);
+        final android.widget.SeekBar seek = new android.widget.SeekBar(this);
+        seek.setMax(LocalHardwareProfile.MAX_GPU_LAYERS);
+        seek.setProgress(oldLayersOverride >= 0 ? LocalHardwareProfile.clampGpuLayers(oldLayersOverride)
+                : store.localGpuLayers());
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        LinearLayout.LayoutParams sklp = new LinearLayout.LayoutParams(-1, -2);
+        sklp.setMargins(0, dp(2), 0, dp(8));
+        box.addView(seek, sklp);
+
+        final Runnable syncModelSlider = new Runnable() {
+            @Override public void run() {
+                int checked = rg.getCheckedRadioButtonId();
+                String sel = LocalHardwareProfile.BACKEND_INHERIT;
+                for (int i = 0; i < buttons.length; i++) {
+                    if (buttons[i].getId() == checked) { sel = modes[i]; break; }
+                }
+                boolean gpuOverride = LocalHardwareProfile.BACKEND_OPENCL.equals(sel)
+                        || LocalHardwareProfile.BACKEND_VULKAN.equals(sel);
+                seek.setEnabled(gpuOverride);
+                int prog = gpuOverride ? seek.getProgress() : 0;
+                layersVal.setText(uiText(R.string.local_accel_gpu_layers_val, prog, gpuLayerTierLabel(prog)));
+                layersVal.setAlpha(gpuOverride ? 1.0f : 0.5f);
+            }
+        };
+        rg.setOnCheckedChangeListener(new android.widget.RadioGroup.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.RadioGroup group, int checkedId) {
+                String sel = LocalHardwareProfile.BACKEND_INHERIT;
+                for (int i = 0; i < buttons.length; i++) {
+                    if (buttons[i].getId() == checkedId) { sel = modes[i]; break; }
+                }
+                boolean gpuOverride = LocalHardwareProfile.BACKEND_OPENCL.equals(sel)
+                        || LocalHardwareProfile.BACKEND_VULKAN.equals(sel);
+                if (gpuOverride && seek.getProgress() == 0) {
+                    seek.setProgress(LocalHardwareProfile.DEFAULT_GPU_LAYERS_ON_ENABLE);
+                }
+                syncModelSlider.run();
+            }
+        });
+        seek.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar sb, int progress, boolean fromUser) {
+                syncModelSlider.run();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar sb) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar sb) { }
+        });
+        syncModelSlider.run();
+
         int safeCap = LocalModelGuard.safeMaxCtxForModel(
                 m.optString("localPath", m.optString("name", "")),
                 LocalModelStore.deviceTotalRamBytes(this));
         TextView help = tv(12, MUTED, Typeface.NORMAL);
         help.setText(uiText(R.string.local_config_tools_help) + "\n"
-                + uiText(R.string.local_config_ctx_high_warn, safeCap));
+                + uiText(R.string.local_config_ctx_high_warn, safeCap) + "\n"
+                + uiText(R.string.local_accel_fallback_help));
         box.addView(help);
 
         AppSheetDialog.showForm(
@@ -18954,6 +19296,15 @@ public class MainActivity extends Activity {
                         boolean userEditedCtx = c > 0;
                         int th = 0;
                         try { th = Math.max(0, Math.min(16, Integer.parseInt(threads.getText().toString().trim()))); } catch (Throwable ignored) { }
+                        int checked = rg.getCheckedRadioButtonId();
+                        String newBackend = LocalHardwareProfile.BACKEND_INHERIT;
+                        for (int i = 0; i < buttons.length; i++) {
+                            if (buttons[i].getId() == checked) { newBackend = modes[i]; break; }
+                        }
+                        int newLayers = (LocalHardwareProfile.BACKEND_OPENCL.equals(newBackend)
+                                || LocalHardwareProfile.BACKEND_VULKAN.equals(newBackend))
+                                ? seek.getProgress()
+                                : (newBackend.isEmpty() ? -1 : 0);
                         int oldCtx = activeLocalCtxForModel(m);
                         int oldTh = m.optInt("threads", 0);
                         boolean oldTools = m.optBoolean("toolsEnabled", false);
@@ -18967,9 +19318,12 @@ public class MainActivity extends Activity {
                                 curM.put("ctxUserEdited", userEditedCtx);
                                 curM.put("threads", th);
                                 curM.put("toolsEnabled", toolsSw.isChecked());
+                                curM.put("backendMode", newBackend);
+                                curM.put("gpuLayers", newLayers);
                                 saveModels(ms);
                                 int newEffCtx = activeLocalCtxForModel(curM);
-                                if (oldCtx != newEffCtx || oldTh != th || oldTools != toolsSw.isChecked()) {
+                                if (oldCtx != newEffCtx || oldTh != th || oldTools != toolsSw.isChecked()
+                                        || !newBackend.equals(oldBackendOverride) || newLayers != oldLayersOverride) {
                                     new Thread(new Runnable() {
                                         @Override public void run() { LocalLlmManager.get().unload(); }
                                     }, "local-reconfig-unload").start();

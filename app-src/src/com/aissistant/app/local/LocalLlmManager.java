@@ -43,29 +43,44 @@ public final class LocalLlmManager {
         public final String batchCpuMask;
         public final String kvCacheTypeK;
         public final String kvCacheTypeV;
+        public final String backendMode;
+        public final String deviceArg;
+        public final int gpuLayers;
 
         public Config(String modelPath, int ctxSize, int threads, boolean exposeExternalApi) {
             this(modelPath, ctxSize, threads,
                     Math.max(threads, LocalModelCatalog.recommendedBatchThreads(Runtime.getRuntime().availableProcessors())),
                     exposeExternalApi, shouldEnableJinja(modelPath, true),
-                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
+                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                    LocalHardwareProfile.BACKEND_AUTO, "none", 0);
         }
 
         public Config(String modelPath, int ctxSize, int threads, int batchThreads, boolean exposeExternalApi) {
             this(modelPath, ctxSize, threads, batchThreads, exposeExternalApi,
                     shouldEnableJinja(modelPath, true),
-                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
+                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                    LocalHardwareProfile.BACKEND_AUTO, "none", 0);
         }
 
         public Config(String modelPath, int ctxSize, int threads, int batchThreads,
                       boolean exposeExternalApi, boolean useJinja) {
             this(modelPath, ctxSize, threads, batchThreads, exposeExternalApi, useJinja,
-                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE);
+                    "", "", LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE, LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE,
+                    LocalHardwareProfile.BACKEND_AUTO, "none", 0);
         }
 
         public Config(String modelPath, int ctxSize, int threads, int batchThreads,
                       boolean exposeExternalApi, boolean useJinja,
                       String cpuMask, String batchCpuMask, String kvCacheTypeK, String kvCacheTypeV) {
+            this(modelPath, ctxSize, threads, batchThreads, exposeExternalApi, useJinja,
+                    cpuMask, batchCpuMask, kvCacheTypeK, kvCacheTypeV,
+                    LocalHardwareProfile.BACKEND_AUTO, "none", 0);
+        }
+
+        public Config(String modelPath, int ctxSize, int threads, int batchThreads,
+                      boolean exposeExternalApi, boolean useJinja,
+                      String cpuMask, String batchCpuMask, String kvCacheTypeK, String kvCacheTypeV,
+                      String backendMode, String deviceArg, int gpuLayers) {
             this.modelPath = modelPath == null ? "" : modelPath.trim();
             this.ctxSize = Math.max(1024, ctxSize);
             this.threads = Math.max(1, threads);
@@ -78,6 +93,9 @@ public final class LocalLlmManager {
                     ? LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE : kvCacheTypeK.trim();
             this.kvCacheTypeV = (kvCacheTypeV == null || kvCacheTypeV.trim().isEmpty())
                     ? LocalHardwareProfile.DEFAULT_KV_CACHE_TYPE : kvCacheTypeV.trim();
+            this.backendMode = LocalHardwareProfile.normalizeBackendMode(backendMode, false);
+            this.deviceArg = (deviceArg == null || deviceArg.trim().isEmpty()) ? "none" : deviceArg.trim();
+            this.gpuLayers = "none".equalsIgnoreCase(this.deviceArg) ? 0 : LocalHardwareProfile.clampGpuLayers(gpuLayers);
         }
 
         boolean hasOptionalTuningFlags() {
@@ -86,7 +104,24 @@ public final class LocalLlmManager {
 
         Config withoutOptionalTuningFlags() {
             return new Config(modelPath, ctxSize, threads, batchThreads, exposeExternalApi, useJinja,
-                    "", "", kvCacheTypeK, "f16");
+                    "", "", kvCacheTypeK, "f16", backendMode, deviceArg, gpuLayers);
+        }
+
+        Config withCpuFallback() {
+            return new Config(modelPath, ctxSize, threads, batchThreads, exposeExternalApi, useJinja,
+                    cpuMask, batchCpuMask, kvCacheTypeK, kvCacheTypeV,
+                    LocalHardwareProfile.BACKEND_CPU, "none", 0);
+        }
+
+        String backendLabel(boolean fellBack) {
+            if (fellBack) return "CPU (Fallback)";
+            if (gpuLayers > 0 && LocalHardwareProfile.BACKEND_OPENCL.equals(backendMode)) {
+                return "OpenCL \u00b7 " + gpuLayers + "L";
+            }
+            if (gpuLayers > 0 && LocalHardwareProfile.BACKEND_VULKAN.equals(backendMode)) {
+                return "Vulkan \u00b7 " + gpuLayers + "L";
+            }
+            return LocalHardwareProfile.BACKEND_CPU.equals(backendMode) ? "CPU Only" : "CPU (Auto)";
         }
 
         boolean matches(Config other) {
@@ -100,7 +135,10 @@ public final class LocalLlmManager {
                     && cpuMask.equals(other.cpuMask)
                     && batchCpuMask.equals(other.batchCpuMask)
                     && kvCacheTypeK.equals(other.kvCacheTypeK)
-                    && kvCacheTypeV.equals(other.kvCacheTypeV);
+                    && kvCacheTypeV.equals(other.kvCacheTypeV)
+                    && backendMode.equals(other.backendMode)
+                    && deviceArg.equals(other.deviceArg)
+                    && gpuLayers == other.gpuLayers;
         }
     }
 
@@ -114,13 +152,20 @@ public final class LocalLlmManager {
         public final String modelPath;
         public final int port;
         public final boolean externalExposed;
+        public final String activeBackendLabel;
+        public final boolean fellBackToCpu;
+        public final String fallbackReason;
 
-        Endpoint(String baseUrl, String apiKey, String modelPath, int port, boolean externalExposed) {
+        Endpoint(String baseUrl, String apiKey, String modelPath, int port, boolean externalExposed,
+                 String activeBackendLabel, boolean fellBackToCpu, String fallbackReason) {
             this.baseUrl = baseUrl;
             this.apiKey = apiKey;
             this.modelPath = modelPath;
             this.port = port;
             this.externalExposed = externalExposed;
+            this.activeBackendLabel = activeBackendLabel == null ? "CPU" : activeBackendLabel;
+            this.fellBackToCpu = fellBackToCpu;
+            this.fallbackReason = fallbackReason == null ? "" : fallbackReason;
         }
     }
 
@@ -178,6 +223,67 @@ public final class LocalLlmManager {
             try { bin.setExecutable(true, false); } catch (Throwable ignored) { }
         }
         return bin.canExecute();
+    }
+
+    private static volatile List<LocalHardwareProfile.GpuDevice> cachedGpuDevices;
+
+    public static List<LocalHardwareProfile.GpuDevice> probeAvailableGpuDevices(Context ctx) {
+        List<LocalHardwareProfile.GpuDevice> cached = cachedGpuDevices;
+        if (cached != null) return cached;
+        List<LocalHardwareProfile.GpuDevice> empty = java.util.Collections.emptyList();
+        if (ctx == null || !isRuntimeBinaryAvailable(ctx)) {
+            return empty;
+        }
+        File bin = runtimeBinaryFile(ctx);
+        if (bin == null || !bin.isFile()) return empty;
+        Process p = null;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(bin.getAbsolutePath(), "--list-devices");
+            pb.redirectErrorStream(true);
+            String libDir = ctx.getApplicationInfo().nativeLibraryDir;
+            if (libDir != null && !libDir.isEmpty()) {
+                File libDirFile = new File(libDir);
+                if (libDirFile.isDirectory()) pb.directory(libDirFile);
+                pb.environment().put("LD_LIBRARY_PATH", libDir);
+            }
+            p = pb.start();
+            final Process proc = p;
+            final StringBuilder out = new StringBuilder();
+            Thread dr = new Thread(new Runnable() {
+                @Override public void run() {
+                    try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
+                        String line;
+                        while ((line = br.readLine()) != null && out.length() < 8192) {
+                            out.append(line).append('\n');
+                        }
+                    } catch (Throwable ignored) { }
+                }
+            }, "llama-gpu-probe");
+            dr.setDaemon(true);
+            dr.start();
+            if (!p.waitFor(4L, TimeUnit.SECONDS)) {
+                p.destroyForcibly();
+                return empty;
+            }
+            dr.join(1000L);
+            List<LocalHardwareProfile.GpuDevice> parsed = LocalHardwareProfile.parseListDevicesOutput(out.toString());
+            cachedGpuDevices = java.util.Collections.unmodifiableList(parsed);
+            android.util.Log.i("AIssistant", "GPU probe: "
+                    + (parsed.isEmpty() ? "none" : LocalHardwareProfile.formatDetectedGpusSummary(parsed)));
+            return cachedGpuDevices;
+        } catch (Throwable t) {
+            android.util.Log.w("AIssistant", "GPU probe failed: " + t.getMessage());
+            return empty;
+        } finally {
+            if (p != null) {
+                try { p.destroy(); } catch (Throwable ignored) { }
+            }
+        }
+    }
+
+    public static List<LocalHardwareProfile.GpuDevice> cachedGpuDevices() {
+        List<LocalHardwareProfile.GpuDevice> cached = cachedGpuDevices;
+        return cached == null ? java.util.Collections.emptyList() : cached;
     }
 
     public void cancelLoad() {
@@ -302,6 +408,8 @@ public final class LocalLlmManager {
 
                 Config effectiveCfg = cfg;
                 boolean retriedSafeFlags = false;
+                boolean retriedGpuFallback = false;
+                String gpuFallbackReason = "";
                 while (true) {
                     List<String> cmd = LocalHardwareProfile.buildLlamaServerArgs(
                             bin.getAbsolutePath(),
@@ -315,7 +423,9 @@ public final class LocalLlmManager {
                             effectiveCfg.cpuMask,
                             effectiveCfg.batchCpuMask,
                             effectiveCfg.kvCacheTypeK,
-                            effectiveCfg.kvCacheTypeV);
+                            effectiveCfg.kvCacheTypeV,
+                            effectiveCfg.deviceArg,
+                            effectiveCfg.gpuLayers);
 
                     ProcessBuilder pb = new ProcessBuilder(cmd);
                     pb.redirectErrorStream(true);
@@ -333,7 +443,7 @@ public final class LocalLlmManager {
                     process = p;
                     startOutputDrain(p);
 
-                    boolean retrySafe = false;
+                    boolean retryLoop = false;
                     long deadline = System.currentTimeMillis() + 90_000L;
                     while (System.currentTimeMillis() < deadline) {
                         if (loadCancelled) {
@@ -347,10 +457,22 @@ public final class LocalLlmManager {
                             String tail = recentLogs();
                             synchronized (stateLock) { oldProc = detachProcessLocked(); }
                             terminateProcess(oldProc);
+                            if (!retriedGpuFallback && effectiveCfg.gpuLayers > 0) {
+                                retriedGpuFallback = true;
+                                retryLoop = true;
+                                gpuFallbackReason = "exit " + exit
+                                        + (tail.isEmpty() ? "" : ": " + tail);
+                                android.util.Log.w("AIssistant",
+                                        "local GPU backend failed (" + effectiveCfg.backendMode
+                                                + ", " + effectiveCfg.gpuLayers + "L); falling back to CPU: "
+                                                + gpuFallbackReason);
+                                effectiveCfg = effectiveCfg.withCpuFallback();
+                                break;
+                            }
                             if (!retriedSafeFlags && effectiveCfg.hasOptionalTuningFlags()
                                     && LocalHardwareProfile.looksLikeUnsupportedFlagError(tail)) {
                                 retriedSafeFlags = true;
-                                retrySafe = true;
+                                retryLoop = true;
                                 android.util.Log.w("AIssistant",
                                         "local engine rejected optional tuning flags; retrying safe defaults: " + tail);
                                 effectiveCfg = effectiveCfg.withoutOptionalTuningFlags();
@@ -361,12 +483,16 @@ public final class LocalLlmManager {
                                     + (tail.isEmpty() ? "" : ": " + tail));
                         }
                         if (checkHealth(port)) {
+                            String activeLabel = effectiveCfg.backendLabel(retriedGpuFallback);
                             Endpoint readyEp = new Endpoint(
                                     "http://127.0.0.1:" + port + "/v1",
                                     token,
                                     modelFile.getAbsolutePath(),
                                     port,
-                                    cfg.exposeExternalApi
+                                    cfg.exposeExternalApi,
+                                    activeLabel,
+                                    retriedGpuFallback,
+                                    gpuFallbackReason
                             );
                             synchronized (stateLock) {
                                 activeConfig = cfg;
@@ -375,6 +501,9 @@ public final class LocalLlmManager {
                                 if (acquireRequest) beginRequestLocked();
                             }
                             android.util.Log.i("AIssistant", "local engine ready port=" + port
+                                    + " backend=" + activeLabel
+                                    + " device=" + effectiveCfg.deviceArg
+                                    + " ngl=" + effectiveCfg.gpuLayers
                                     + " ctx=" + effectiveCfg.ctxSize
                                     + " threads=" + effectiveCfg.threads
                                     + " batchThreads=" + effectiveCfg.batchThreads
@@ -391,9 +520,17 @@ public final class LocalLlmManager {
                             throw new IOException("interrupted while loading local model");
                         }
                     }
-                    if (retrySafe) continue;
+                    if (retryLoop) continue;
                     synchronized (stateLock) { oldProc = detachProcessLocked(); }
                     terminateProcess(oldProc);
+                    if (!retriedGpuFallback && effectiveCfg.gpuLayers > 0) {
+                        retriedGpuFallback = true;
+                        gpuFallbackReason = "timeout after 90s on " + effectiveCfg.backendMode;
+                        android.util.Log.w("AIssistant",
+                                "local GPU backend timed out; falling back to CPU: " + gpuFallbackReason);
+                        effectiveCfg = effectiveCfg.withCpuFallback();
+                        continue;
+                    }
                     throw new IOException("local model load timed out after 90s");
                 }
             }
@@ -563,13 +700,17 @@ public final class LocalLlmManager {
                     String line;
                     int loggedCaps = 0;
                     while ((line = br.readLine()) != null) {
-                        if (loggedCaps < 12) {
+                        if (loggedCaps < 16) {
                             String low = line.toLowerCase(java.util.Locale.US);
                             if (low.contains("load_backend")
                                     || low.contains("system_info")
                                     || low.contains("dotprod")
                                     || low.contains("i8mm")
                                     || low.contains("kleidiai")
+                                    || low.contains("ggml_opencl")
+                                    || low.contains("ggml_vulkan")
+                                    || low.contains("offloaded")
+                                    || low.contains("using device")
                                     || low.contains("cpu :")
                                     || low.contains("ggml-cpu")) {
                                 loggedCaps++;

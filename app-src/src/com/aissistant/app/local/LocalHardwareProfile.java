@@ -19,6 +19,40 @@ public final class LocalHardwareProfile {
 
     public static final String DEFAULT_KV_CACHE_TYPE = "q8_0";
 
+    public static final String BACKEND_INHERIT = "";
+    public static final String BACKEND_AUTO = "auto";
+    public static final String BACKEND_CPU = "cpu";
+    public static final String BACKEND_OPENCL = "opencl";
+    public static final String BACKEND_VULKAN = "vulkan";
+    public static final int DEFAULT_GPU_LAYERS_ON_ENABLE = 99;
+    public static final int MAX_GPU_LAYERS = 99;
+
+    public static final class GpuDevice {
+        public final String name;
+        public final String kind;
+        public final String description;
+
+        public GpuDevice(String name, String kind, String description) {
+            this.name = name == null ? "" : name.trim();
+            this.kind = kind == null ? "other" : kind.trim().toLowerCase(Locale.US);
+            this.description = description == null ? "" : description.trim();
+        }
+    }
+
+    public static final class AccelResolution {
+        public final String backendMode;
+        public final String deviceArg;
+        public final int gpuLayers;
+        public final String label;
+
+        public AccelResolution(String backendMode, String deviceArg, int gpuLayers, String label) {
+            this.backendMode = backendMode == null ? BACKEND_AUTO : backendMode;
+            this.deviceArg = (deviceArg == null || deviceArg.trim().isEmpty()) ? "none" : deviceArg.trim();
+            this.gpuLayers = Math.max(0, Math.min(MAX_GPU_LAYERS, gpuLayers));
+            this.label = label == null ? "CPU" : label;
+        }
+    }
+
     public static final class Plan {
         public final int decodeThreads;
         public final int batchThreads;
@@ -95,10 +129,128 @@ public final class LocalHardwareProfile {
         return "";
     }
 
+    public static String normalizeBackendMode(String raw, boolean allowInherit) {
+        if (raw == null) return allowInherit ? BACKEND_INHERIT : BACKEND_AUTO;
+        String low = raw.trim().toLowerCase(Locale.US);
+        if (low.isEmpty() || "inherit".equals(low)) {
+            return allowInherit ? BACKEND_INHERIT : BACKEND_AUTO;
+        }
+        if (BACKEND_CPU.equals(low)) return BACKEND_CPU;
+        if (BACKEND_OPENCL.equals(low)) return BACKEND_OPENCL;
+        if (BACKEND_VULKAN.equals(low)) return BACKEND_VULKAN;
+        if (BACKEND_AUTO.equals(low)) return BACKEND_AUTO;
+        return allowInherit ? BACKEND_INHERIT : BACKEND_AUTO;
+    }
+
+    public static int clampGpuLayers(int layers) {
+        return Math.max(0, Math.min(MAX_GPU_LAYERS, layers));
+    }
+
+    public static List<GpuDevice> parseListDevicesOutput(String raw) {
+        List<GpuDevice> out = new ArrayList<>();
+        if (raw == null || raw.trim().isEmpty()) return out;
+        boolean inSection = false;
+        String[] lines = raw.split("\\r?\\n");
+        for (String line : lines) {
+            String t = line == null ? "" : line.trim();
+            if (t.isEmpty()) continue;
+            if (t.toLowerCase(Locale.US).startsWith("available devices")) {
+                inSection = true;
+                continue;
+            }
+            if (!inSection) continue;
+            if ("(none)".equalsIgnoreCase(t) || "none".equalsIgnoreCase(t)) continue;
+            int colon = t.indexOf(':');
+            if (colon <= 0) continue;
+            String name = t.substring(0, colon).trim();
+            String desc = t.substring(colon + 1).trim();
+            if (name.isEmpty()) continue;
+            String nl = name.toLowerCase(Locale.US);
+            String dl = desc.toLowerCase(Locale.US);
+            String kind = "other";
+            if (nl.contains("opencl") || dl.contains("opencl")) {
+                kind = BACKEND_OPENCL;
+            } else if (nl.contains("vulkan") || dl.contains("vulkan")) {
+                kind = BACKEND_VULKAN;
+            }
+            out.add(new GpuDevice(name, kind, desc));
+        }
+        return out;
+    }
+
+    public static boolean hasDeviceKind(List<GpuDevice> devices, String kind) {
+        if (devices == null || kind == null) return false;
+        for (GpuDevice d : devices) {
+            if (d != null && kind.equalsIgnoreCase(d.kind)) return true;
+        }
+        return false;
+    }
+
+    public static String formatDetectedGpusSummary(List<GpuDevice> devices) {
+        if (devices == null || devices.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (GpuDevice d : devices) {
+            if (d == null || d.name.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(", ");
+            sb.append(d.name);
+            if (!d.description.isEmpty()) {
+                int paren = d.description.indexOf('(');
+                String shortDesc = paren > 0 ? d.description.substring(0, paren).trim() : d.description;
+                if (!shortDesc.isEmpty()) sb.append(" (").append(shortDesc).append(")");
+            }
+        }
+        return sb.toString();
+    }
+
+    public static AccelResolution resolveAcceleration(
+            String globalBackend, int globalGpuLayers,
+            String modelBackendOverride, int modelGpuLayersOverride,
+            List<GpuDevice> detectedDevices) {
+        String modOverride = normalizeBackendMode(modelBackendOverride, true);
+        String effMode = modOverride.isEmpty() ? normalizeBackendMode(globalBackend, false) : modOverride;
+        int effLayers = modelGpuLayersOverride >= 0
+                ? clampGpuLayers(modelGpuLayersOverride)
+                : clampGpuLayers(globalGpuLayers);
+        if (BACKEND_AUTO.equals(effMode)) {
+            return new AccelResolution(BACKEND_AUTO, "none", 0, "CPU (Auto)");
+        }
+        if (BACKEND_CPU.equals(effMode) || effLayers <= 0) {
+            return new AccelResolution(effMode, "none", 0, "CPU Only");
+        }
+        if (BACKEND_OPENCL.equals(effMode)) {
+            String dev = "GPUOpenCL";
+            if (detectedDevices != null) {
+                for (GpuDevice d : detectedDevices) {
+                    if (d != null && BACKEND_OPENCL.equals(d.kind)) { dev = d.name; break; }
+                }
+            }
+            return new AccelResolution(BACKEND_OPENCL, dev, effLayers, "OpenCL \u00b7 " + effLayers + "L");
+        }
+        if (BACKEND_VULKAN.equals(effMode)) {
+            String dev = "Vulkan0";
+            if (detectedDevices != null) {
+                for (GpuDevice d : detectedDevices) {
+                    if (d != null && BACKEND_VULKAN.equals(d.kind)) { dev = d.name; break; }
+                }
+            }
+            return new AccelResolution(BACKEND_VULKAN, dev, effLayers, "Vulkan \u00b7 " + effLayers + "L");
+        }
+        return new AccelResolution(BACKEND_AUTO, "none", 0, "CPU (Auto)");
+    }
+
     public static List<String> buildLlamaServerArgs(
             String binPath, String modelPath, int port, String token,
             int ctxSize, int threads, int batchThreads, boolean useJinja,
             String cpuMask, String batchCpuMask, String kvCacheTypeK, String kvCacheTypeV) {
+        return buildLlamaServerArgs(binPath, modelPath, port, token, ctxSize, threads, batchThreads,
+                useJinja, cpuMask, batchCpuMask, kvCacheTypeK, kvCacheTypeV, "none", 0);
+    }
+
+    public static List<String> buildLlamaServerArgs(
+            String binPath, String modelPath, int port, String token,
+            int ctxSize, int threads, int batchThreads, boolean useJinja,
+            String cpuMask, String batchCpuMask, String kvCacheTypeK, String kvCacheTypeV,
+            String deviceArg, int gpuLayers) {
         List<String> cmd = new ArrayList<>();
         cmd.add(binPath);
         cmd.add("--model");
@@ -115,6 +267,12 @@ public final class LocalHardwareProfile {
         cmd.add(String.valueOf(threads));
         cmd.add("--threads-batch");
         cmd.add(String.valueOf(batchThreads));
+        String effDev = (deviceArg == null || deviceArg.trim().isEmpty()) ? "none" : deviceArg.trim();
+        int effLayers = "none".equalsIgnoreCase(effDev) ? 0 : Math.max(0, Math.min(MAX_GPU_LAYERS, gpuLayers));
+        cmd.add("--device");
+        cmd.add(effDev);
+        cmd.add("--n-gpu-layers");
+        cmd.add(String.valueOf(effLayers));
         if (cpuMask != null && !cpuMask.trim().isEmpty()) {
             cmd.add("--cpu-mask");
             cmd.add(cpuMask.trim());
@@ -168,8 +326,30 @@ public final class LocalHardwareProfile {
         return low.contains("--cpu-mask")
                 || low.contains("--cpu-mask-batch")
                 || low.contains("--cache-type-v")
+                || low.contains("--device")
+                || low.contains("--n-gpu-layers")
                 || low.contains("cpu-mask")
                 || low.contains("cache-type-v");
+    }
+
+    public static boolean looksLikeGpuBackendFailure(String logs) {
+        if (logs == null || logs.isEmpty()) return false;
+        String low = logs.toLowerCase(Locale.US);
+        return low.contains("ggml_vulkan")
+                || low.contains("vkcreate")
+                || low.contains("devicelost")
+                || low.contains("device lost")
+                || low.contains("device fault")
+                || low.contains("ggml_opencl")
+                || low.contains("clgetplatform")
+                || low.contains("clbuildprogram")
+                || low.contains("invalid device")
+                || low.contains("device not found")
+                || low.contains("no suitable queue")
+                || low.contains("failed to allocate")
+                || low.contains("out of memory")
+                || low.contains("sigsegv")
+                || low.contains("segmentation fault");
     }
 
     private static List<Long> readMaxFreqsKhz() {
