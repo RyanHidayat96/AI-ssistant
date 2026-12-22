@@ -575,10 +575,10 @@
     <string name="local_accel_dialog_title">Hardware Acceleration</string>
     <string name="local_accel_backend_label">Inference backend</string>
     <string name="local_accel_mode_inherit">Use global setting</string>
-    <string name="local_accel_mode_auto">Auto (CPU Optimal \u00b7 Recommended)</string>
-    <string name="local_accel_mode_cpu">CPU Only (Multi-Variant + KleidiAI)</string>
-    <string name="local_accel_mode_opencl">GPU OpenCL (Adreno / Snapdragon)</string>
-    <string name="local_accel_mode_vulkan">GPU Vulkan (Experimental)</string>
+    <string name="local_accel_mode_auto">Auto (Recommended \u00b7 All devices)</string>
+    <string name="local_accel_mode_cpu">CPU Only (Maximum stability)</string>
+    <string name="local_accel_mode_opencl">GPU \u00b7 OpenCL (Snapdragon / Adreno)</string>
+    <string name="local_accel_mode_vulkan">GPU \u00b7 Vulkan (All GPUs \u00b7 Experimental)</string>
     <string name="local_accel_gpu_layers">GPU offload layers</string>
     <string name="local_accel_gpu_layers_val">%1$d layers (%2$s)</string>
     <string name="local_accel_layers_cpu_only">CPU only</string>
@@ -587,7 +587,7 @@
     <string name="local_accel_detected_none">GPU backends: none detected on this device (CPU optimal ready)</string>
     <string name="local_accel_detected_list">Detected GPU: %1$s</string>
     <string name="local_accel_probing">Detecting GPU backends\u2026</string>
-    <string name="local_accel_fallback_help">Auto mode uses optimized ARM64 CPU + KleidiAI. Adreno OpenCL works best on Q4_0 models; Q4_K_M, IQ4_XS, and Qwen3.5 are more reliable on Auto (CPU). If GPU crashes or outputs corrupted text, AI-ssistant falls back to CPU automatically.</string>
+    <string name="local_accel_fallback_help">Auto uses optimized ARM64 CPU for all chipsets (Snapdragon, MediaTek, Exynos, Tensor). Vulkan supports Mali, Exynos, Tensor &amp; Adreno GPUs; OpenCL is tuned for Snapdragon Adreno (best on Q4_0). If GPU fails or produces corrupted text, AI-ssistant switches back to CPU automatically.</string>
     <string name="local_accel_fallback_toast">GPU backend failed; switched safely to CPU</string>
     <string name="local_accel_degenerate_fallback_toast">GPU output corrupted for this model; switched safely to CPU</string>
     <string name="local_config_accel_section">Hardware acceleration override</string>

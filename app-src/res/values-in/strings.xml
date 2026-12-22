@@ -575,10 +575,10 @@
     <string name="local_accel_dialog_title">Akselerasi Hardware</string>
     <string name="local_accel_backend_label">Backend inferensi</string>
     <string name="local_accel_mode_inherit">Ikuti pengaturan global</string>
-    <string name="local_accel_mode_auto">Otomatis (CPU Optimal \u00b7 Disarankan)</string>
-    <string name="local_accel_mode_cpu">CPU Saja (Multi-Variant + KleidiAI)</string>
-    <string name="local_accel_mode_opencl">GPU OpenCL (Adreno / Snapdragon)</string>
-    <string name="local_accel_mode_vulkan">GPU Vulkan (Eksperimental)</string>
+    <string name="local_accel_mode_auto">Otomatis (Disarankan \u00b7 Semua HP)</string>
+    <string name="local_accel_mode_cpu">CPU Saja (Stabilitas maksimal)</string>
+    <string name="local_accel_mode_opencl">GPU \u00b7 OpenCL (Snapdragon / Adreno)</string>
+    <string name="local_accel_mode_vulkan">GPU \u00b7 Vulkan (Semua GPU \u00b7 Eksperimental)</string>
     <string name="local_accel_gpu_layers">Layer offload GPU</string>
     <string name="local_accel_gpu_layers_val">%1$d layer (%2$s)</string>
     <string name="local_accel_layers_cpu_only">CPU saja</string>
@@ -587,7 +587,7 @@
     <string name="local_accel_detected_none">Backend GPU: tidak terdeteksi di HP ini (CPU optimal siap)</string>
     <string name="local_accel_detected_list">GPU terdeteksi: %1$s</string>
     <string name="local_accel_probing">Mendeteksi backend GPU\u2026</string>
-    <string name="local_accel_fallback_help">Mode Otomatis memakai CPU ARM64 + KleidiAI. OpenCL Adreno paling stabil untuk model Q4_0; model Q4_K_M, IQ4_XS, dan Qwen3.5 lebih akurat di Otomatis (CPU). Jika GPU crash atau mengeluarkan teks rusak, AI-ssistant otomatis beralih ke CPU.</string>
+    <string name="local_accel_fallback_help">Otomatis memakai CPU ARM64 teroptimasi untuk semua chipset (Snapdragon, MediaTek, Exynos, Tensor). Vulkan mendukung GPU Mali, Exynos, Tensor &amp; Adreno; OpenCL khusus Snapdragon Adreno (paling stabil di Q4_0). Jika GPU gagal atau teks rusak, AI-ssistant otomatis kembali ke CPU.</string>
     <string name="local_accel_fallback_toast">Backend GPU gagal; otomatis beralih aman ke CPU</string>
     <string name="local_accel_degenerate_fallback_toast">Output GPU rusak untuk model ini; otomatis beralih aman ke CPU</string>
     <string name="local_config_accel_section">Override akselerasi hardware</string>
