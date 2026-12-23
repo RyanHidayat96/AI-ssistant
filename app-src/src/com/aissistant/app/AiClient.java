@@ -88,10 +88,151 @@ public final class AiClient {
 
     static void setCooldownStore(ProviderCooldownStore store) { cooldownStore = store; }
 
-    /** endpoints that already answered 400 to our optional extras: learned at runtime, keyed by base URL,
-     *  so no provider is special-cased in code - the app just stops repeating the rejected field */
-    private static final java.util.Set<String> plainOnly =
-            java.util.Collections.synchronizedSet(new java.util.HashSet<String>());
+    /** Per-(baseUrl, model) learned compatibility quirks so sibling models on a gateway never poison each other. */
+    private static final class RouteQuirks {
+        boolean omitThinking;
+        boolean useAdaptiveThinking;
+        boolean omitTemperature;
+        boolean useMaxCompletionTokens;
+        boolean omitMaxTokens;
+        boolean omitStreamOptions;
+        boolean omitReasoningReplay;
+        boolean plain;
+
+        RouteQuirks copy() {
+            RouteQuirks q = new RouteQuirks();
+            q.omitThinking = omitThinking;
+            q.useAdaptiveThinking = useAdaptiveThinking;
+            q.omitTemperature = omitTemperature;
+            q.useMaxCompletionTokens = useMaxCompletionTokens;
+            q.omitMaxTokens = omitMaxTokens;
+            q.omitStreamOptions = omitStreamOptions;
+            q.omitReasoningReplay = omitReasoningReplay;
+            q.plain = plain;
+            return q;
+        }
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, RouteQuirks> routeQuirks =
+            new java.util.concurrent.ConcurrentHashMap<String, RouteQuirks>();
+    private static final java.util.concurrent.ConcurrentHashMap<String, Boolean> anthropicBearerByBase =
+            new java.util.concurrent.ConcurrentHashMap<String, Boolean>();
+
+    private static String routeKey(String baseUrl, String model) {
+        return normalizeBaseUrl(baseUrl).toLowerCase(java.util.Locale.US)
+                + "\n" + (model == null ? "" : model.trim().toLowerCase(java.util.Locale.US));
+    }
+
+    public static void clearLearnedRouteQuirksFor(String baseUrl) {
+        String norm = normalizeBaseUrl(baseUrl).toLowerCase(java.util.Locale.US);
+        if (norm.isEmpty()) return;
+        anthropicBearerByBase.remove(norm);
+        String prefix = norm + "\n";
+        java.util.Iterator<String> it = routeQuirks.keySet().iterator();
+        while (it.hasNext()) {
+            if (it.next().startsWith(prefix)) it.remove();
+        }
+    }
+
+    public static String sanitizeApiKey(String raw) {
+        if (raw == null) return "";
+        try {
+            return com.aissistant.core.NativeCore.callString(
+                    "platform.aiclient", "sanitizeApiKey", raw);
+        } catch (Throwable ignored) {
+            return raw.trim();
+        }
+    }
+
+    static boolean anthropicPrefersBearer(String baseUrl, String apiKey) {
+        return com.aissistant.core.NativeCore.callBoolean(
+                "platform.aiclient", "anthropicPrefersBearer",
+                baseUrl == null ? "" : baseUrl,
+                apiKey == null ? "" : apiKey);
+    }
+
+    private static boolean isOfficialAnthropicHost(String baseUrl) {
+        try {
+            String host = new java.net.URI(normalizeBaseUrl(baseUrl)).getHost();
+            return host != null && "api.anthropic.com".equalsIgnoreCase(host);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean shouldUseAnthropicBearer(String baseUrl, String cleanKey) {
+        String baseKey = normalizeBaseUrl(baseUrl).toLowerCase(java.util.Locale.US);
+        Boolean learned = anthropicBearerByBase.get(baseKey);
+        if (learned != null) return learned.booleanValue();
+        return anthropicPrefersBearer(baseUrl, cleanKey);
+    }
+
+    private static void applyAuthHeaders(HttpURLConnection conn, boolean isAnthropic,
+                                         String cleanKey, boolean useAnthropicBearer) {
+        if (isAnthropic) {
+            conn.setRequestProperty("anthropic-version", ANTHROPIC_VERSION);
+            if (!cleanKey.isEmpty()) {
+                if (useAnthropicBearer) {
+                    conn.setRequestProperty("Authorization", "Bearer " + cleanKey);
+                } else {
+                    conn.setRequestProperty("x-api-key", cleanKey);
+                }
+            }
+        } else if (!cleanKey.isEmpty()) {
+            conn.setRequestProperty("Authorization", "Bearer " + cleanKey);
+        }
+    }
+
+    private static boolean needsV1Fallback(String base) {
+        if (base == null || base.isEmpty()) return false;
+        String low = base.toLowerCase(java.util.Locale.US);
+        if (low.endsWith("/chat/completions") || low.endsWith("/messages") || low.endsWith("/models")) {
+            return false;
+        }
+        return !base.matches("(?i).*/v\\d+(/.*)?$");
+    }
+
+    private static boolean applyParamRejection(RouteQuirks quirks, String rejection) {
+        if ("ADAPTIVE_THINKING".equals(rejection)) {
+            if (quirks.useAdaptiveThinking && !quirks.omitThinking) return false;
+            quirks.useAdaptiveThinking = true;
+            quirks.omitThinking = false;
+            return true;
+        }
+        if ("OMIT_THINKING".equals(rejection)) {
+            if (quirks.omitThinking && !quirks.useAdaptiveThinking) return false;
+            quirks.omitThinking = true;
+            quirks.useAdaptiveThinking = false;
+            return true;
+        }
+        if ("OMIT_TEMPERATURE".equals(rejection)) {
+            if (quirks.omitTemperature) return false;
+            quirks.omitTemperature = true;
+            return true;
+        }
+        if ("USE_MAX_COMPLETION_TOKENS".equals(rejection)) {
+            if (quirks.useMaxCompletionTokens && !quirks.omitMaxTokens) return false;
+            quirks.useMaxCompletionTokens = true;
+            quirks.omitMaxTokens = false;
+            return true;
+        }
+        if ("OMIT_MAX_TOKENS".equals(rejection)) {
+            if (quirks.omitMaxTokens) return false;
+            quirks.omitMaxTokens = true;
+            return true;
+        }
+        if ("OMIT_STREAM_OPTIONS".equals(rejection)) {
+            if (quirks.omitStreamOptions) return false;
+            quirks.omitStreamOptions = true;
+            return true;
+        }
+        if ("OMIT_REASONING_REPLAY".equals(rejection)) {
+            if (quirks.omitReasoningReplay) return false;
+            quirks.omitReasoningReplay = true;
+            return true;
+        }
+        return false;
+    }
 
     /** set by Stop, cleared when a new run starts - so a cancel is never lost to a race */
     private static volatile boolean cancelled;
@@ -305,16 +446,74 @@ public final class AiClient {
 
     private static Probe probe(String baseUrl, String apiKey, String model, String apiFormat, int timeoutSec) {
         Probe out = new Probe();
+        if (cancelled) { out.error = "stopped"; return out; }
+        if (baseUrl == null || baseUrl.trim().isEmpty()) { out.error = "no endpoint configured"; return out; }
+        boolean checkModel = model != null;
+        if (checkModel && model.trim().isEmpty()) { out.error = "no model configured"; return out; }
+
+        String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
+        boolean isAnthropic = ModelRepository.API_FORMAT_ANTHROPIC.equals(format);
+        String cleanKey = sanitizeApiKey(apiKey);
+        String effectiveBase = normalizeBaseUrl(baseUrl);
+        boolean useBearer = isAnthropic && shouldUseAnthropicBearer(effectiveBase, cleanKey);
+        boolean authFlipped = false;
+        boolean triedV1Fallback = false;
+        boolean useAdaptiveThinking = false;
+        String maxTokensMode = "max_tokens";
+
+        for (int tries = 0; tries < 3; tries++) {
+            if (cancelled) { out.error = "stopped"; return out; }
+            String url = probeUrl(effectiveBase, checkModel, format);
+            out = executeProbeOnce(url, cleanKey, model, isAnthropic, useBearer,
+                    maxTokensMode, useAdaptiveThinking, timeoutSec);
+            if (cancelled) { out.error = "stopped"; return out; }
+            if (out.ok) {
+                if (authFlipped && isAnthropic) {
+                    anthropicBearerByBase.put(effectiveBase.toLowerCase(java.util.Locale.US), useBearer);
+                }
+                return out;
+            }
+            if (!isAnthropic && out.statusCode == 404 && !triedV1Fallback
+                    && !isLoopbackBaseUrl(effectiveBase) && needsV1Fallback(effectiveBase)) {
+                effectiveBase = effectiveBase + "/v1";
+                triedV1Fallback = true;
+                continue;
+            }
+            if (isAnthropic && out.statusCode == 401 && !authFlipped
+                    && !cleanKey.isEmpty() && !isOfficialAnthropicHost(effectiveBase)) {
+                useBearer = !useBearer;
+                authFlipped = true;
+                continue;
+            }
+            if (checkModel && (out.statusCode == 400 || out.statusCode == 422)) {
+                String rejection = ProviderRetryPolicy.classifyParamRejection(out.statusCode, out.error);
+                if ("USE_MAX_COMPLETION_TOKENS".equals(rejection)
+                        && !"max_completion_tokens".equals(maxTokensMode)) {
+                    maxTokensMode = "max_completion_tokens";
+                    continue;
+                }
+                if ("OMIT_MAX_TOKENS".equals(rejection) && !"omit".equals(maxTokensMode)) {
+                    maxTokensMode = "omit";
+                    continue;
+                }
+                if ("ADAPTIVE_THINKING".equals(rejection) && !useAdaptiveThinking) {
+                    useAdaptiveThinking = true;
+                    continue;
+                }
+            }
+            return out;
+        }
+        return out;
+    }
+
+    private static Probe executeProbeOnce(String url, String cleanKey, String model,
+                                          boolean isAnthropic, boolean useBearer,
+                                          String maxTokensMode, boolean useAdaptiveThinking,
+                                          int timeoutSec) {
+        Probe out = new Probe();
         HttpURLConnection conn = null;
         try {
-            if (cancelled) { out.error = "stopped"; return out; }
-            if (baseUrl == null || baseUrl.trim().isEmpty()) { out.error = "no endpoint configured"; return out; }
             boolean checkModel = model != null;
-            if (checkModel && model.trim().isEmpty()) { out.error = "no model configured"; return out; }
-
-            String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
-            boolean isAnthropic = ModelRepository.API_FORMAT_ANTHROPIC.equals(format);
-            String url = probeUrl(baseUrl, checkModel, format);
             conn = (HttpURLConnection) new URL(url).openConnection();
             active = conn;
             conn.setRequestMethod(checkModel ? "POST" : "GET");
@@ -322,20 +521,27 @@ public final class AiClient {
             conn.setReadTimeout(Math.max(10, timeoutSec) * 1000);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("User-Agent", "AI-ssistant/1.3 (Android)");
-            if (isAnthropic) {
-                conn.setRequestProperty("anthropic-version", ANTHROPIC_VERSION);
-                if (apiKey != null && !apiKey.trim().isEmpty()) {
-                    conn.setRequestProperty("x-api-key", apiKey.trim());
-                }
-            } else if (apiKey != null && !apiKey.trim().isEmpty()) {
-                conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
-            }
+            applyAuthHeaders(conn, isAnthropic, cleanKey, useBearer);
             if (checkModel) {
                 JSONObject body = new JSONObject();
                 body.put("model", model.trim());
                 body.put("messages", new JSONArray().put(new JSONObject()
                         .put("role", "user").put("content", "Reply only with OK.")));
-                body.put("max_tokens", 16);
+                if (isAnthropic) {
+                    body.put("max_tokens", useAdaptiveThinking ? 2048 : 16);
+                    if (useAdaptiveThinking) {
+                        body.put("thinking", new JSONObject().put("type", "adaptive"));
+                    }
+                } else {
+                    if ("max_tokens".equals(maxTokensMode)) {
+                        body.put("max_tokens", 16);
+                    } else if ("max_completion_tokens".equals(maxTokensMode)) {
+                        body.put("max_completion_tokens", 16);
+                    }
+                    if (useAdaptiveThinking) {
+                        body.put("thinking", new JSONObject().put("type", "adaptive"));
+                    }
+                }
                 body.put("stream", false);
                 byte[] payload = body.toString().getBytes("UTF-8");
                 conn.setDoOutput(true);
@@ -437,17 +643,27 @@ public final class AiClient {
                           JSONArray tools, double temperature, int thinking, int timeoutSec,
                           int maxTokens, StreamCb cb, boolean minimal, StatusCb statusCb,
                           boolean usePrefill, String apiFormat) {
-        // One budget per completion, including request-shape compatibility retries.
+        // One transient retry budget per completion; surgical compat repairs have a separate bounded budget.
         final int maxRetries = 2;
+        final int maxCompatRepairs = 3;
         final String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
+        final boolean isAnthropic = ModelRepository.API_FORMAT_ANTHROPIC.equals(format);
+        final String cleanKey = sanitizeApiKey(apiKey);
+        final String baseKey = normalizeBaseUrl(baseUrl).toLowerCase(java.util.Locale.US);
+        final String rKey = routeKey(baseUrl, model);
         final ProviderCooldownStore recovery = cooldownStore;
-        final String providerKey = ProviderRetryPolicy.providerKey(baseUrl, apiKey);
+        final String providerKey = ProviderRetryPolicy.providerKey(baseUrl, cleanKey);
         int failures = recovery == null ? 0 : recovery.providerRateLimitStreak(providerKey);
         long pendingUntil = recovery == null ? 0L : recovery.providerRateLimitUntil(providerKey);
         int sessionCooldownResumes = 0;
         Reply last = null;
-        boolean plainRequest = minimal || plainOnly.contains(normalizeBaseUrl(baseUrl));
-        boolean learnedPlain = false;
+        RouteQuirks learnedQuirks = routeQuirks.get(rKey);
+        RouteQuirks quirks = learnedQuirks != null ? learnedQuirks.copy() : new RouteQuirks();
+        if (minimal) quirks.plain = true;
+        int compatRepairs = 0;
+        boolean quirksChanged = false;
+        boolean useAnthropicBearer = isAnthropic && shouldUseAnthropicBearer(baseUrl, cleanKey);
+        boolean authFlipped = false;
         boolean forcedReasoningContent = false;
         boolean imagePartsStripped = false;
         boolean waitedForAccountLimit = false;
@@ -494,8 +710,9 @@ public final class AiClient {
             }
             long attemptStartedAt = System.currentTimeMillis();
             try {
-                last = completeOnceBody(baseUrl, apiKey, model, messages, tools, temperature, thinking,
-                        timeoutSec, maxTokens, cb, plainRequest, usePrefill, forcedReasoningContent, format);
+                last = completeOnceBody(baseUrl, cleanKey, model, messages, tools, temperature, thinking,
+                        timeoutSec, maxTokens, cb, quirks, usePrefill, forcedReasoningContent, format,
+                        useAnthropicBearer);
             } finally {
                 synchronized (modelStateLock) { requestInFlight = false; }
                 RuntimeDiagnostics.duration("provider.attempt", System.currentTimeMillis() - attemptStartedAt);
@@ -506,20 +723,41 @@ public final class AiClient {
             if (last.ok) {
                 last.recoveredFromRateLimit = waitedForAccountLimit;
                 if (recovery != null) recovery.clearProviderRateLimitCooldown(providerKey);
-                if (learnedPlain && !isLoopbackBaseUrl(baseUrl)) plainOnly.add(normalizeBaseUrl(baseUrl));
+                if (quirksChanged) routeQuirks.put(rKey, quirks.copy());
+                if (authFlipped && isAnthropic) anthropicBearerByBase.put(baseKey, useAnthropicBearer);
                 return last;
             }
             if (modelWaitExpired) return last;
-            if (!last.responseStarted && !plainRequest && ProviderRetryPolicy.canRetryPlain(last.statusCode, last.error)
-                    && attempt < maxRetries) {
-                plainRequest = true;
-                learnedPlain = true;
+            if (!last.responseStarted && isAnthropic && last.statusCode == 401
+                    && !authFlipped && !cleanKey.isEmpty() && !isOfficialAnthropicHost(baseUrl)) {
+                useAnthropicBearer = !useAnthropicBearer;
+                authFlipped = true;
+                attempt--;
                 continue;
+            }
+            if (!last.responseStarted && compatRepairs < maxCompatRepairs) {
+                String rejection = ProviderRetryPolicy.classifyParamRejection(last.statusCode, last.error);
+                if (!"NONE".equals(rejection)) {
+                    boolean mutated = applyParamRejection(quirks, rejection);
+                    if (mutated) {
+                        compatRepairs++;
+                        quirksChanged = true;
+                        attempt--;
+                        continue;
+                    } else if (!quirks.plain) {
+                        quirks.plain = true;
+                        compatRepairs++;
+                        quirksChanged = true;
+                        attempt--;
+                        continue;
+                    }
+                }
             }
             if (!last.responseStarted && !forcedReasoningContent && last.statusCode == 400
                     && needsReasoningContentBackfill(last.error) && attempt < maxRetries) {
                 forcedReasoningContent = true;
-                plainRequest = false;
+                quirks.omitReasoningReplay = false;
+                quirks.plain = false;
                 continue;
             }
             if (!last.responseStarted && !imagePartsStripped && canRetryWithoutImages(last, messages)
@@ -723,10 +961,11 @@ public final class AiClient {
                 && (lower.contains("must be passed") || lower.contains("missing") || lower.contains("required"));
     }
 
-    private static Reply completeOnceBody(String baseUrl, String apiKey, String model, JSONArray messages,
+    private static Reply completeOnceBody(String baseUrl, String cleanKey, String model, JSONArray messages,
                                       JSONArray tools, double temperature, int thinking, int timeoutSec,
-                                      int maxTokens, StreamCb cb, boolean minimal, boolean usePrefill,
-                                      boolean requireReasoningContent, String apiFormat) {
+                                      int maxTokens, StreamCb cb, RouteQuirks quirks, boolean usePrefill,
+                                      boolean requireReasoningContent, String apiFormat,
+                                      boolean useAnthropicBearer) {
         Reply out = new Reply();
         HttpURLConnection conn = null;
         int waitMs = timeoutSec > 0
@@ -750,7 +989,6 @@ public final class AiClient {
             String format = ModelRepository.normalizeApiFormat(apiFormat, baseUrl);
             boolean isAnthropic = ModelRepository.API_FORMAT_ANTHROPIC.equals(format);
             String url = endpointUrl(baseUrl, format);
-            if (!minimal && !requireReasoningContent && plainOnly.contains(base)) minimal = true;
 
             JSONObject reqSpec = new JSONObject();
             boolean isLocalLlama = isLoopbackBaseUrl(base);
@@ -762,7 +1000,14 @@ public final class AiClient {
             reqSpec.put("temperature", temperature);
             reqSpec.put("thinking", thinking);
             reqSpec.put("max_tokens", maxTokens);
-            reqSpec.put("minimal", minimal);
+            reqSpec.put("minimal", quirks.plain);
+            reqSpec.put("omit_thinking", quirks.omitThinking);
+            reqSpec.put("use_adaptive_thinking", quirks.useAdaptiveThinking);
+            reqSpec.put("omit_temperature", quirks.omitTemperature);
+            reqSpec.put("use_max_completion_tokens", quirks.useMaxCompletionTokens);
+            reqSpec.put("omit_max_tokens", quirks.omitMaxTokens);
+            reqSpec.put("omit_stream_options", quirks.omitStreamOptions);
+            reqSpec.put("omit_reasoning_replay", quirks.omitReasoningReplay);
             reqSpec.put("use_prefill", usePrefill);
             reqSpec.put("require_reasoning_content", requireReasoningContent);
             reqSpec.put("is_local_llama", isLocalLlama);
@@ -780,14 +1025,7 @@ public final class AiClient {
             conn.setRequestProperty("Content-Type", "application/json");
             conn.setRequestProperty("Accept", "text/event-stream, application/json");
             conn.setRequestProperty("User-Agent", "AI-ssistant/1.3 (Android)");
-            if (isAnthropic) {
-                conn.setRequestProperty("anthropic-version", ANTHROPIC_VERSION);
-                if (apiKey != null && !apiKey.trim().isEmpty()) {
-                    conn.setRequestProperty("x-api-key", apiKey.trim());
-                }
-            } else if (apiKey != null && !apiKey.trim().isEmpty()) {
-                conn.setRequestProperty("Authorization", "Bearer " + apiKey.trim());
-            }
+            applyAuthHeaders(conn, isAnthropic, cleanKey, useAnthropicBearer);
             conn.setFixedLengthStreamingMode(payload.length);
             OutputStream os = conn.getOutputStream();
             try {

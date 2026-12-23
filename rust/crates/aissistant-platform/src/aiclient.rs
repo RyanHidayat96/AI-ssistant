@@ -36,6 +36,119 @@ fn java_trim(s: &str) -> &str {
     s.trim_matches(|c: char| c <= '\u{0020}')
 }
 
+/// Strips control, zero-width, non-ASCII characters, whitespace, and repeated leading `Bearer ` prefixes.
+pub fn sanitize_api_key(raw: Option<String>) -> Result<String, String> {
+    let cleaned: String = raw
+        .unwrap_or_default()
+        .chars()
+        .filter(|&c| {
+            c.is_ascii()
+                && !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
+                )
+        })
+        .collect();
+    let mut key = java_trim(&cleaned);
+    loop {
+        if key.len() >= 7 && key[..7].eq_ignore_ascii_case("bearer ") {
+            key = java_trim(&key[7..]);
+        } else {
+            break;
+        }
+    }
+    Ok(key.to_string())
+}
+
+/// Returns true when an Anthropic-format endpoint/credential should default to `Authorization: Bearer`.
+pub fn anthropic_prefers_bearer(
+    base_url: Option<String>,
+    api_key: Option<String>,
+) -> Result<bool, String> {
+    let key = sanitize_api_key(api_key)?;
+    let key_low = key.to_ascii_lowercase();
+    if key_low.starts_with("sk-ant-oat") || key_low.starts_with("eyj") {
+        return Ok(true);
+    }
+    let base = normalize_base_url(base_url.as_deref()).to_ascii_lowercase();
+    Ok(base.contains("minimax")
+        || base.contains(".azure.")
+        || base.contains("foundry.azure")
+        || base.contains("nousresearch")
+        || base.contains("commandcode"))
+}
+
+fn strip_model_prefix(model: &str) -> String {
+    let trimmed = java_trim(model).to_ascii_lowercase();
+    if let Some((_, tail)) = trimmed.rsplit_once('/') {
+        tail.to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn is_claude_model(model: &str) -> bool {
+    let base = strip_model_prefix(model);
+    base.starts_with("claude-") || base.contains("claude-")
+}
+
+fn is_legacy_manual_claude(model: &str) -> bool {
+    let base = strip_model_prefix(model);
+    if base.starts_with("claude-3") {
+        return true;
+    }
+    if matches!(
+        base.as_str(),
+        "claude-sonnet-4" | "claude-opus-4" | "claude-haiku-4"
+    ) {
+        return true;
+    }
+    const LEGACY_PATTERNS: &[&str] = &[
+        "claude-opus-4-0",
+        "claude-opus-4.0",
+        "claude-opus-4-1",
+        "claude-opus-4.1",
+        "claude-opus-4-5",
+        "claude-opus-4.5",
+        "claude-opus-4-2025",
+        "claude-sonnet-4-0",
+        "claude-sonnet-4.0",
+        "claude-sonnet-4-5",
+        "claude-sonnet-4.5",
+        "claude-sonnet-4-2025",
+        "claude-haiku-4-5",
+        "claude-haiku-4.5",
+        "claude-haiku-4-2025",
+    ];
+    LEGACY_PATTERNS.iter().any(|p| base.contains(p))
+}
+
+fn is_modern_claude(model: &str) -> bool {
+    is_claude_model(model) && !is_legacy_manual_claude(model)
+}
+
+fn claude_forbids_sampling_params(model: &str) -> bool {
+    if !is_claude_model(model) {
+        return false;
+    }
+    let base = strip_model_prefix(model);
+    base.contains("4-7")
+        || base.contains("4.7")
+        || base.contains("-5-")
+        || base.contains("-5.")
+        || base.ends_with("-5")
+        || base.contains("mythos")
+}
+
+fn is_openai_reasoning_model(model: &str) -> bool {
+    let base = strip_model_prefix(model);
+    base.starts_with("o1")
+        || base.starts_with("o3")
+        || base.starts_with("o4")
+        || base.starts_with("gpt-5")
+}
+
 fn normalize_base_url(base_url: Option<&str>) -> String {
     let mut base = base_url.map(java_trim).unwrap_or("").to_string();
     while base.ends_with('/') {
@@ -267,7 +380,11 @@ fn plain_messages_array(items: Vec<Value>) -> Vec<Value> {
         };
         let mut copy = Map::new();
         for (k, v) in map {
-            if k == "reasoning_content" || k == "reasoning" {
+            if k == "reasoning_content"
+                || k == "reasoning"
+                || k == "reasoning_details"
+                || k == "thinking_signature"
+            {
                 continue;
             }
             copy.insert(k.clone(), v.clone());
@@ -709,6 +826,22 @@ fn build_anthropic_request_body(spec: &Value) -> Value {
         .get("minimal")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let omit_thinking = spec
+        .get("omit_thinking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let use_adaptive_thinking = spec
+        .get("use_adaptive_thinking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let omit_temperature = spec
+        .get("omit_temperature")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let omit_reasoning_replay = spec
+        .get("omit_reasoning_replay")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let use_prefill = spec
         .get("use_prefill")
         .and_then(Value::as_bool)
@@ -798,7 +931,12 @@ fn build_anthropic_request_body(spec: &Value) -> Value {
                 .or_else(|| map.get("reasoning"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            if !minimal && thinking > 0 && !sig.is_empty() && !rc.is_empty() {
+            if !minimal
+                && !omit_reasoning_replay
+                && thinking > 0
+                && !sig.is_empty()
+                && !rc.is_empty()
+            {
                 blocks.push(json!({
                     "type": "thinking",
                     "thinking": rc,
@@ -945,14 +1083,26 @@ fn build_anthropic_request_body(spec: &Value) -> Value {
     body.insert("max_tokens".to_string(), json!(effective_max_tokens));
     body.insert("stream".to_string(), Value::Bool(true));
 
-    if let Some(budget) = thinking_budget {
+    let modern = is_modern_claude(model);
+    if !minimal && (use_adaptive_thinking || (modern && can_enable_thinking)) {
+        body.insert("thinking".to_string(), json!({"type": "adaptive"}));
+        let effort = if thinking >= 2 { "high" } else { "low" };
+        body.insert("output_config".to_string(), json!({"effort": effort}));
+    } else if !minimal
+        && !omit_thinking
+        && !modern
+        && can_enable_thinking
+        && let Some(budget) = thinking_budget
+    {
         body.insert(
             "thinking".to_string(),
             json!({"type": "enabled", "budget_tokens": budget}),
         );
     } else {
-        body.insert("temperature".to_string(), json!(temperature));
-        if !minimal && thinking == 0 {
+        if !omit_temperature && !claude_forbids_sampling_params(model) {
+            body.insert("temperature".to_string(), json!(temperature));
+        }
+        if !minimal && !omit_thinking && !modern && thinking == 0 {
             body.insert("thinking".to_string(), json!({"type": "disabled"}));
         }
     }
@@ -1020,6 +1170,34 @@ pub fn build_request_body(spec: &Value) -> Value {
         .get("minimal")
         .and_then(Value::as_bool)
         .unwrap_or(false);
+    let omit_thinking = spec
+        .get("omit_thinking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let use_adaptive_thinking = spec
+        .get("use_adaptive_thinking")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let omit_temperature = spec
+        .get("omit_temperature")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let use_max_completion_tokens = spec
+        .get("use_max_completion_tokens")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let omit_max_tokens = spec
+        .get("omit_max_tokens")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let omit_stream_options = spec
+        .get("omit_stream_options")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let omit_reasoning_replay = spec
+        .get("omit_reasoning_replay")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
     let require_reasoning = spec
         .get("require_reasoning_content")
         .and_then(Value::as_bool)
@@ -1050,7 +1228,7 @@ pub fn build_request_body(spec: &Value) -> Value {
         outbound.push(json!({"role": "assistant", "content": PREFILL_EXECUTING}));
         used_prefill = true;
     }
-    let cleaned = if minimal {
+    let cleaned = if minimal || omit_reasoning_replay {
         plain_messages_array(outbound)
     } else if thinking > 0 || require_reasoning {
         ensure_assistant_reasoning_content(outbound)
@@ -1065,43 +1243,57 @@ pub fn build_request_body(spec: &Value) -> Value {
         Value::String(java_trim(model).to_string()),
     );
     body.insert("messages".to_string(), Value::Array(final_msgs));
-    body.insert("temperature".to_string(), json!(temperature));
-    if max_tokens > 0 {
-        body.insert("max_tokens".to_string(), json!(max_tokens));
+    if !omit_temperature && !claude_forbids_sampling_params(model) {
+        body.insert("temperature".to_string(), json!(temperature));
+    }
+    if max_tokens > 0 && !omit_max_tokens {
+        if use_max_completion_tokens {
+            body.insert("max_completion_tokens".to_string(), json!(max_tokens));
+        } else {
+            body.insert("max_tokens".to_string(), json!(max_tokens));
+        }
     }
     body.insert("stream".to_string(), Value::Bool(true));
-    if !minimal {
+    if !minimal && !omit_stream_options {
         body.insert("stream_options".to_string(), json!({"include_usage": true}));
     }
-    if !minimal && thinking == 0 {
-        body.insert("thinking".to_string(), json!({"type": "disabled"}));
-        if is_local_llama {
-            body.insert(
-                "chat_template_kwargs".to_string(),
-                json!({"enable_thinking": false}),
-            );
-        }
-    } else if !minimal && thinking == 1 {
-        body.insert(
-            "reasoning_effort".to_string(),
-            Value::String("low".to_string()),
-        );
-        if is_local_llama {
-            body.insert(
-                "chat_template_kwargs".to_string(),
-                json!({"enable_thinking": true}),
-            );
-        }
-    } else if !minimal && thinking == 2 {
-        body.insert(
-            "reasoning_effort".to_string(),
-            Value::String("high".to_string()),
-        );
-        if is_local_llama {
-            body.insert(
-                "chat_template_kwargs".to_string(),
-                json!({"enable_thinking": true}),
-            );
+    if !minimal {
+        if use_adaptive_thinking {
+            body.insert("thinking".to_string(), json!({"type": "adaptive"}));
+        } else if !omit_thinking {
+            if thinking == 0 {
+                if !is_claude_model(model) && !is_openai_reasoning_model(model) {
+                    body.insert("thinking".to_string(), json!({"type": "disabled"}));
+                    if is_local_llama {
+                        body.insert(
+                            "chat_template_kwargs".to_string(),
+                            json!({"enable_thinking": false}),
+                        );
+                    }
+                }
+            } else if thinking == 1 {
+                body.insert(
+                    "reasoning_effort".to_string(),
+                    Value::String("low".to_string()),
+                );
+                if is_local_llama {
+                    body.insert(
+                        "chat_template_kwargs".to_string(),
+                        json!({"enable_thinking": true}),
+                    );
+                }
+            } else if thinking == 2 {
+                body.insert(
+                    "reasoning_effort".to_string(),
+                    Value::String("high".to_string()),
+                );
+                if is_local_llama {
+                    body.insert(
+                        "chat_template_kwargs".to_string(),
+                        json!({"enable_thinking": true}),
+                    );
+                }
+            }
         }
     }
     if !used_prefill
@@ -1790,6 +1982,15 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             let out = strip_prefill_prefix(crate::codec::arg(args, 0)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "sanitizeApiKey" => {
+            let out = sanitize_api_key(crate::codec::arg(args, 0)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
+        "anthropicPrefersBearer" => {
+            let out =
+                anthropic_prefers_bearer(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(Value::Bool(out))
+        }
         "normalizeApiFormat" => {
             let fmt: Option<String> = crate::codec::arg(args, 0)?;
             let base: Option<String> = crate::codec::arg(args, 1)?;
@@ -2278,5 +2479,167 @@ mod tests {
         assert_eq!(ns["prompt_tokens"], 10);
         assert_eq!(ns["completion_tokens"], 7);
         assert_eq!(ns["cache_hit_tokens"], 4);
+    }
+
+    #[test]
+    fn api_key_sanitization_and_anthropic_auth_defaults() {
+        assert_eq!(
+            sanitize_api_key(Some("  Bearer sk-test-123\r\n\u{200B}\u{FEFF} ".into())).unwrap(),
+            "sk-test-123"
+        );
+        assert_eq!(
+            sanitize_api_key(Some("bearer Bearer sk-double-é".into())).unwrap(),
+            "sk-double-"
+        );
+        assert!(
+            anthropic_prefers_bearer(
+                Some("https://api.anthropic.com".into()),
+                Some("sk-ant-oat01-xyz".into())
+            )
+            .unwrap()
+        );
+        assert!(
+            anthropic_prefers_bearer(
+                Some("https://api.anthropic.com".into()),
+                Some("eyJhbGciOiJIUzI1NiJ9.payload.sig".into())
+            )
+            .unwrap()
+        );
+        assert!(
+            anthropic_prefers_bearer(
+                Some("https://api.minimax.io/anthropic".into()),
+                Some("sk-mm-1".into())
+            )
+            .unwrap()
+        );
+        assert!(
+            anthropic_prefers_bearer(
+                Some("https://my-res.services.ai.azure.com/anthropic".into()),
+                Some("key".into())
+            )
+            .unwrap()
+        );
+        assert!(
+            !anthropic_prefers_bearer(
+                Some("https://api.anthropic.com".into()),
+                Some("sk-ant-api03-abc".into())
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn modern_claude_defaults_and_granular_quirk_flags() {
+        // OpenAI wire: cc/claude-sonnet-5-6 with thinking=0 omits thinking and temperature
+        let modern_openai = json!({
+            "model": "cc/claude-sonnet-5-6",
+            "thinking": 0,
+            "temperature": 0.2,
+            "max_tokens": 1024,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let modern_openai_body: Value =
+            serde_json::from_str(build_request_body(&modern_openai)["body"].as_str().unwrap())
+                .unwrap();
+        assert!(modern_openai_body.get("thinking").is_none());
+        assert!(modern_openai_body.get("temperature").is_none());
+        assert_eq!(modern_openai_body["stream_options"]["include_usage"], true);
+
+        // OpenAI wire: use_adaptive_thinking overrides thinking=0
+        let adaptive_openai = json!({
+            "model": "cc/claude-sonnet-5-6",
+            "thinking": 0,
+            "use_adaptive_thinking": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let adaptive_openai_body: Value = serde_json::from_str(
+            build_request_body(&adaptive_openai)["body"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(adaptive_openai_body["thinking"]["type"], "adaptive");
+
+        // OpenAI wire: o3 / gpt-5 skip thinking.type.disabled
+        let o3_spec = json!({
+            "model": "o3-mini",
+            "thinking": 0,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let o3_body: Value =
+            serde_json::from_str(build_request_body(&o3_spec)["body"].as_str().unwrap()).unwrap();
+        assert!(o3_body.get("thinking").is_none());
+
+        // Anthropic wire: modern Claude uses adaptive + output_config.effort when thinking enabled
+        let modern_ant_on = json!({
+            "api_format": "anthropic",
+            "model": "claude-opus-4-7",
+            "thinking": 2,
+            "temperature": 0.3,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let modern_ant_on_body: Value =
+            serde_json::from_str(build_request_body(&modern_ant_on)["body"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(modern_ant_on_body["thinking"]["type"], "adaptive");
+        assert_eq!(modern_ant_on_body["output_config"]["effort"], "high");
+        assert!(modern_ant_on_body.get("temperature").is_none());
+
+        // Anthropic wire: modern Claude with thinking=0 omits thinking & temperature
+        let modern_ant_off = json!({
+            "api_format": "anthropic",
+            "model": "cc/claude-sonnet-5-6",
+            "thinking": 0,
+            "temperature": 0.3,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let modern_ant_off_body: Value = serde_json::from_str(
+            build_request_body(&modern_ant_off)["body"]
+                .as_str()
+                .unwrap(),
+        )
+        .unwrap();
+        assert!(modern_ant_off_body.get("thinking").is_none());
+        assert!(modern_ant_off_body.get("temperature").is_none());
+
+        // Granular OpenAI quirk flags
+        let quirk_spec = json!({
+            "model": "custom-model",
+            "thinking": 2,
+            "temperature": 0.5,
+            "max_tokens": 512,
+            "omit_thinking": true,
+            "omit_temperature": true,
+            "use_max_completion_tokens": true,
+            "omit_stream_options": true,
+            "omit_reasoning_replay": true,
+            "messages": [
+                {"role": "assistant", "content": "prev", "reasoning_content": "r", "reasoning_details": [1], "thinking_signature": "s"}
+            ]
+        });
+        let qbody: Value =
+            serde_json::from_str(build_request_body(&quirk_spec)["body"].as_str().unwrap())
+                .unwrap();
+        assert!(qbody.get("reasoning_effort").is_none());
+        assert!(qbody.get("thinking").is_none());
+        assert!(qbody.get("temperature").is_none());
+        assert!(qbody.get("max_tokens").is_none());
+        assert_eq!(qbody["max_completion_tokens"], 512);
+        assert!(qbody.get("stream_options").is_none());
+        assert!(qbody["messages"][0].get("reasoning_content").is_none());
+        assert!(qbody["messages"][0].get("reasoning_details").is_none());
+        assert!(qbody["messages"][0].get("thinking_signature").is_none());
+
+        let omit_max_spec = json!({
+            "model": "custom-model",
+            "max_tokens": 512,
+            "omit_max_tokens": true,
+            "messages": [{"role": "user", "content": "hi"}]
+        });
+        let omit_max_body: Value =
+            serde_json::from_str(build_request_body(&omit_max_spec)["body"].as_str().unwrap())
+                .unwrap();
+        assert!(omit_max_body.get("max_tokens").is_none());
+        assert!(omit_max_body.get("max_completion_tokens").is_none());
     }
 }

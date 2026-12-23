@@ -103,9 +103,15 @@ public final class ProviderRetryPolicy {
                 waitMs, completedResumes);
     }
 
+    public static String classifyParamRejection(int status, String error) {
+        if ((status != 400 && status != 422) || error == null) return "NONE";
+        return com.aissistant.core.NativeCore.callString(
+                "platform.provider_retry", "classifyParamRejection", status, error);
+    }
+
     public static boolean canRetryPlain(int status, String error) {
-        if (status != 400 || error == null) return false;
+        if ((status != 400 && status != 422) || error == null) return false;
         return com.aissistant.core.NativeCore.callBoolean(
-                "platform.provider_retry", "canRetryPlain", 400, error);
+                "platform.provider_retry", "canRetryPlain", status, error);
     }
 }

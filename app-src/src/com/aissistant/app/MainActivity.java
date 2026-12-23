@@ -17348,7 +17348,7 @@ public class MainActivity extends Activity {
                 new AppSheetDialog.FormSubmitListener() {
                     @Override public boolean onSubmit(Dialog dialog) {
                         String nm = name.getText().toString().trim();
-                        String u = url.getText().toString().trim();
+                        String u = normalizeProviderBaseUrl(url.getText().toString());
                         if (!isProviderUrl(u)) {
                             url.setError(uiText(R.string.models_invalid_url));
                             url.requestFocus();
@@ -17357,18 +17357,23 @@ public class MainActivity extends Activity {
                         try {
                             JSONArray ps = providers();
                             JSONObject p = findById(ps, existing == null ? "" : existing.optString("id"));
+                            String oldUrl = p == null ? "" : p.optString("baseUrl", "");
                             if (p == null) {
                                 p = new JSONObject();
                                 p.put("id", "p" + System.currentTimeMillis());
                                 ps.put(p);
                             }
-                            String enteredKey = key.getText().toString().trim();
+                            String enteredKey = AiClient.sanitizeApiKey(key.getText().toString());
                             String savedId = p.optString("id", "");
                             p.put("name", nm.isEmpty() ? uiText(R.string.models_default_provider) : nm);
                             p.put("baseUrl", u);
                             p.put("apiFormat", selectedFormat[0]);
                             p.put("apiKey", enteredKey);
                             saveProviders(ps);
+                            if (!oldUrl.isEmpty() && !oldUrl.equals(u)) {
+                                AiClient.clearLearnedRouteQuirksFor(oldUrl);
+                            }
+                            AiClient.clearLearnedRouteQuirksFor(u);
                             if (!enteredKey.isEmpty()) {
                                 JSONObject verifyP = findById(providers(), savedId);
                                 if (verifyP == null || verifyP.optString("apiKey", "").trim().isEmpty()) {
@@ -17386,6 +17391,30 @@ public class MainActivity extends Activity {
                     }
                 },
                 null);
+    }
+
+    private String normalizeProviderBaseUrl(String raw) {
+        if (raw == null) return "";
+        StringBuilder sb = new StringBuilder(raw.length());
+        for (int i = 0; i < raw.length(); i++) {
+            char c = raw.charAt(i);
+            if (c >= 0x20 && c != 0x7F && c != '\u200B' && c != '\u200C'
+                    && c != '\u200D' && c != '\u2060' && c != '\uFEFF') {
+                sb.append(c);
+            }
+        }
+        String u = sb.toString().trim();
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        String low = u.toLowerCase(java.util.Locale.US);
+        if (low.endsWith("/chat/completions")) {
+            u = u.substring(0, u.length() - "/chat/completions".length());
+        } else if (low.endsWith("/models")) {
+            u = u.substring(0, u.length() - "/models".length());
+        } else if (low.matches(".*/v\\d+/messages$")) {
+            u = u.substring(0, u.length() - "/messages".length());
+        }
+        while (u.endsWith("/")) u = u.substring(0, u.length() - 1);
+        return u;
     }
 
     private boolean isProviderUrl(String raw) {

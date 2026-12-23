@@ -243,6 +243,15 @@ public final class ModelRepository {
         } catch (Throwable ignored) { }
     }
 
+    private static String sanitizeApiKey(String raw) {
+        if (raw == null) return "";
+        try {
+            return NativeCore.callString("platform.aiclient", "sanitizeApiKey", raw);
+        } catch (Throwable ignored) {
+            return raw.trim();
+        }
+    }
+
     private JSONArray loadProviders(JSONArray rows) throws Exception {
         if (secretStore == null) return rows;
         boolean changed = false;
@@ -252,7 +261,7 @@ public final class ModelRepository {
             if (raw == null) continue;
             JSONObject copy = new JSONObject(raw.toString());
             String providerId = copy.optString("id", "").trim();
-            String plaintext = copy.optString("apiKey", "").trim();
+            String plaintext = sanitizeApiKey(copy.optString("apiKey", ""));
             String reference = copy.optString("apiKeyRef", "").trim();
             boolean rowChanged = false;
             if (!plaintext.isEmpty() && !providerId.isEmpty()) {
@@ -289,7 +298,7 @@ public final class ModelRepository {
                 String providerId = copy.optString("id", "").trim();
                 String oldReference = copy.optString("apiKeyRef", "").trim();
                 if (copy.has("apiKey")) {
-                    String value = copy.optString("apiKey", "").trim();
+                    String value = sanitizeApiKey(copy.optString("apiKey", ""));
                     copy.remove("apiKey");
                     if (value.isEmpty()) {
                         if (!oldReference.isEmpty()) secretStore.deleteProviderSecret(oldReference);

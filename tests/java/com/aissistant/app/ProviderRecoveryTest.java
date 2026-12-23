@@ -29,6 +29,10 @@ final class ProviderRecoveryTest {
         testManualProbeFailureRestoresCooldown();
         testRetryBudgetAndPersistence();
         testCompatibilityBudget();
+        testClaudeThinkingDisabledAndAdaptiveRecovery();
+        testMultiQuirkSurgicalLadder();
+        testApiKeySanitizationAndAnthropicAuthNegotiation();
+        testProbeModelCompatibility();
         testImageDowngradeBudget();
         testPermanentFailures();
         testBodyErrorAndOverload();
@@ -255,7 +259,182 @@ final class ProviderRecoveryTest {
             check(!result.ok && result.statusCode == 429 && h.count.get() == 2,
                     "compatibility retry shares budget; account cooldown prevents request churn");
             check(bodies.get(0).contains("\"thinking\"") && !bodies.get(1).contains("\"thinking\"")
-                    && !bodies.get(1).contains("\"stream_options\""), "plain retry removes optional parameters");
+                    && bodies.get(1).contains("\"stream_options\""),
+                    "surgical retry removes only rejected thinking parameter and preserves stream_options");
+        }
+    }
+
+    private static void testClaudeThinkingDisabledAndAdaptiveRecovery() throws Exception {
+        List<String> bodies = new ArrayList<>();
+        AtomicInteger nCalls = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/chat/completions", e -> {
+                String body = new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                bodies.add(body);
+                int n = nCalls.incrementAndGet();
+                JSONObject req = new JSONObject(body);
+                if ("cc/claude-sonnet-5-6".equals(req.optString("model")) && n == 1) {
+                    send(e, 400, "{\"error\":\"\\\"thinking.type.disabled\\\" is not supported for this model. Use \\\"thinking.type.adaptive\\\"\"}", null);
+                    return;
+                }
+                send(e, 200, OK, null);
+            });
+            server.start();
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            AiClient.resetCancel();
+            AiClient.beginModelWait(5);
+            AiClient.clearLearnedRouteQuirksFor(base);
+
+            AiClient.Reply r1 = AiClient.complete(base, "sk-test", "cc/claude-sonnet-5-6",
+                    new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi")),
+                    null, 0.2, 0, 5, null, null);
+            check(r1.ok && nCalls.get() == 2, "cc/claude-sonnet-5-6 recovers with adaptive thinking: " + r1.error);
+            JSONObject firstReq = new JSONObject(bodies.get(0));
+            check(!firstReq.has("thinking"), "modern Claude on OpenAI wire omits thinking when thinking=0");
+            check(!firstReq.has("temperature"), "modern Claude omits temperature");
+            JSONObject secondReq = new JSONObject(bodies.get(1));
+            check("adaptive".equals(secondReq.getJSONObject("thinking").optString("type")),
+                    "retry sets thinking.type=adaptive");
+
+            // Sibling model on same gateway is NOT poisoned by learned quirk of cc/claude-sonnet-5-6
+            AiClient.Reply r2 = AiClient.complete(base, "sk-test", "deepseek-chat",
+                    new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi")),
+                    null, 0.2, 0, 5, null, null);
+            check(r2.ok && nCalls.get() == 3, "sibling model succeeds without cross-poisoning");
+            JSONObject siblingReq = new JSONObject(bodies.get(2));
+            check("disabled".equals(siblingReq.getJSONObject("thinking").optString("type")),
+                    "sibling model retains its own default thinking policy");
+            check(siblingReq.has("stream_options"), "sibling model retains stream_options");
+
+            // Second call to cc/claude-sonnet-5-6 reuses cached adaptive quirk on first try
+            AiClient.Reply r3 = AiClient.complete(base, "sk-test", "cc/claude-sonnet-5-6",
+                    new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi again")),
+                    null, 0.2, 0, 5, null, null);
+            check(r3.ok && nCalls.get() == 4, "cached adaptive quirk avoids redundant 400 retry");
+            JSONObject cachedReq = new JSONObject(bodies.get(3));
+            check("adaptive".equals(cachedReq.getJSONObject("thinking").optString("type")),
+                    "cached request sends thinking.type=adaptive immediately");
+        } finally {
+            server.stop(0);
+            AiClient.resetCancel();
+        }
+    }
+
+    private static void testMultiQuirkSurgicalLadder() throws Exception {
+        List<String> bodies = new ArrayList<>();
+        AtomicInteger nCalls = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/chat/completions", e -> {
+                String body = new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                bodies.add(body);
+                int n = nCalls.incrementAndGet();
+                if (n == 1) {
+                    send(e, 422, "{\"error\":\"temperature is not supported for this model\"}", null);
+                } else if (n == 2) {
+                    send(e, 400, "{\"error\":\"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.\"}", null);
+                } else if (n == 3) {
+                    send(e, 400, "{\"error\":\"unsupported parameter stream_options\"}", null);
+                } else {
+                    send(e, 200, OK, null);
+                }
+            });
+            server.start();
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            AiClient.resetCancel();
+            AiClient.beginModelWait(5);
+            AiClient.clearLearnedRouteQuirksFor(base);
+
+            AiClient.Reply r = AiClient.complete(base, "sk-test", "strict-model",
+                    new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi")),
+                    null, 0.4, 0, 5, 512, null, false, null, false, "openai");
+            check(r.ok && nCalls.get() == 4, "multi-quirk surgical ladder succeeds in 4 calls: " + r.error);
+            JSONObject finalReq = new JSONObject(bodies.get(3));
+            check(!finalReq.has("temperature"), "temperature omitted after 422");
+            check(!finalReq.has("max_tokens") && finalReq.optInt("max_completion_tokens") == 512,
+                    "max_tokens switched to max_completion_tokens");
+            check(!finalReq.has("stream_options"), "stream_options omitted after 400");
+        } finally {
+            server.stop(0);
+            AiClient.resetCancel();
+        }
+    }
+
+    private static void testApiKeySanitizationAndAnthropicAuthNegotiation() throws Exception {
+        check("sk-test-123".equals(AiClient.sanitizeApiKey("  Bearer sk-test-123\r\n\u200B ")),
+                "sanitizeApiKey strips Bearer prefix, whitespace, CR/LF, and zero-width chars");
+
+        List<String> authHeaders = new ArrayList<>();
+        List<String> apiKeyHeaders = new ArrayList<>();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/v1/messages", e -> {
+                String auth = e.getRequestHeaders().getFirst("Authorization");
+                String xk = e.getRequestHeaders().getFirst("x-api-key");
+                authHeaders.add(auth);
+                apiKeyHeaders.add(xk);
+                check(!(auth != null && xk != null), "never send both Authorization and x-api-key");
+                if ("Bearer sk-proxy-1".equals(auth)) {
+                    send(e, 200, "{\"id\":\"msg_1\",\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"text\",\"text\":\"OK\"}],\"stop_reason\":\"end_turn\",\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}", null);
+                } else {
+                    send(e, 401, "{\"error\":{\"type\":\"authentication_error\",\"message\":\"bearer required\"}}", null);
+                }
+            });
+            server.start();
+            String base = "http://127.0.0.1:" + server.getAddress().getPort() + "/v1";
+            AiClient.resetCancel();
+            AiClient.beginModelWait(5);
+            AiClient.clearLearnedRouteQuirksFor(base);
+
+            AiClient.Reply r1 = AiClient.complete(base, "Bearer sk-proxy-1\n", "claude-sonnet-4",
+                    new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi")),
+                    null, 0.0, 0, 5, 128, null, false, null, false, "anthropic");
+            check(r1.ok && authHeaders.size() == 2, "third-party anthropic endpoint flips x-api-key -> Bearer on 401");
+            check(authHeaders.get(0) == null && "sk-proxy-1".equals(apiKeyHeaders.get(0)),
+                    "first attempt uses single sanitized x-api-key header");
+            check("Bearer sk-proxy-1".equals(authHeaders.get(1)) && apiKeyHeaders.get(1) == null,
+                    "flipped attempt uses single sanitized Bearer header");
+
+            AiClient.Reply r2 = AiClient.complete(base, "sk-proxy-1", "claude-sonnet-4",
+                    new JSONArray().put(new JSONObject().put("role", "user").put("content", "hi again")),
+                    null, 0.0, 0, 5, 128, null, false, null, false, "anthropic");
+            check(r2.ok && authHeaders.size() == 3, "learned Bearer preference reused on next request");
+            check("Bearer sk-proxy-1".equals(authHeaders.get(2)) && apiKeyHeaders.get(2) == null,
+                    "cached request sends Bearer without x-api-key");
+        } finally {
+            server.stop(0);
+            AiClient.resetCancel();
+        }
+    }
+
+    private static void testProbeModelCompatibility() throws Exception {
+        AtomicInteger nCalls = new AtomicInteger();
+        HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        try {
+            server.createContext("/chat/completions", e -> {
+                String body = new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                int n = nCalls.incrementAndGet();
+                JSONObject req = new JSONObject(body);
+                if (n == 1 && req.has("max_tokens")) {
+                    send(e, 400, "{\"error\":\"Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.\"}", null);
+                    return;
+                }
+                if (req.has("max_completion_tokens") && !req.has("max_tokens")) {
+                    send(e, 200, OK, null);
+                    return;
+                }
+                send(e, 400, "{\"error\":\"unexpected payload\"}", null);
+            });
+            server.start();
+            String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            AiClient.resetCancel();
+            AiClient.Probe probe = AiClient.probeModel(base, "  Bearer sk-probe-1\r\n", "gpt-5", "openai", 5);
+            check(probe.ok && nCalls.get() == 2,
+                    "probeModel retries with max_completion_tokens on rejection: " + probe.error);
+        } finally {
+            server.stop(0);
+            AiClient.resetCancel();
         }
     }
 

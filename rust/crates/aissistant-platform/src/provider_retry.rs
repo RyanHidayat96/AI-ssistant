@@ -341,21 +341,115 @@ pub fn should_resume_same_provider_session(
         && completed_resumes < MAX_SESSION_COOLDOWN_RESUMES)
 }
 
-/// Port of `canRetryPlain` (`app-src/src/com/aissistant/app/ProviderRetryPolicy.java:197`).
-pub fn can_retry_plain(status: i64, error: Option<String>) -> Result<bool, String> {
-    if status != 400 || classify_name(status, error.clone())? != "OTHER" {
-        return Ok(false);
+/// Classifies HTTP 400/422 parameter rejection errors into a surgical retry action.
+/// Returns one of: `ADAPTIVE_THINKING`, `USE_MAX_COMPLETION_TOKENS`, `OMIT_MAX_TOKENS`,
+/// `OMIT_TEMPERATURE`, `OMIT_STREAM_OPTIONS`, `OMIT_REASONING_REPLAY`, `OMIT_THINKING`, or `NONE`.
+pub fn classify_param_rejection(status: i64, error: Option<String>) -> Result<String, String> {
+    if (status != 400 && status != 422) || classify_name(status, error.clone())? != "OTHER" {
+        return Ok("NONE".to_string());
     }
     let e = error.as_deref().unwrap_or("").to_lowercase();
-    let optional_field =
-        e.contains("thinking") || e.contains("reasoning") || e.contains("stream_options");
-    Ok(optional_field
-        && (e.contains("unsupported")
-            || e.contains("unrecognized")
-            || e.contains("unknown")
-            || e.contains("extra inputs")
-            || e.contains("extra fields")
-            || e.contains("not permitted")))
+    if e.is_empty()
+        || e.contains("model not found")
+        || e.contains("unsupported model")
+        || e.contains("model does not exist")
+        || e.contains("invalid model")
+        || e.contains("no such model")
+    {
+        return Ok("NONE".to_string());
+    }
+
+    let is_rejection_phrase = e.contains("unsupported")
+        || e.contains("not supported")
+        || e.contains("is not supported")
+        || e.contains("unrecognized")
+        || e.contains("unknown field")
+        || e.contains("unknown parameter")
+        || e.contains("unknown_parameter")
+        || e.contains("unexpected keyword")
+        || e.contains("extra inputs")
+        || e.contains("extra fields")
+        || e.contains("not permitted")
+        || e.contains("not allowed")
+        || e.contains("invalid_request_error")
+        || e.contains("cannot be used")
+        || e.contains("must not be set")
+        || e.contains("disallowed")
+        || e.contains("not valid for")
+        || e.contains("invalid value")
+        || e.contains("does not support")
+        || e.contains("not enabled for")
+        || e.contains("use 'max_completion_tokens'")
+        || e.contains("use \"max_completion_tokens\"");
+
+    let is_reasoning_backfill = e.contains("reasoning_content")
+        && (e.contains("must be passed") || e.contains("missing") || e.contains("required"));
+    if is_reasoning_backfill {
+        return Ok("NONE".to_string());
+    }
+
+    let is_adaptive_or_mandatory = (e.contains("thinking") || e.contains("reasoning"))
+        && (e.contains("thinking.type.adaptive")
+            || e.contains("type.adaptive")
+            || e.contains("use \"thinking.type.adaptive\"")
+            || e.contains("use adaptive")
+            || e.contains("thinking.type.disabled")
+            || e.contains("cannot be disabled")
+            || e.contains("can't be disabled")
+            || e.contains("mandatory")
+            || e.contains("cannot disable")
+            || e.contains("must be enabled")
+            || (e.contains("adaptive") && e.contains("disabled")));
+    if is_adaptive_or_mandatory {
+        return Ok("ADAPTIVE_THINKING".to_string());
+    }
+
+    if e.contains("max_completion_tokens") && (e.contains("max_tokens") || is_rejection_phrase) {
+        return Ok("USE_MAX_COMPLETION_TOKENS".to_string());
+    }
+
+    if (e.contains("max_tokens") || e.contains("max_completion_tokens"))
+        && is_rejection_phrase
+        && !e.contains("exceed")
+        && !e.contains("too large")
+    {
+        return Ok("OMIT_MAX_TOKENS".to_string());
+    }
+
+    if (e.contains("temperature") || e.contains("top_p") || e.contains("sampling"))
+        && is_rejection_phrase
+    {
+        return Ok("OMIT_TEMPERATURE".to_string());
+    }
+
+    if e.contains("stream_options") && is_rejection_phrase {
+        return Ok("OMIT_STREAM_OPTIONS".to_string());
+    }
+
+    if (e.contains("reasoning_content")
+        || e.contains("reasoning_details")
+        || e.contains("thinking_signature"))
+        && is_rejection_phrase
+    {
+        return Ok("OMIT_REASONING_REPLAY".to_string());
+    }
+
+    if (e.contains("thinking")
+        || e.contains("reasoning_effort")
+        || e.contains("reasoning")
+        || e.contains("output_config")
+        || e.contains("chat_template_kwargs"))
+        && is_rejection_phrase
+    {
+        return Ok("OMIT_THINKING".to_string());
+    }
+
+    Ok("NONE".to_string())
+}
+
+/// Port of `canRetryPlain` (`app-src/src/com/aissistant/app/ProviderRetryPolicy.java:197`).
+pub fn can_retry_plain(status: i64, error: Option<String>) -> Result<bool, String> {
+    Ok(classify_param_rejection(status, error)? != "NONE")
 }
 
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
@@ -554,6 +648,11 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
             )?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
+        "classifyParamRejection" => {
+            let out =
+                classify_param_rejection(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
         "canRetryPlain" => {
             let out = can_retry_plain(crate::codec::arg(args, 0)?, crate::codec::arg(args, 1)?)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
@@ -607,6 +706,71 @@ mod tests {
                 Some("k".into())
             )
             .unwrap()
+        );
+    }
+
+    #[test]
+    fn classifies_param_rejections_and_preserves_negative_guards() {
+        let adaptive_err = r#""thinking.type.disabled" is not supported for this model. Use "thinking.type.adaptive""#;
+        assert_eq!(
+            classify_param_rejection(400, Some(adaptive_err.into())).unwrap(),
+            "ADAPTIVE_THINKING"
+        );
+        assert!(can_retry_plain(400, Some(adaptive_err.into())).unwrap());
+
+        assert_eq!(
+            classify_param_rejection(422, Some("Unrecognized parameter: reasoning_effort".into()))
+                .unwrap(),
+            "OMIT_THINKING"
+        );
+        assert_eq!(
+            classify_param_rejection(
+                400,
+                Some("temperature is not supported for this model".into())
+            )
+            .unwrap(),
+            "OMIT_TEMPERATURE"
+        );
+        assert_eq!(
+            classify_param_rejection(
+                400,
+                Some("Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.".into())
+            )
+            .unwrap(),
+            "USE_MAX_COMPLETION_TOKENS"
+        );
+        assert_eq!(
+            classify_param_rejection(400, Some("unsupported parameter stream_options".into()))
+                .unwrap(),
+            "OMIT_STREAM_OPTIONS"
+        );
+        assert_eq!(
+            classify_param_rejection(
+                400,
+                Some("Extra inputs are not permitted: reasoning_content".into())
+            )
+            .unwrap(),
+            "OMIT_REASONING_REPLAY"
+        );
+        assert_eq!(
+            classify_param_rejection(400, Some("model not found".into())).unwrap(),
+            "NONE"
+        );
+        assert_eq!(
+            classify_param_rejection(400, Some("unsupported model".into())).unwrap(),
+            "NONE"
+        );
+        assert_eq!(
+            classify_param_rejection(400, Some("reasoning_content is required".into())).unwrap(),
+            "NONE"
+        );
+        assert_eq!(
+            classify_param_rejection(
+                400,
+                Some("invalid_request_error: reasoning_content must be passed".into())
+            )
+            .unwrap(),
+            "NONE"
         );
     }
 }
