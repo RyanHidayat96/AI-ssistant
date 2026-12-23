@@ -130,6 +130,114 @@ public final class AgentReliabilityTest {
         AgentSkills.validateDocuments();
     }
 
+    private static void testScrollScreenshotStitcherAndContracts(String a11y, String main) throws Exception {
+        int w = 240;
+        int h = 420;
+        int headerH = 60;
+        int footerH = 40;
+        int contentH = h - headerH - footerH;
+        int scrollShift = 180;
+        int[] prev = new int[w * h];
+        int[] next = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                int cPrev;
+                int cNext;
+                if (y < headerH) {
+                    int base = 0xFF203050 + ((x * 3 + y * 5) & 0x1F);
+                    cPrev = base;
+                    cNext = base;
+                } else if (y >= h - footerH) {
+                    int base = 0xFF182028 + ((x * 2 + y * 7) & 0x1F);
+                    cPrev = base;
+                    cNext = base;
+                } else {
+                    cPrev = syntheticListPixel(x, y - headerH);
+                    cNext = syntheticListPixel(x, (y - headerH) + scrollShift);
+                }
+                // Simulate right-edge FAB/scrollbar moving independently so masking is verified.
+                if (x >= (w * 85 / 100) && y >= headerH && y < h - footerH) {
+                    cPrev = (y > 260 && y < 320) ? 0xFF00CC66 : 0xFF111111;
+                    cNext = (y > 120 && y < 180) ? 0xFFFF00AA : 0xFFEEEEEE;
+                }
+                prev[y * w + x] = cPrev;
+                next[y * w + x] = cNext;
+            }
+        }
+        com.aissistant.app.execution.ScrollStitchPlanner.StitchPlan okPlan =
+                com.aissistant.app.execution.ScrollStitchPlanner.planStitch(w, h, prev, next);
+        check(okPlan.matched && !okPlan.sameFrame,
+                "ScrollStitchPlanner matches valid scrolled list despite header/footer/right-FAB: " + okPlan.reason);
+        check(okPlan.headerHeight >= headerH - 2 && okPlan.headerHeight <= headerH + 2,
+                "ScrollStitchPlanner detects static header (~" + headerH + "), got " + okPlan.headerHeight);
+        check(okPlan.footerHeight >= footerH - 2 && okPlan.footerHeight <= footerH + 2,
+                "ScrollStitchPlanner detects static footer (~" + footerH + "), got " + okPlan.footerHeight);
+        check(Math.abs(okPlan.shiftPx - scrollShift) <= 2,
+                "ScrollStitchPlanner computes exact scroll shift (~" + scrollShift + "), got " + okPlan.shiftPx);
+        int stitchedH = okPlan.prevCutY + (h - okPlan.nextStartY);
+        check(Math.abs(stitchedH - (h + scrollShift)) <= 2 && okPlan.prevCutY <= h - footerH + 2
+                        && okPlan.nextStartY >= headerH && contentH > 0,
+                "ScrollStitchPlanner slice bounds yield exact stitched height " + stitchedH
+                        + " expected " + (h + scrollShift));
+
+        // Identical frame => end-of-list sameFrame=true.
+        com.aissistant.app.execution.ScrollStitchPlanner.StitchPlan samePlan =
+                com.aissistant.app.execution.ScrollStitchPlanner.planStitch(w, h, prev, prev.clone());
+        check(samePlan.sameFrame && !samePlan.matched,
+                "ScrollStitchPlanner flags identical frame as end-of-list sameFrame");
+
+        // Completely unrelated frame => clean unmatched fallback, never fabricates a seam.
+        int[] unrelated = new int[w * h];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                unrelated[y * w + x] = 0xFF000000 | (((x * 13 + y * 19) & 0xFF) << 16)
+                        | (((x * 29 ^ y * 7) & 0xFF) << 8) | ((x * 3 + y * 31) & 0xFF);
+            }
+        }
+        com.aissistant.app.execution.ScrollStitchPlanner.StitchPlan failPlan =
+                com.aissistant.app.execution.ScrollStitchPlanner.planStitch(w, h, prev, unrelated);
+        check(!failPlan.matched && !failPlan.sameFrame,
+                "ScrollStitchPlanner rejects unrelated frame instead of fabricating a seam");
+
+        // Cross-layer wiring contracts.
+        String toolsRs = Files.readString(Path.of("rust/crates/aissistant-agent/src/domain/tools.rs"));
+        String stitcher = Files.readString(Path.of("app-src/src/com/aissistant/app/execution/ScrollScreenshotStitcher.java"));
+        String coreMd = Files.readString(Path.of("app-src/assets/agent/CORE.md"));
+        String uiSkill = Files.readString(Path.of("app-src/assets/agent/skills/ui-and-accessibility.md"));
+        check(toolsRs.contains("\"scroll_pages\"") && toolsRs.contains("timeout_ms = 45_000"),
+                "take_screenshot schema exposes scroll_pages and raises timeout to 45s");
+        check(a11y.contains("performAntiFlingScroll")
+                        && a11y.contains("continueStroke")
+                        && a11y.contains("inspectVisibleScreen")
+                        && a11y.contains("CAPTURED_VISIBLE_CONTENT"),
+                "AgentA11y exposes anti-fling 2-phase continueStroke scroll and visible-content audit");
+        check(stitcher.contains("ScrollStitchPlanner.planStitch")
+                        && stitcher.contains("DEFAULT_MAX_OUTPUT_HEIGHT"),
+                "ScrollScreenshotStitcher delegates planning to pure ScrollStitchPlanner with height cap");
+        check(main.contains("args.optInt(\"scroll_pages\", 1)")
+                        && main.contains("captureCleanSinglePng")
+                        && main.contains("ScrollScreenshotStitcher.stitchFiles")
+                        && main.contains("CAPTURED_VISIBLE_CONTENT"),
+                "MainActivity wires scroll_pages, anti-fling multi-page capture, stitching, and visibility report");
+        check(coreMd.contains("scroll_pages") && coreMd.contains("CAPTURED_VISIBLE_CONTENT")
+                        && uiSkill.contains("scroll_pages") && uiSkill.contains("CAPTURED_VISIBLE_CONTENT"),
+                "CORE.md and ui-and-accessibility.md document scrolling screenshots and visibility verification");
+    }
+
+    private static int syntheticListPixel(int x, int globalY) {
+        int rowIdx = globalY / 44;
+        int localY = globalY % 44;
+        if (localY < 2) return 0xFFDDDDDD; // hairline divider
+        int r = (rowIdx * 53 + x * 2 + localY * 3) & 0xFF;
+        int g = (rowIdx * 97 + (localY * 7) + (x / 6) * 11) & 0xFF;
+        int b = (rowIdx * 37 + (x * 5) + localY * 13) & 0xFF;
+        // Add distinct horizontal glyph-like bars per row so each row has a unique textured signature.
+        if (localY >= 10 && localY <= 24 && x >= 32 && x < 32 + 40 + ((rowIdx * 17) % 100)) {
+            return 0xFF000000 | ((r ^ 0x3C) << 16) | ((g ^ 0x5A) << 8) | (b ^ 0x71);
+        }
+        return 0xFF000000 | (r << 16) | (g << 8) | b;
+    }
+
     private static void testAgentDocuments() {
         check(AgentDocuments.require("agent/SOUL.md").contains("IDENTITY")
                         && AgentDocuments.require("agent/CORE.md").contains("OPERATING CORE")
@@ -790,6 +898,7 @@ public final class AgentReliabilityTest {
                         && main.contains("AgentBorder.beginAccessibilityOperation(MainActivity.this, \"Fast UI")
                         && main.contains("AgentBorder.setStatusLabel(status)"),
                 "scroll, gesture, type_text, and drive_app_fast keep border visible without suppression");
+        testScrollScreenshotStitcherAndContracts(a11y, main);
         check(border.contains("drop();\r\n        MainActivity host = MainActivity.instance")
                         || border.contains("drop();\n        MainActivity host = MainActivity.instance"),
                 "long-thinking return drops border before restoring session page");

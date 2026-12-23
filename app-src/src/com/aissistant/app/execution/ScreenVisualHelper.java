@@ -91,8 +91,10 @@ public final class ScreenVisualHelper {
             int origH = probe.outHeight;
             if (origW <= 0 || origH <= 0) return null;
 
+            boolean tallStitch = origH > origW * 2.5f;
+            int maxEdge = tallStitch ? Math.min(2800, Math.max(VISION_MAX_EDGE, origH * 540 / origW)) : VISION_MAX_EDGE;
             int sample = 1;
-            while (Math.max(origW, origH) / (sample * 2) >= VISION_MAX_EDGE) {
+            while (Math.max(origW, origH) / (sample * 2) >= maxEdge) {
                 sample *= 2;
             }
             BitmapFactory.Options opts = new BitmapFactory.Options();
@@ -104,7 +106,7 @@ public final class ScreenVisualHelper {
 
             int curW = decoded.getWidth();
             int curH = decoded.getHeight();
-            float scale = Math.min(1.0f, (float) VISION_MAX_EDGE / (float) Math.max(curW, curH));
+            float scale = Math.min(1.0f, (float) maxEdge / (float) Math.max(curW, curH));
             int dstW = Math.max(1, Math.round(curW * scale));
             int dstH = Math.max(1, Math.round(curH * scale));
 

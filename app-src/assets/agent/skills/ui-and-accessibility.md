@@ -20,5 +20,9 @@ Use for visible target state, assistive UI automation, or when deciding whether 
 - Canvas/WebView/game surfaces expose almost nothing: fall back to coordinate input derived from the rendered image, or to a shell/network route that is more reliable than pixels.
 - Native dialogs from the system (permission, SIM, battery) belong to another package: treat them as windows, not as the app's nodes.
 
+## Scrolling screenshots and coverage checks
+- For scrollable lists or "screenshot top N items" requests, call `take_screenshot(scroll_pages=2..4)` instead of manual fast swipes. It uses anti-fling deceleration, waits for post-scroll settle, detects end-of-list, checks foreground continuity, and stitches frames vertically into one tall PNG (or returns all overlapping frames if stitching falls back).
+- Check `CAPTURED_VISIBLE_CONTENT` (`fully_visible` vs `clipped_edges`) and the attached image before replying: every item you name in your answer must appear completely and unclipped inside the embedded screenshot(s). Do not cite items from discarded/earlier frames unless they are visible in an embedded PNG.
+
 ## Report
 - Target, observation, action, resulting state, node identity used, remaining uncertainty.

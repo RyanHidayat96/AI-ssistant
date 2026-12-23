@@ -11528,7 +11528,8 @@ public class MainActivity extends Activity {
         if ("take_screenshot".equals(name)) {
             String fn = args == null ? "" : args.optString("filename", "");
             boolean withGrid = args == null || args.optBoolean("grid", true);
-            return captureScreenshotTool(fn, withGrid);
+            int scrollPages = args == null ? 1 : args.optInt("scroll_pages", 1);
+            return captureScreenshotTool(fn, withGrid, scrollPages);
         }
         if ("drive_app_fast".equals(name)) {
             if (store == null || !store.isFastUiReady()) {
@@ -13463,21 +13464,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private String captureScreenshotTool(String rawFilename, boolean withGrid) {
-        java.io.File attachDir = new java.io.File(getFilesDir(), "attachments");
-        attachDir.mkdirs();
-        java.io.File dest = new java.io.File(attachDir, "screenshot_" + System.currentTimeMillis() + ".png");
-        java.io.File wsCopy = null;
-        if (rawFilename != null && !rawFilename.trim().isEmpty()) {
-            String base = new java.io.File(rawFilename.trim()).getName().replaceAll("[^A-Za-z0-9._-]", "_");
-            if (!base.isEmpty() && !".".equals(base) && !"..".equals(base)) {
-                if (!base.toLowerCase(Locale.ROOT).endsWith(".png")) base += ".png";
-                wsCopy = new java.io.File(workDirFile(), base);
-            }
-        }
-        StringBuilder a11yErr = new StringBuilder();
-        boolean captured = false;
-        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+    private boolean captureCleanSinglePng(java.io.File dest, boolean hasRoot, StringBuilder errOut) {
         OverlayView.releaseFocus();
         boolean panelIsolated = OverlayView.ensureAgentIsolation(this);
         boolean borderSuppressed = panelIsolated
@@ -13486,15 +13473,19 @@ public class MainActivity extends Activity {
             if (panelIsolated) {
                 try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
             }
-            return "[take_screenshot paused: AI-ssistant overlay is still settling; retry once.]";
+            if (errOut != null) errOut.append("overlay_settling");
+            return false;
         }
+        boolean captured = false;
         try {
             if (AgentA11y.ready()) {
-                captured = AgentA11y.takeScreenshotToFile(dest, a11yErr);
+                captured = AgentA11y.takeScreenshotToFile(dest, errOut);
             } else if (AgentA11y.isEnabledInSettings(this)) {
-                a11yErr.append("Accessibility service is enabled in Settings but disconnected/crashed by OS — toggle AI-ssistant OFF then ON in Android Accessibility settings");
-            } else {
-                a11yErr.append("Accessibility service not enabled");
+                if (errOut != null) {
+                    errOut.append("Accessibility service is enabled in Settings but disconnected/crashed by OS — toggle AI-ssistant OFF then ON in Android Accessibility settings");
+                }
+            } else if (errOut != null) {
+                errOut.append("Accessibility service not enabled");
             }
             if (!captured && hasRoot) {
                 RootShell.run("screencap -p " + shQuote(dest.getAbsolutePath())
@@ -13505,40 +13496,305 @@ public class MainActivity extends Activity {
             try { AgentBorder.endScreenshotSuppression(this); } catch (Throwable ignored) { }
             try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
         }
-        if (!captured || !dest.isFile() || dest.length() <= 100) {
-            String why = a11yErr.length() > 0 ? a11yErr.toString() : "capture failed";
-            return "[take_screenshot failed: " + why
-                    + (hasRoot ? "]" : ". Enable AI-ssistant Accessibility service in Android Settings to capture screenshots without root.]");
+        if (captured && dest.isFile() && dest.length() > 100) {
+            try { dest.setReadable(true, false); } catch (Throwable ignored) { }
+            return true;
         }
-        try { dest.setReadable(true, false); } catch (Throwable ignored) { }
-        String wsNote = "";
-        if (wsCopy != null) {
-            try {
-                if (wsCopy.getParentFile() != null && !wsCopy.getParentFile().exists()) {
-                    wsCopy.getParentFile().mkdirs();
+        return false;
+    }
+
+    private String copyScreenshotToWorkspace(java.io.File src, java.io.File wsCopy) {
+        if (src == null || wsCopy == null || !src.isFile()) return "";
+        try {
+            if (wsCopy.getParentFile() != null && !wsCopy.getParentFile().exists()) {
+                wsCopy.getParentFile().mkdirs();
+            }
+            java.nio.file.Files.copy(src.toPath(), wsCopy.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            try { wsCopy.setReadable(true, false); } catch (Throwable ignored) { }
+            return "\nWorkspace copy: " + wsCopy.getAbsolutePath();
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
+    private static String formatMergedVisibleContent(String foregroundPkg,
+                                                     AgentA11y.VisibleScreenReport lastVis,
+                                                     java.util.Set<String> allFull,
+                                                     java.util.Set<String> remainingClipped) {
+        StringBuilder sb = new StringBuilder();
+        boolean a11yAvail = lastVis != null && lastVis.a11yAvailable;
+        boolean a11yRestr = lastVis != null && lastVis.a11yRestricted;
+        int w = lastVis != null ? lastVis.screenWidth : 0;
+        int h = lastVis != null ? lastVis.screenHeight : 0;
+        sb.append("CAPTURED_VISIBLE_CONTENT: foreground=")
+                .append(foregroundPkg == null || foregroundPkg.isEmpty() ? "unknown" : foregroundPkg)
+                .append(" a11y=").append(a11yAvail ? (a11yRestr ? "restricted" : "ok") : "unavailable");
+        if (w > 0 && h > 0) sb.append(" screen=").append(w).append("x").append(h);
+        if (!allFull.isEmpty()) {
+            sb.append("\nfully_visible: ");
+            int idx = 0;
+            for (String item : allFull) {
+                if (idx >= 36) {
+                    sb.append(" | (+").append(allFull.size() - idx).append(" more)");
+                    break;
                 }
-                java.nio.file.Files.copy(dest.toPath(), wsCopy.toPath(),
-                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                try { wsCopy.setReadable(true, false); } catch (Throwable ignored) { }
-                wsNote = "\nWorkspace copy: " + wsCopy.getAbsolutePath();
-            } catch (Throwable ignored) { }
-        }
-        String visualHint;
-        if (activeModelVision() && withGrid) {
-            queueToolVisionScreenshot(dest, "Captured screenshot");
-            visualHint = "\nCoordinate-grid screenshot attached directly for your next turn; read (x, y) from the grid to use gesture_app / type_text (do not call read_file on PNGs).";
+                if (idx > 0) sb.append(" | ");
+                sb.append(item);
+                idx++;
+            }
         } else {
-            visualHint = "\nDo not call read_file on this binary PNG; use OCR_TEXT_COORDS below or gesture_app/type_text.";
+            sb.append("\nfully_visible: (none readable from accessibility tree)");
         }
-        String ocrSection = "";
-        if (targetA11yRestricted || !activeModelVision()) {
-            String ocrMap = extractScreenOcrTapMap(dest, hasRoot);
-            if (!ocrMap.isEmpty()) ocrSection = "\n" + ocrMap;
+        if (!remainingClipped.isEmpty()) {
+            sb.append("\nclipped_edges: ");
+            int idx = 0;
+            for (String item : remainingClipped) {
+                if (idx >= 8) break;
+                if (idx > 0) sb.append(" | ");
+                sb.append(item);
+                idx++;
+            }
         }
-        return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)" + wsNote
-                + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
-                + visualHint
-                + ocrSection;
+        return sb.toString();
+    }
+
+    private static void deleteDirQuietly(java.io.File dir) {
+        if (dir == null || !dir.exists()) return;
+        java.io.File[] children = dir.listFiles();
+        if (children != null) {
+            for (java.io.File c : children) {
+                if (c.isDirectory()) deleteDirQuietly(c);
+                else try { c.delete(); } catch (Throwable ignored) { }
+            }
+        }
+        try { dir.delete(); } catch (Throwable ignored) { }
+    }
+
+    private String captureScreenshotTool(String rawFilename, boolean withGrid) {
+        return captureScreenshotTool(rawFilename, withGrid, 1);
+    }
+
+    private String captureScreenshotTool(String rawFilename, boolean withGrid, int scrollPages) {
+        int pages = Math.max(1, Math.min(4, scrollPages));
+        long ts = System.currentTimeMillis();
+        java.io.File attachDir = new java.io.File(getFilesDir(), "attachments");
+        attachDir.mkdirs();
+        java.io.File dest = new java.io.File(attachDir, "screenshot_" + ts + ".png");
+        java.io.File wsCopy = null;
+        if (rawFilename != null && !rawFilename.trim().isEmpty()) {
+            String base = new java.io.File(rawFilename.trim()).getName().replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!base.isEmpty() && !".".equals(base) && !"..".equals(base)) {
+                if (!base.toLowerCase(Locale.ROOT).endsWith(".png")) base += ".png";
+                wsCopy = new java.io.File(workDirFile(), base);
+            }
+        }
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+        String expectedFg = AgentA11y.foregroundPackageName();
+        StringBuilder a11yErr = new StringBuilder();
+
+        if (pages == 1) {
+            long now = android.os.SystemClock.elapsedRealtime();
+            AgentA11y.waitForUiSettle(expectedFg, Math.max(0L, now - 250L), 180L, 650L);
+            boolean captured = captureCleanSinglePng(dest, hasRoot, a11yErr);
+            if (!captured) {
+                if (a11yErr.toString().contains("overlay_settling")) {
+                    return "[take_screenshot paused: AI-ssistant overlay is still settling; retry once.]";
+                }
+                String why = a11yErr.length() > 0 ? a11yErr.toString() : "capture failed";
+                return "[take_screenshot failed: " + why
+                        + (hasRoot ? "]" : ". Enable AI-ssistant Accessibility service in Android Settings to capture screenshots without root.]");
+            }
+            String wsNote = copyScreenshotToWorkspace(dest, wsCopy);
+            AgentA11y.VisibleScreenReport vis = AgentA11y.inspectVisibleScreen(expectedFg);
+            String visualHint;
+            if (activeModelVision() && withGrid) {
+                queueToolVisionScreenshot(dest, "Captured screenshot");
+                visualHint = "\nCoordinate-grid screenshot attached directly for your next turn; read (x, y) from the grid to use gesture_app / type_text (do not call read_file on PNGs).";
+            } else {
+                visualHint = "\nDo not call read_file on this binary PNG; use OCR_TEXT_COORDS below or gesture_app/type_text.";
+            }
+            String ocrSection = "";
+            if (targetA11yRestricted || !activeModelVision()) {
+                String ocrMap = extractScreenOcrTapMap(dest, hasRoot);
+                if (!ocrMap.isEmpty()) ocrSection = "\n" + ocrMap;
+            }
+            return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)" + wsNote
+                    + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
+                    + visualHint
+                    + "\n" + vis.formatCompact(18)
+                    + ocrSection;
+        }
+
+        // Multi-page scrolling screenshot with anti-fling deceleration, post-scroll settle,
+        // foreground check, end-of-list detection, and safe vertical overlap stitching.
+        java.io.File tmpDir = new java.io.File(getCacheDir(), "scroll_shot_" + ts);
+        tmpDir.mkdirs();
+        java.util.List<java.io.File> rawFrames = new java.util.ArrayList<java.io.File>();
+        java.util.LinkedHashSet<String> allFull = new java.util.LinkedHashSet<String>();
+        java.util.LinkedHashSet<String> fullKeysLower = new java.util.LinkedHashSet<String>();
+        java.util.LinkedHashSet<String> clippedMap = new java.util.LinkedHashSet<String>();
+        AgentA11y.VisibleScreenReport lastVis = null;
+        String stopReason = "pages_completed";
+        try {
+            for (int i = 0; i < pages; i++) {
+                if (i > 0) {
+                    String curFg = AgentA11y.foregroundPackageName();
+                    if (!expectedFg.isEmpty() && !curFg.isEmpty()
+                            && !curFg.equals(expectedFg) && !curFg.equals(getPackageName())) {
+                        stopReason = "foreground_changed";
+                        break;
+                    }
+                    boolean scrolled = AgentA11y.performAntiFlingScroll(this, expectedFg, 0.52);
+                    if (!scrolled) {
+                        stopReason = "scroll_failed";
+                        break;
+                    }
+                    long postScrollAt = android.os.SystemClock.elapsedRealtime();
+                    AgentA11y.waitForUiSettle(expectedFg, postScrollAt, 260L, 1400L);
+                    try { Thread.sleep(220L); } catch (InterruptedException ignored) {
+                        stopReason = "interrupted";
+                        break;
+                    }
+                    String afterFg = AgentA11y.foregroundPackageName();
+                    if (!expectedFg.isEmpty() && !afterFg.isEmpty()
+                            && !afterFg.equals(expectedFg) && !afterFg.equals(getPackageName())) {
+                        stopReason = "foreground_changed";
+                        break;
+                    }
+                }
+                java.io.File frameFile = new java.io.File(tmpDir, "f_" + i + ".png");
+                a11yErr.setLength(0);
+                boolean ok = captureCleanSinglePng(frameFile, hasRoot, a11yErr);
+                if (!ok) {
+                    if (i == 0) {
+                        if (a11yErr.toString().contains("overlay_settling")) {
+                            return "[take_screenshot paused: AI-ssistant overlay is still settling; retry once.]";
+                        }
+                        String why = a11yErr.length() > 0 ? a11yErr.toString() : "capture failed";
+                        return "[take_screenshot failed: " + why
+                                + (hasRoot ? "]" : ". Enable AI-ssistant Accessibility service in Android Settings to capture screenshots without root.]");
+                    }
+                    stopReason = "capture_failed";
+                    break;
+                }
+                if (i > 0 && com.aissistant.app.execution.ScrollScreenshotStitcher.isSameFrame(
+                        rawFrames.get(rawFrames.size() - 1), frameFile)) {
+                    stopReason = "end_of_list";
+                    break;
+                }
+                rawFrames.add(frameFile);
+                lastVis = AgentA11y.inspectVisibleScreen(expectedFg);
+                for (String item : lastVis.fullyVisibleItems) {
+                    String k = item.toLowerCase(Locale.ENGLISH);
+                    if (fullKeysLower.add(k)) allFull.add(item);
+                }
+                for (String clip : lastVis.clippedEdgeItems) {
+                    clippedMap.add(clip);
+                }
+            }
+            java.util.LinkedHashSet<String> remainingClipped = new java.util.LinkedHashSet<String>();
+            for (String clip : clippedMap) {
+                if (!fullKeysLower.contains(clip.toLowerCase(Locale.ENGLISH))) {
+                    remainingClipped.add(clip);
+                }
+            }
+            String mergedVis = formatMergedVisibleContent(expectedFg, lastVis, allFull, remainingClipped);
+            android.util.Log.i("AI-ssistant", "scroll_shot pages=" + pages
+                    + " frames=" + rawFrames.size() + " stop=" + stopReason);
+
+            if (rawFrames.size() == 1) {
+                java.nio.file.Files.copy(rawFrames.get(0).toPath(), dest.toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                try { dest.setReadable(true, false); } catch (Throwable ignored) { }
+                String wsNote = copyScreenshotToWorkspace(dest, wsCopy);
+                String visualHint;
+                if (activeModelVision() && withGrid) {
+                    queueToolVisionScreenshot(dest, "Captured screenshot");
+                    visualHint = "\nCoordinate-grid screenshot attached directly for your next turn; verify every listed item is completely visible inside the frame.";
+                } else {
+                    visualHint = "\nDo not call read_file on this binary PNG; use OCR_TEXT_COORDS below or CAPTURED_VISIBLE_CONTENT.";
+                }
+                String ocrSection = "";
+                if (targetA11yRestricted || !activeModelVision()) {
+                    String ocrMap = extractScreenOcrTapMap(dest, hasRoot);
+                    if (!ocrMap.isEmpty()) ocrSection = "\n" + ocrMap;
+                }
+                return "Screenshot saved: " + dest.getAbsolutePath() + " (" + dest.length() + " bytes)"
+                        + " scroll_pages_requested=" + pages + " frames=1 stop=" + stopReason + wsNote
+                        + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
+                        + visualHint
+                        + "\n" + mergedVis
+                        + ocrSection;
+            }
+
+            com.aissistant.app.execution.ScrollScreenshotStitcher.StitchResult sr =
+                    com.aissistant.app.execution.ScrollScreenshotStitcher.stitchFiles(
+                            rawFrames, dest,
+                            com.aissistant.app.execution.ScrollScreenshotStitcher.DEFAULT_MAX_OUTPUT_HEIGHT);
+            android.util.Log.i("AI-ssistant", "scroll_shot stitched=" + sr.stitched
+                    + " used=" + sr.framesUsed + " size=" + sr.width + "x" + sr.height
+                    + " status=" + sr.status);
+
+            if (sr.stitched && dest.isFile() && dest.length() > 100) {
+                try { dest.setReadable(true, false); } catch (Throwable ignored) { }
+                String wsNote = copyScreenshotToWorkspace(dest, wsCopy);
+                String visualHint;
+                if (activeModelVision() && withGrid) {
+                    queueToolVisionScreenshot(dest, "Stitched scrolling screenshot (" + sr.framesUsed + " frames)");
+                    visualHint = "\nStitched scrolling screenshot attached directly for your next turn; verify every listed item is completely visible and unclipped inside this image.";
+                } else {
+                    visualHint = "\nDo not call read_file on this binary PNG; use CAPTURED_VISIBLE_CONTENT below.";
+                }
+                String ocrSection = "";
+                if (targetA11yRestricted || !activeModelVision()) {
+                    String ocrMap = extractScreenOcrTapMap(dest, hasRoot);
+                    if (!ocrMap.isEmpty()) ocrSection = "\n" + ocrMap;
+                }
+                return "Scrolling screenshot stitched: " + dest.getAbsolutePath()
+                        + " (" + dest.length() + " bytes, " + sr.width + "x" + sr.height
+                        + ", frames_used=" + sr.framesUsed + ", stitched=true, stop=" + stopReason
+                        + (sr.truncatedByHeightCap ? ", capped_height=true" : "") + ")" + wsNote
+                        + "\nEmbed this image in your reply using ![Screenshot](" + dest.getAbsolutePath() + ")."
+                        + visualHint
+                        + "\n" + mergedVis
+                        + ocrSection;
+            }
+
+            // Safe fallback: preserve every captured frame cleanly instead of returning a bad seam.
+            StringBuilder fallbackOut = new StringBuilder();
+            fallbackOut.append("Scrolling screenshot fallback (stitched=false, reason=").append(sr.status)
+                    .append(", stop=").append(stopReason).append(", frames=").append(rawFrames.size()).append("):");
+            java.io.File firstSaved = null;
+            for (int i = 0; i < rawFrames.size(); i++) {
+                java.io.File dstFrame = new java.io.File(attachDir, "screenshot_" + ts + "_p" + (i + 1) + ".png");
+                try {
+                    java.nio.file.Files.copy(rawFrames.get(i).toPath(), dstFrame.toPath(),
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    try { dstFrame.setReadable(true, false); } catch (Throwable ignored) { }
+                    if (firstSaved == null) firstSaved = dstFrame;
+                    fallbackOut.append("\nFrame ").append(i + 1).append(": ").append(dstFrame.getAbsolutePath())
+                            .append(" (").append(dstFrame.length()).append(" bytes)")
+                            .append("\nEmbed: ![Screenshot Part ").append(i + 1).append("](")
+                            .append(dstFrame.getAbsolutePath()).append(")");
+                } catch (Throwable ignored) { }
+            }
+            if (wsCopy != null && firstSaved != null) {
+                fallbackOut.append(copyScreenshotToWorkspace(firstSaved, wsCopy));
+            }
+            if (activeModelVision() && withGrid && firstSaved != null) {
+                queueToolVisionScreenshot(firstSaved, "Captured frame 1 of " + rawFrames.size());
+                fallbackOut.append("\nFrame 1 attached for vision preview. Embed ALL frames above so every listed item is completely visible without cropping.");
+            } else {
+                fallbackOut.append("\nDo not call read_file on these binary PNGs; embed ALL frames above and verify with CAPTURED_VISIBLE_CONTENT.");
+            }
+            fallbackOut.append("\n").append(mergedVis);
+            return fallbackOut.toString();
+        } catch (Throwable t) {
+            return "[take_screenshot failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage()) + "]";
+        } finally {
+            deleteDirQuietly(tmpDir);
+        }
     }
 
     private String launchApkInstaller(java.io.File apkFile) {

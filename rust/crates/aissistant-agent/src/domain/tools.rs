@@ -189,12 +189,13 @@ pub fn tools_definitions(reference_hosts: &str) -> Value {
         "type": "function",
         "function": {
             "name": "take_screenshot",
-            "description": "Capture a screenshot of the current device screen as a readable PNG file (uses Android 11+ Accessibility without root, or screencap when root is available). For vision-capable models, also attaches a coordinate-grid visual copy so exact (x, y) icon/button coordinates can be read directly.",
+            "description": "Capture a screenshot of the current device screen as a readable PNG file (uses Android 11+ Accessibility without root, or screencap when root is available). Use scroll_pages (2-4) when capturing a scrollable list or top-N items so a single stitched tall PNG covers every item cleanly with zero fling cropping. Reports CAPTURED_VISIBLE_CONTENT so you can verify listed items are completely visible. For vision-capable models, also attaches a coordinate-grid visual copy so exact (x, y) icon/button coordinates can be read directly.",
             "parameters": {
                 "type": "object",
                 "properties": {
                     "filename": { "type": "string", "description": "Optional PNG basename (e.g. playstore_result.png)." },
-                    "grid": { "type": "boolean", "description": "When true (default for vision models), draws a readable pixel coordinate grid on the visual copy sent to the model." }
+                    "grid": { "type": "boolean", "description": "When true (default for vision models), draws a readable pixel coordinate grid on the visual copy sent to the model." },
+                    "scroll_pages": { "type": "integer", "minimum": 1, "maximum": 4, "description": "Optional number of vertical viewports to capture and stitch cleanly using anti-fling scrolling (default 1 = current screen only, 2-4 = scrolling screenshot of a list)." }
                 },
                 "required": [],
                 "additionalProperties": false
@@ -990,7 +991,7 @@ pub fn tools_contract_for(tool_name: Option<&str>, action: Option<&str>) -> Valu
         remediation = "Obtain a fresh target snapshot and use its current node id.";
     } else if name == "take_screenshot" {
         source = "android-accessibility-screenshot";
-        timeout_ms = 15_000;
+        timeout_ms = 45_000;
         remediation = "Ensure Accessibility is enabled (Android 11+) or root screencap is available, and that the target window is not FLAG_SECURE.";
     } else if name == "inspect_dispatch" {
         source = "inspect-registry";

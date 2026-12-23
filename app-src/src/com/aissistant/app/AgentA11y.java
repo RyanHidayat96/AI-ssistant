@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -1524,6 +1525,172 @@ public class AgentA11y extends AccessibilityService {
         return ok.get();
     }
 
+    /** Compact post-capture audit of which text items are fully visible vs clipped at screen edges. */
+    static final class VisibleScreenReport {
+        final String foregroundPkg;
+        final boolean a11yAvailable;
+        final boolean a11yRestricted;
+        final int screenWidth;
+        final int screenHeight;
+        final List<String> fullyVisibleItems;
+        final List<String> clippedEdgeItems;
+
+        VisibleScreenReport(String foregroundPkg, boolean a11yAvailable, boolean a11yRestricted,
+                            int screenWidth, int screenHeight,
+                            List<String> fullyVisibleItems, List<String> clippedEdgeItems) {
+            this.foregroundPkg = foregroundPkg == null ? "" : foregroundPkg;
+            this.a11yAvailable = a11yAvailable;
+            this.a11yRestricted = a11yRestricted;
+            this.screenWidth = screenWidth;
+            this.screenHeight = screenHeight;
+            this.fullyVisibleItems = fullyVisibleItems == null
+                    ? Collections.<String>emptyList() : fullyVisibleItems;
+            this.clippedEdgeItems = clippedEdgeItems == null
+                    ? Collections.<String>emptyList() : clippedEdgeItems;
+        }
+
+        String formatCompact(int maxItems) {
+            int cap = maxItems > 0 ? maxItems : 16;
+            StringBuilder sb = new StringBuilder();
+            sb.append("CAPTURED_VISIBLE_CONTENT: foreground=")
+                    .append(foregroundPkg.isEmpty() ? "unknown" : foregroundPkg)
+                    .append(" a11y=").append(a11yAvailable ? (a11yRestricted ? "restricted" : "ok") : "unavailable")
+                    .append(" screen=").append(screenWidth).append("x").append(screenHeight);
+            if (!fullyVisibleItems.isEmpty()) {
+                sb.append("\nfully_visible: ");
+                int n = Math.min(cap, fullyVisibleItems.size());
+                for (int i = 0; i < n; i++) {
+                    if (i > 0) sb.append(" | ");
+                    sb.append(fullyVisibleItems.get(i));
+                }
+                if (fullyVisibleItems.size() > n) {
+                    sb.append(" | (+").append(fullyVisibleItems.size() - n).append(" more)");
+                }
+            } else {
+                sb.append("\nfully_visible: (none readable from accessibility tree)");
+            }
+            if (!clippedEdgeItems.isEmpty()) {
+                sb.append("\nclipped_edges: ");
+                int c = Math.min(6, clippedEdgeItems.size());
+                for (int i = 0; i < c; i++) {
+                    if (i > 0) sb.append(" | ");
+                    sb.append(clippedEdgeItems.get(i));
+                }
+            }
+            return sb.toString();
+        }
+    }
+
+    /**
+     * Inspects what is currently visible and unclipped inside the target app viewport without
+     * mutating UI state. Uses Accessibility nodes only (zero root / zero uiautomator dump).
+     */
+    static VisibleScreenReport inspectVisibleScreen(String expectedPkg) {
+        AgentA11y s = live;
+        String fg = foregroundPackageName();
+        int w = 1080;
+        int h = 2400;
+        Context dmCtx = s != null ? s : (appContext != null ? appContext : MainActivity.instance);
+        if (dmCtx != null) {
+            try {
+                android.util.DisplayMetrics dm = dmCtx.getResources().getDisplayMetrics();
+                if (dm != null && dm.widthPixels > 100 && dm.heightPixels > 100) {
+                    w = dm.widthPixels;
+                    h = dm.heightPixels;
+                }
+            } catch (Throwable ignored) { }
+        }
+        if (s == null) {
+            return new VisibleScreenReport(fg, false, false, w, h,
+                    Collections.<String>emptyList(), Collections.<String>emptyList());
+        }
+        Target t = s.target(expectedPkg == null ? "" : expectedPkg.trim());
+        if (t == null || t.root == null) {
+            return new VisibleScreenReport(fg, true, true, w, h,
+                    Collections.<String>emptyList(), Collections.<String>emptyList());
+        }
+        String pkg = !empty(t.packageName) ? t.packageName : fg;
+        final int topSafe = h * 6 / 100;
+        final int bottomSafe = h * 92 / 100;
+        final List<int[]> fullBounds = new ArrayList<int[]>();
+        final List<String> fullLabels = new ArrayList<String>();
+        final List<String> clippedLabels = new ArrayList<String>();
+        final HashSet<String> seenFull = new HashSet<String>();
+        final HashSet<String> seenClipped = new HashSet<String>();
+        collectVisibleLabels(t.root, topSafe, bottomSafe, w, h, 0,
+                fullBounds, fullLabels, clippedLabels, seenFull, seenClipped);
+
+        // Sort fully visible items top-to-bottom (ties left-to-right).
+        List<Integer> order = new ArrayList<Integer>();
+        for (int i = 0; i < fullLabels.size(); i++) order.add(Integer.valueOf(i));
+        Collections.sort(order, new Comparator<Integer>() {
+            @Override public int compare(Integer a, Integer b) {
+                int[] ba = fullBounds.get(a.intValue());
+                int[] bb = fullBounds.get(b.intValue());
+                int dy = Integer.compare(ba[1], bb[1]);
+                return dy != 0 ? dy : Integer.compare(ba[0], bb[0]);
+            }
+        });
+        List<String> sortedFull = new ArrayList<String>();
+        for (Integer idx : order) {
+            if (sortedFull.size() >= 24) break;
+            sortedFull.add(fullLabels.get(idx.intValue()));
+        }
+        boolean restricted = sortedFull.isEmpty() && clippedLabels.isEmpty();
+        return new VisibleScreenReport(pkg, true, restricted, w, h, sortedFull, clippedLabels);
+    }
+
+    private static void collectVisibleLabels(AccessibilityNodeInfo node, int topSafe, int bottomSafe,
+                                             int screenW, int screenH, int depth,
+                                             List<int[]> fullBounds, List<String> fullLabels,
+                                             List<String> clippedLabels,
+                                             HashSet<String> seenFull, HashSet<String> seenClipped) {
+        if (node == null || depth > 28 || fullLabels.size() >= 48) return;
+        try {
+            if (!node.isVisibleToUser()) return;
+            Rect r = new Rect();
+            node.getBoundsInScreen(r);
+            if (r.width() >= 12 && r.height() >= 12 && r.right > 0 && r.left < screenW
+                    && r.bottom > 0 && r.top < screenH) {
+                String raw = text(node.getText());
+                if (empty(raw)) raw = text(node.getContentDescription());
+                String label = cleanVisibleLabel(raw);
+                if (!label.isEmpty()) {
+                    String key = label.toLowerCase(Locale.ENGLISH);
+                    boolean fullyIn = r.top >= topSafe && r.bottom <= bottomSafe;
+                    boolean clippedTop = r.top < topSafe && r.bottom > topSafe + 6;
+                    boolean clippedBottom = r.top < bottomSafe - 6 && r.bottom > bottomSafe;
+                    if (fullyIn) {
+                        if (seenFull.add(key)) {
+                            fullBounds.add(new int[] { r.left, r.top });
+                            fullLabels.add(label);
+                        }
+                    } else if ((clippedTop || clippedBottom) && clippedLabels.size() < 6) {
+                        if (!seenFull.contains(key) && seenClipped.add(key)) {
+                            clippedLabels.add(label);
+                        }
+                    }
+                }
+            }
+            int childCount = node.getChildCount();
+            for (int i = 0; i < childCount && i < 60; i++) {
+                AccessibilityNodeInfo child = node.getChild(i);
+                if (child != null) {
+                    collectVisibleLabels(child, topSafe, bottomSafe, screenW, screenH, depth + 1,
+                            fullBounds, fullLabels, clippedLabels, seenFull, seenClipped);
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static String cleanVisibleLabel(String raw) {
+        if (raw == null) return "";
+        String s = raw.replaceAll("\\s+", " ").trim();
+        if (s.length() < 2) return "";
+        if (s.length() > 90) s = s.substring(0, 87).trim() + "...";
+        return s;
+    }
+
     private static boolean dispatchGestureSync(AgentA11y s, GestureDescription gd, long timeoutMs) {
         if (s == null || gd == null || Build.VERSION.SDK_INT < 24) return false;
         final CountDownLatch latch = new CountDownLatch(1);
@@ -1544,6 +1711,144 @@ public class AgentA11y extends AccessibilityService {
             return ok.get();
         } catch (Throwable ignored) {
             return false;
+        }
+    }
+
+    /**
+     * Two-phase anti-fling gesture (API 26+): moves steadily to (x2, y2) with willContinue=true,
+     * then immediately chains a stationary hold via continueStroke so Android's VelocityTracker
+     * settles to 0 px/s before ACTION_UP, preventing RecyclerView fling momentum across all OEMs.
+     */
+    private static boolean dispatchAntiFlingDrag(final AgentA11y s, int x1, int y1, int x2, int y2,
+                                                 long moveMs, final long holdMs) {
+        if (s == null || Build.VERSION.SDK_INT < 24) return false;
+        if (Build.VERSION.SDK_INT < 26) {
+            Path p = new Path();
+            p.moveTo(x1, y1);
+            p.lineTo(x2, y2);
+            GestureDescription gd = new GestureDescription.Builder()
+                    .addStroke(new GestureDescription.StrokeDescription(p, 0L, Math.max(450L, moveMs)))
+                    .build();
+            return dispatchGestureSync(s, gd, moveMs + 1500L);
+        }
+        final long clampedMove = Math.max(250L, Math.min(2500L, moveMs));
+        final long clampedHold = Math.max(80L, Math.min(400L, holdMs));
+        Path movePath = new Path();
+        movePath.moveTo(x1, y1);
+        movePath.lineTo(x2, y2);
+        final GestureDescription.StrokeDescription moveStroke =
+                new GestureDescription.StrokeDescription(movePath, 0L, clampedMove, true);
+        GestureDescription moveGesture = new GestureDescription.Builder()
+                .addStroke(moveStroke)
+                .build();
+        final Path holdPath = new Path();
+        holdPath.moveTo(x2, y2);
+        final CountDownLatch latch = new CountDownLatch(1);
+        final AtomicBoolean ok = new AtomicBoolean(false);
+        try {
+            boolean accepted = s.dispatchGesture(moveGesture, new GestureResultCallback() {
+                @Override public void onCompleted(GestureDescription gestureDescription) {
+                    if (cancelled) {
+                        latch.countDown();
+                        return;
+                    }
+                    try {
+                        GestureDescription.StrokeDescription holdStroke =
+                                moveStroke.continueStroke(holdPath, 0L, clampedHold, false);
+                        GestureDescription holdGesture = new GestureDescription.Builder()
+                                .addStroke(holdStroke)
+                                .build();
+                        boolean holdAccepted = s.dispatchGesture(holdGesture, new GestureResultCallback() {
+                            @Override public void onCompleted(GestureDescription g2) {
+                                ok.set(true);
+                                latch.countDown();
+                            }
+                            @Override public void onCancelled(GestureDescription g2) {
+                                ok.set(false);
+                                latch.countDown();
+                            }
+                        }, null);
+                        if (!holdAccepted) {
+                            // Move itself succeeded even if hold rejected; still signal done cleanly.
+                            ok.set(true);
+                            latch.countDown();
+                        }
+                    } catch (Throwable ignored) {
+                        latch.countDown();
+                    }
+                }
+                @Override public void onCancelled(GestureDescription gestureDescription) {
+                    ok.set(false);
+                    latch.countDown();
+                }
+            }, null);
+            if (!accepted) return false;
+            latch.await(clampedMove + clampedHold + 2000L, TimeUnit.MILLISECONDS);
+            return ok.get();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Scrolls down one controlled viewport fraction with zero fling momentum for scrolling
+     * screenshot capture. Keeps the agent border visible with "Scrolling..." during the gesture.
+     */
+    static boolean performAntiFlingScroll(Context ctx, String expectedPkg, double contentFraction) {
+        if (cancelled) return false;
+        boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
+        AgentA11y s = live != null ? live : awaitLive(500L);
+        String exp = expectedPkg == null ? "" : expectedPkg.trim();
+        String selfPkg = ctx != null ? ctx.getPackageName() : "";
+        String fg = foregroundPackageName();
+        if (!exp.isEmpty() && !fg.isEmpty() && !fg.equals(exp) && !fg.equals(selfPkg)) {
+            return false;
+        }
+        double frac = Double.isNaN(contentFraction) || contentFraction <= 0.0
+                ? 0.52 : Math.max(0.35, Math.min(0.62, contentFraction));
+        int w = 1080;
+        int h = 2400;
+        Context dmCtx = s != null ? s : (ctx != null ? ctx : MainActivity.instance);
+        if (dmCtx != null) {
+            try {
+                android.util.DisplayMetrics dm = dmCtx.getResources().getDisplayMetrics();
+                if (dm != null && dm.widthPixels > 100 && dm.heightPixels > 100) {
+                    w = dm.widthPixels;
+                    h = dm.heightPixels;
+                }
+            } catch (Throwable ignored) { }
+        }
+        int x = w / 2;
+        int yStart = (int) (h * 0.74);
+        int travel = (int) (h * frac);
+        int yEnd = Math.max((int) (h * 0.14), yStart - travel);
+        if (yStart - yEnd < 120) return false;
+
+        Context borderCtx = ctx != null ? ctx : (s != null ? s : MainActivity.instance);
+        boolean passThrough = ctx != null && OverlayView.beginRawInputPassThrough(ctx);
+        boolean borderActive = borderCtx != null
+                && AgentBorder.beginAccessibilityOperation(borderCtx, "Scrolling\u2026");
+        AgentBorder.setStopButtonPassThrough(true);
+        boolean ok = false;
+        try {
+            if (s != null && Build.VERSION.SDK_INT >= 24) {
+                ok = dispatchAntiFlingDrag(s, x, yStart, x, yEnd, 520L, 130L);
+            }
+            if (!ok && hasRoot && ctx != null) {
+                ok = PrivilegedUiClient.swipe(ctx, x, yStart, x, yEnd, 600);
+            }
+            if (!ok && hasRoot) {
+                String out = RootShell.run("input swipe " + x + " " + yStart + " " + x + " " + yEnd + " 600", 8);
+                ok = out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out);
+            }
+            if (ok) clearSnapshot(exp);
+            return ok;
+        } finally {
+            AgentBorder.setStopButtonPassThrough(false);
+            if (borderActive) AgentBorder.endOperation();
+            if (passThrough) {
+                try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
+            }
         }
     }
 
@@ -1639,12 +1944,16 @@ public class AgentA11y extends AccessibilityService {
                     }
                     int dur = durationMs > 0 ? Math.max(120, Math.min(2500, durationMs))
                             : ("drag".equals(act) ? 450 : 280);
-                    Path p = new Path();
-                    p.moveTo(x, y);
-                    p.lineTo(x2, y2);
-                    GestureDescription gd = new GestureDescription.Builder()
-                            .addStroke(new GestureDescription.StrokeDescription(p, 0L, dur)).build();
-                    ok = dispatchGestureSync(s, gd, dur + 1500L);
+                    if ("drag".equals(act) && Build.VERSION.SDK_INT >= 26) {
+                        ok = dispatchAntiFlingDrag(s, x, y, x2, y2, dur, 120L);
+                    } else {
+                        Path p = new Path();
+                        p.moveTo(x, y);
+                        p.lineTo(x2, y2);
+                        GestureDescription gd = new GestureDescription.Builder()
+                                .addStroke(new GestureDescription.StrokeDescription(p, 0L, dur)).build();
+                        ok = dispatchGestureSync(s, gd, dur + 1500L);
+                    }
                 } else {
                     return "[gesture_app error: unsupported action " + act + ".]";
                 }
