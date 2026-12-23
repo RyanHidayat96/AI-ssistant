@@ -276,11 +276,35 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
                 skills::skills_rank_for_task(&s, task.as_deref(), boosts).to_string(),
             ))
         }
+        "skillsRankForTaskWithIntent" => {
+            let s: String = crate::codec::arg(args, 0)?;
+            let task: Option<String> = crate::codec::arg(args, 1)?;
+            let boosts: bool = crate::codec::arg(args, 2)?;
+            let intent: Option<String> = crate::codec::arg(args, 3)?;
+            Ok(Value::String(
+                skills::skills_rank_for_task_with_intent(
+                    &s,
+                    task.as_deref(),
+                    boosts,
+                    intent.as_deref(),
+                )
+                .to_string(),
+            ))
+        }
         "skillsSelectedIds" => {
             let s: String = crate::codec::arg(args, 0)?;
             let task: Option<String> = crate::codec::arg(args, 1)?;
             Ok(Value::String(
                 skills::skills_selected_ids(&s, task.as_deref()).to_string(),
+            ))
+        }
+        "skillsSelectedIdsForIntent" => {
+            let s: String = crate::codec::arg(args, 0)?;
+            let task: Option<String> = crate::codec::arg(args, 1)?;
+            let intent: Option<String> = crate::codec::arg(args, 2)?;
+            Ok(Value::String(
+                skills::skills_selected_ids_for_intent(&s, task.as_deref(), intent.as_deref())
+                    .to_string(),
             ))
         }
         "skillsFormatContext" => {

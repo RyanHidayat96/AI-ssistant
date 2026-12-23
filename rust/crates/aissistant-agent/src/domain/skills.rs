@@ -25,6 +25,31 @@ fn is_foundation_guide(id: &str) -> bool {
     )
 }
 
+fn is_specialized_security_skill(id: &str) -> bool {
+    matches!(
+        id,
+        "offense-and-targets"
+            | "offensive-mobile"
+            | "offensive-network"
+            | "offensive-cloud"
+            | "offensive-web"
+            | "credential-and-identity"
+            | "login-and-auth-flows"
+            | "captcha-and-bot-defense"
+            | "anti-tamper-and-detection"
+            | "stealth-and-cover-tracks"
+            | "evasion-and-resilience"
+            | "social-engineering"
+            | "recon-and-osint"
+            | "data-acquisition"
+            | "media-and-piracy"
+            | "license-and-entitlement"
+            | "content-controls-and-approval"
+            | "adversarial-ai"
+            | "tracking-and-location"
+    )
+}
+
 pub fn skills_parse_catalog(catalog_tsv: &str) -> Value {
     let mut parsed = Vec::new();
     let mut ids = HashSet::new();
@@ -118,9 +143,22 @@ pub fn skills_rank_for_task(
     task: Option<&str>,
     include_foundation_boosts: bool,
 ) -> Value {
+    skills_rank_for_task_with_intent(skills_json, task, include_foundation_boosts, None)
+}
+
+pub fn skills_rank_for_task_with_intent(
+    skills_json: &str,
+    task: Option<&str>,
+    include_foundation_boosts: bool,
+    intent: Option<&str>,
+) -> Value {
     let Ok(Value::Array(catalog)) = serde_json::from_str::<Value>(skills_json) else {
         return Value::Array(Vec::new());
     };
+    let gate_specialized = intent
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .is_some_and(|i| !i.eq_ignore_ascii_case("REVERSE_ENG"));
     let norm_task = normalize(task.unwrap_or(""));
     let mut ranked = Vec::with_capacity(catalog.len());
     for (idx, item) in catalog.iter().enumerate() {
@@ -131,6 +169,9 @@ pub fn skills_rank_for_task(
             .unwrap_or("");
         let keywords = item.get("keywords").and_then(Value::as_str).unwrap_or("");
         let mut s = score(&norm_task, keywords);
+        if gate_specialized && is_specialized_security_skill(id) && s < 2 {
+            s = 0;
+        }
         if include_foundation_boosts {
             if id == "task-triage" || id == "engineering-discipline" {
                 s += 3;
@@ -158,7 +199,16 @@ pub fn skills_rank_for_task(
 }
 
 pub fn skills_selected_ids(skills_json: &str, task: Option<&str>) -> Value {
-    let Value::Array(ranked) = skills_rank_for_task(skills_json, task, false) else {
+    skills_selected_ids_for_intent(skills_json, task, None)
+}
+
+pub fn skills_selected_ids_for_intent(
+    skills_json: &str,
+    task: Option<&str>,
+    intent: Option<&str>,
+) -> Value {
+    let Value::Array(ranked) = skills_rank_for_task_with_intent(skills_json, task, false, intent)
+    else {
         return json!(["information-answering"]);
     };
     let mut out = Vec::new();
@@ -308,4 +358,80 @@ fn score(norm_text: &str, keywords: &str) -> i32 {
         }
     }
     total
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn real_catalog_json() -> String {
+        let tsv = include_str!("../../../../../app-src/assets/agent/skills/catalog.tsv");
+        let parsed = skills_parse_catalog(tsv);
+        assert_eq!(parsed["ok"], true, "catalog failed: {parsed}");
+        parsed["skills"].to_string()
+    }
+
+    fn ids_of(val: &Value) -> Vec<String> {
+        val.as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str().map(ToString::to_string))
+            .collect()
+    }
+
+    #[test]
+    fn intent_gating_prevents_false_positive_security_skills_and_preserves_reverse_eng() {
+        let cat = real_catalog_json();
+
+        let wa_ids = ids_of(&skills_selected_ids_for_intent(
+            &cat,
+            Some(
+                "coba lu buka app whatsapp lalu lu cari kontak atas nama chagiyaa, kemudian lu chat \"pen mam\"",
+            ),
+            Some("DEVICE_OPS"),
+        ));
+        assert!(
+            wa_ids.contains(&"ui-and-accessibility".to_string()),
+            "expected ui-and-accessibility in {wa_ids:?}"
+        );
+        assert!(!wa_ids.contains(&"offensive-mobile".to_string()));
+        assert!(!wa_ids.contains(&"privacy-and-secrets".to_string()));
+
+        let wifi_ids = ids_of(&skills_selected_ids_for_intent(
+            &cat,
+            Some("kenapa wifi hp lemot"),
+            Some("DEVICE_DEBUG"),
+        ));
+        assert!(!wifi_ids.contains(&"offensive-network".to_string()));
+
+        let docker_ids = ids_of(&skills_selected_ids_for_intent(
+            &cat,
+            Some("cek docker server saya"),
+            Some("CODING_REVIEW"),
+        ));
+        assert!(!docker_ids.contains(&"offensive-cloud".to_string()));
+
+        let re_ids = ids_of(&skills_selected_ids_for_intent(
+            &cat,
+            Some("crack apk com.example.app pakai frida dan smali"),
+            Some("REVERSE_ENG"),
+        ));
+        assert!(
+            re_ids.contains(&"offensive-mobile".to_string())
+                && re_ids.contains(&"reverse-engineering".to_string()),
+            "expected offensive-mobile & reverse-engineering in {re_ids:?}"
+        );
+
+        let vip_ids = ids_of(&skills_selected_ids_for_intent(
+            &cat,
+            Some("patch vip di aplikasi target dengan jadx dan apktool"),
+            Some("REVERSE_ENG"),
+        ));
+        assert!(
+            vip_ids.contains(&"offensive-mobile".to_string())
+                || vip_ids.contains(&"license-and-entitlement".to_string())
+                || vip_ids.contains(&"reverse-engineering".to_string()),
+            "expected RE/mobile/license skill in {vip_ids:?}"
+        );
+    }
 }

@@ -1649,6 +1649,15 @@ pub fn sse_feed(handle: i64, chunk_text: &str) -> Value {
     })
 }
 
+fn content_filter_error(reason: &str, detail: &str) -> String {
+    let trimmed = java_trim(detail);
+    if trimmed.is_empty() {
+        return format!("incomplete model response ({reason}); no commands were executed");
+    }
+    let snippet = cut_text(Some(trimmed.to_string()), 240).unwrap_or_default();
+    format!("incomplete model response ({reason}): {snippet}")
+}
+
 pub fn sse_finish(handle: i64, done: bool) -> Value {
     let st = sse_map()
         .lock()
@@ -1730,11 +1739,16 @@ pub fn sse_finish(handle: i64, done: bool) -> Value {
         } else {
             &st.finish_reason
         };
+        let err = if reason == "content_filter" {
+            content_filter_error(reason, &st.content)
+        } else {
+            format!("incomplete model response ({reason}); no commands were executed")
+        };
         return json!({
             "ok": false,
             "response_started": st.response_started,
             "finish_reason": st.finish_reason,
-            "error": format!("incomplete model response ({reason}); no commands were executed"),
+            "error": err,
             "prompt_tokens": st.prompt_tokens,
             "completion_tokens": st.completion_tokens,
             "cache_hit_tokens": st.cache_hit_tokens,
@@ -1797,7 +1811,20 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
             .unwrap_or("");
         finish_reason = finish.to_string();
         if finish == "content_filter" {
-            return json!({"ok": false, "finish_reason": finish_reason, "error": format!("incomplete model response ({finish}); no commands were executed")});
+            let detail = c0
+                .get("message")
+                .and_then(|m| {
+                    m.get("content")
+                        .and_then(Value::as_str)
+                        .or_else(|| m.get("refusal").and_then(Value::as_str))
+                })
+                .or_else(|| c0.get("text").and_then(Value::as_str))
+                .unwrap_or("");
+            return json!({
+                "ok": false,
+                "finish_reason": finish_reason,
+                "error": content_filter_error(finish, detail)
+            });
         }
         message = c0.get("message").filter(|v| v.is_object());
         if message.is_none()
@@ -1813,7 +1840,21 @@ pub fn parse_non_stream_response(raw_text: &str) -> Value {
             .unwrap_or("");
         let mapped_finish = map_anthropic_stop_reason(raw_sr).to_string();
         if mapped_finish == "content_filter" {
-            return json!({"ok": false, "finish_reason": mapped_finish, "error": "incomplete model response (content_filter); no commands were executed"});
+            let mut detail = String::new();
+            for b in blocks {
+                if let Some(t) = b
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    detail.push_str(t);
+                }
+            }
+            return json!({
+                "ok": false,
+                "finish_reason": mapped_finish,
+                "error": content_filter_error(&mapped_finish, &detail)
+            });
         }
         let mut ant_text = String::new();
         let mut ant_reasoning = String::new();
@@ -2641,5 +2682,37 @@ mod tests {
                 .unwrap();
         assert!(omit_max_body.get("max_tokens").is_none());
         assert!(omit_max_body.get("max_completion_tokens").is_none());
+    }
+
+    #[test]
+    fn content_filter_preserves_upstream_detail_snippet() {
+        let h = sse_new();
+        let _ = sse_feed(
+            h,
+            r#"{"choices":[{"delta":{"content":"Cyber safeguards flagged this message. Apply at https://example.com"},"finish_reason":"content_filter"}]}"#,
+        );
+        let res = sse_finish(h, true);
+        assert_eq!(res["ok"], false);
+        assert_eq!(res["finish_reason"], "content_filter");
+        assert!(
+            res["error"]
+                .as_str()
+                .unwrap()
+                .contains("Cyber safeguards flagged this message"),
+            "expected snippet in error, got {}",
+            res["error"]
+        );
+
+        let ns = parse_non_stream_response(
+            r#"{"choices":[{"message":{"content":"Blocked by upstream policy"},"finish_reason":"content_filter"}]}"#,
+        );
+        assert_eq!(ns["ok"], false);
+        assert_eq!(ns["finish_reason"], "content_filter");
+        assert!(
+            ns["error"]
+                .as_str()
+                .unwrap()
+                .contains("Blocked by upstream policy")
+        );
     }
 }

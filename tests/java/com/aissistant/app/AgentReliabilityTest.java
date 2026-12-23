@@ -145,6 +145,31 @@ public final class AgentReliabilityTest {
                         && !AgentSkills.contextForTask("fix an Android crash and verify the build")
                         .contains("OPERATING DISCIPLINE"),
                 "complete operating contract is available on demand but never auto-loaded");
+        String waSkills = AgentSkills.selectedSkillIdsForTask(
+                "coba lu buka app whatsapp lalu lu cari kontak atas nama chagiyaa, kemudian lu chat \"pen mam\"",
+                "DEVICE_OPS").toString();
+        check(waSkills.contains("ui-and-accessibility")
+                        && !waSkills.contains("offensive-mobile")
+                        && !waSkills.contains("privacy-and-secrets"),
+                "WhatsApp UI task selects ui-and-accessibility without security false positives: " + waSkills);
+        String wifiSkills = AgentSkills.selectedSkillIdsForTask(
+                "kenapa wifi hp lemot", "DEVICE_DEBUG").toString();
+        check(!wifiSkills.contains("offensive-network"),
+                "Wi-Fi troubleshooting does not pull offensive-network: " + wifiSkills);
+        String dockerSkills = AgentSkills.selectedSkillIdsForTask(
+                "cek docker server saya", "CODING_REVIEW").toString();
+        check(!dockerSkills.contains("offensive-cloud"),
+                "Docker status check does not pull offensive-cloud: " + dockerSkills);
+        String reSkills = AgentSkills.selectedSkillIdsForTask(
+                "crack apk com.example.app pakai frida dan smali", "REVERSE_ENG").toString();
+        check(reSkills.contains("offensive-mobile") && reSkills.contains("reverse-engineering"),
+                "explicit RE task keeps offensive-mobile and reverse-engineering: " + reSkills);
+        String vipSkills = AgentSkills.selectedSkillIdsForTask(
+                "patch vip di aplikasi target dengan jadx dan apktool", "REVERSE_ENG").toString();
+        check(vipSkills.contains("offensive-mobile")
+                        || vipSkills.contains("license-and-entitlement")
+                        || vipSkills.contains("reverse-engineering"),
+                "explicit VIP patch task keeps specialized RE/mobile skills: " + vipSkills);
     }
 
     private static void testCapabilityCatalog() throws Exception {
@@ -1264,7 +1289,7 @@ public final class AgentReliabilityTest {
                         && information.contains("# Information answering")
                         && AgentDocuments.require("agent/CORE.md").contains("PROGRESS AND DELIVERY"),
                 "information questions receive answer guidance while response rules stay in the compact core");
-        check(main.contains("AgentSkills.contextForTask(runTaskText)")
+        check(main.contains("AgentSkills.contextForTask(runTaskText, profile.intent.name())")
                         && main.contains("Executing a focused shell step")
                         && main.contains("taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION"),
                 "selected skills, shell progress, and lightweight information routing are active");

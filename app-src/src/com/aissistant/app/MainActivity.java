@@ -12027,6 +12027,8 @@ public class MainActivity extends Activity {
                 String fallbackProviderKey = "";
                 int contextOverflowRetries = 0;
                 int emptyLengthRetries = 0;
+                int contentFilterCleanRetries = 0;
+                boolean contentFilterExhausted = false;
                 int localJinjaRetries = 0;
                 int localOomRetries = 0;
                 int localGpuDegenerateRetries = 0;
@@ -12409,7 +12411,39 @@ public class MainActivity extends Activity {
                             || failureKind == ProviderRetryPolicy.Failure.BILLING)) {
                         activeRunModel = activeModelObj();
                     }
-                    if (!fallbackModels || !shouldFallbackModel(reply)) break;
+                    String errLow = reply.error == null ? "" : reply.error.toLowerCase(Locale.US);
+                    boolean isContentFilter = !stop
+                            && ("content_filter".equalsIgnoreCase(reply.finishReason)
+                            || errLow.contains("content_filter")
+                            || errLow.contains("cyber safeguards"));
+                    if (isContentFilter && !isLocal && contentFilterCleanRetries < 1 && execProfile.needsSkills) {
+                        contentFilterCleanRetries++;
+                        sys.put("content", systemPrompt(execProfile, true));
+                        msgs.put(0, sys);
+                        android.util.Log.w("AIssistant",
+                                "content_filter recovery: retrying once without auto-loaded skills");
+                        continue;
+                    }
+                    if (isContentFilter) {
+                        if (!modelId.isEmpty()) refusalBlockedModels.add(modelId);
+                        if (fallbackModels) {
+                            boolean allowLocalFallback = !activeRunHasImages
+                                    && !(store != null && store.agentTeamworkEnabled());
+                            JSONObject rotated = nextCompliantModelAfter(modelId,
+                                    triedModelIds, rateLimitedProviders, allowLocalFallback);
+                            if (rotated != null) {
+                                addBubble("note", uiText(
+                                        R.string.runtime_content_filter_switching,
+                                        shortLabel(rotated)));
+                                refusalRotatedThisTurn = true;
+                                activeRunModel = rotated;
+                                requestModel = rotated;
+                                continue;
+                            }
+                        }
+                        contentFilterExhausted = true;
+                    }
+                    if (contentFilterExhausted || !fallbackModels || !shouldFallbackModel(reply)) break;
                     JSONObject nextModel = nextFallbackModelAfter(modelId, fallbackProviderKey,
                             triedModelIds, rateLimitedProviders);
                     if (nextModel == null) {
@@ -12454,6 +12488,10 @@ public class MainActivity extends Activity {
                         addBubble("note", uiText(
                                 R.string.runtime_model_cooldown_paused,
                                 seconds));
+                    } else if (contentFilterExhausted) {
+                        addBubble("note", uiText(
+                                R.string.runtime_content_filter_blocked,
+                                modelErrorDetail(reply.error)));
                     } else {
                         addBubble("note", modelErrorDetail(reply.error));
                     }
@@ -15809,6 +15847,10 @@ public class MainActivity extends Activity {
     }
 
     private String systemPrompt(AgentExecutionRouter.ExecutionProfile profile) {
+        return systemPrompt(profile, false);
+    }
+
+    private String systemPrompt(AgentExecutionRouter.ExecutionProfile profile, boolean omitSkills) {
         StringBuilder userPrefs = new StringBuilder();
         String customInst = store == null ? "" : store.customInstructions();
         if (customInst != null && !customInst.trim().isEmpty()) {
@@ -15931,9 +15973,9 @@ public class MainActivity extends Activity {
                     && !skillInput.toLowerCase(Locale.US).contains("image")) {
                 skillInput = "gambar " + skillInput;
             }
-            String selectedSkills = !profile.needsSkills ? "" : (activeRunHasImages
-                    ? AgentSkills.contextForTask(skillInput)
-                    : AgentSkills.contextForTask(runTaskText));
+            String selectedSkills = (omitSkills || !profile.needsSkills) ? "" : (activeRunHasImages
+                    ? AgentSkills.contextForTask(skillInput, profile.intent.name())
+                    : AgentSkills.contextForTask(runTaskText, profile.intent.name()));
             String knownTools = liveFacts ? ToolMemory.summary(getFilesDir(), Boolean.TRUE.equals(RootShell.state())) : "";
             if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_AGENT) {
                 prompt = AgentPrompt.buildLocalNativeAgent(

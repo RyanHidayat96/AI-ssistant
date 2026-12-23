@@ -89,6 +89,8 @@
     <string name="settings_model_fallback">Auto-switch model if connection fails</string>
     <string name="settings_model_fallback_help">When enabled, if the selected model cannot connect within 5 seconds, the agent tries the next enabled model from the same provider. Rate limits use a shared cooldown; no other provider receives the conversation.</string>
     <string name="runtime_model_switching">%1$s did not respond in time - trying %2$s</string>
+    <string name="runtime_content_filter_switching">Upstream model restricted this response (content_filter) - switching to %1$s</string>
+    <string name="runtime_content_filter_blocked">Upstream model blocked this message (content_filter / Cyber safeguards), not a connection or API key error.\n%1$s</string>
     <string name="runtime_model_switched">Switched to %1$s</string>
     <string name="runtime_model_no_fallback">No other enabled model from this provider is available.</string>
     <string name="settings_section_app_lock">APP LOCK</string>

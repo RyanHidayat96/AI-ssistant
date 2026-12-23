@@ -32,6 +32,14 @@ pub fn cap_overview(
          - inspect: {inspect_count} registered inspection operations, paged\n\
          - downloaded: {downloaded_count} reusable local tool routes, paged\n\
          - device: root={root_state}, accessibility={a11y_state}\n\
+         Core domains:\n\
+         - UI Automation: Accessibility tree, fast multi-step driver, gestures, Unicode input, screenshots\n\
+         - Android Shell & System: package lifecycle, logcat, dumpsys, settings, storage, root/sandbox shell\n\
+         - Coding & Build: file editing, grep/glob search, testing, git diff/review, APK build/sign/install\n\
+         - Package & Binary Inspection: APK/DEX metadata, class/method tracing, ELF/native disassembly, dynamic hooks\n\
+         - Web & Research: search, documentation fetching, API/network diagnostics, source-linked synthesis\n\
+         - Local GGUF & Multimodal: on-device CPU/OpenCL/Vulkan inference, vision screenshots, voice/STT\n\
+         - Agent Teamwork: task board, parallel specialists, progress verification, checkpoints\n\
          Use list_capabilities with category and page. Example: {{\"category\":\"inspect\",\"page\":1}}."
     ))
 }

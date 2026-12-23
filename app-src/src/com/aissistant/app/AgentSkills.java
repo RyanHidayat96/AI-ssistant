@@ -68,10 +68,17 @@ final class AgentSkills {
     }
 
     static String contextForTask(String task) {
+        return contextForTask(task, "");
+    }
+
+    static String contextForTask(String task, String intent) {
         skills();
         String rankedJson = NativeCore.callString(
-                "agent.domain", "skillsRankForTask",
-                cachedCatalogJson.toString(), task == null ? "" : task, true);
+                "agent.domain", "skillsRankForTaskWithIntent",
+                cachedCatalogJson.toString(),
+                task == null ? "" : task,
+                true,
+                intent == null ? "" : intent);
         JSONObject guides = new JSONObject();
         try {
             JSONArray ranked = new JSONArray(rankedJson);
@@ -99,11 +106,17 @@ final class AgentSkills {
     static int skillCount() { return skills().size(); }
 
     static JSONArray selectedSkillIdsForTask(String task) {
+        return selectedSkillIdsForTask(task, "");
+    }
+
+    static JSONArray selectedSkillIdsForTask(String task, String intent) {
         skills();
         try {
             return new JSONArray(NativeCore.callString(
-                    "agent.domain", "skillsSelectedIds",
-                    cachedCatalogJson.toString(), task == null ? "" : task));
+                    "agent.domain", "skillsSelectedIdsForIntent",
+                    cachedCatalogJson.toString(),
+                    task == null ? "" : task,
+                    intent == null ? "" : intent));
         } catch (Throwable ignored) {
             return new JSONArray().put("information-answering");
         }

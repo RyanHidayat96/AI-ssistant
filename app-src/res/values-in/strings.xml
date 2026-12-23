@@ -89,6 +89,8 @@
     <string name="settings_model_fallback">Ganti model otomatis jika koneksi gagal</string>
     <string name="settings_model_fallback_help">Jika aktif, saat model terpilih tidak tersambung dalam 5 detik, agent mencoba model aktif berikutnya dari provider yang sama. Rate limit memakai cooldown bersama; percakapan tidak dikirim ke provider lain.</string>
     <string name="runtime_model_switching">%1$s tidak merespons tepat waktu - mencoba %2$s</string>
+    <string name="runtime_content_filter_switching">Model upstream membatasi respons (content_filter) - beralih ke %1$s</string>
+    <string name="runtime_content_filter_blocked">Model upstream memblokir pesan ini (content_filter / Cyber safeguards), bukan error koneksi atau API key.\n%1$s</string>
     <string name="runtime_model_switched">Berhasil pindah ke %1$s</string>
     <string name="runtime_model_no_fallback">Tidak ada model aktif lain dari provider ini yang tersedia.</string>
     <string name="settings_section_app_lock">KUNCI APP</string>
