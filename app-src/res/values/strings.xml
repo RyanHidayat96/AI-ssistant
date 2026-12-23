@@ -687,8 +687,8 @@
     <string name="composer_mode_build">Build</string>
     <string name="composer_mode_plan">Plan</string>
     <string name="composer_mode_plan_pill">Plan \u00d7</string>
-    <string name="composer_compact_context">Compact context (/compact)</string>
     <string name="chat_input_hint_plan">Ask to plan\u2026</string>
+    <string name="plan_prompt_required">Type your request after /plan</string>
     <string name="slash_picker_title">Commands</string>
     <string name="slash_cmd_plan_desc">Switch to Plan mode or draft a plan first</string>
     <string name="slash_cmd_compact_desc">Summarize older context to free memory</string>

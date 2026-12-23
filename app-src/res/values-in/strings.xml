@@ -687,8 +687,8 @@
     <string name="composer_mode_build">Build</string>
     <string name="composer_mode_plan">Plan</string>
     <string name="composer_mode_plan_pill">Plan \u00d7</string>
-    <string name="composer_compact_context">Ringkas konteks (/compact)</string>
     <string name="chat_input_hint_plan">Minta rencana\u2026</string>
+    <string name="plan_prompt_required">Ketik permintaan setelah /plan</string>
     <string name="slash_picker_title">Perintah</string>
     <string name="slash_cmd_plan_desc">Aktifkan Mode Plan atau susun rencana dulu</string>
     <string name="slash_cmd_compact_desc">Ringkas konteks lama untuk hemat memori</string>

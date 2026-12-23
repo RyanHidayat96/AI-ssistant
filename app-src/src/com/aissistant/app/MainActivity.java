@@ -290,6 +290,8 @@ public class MainActivity extends Activity {
     private volatile boolean explicitPlanMode = false;
     private volatile boolean turnOneShotPlanMode = false;
     private boolean slashPickerOpen = false;
+    private boolean syncingInlineSlashSpan = false;
+    private int pendingDeleteSpanEnd = -1;
     private TextView planModePill;
     private int lastIme = -1;
     private int lastNavigationInset = -1;
@@ -4933,20 +4935,10 @@ public class MainActivity extends Activity {
         alp.setMargins(0, 0, dp(2), 0);
         field.addView(attach, alp);
 
-        planModePill = tv(11, ACCENT, Typeface.BOLD);
-        planModePill.setText(uiText(R.string.composer_mode_plan_pill));
-        planModePill.setPadding(dp(10), dp(5), dp(10), dp(5));
-        planModePill.setBackground(round(themePalette.accentBg, ACCENT, 12));
-        planModePill.setVisibility(explicitPlanMode ? View.VISIBLE : View.GONE);
-        planModePill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View x) { setExplicitPlanMode(false); }
-        });
-        LinearLayout.LayoutParams plp = new LinearLayout.LayoutParams(-2, -2);
-        plp.setMargins(dp(2), 0, dp(4), 0);
-        field.addView(planModePill, plp);
+        planModePill = null;
 
         input = new EditText(this);
-        input.setHint(uiText(explicitPlanMode ? R.string.chat_input_hint_plan : R.string.chat_input_hint));
+        input.setHint(uiText(R.string.chat_input_hint));
         input.setHintTextColor(MUTED);
         input.setTextColor(FG);
         input.setTextSize(16);
@@ -4971,8 +4963,28 @@ public class MainActivity extends Activity {
             }
         });
         input.addTextChangedListener(new android.text.TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                pendingDeleteSpanEnd = -1;
+                if (!syncingInlineSlashSpan && count > 0 && after == 0 && s instanceof android.text.Spanned) {
+                    android.text.Spanned sp = (android.text.Spanned) s;
+                    com.aissistant.app.ui.render.InlineCommandTokenSpan[] spans =
+                            sp.getSpans(0, sp.length(),
+                                    com.aissistant.app.ui.render.InlineCommandTokenSpan.class);
+                    for (com.aissistant.app.ui.render.InlineCommandTokenSpan span : spans) {
+                        int spStart = sp.getSpanStart(span);
+                        int spEnd = sp.getSpanEnd(span);
+                        if (spStart >= 0 && spEnd > spStart
+                                && ((start < spEnd && start + count > spStart)
+                                || (start == spEnd && count == 1 && start < s.length()
+                                && s.charAt(start) == ' ' && start + 1 == s.length()))) {
+                            pendingDeleteSpanEnd = Math.max(0, Math.min(spEnd, s.length() - count));
+                            break;
+                        }
+                    }
+                }
+            }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (syncingInlineSlashSpan) return;
                 refreshSendBtn();
                 if (count == 1 && before == 0 && start < s.length() && s.charAt(start) == '@') {
                     final int at = start;
@@ -4983,6 +4995,31 @@ public class MainActivity extends Activity {
                 }
             }
             @Override public void afterTextChanged(android.text.Editable e) {
+                if (!syncingInlineSlashSpan) {
+                    if (pendingDeleteSpanEnd >= 0) {
+                        int remEnd = pendingDeleteSpanEnd;
+                        pendingDeleteSpanEnd = -1;
+                        syncingInlineSlashSpan = true;
+                        try {
+                            com.aissistant.app.ui.render.InlineCommandTokenSpan[] stale =
+                                    e.getSpans(0, e.length(),
+                                            com.aissistant.app.ui.render.InlineCommandTokenSpan.class);
+                            for (com.aissistant.app.ui.render.InlineCommandTokenSpan sp : stale) {
+                                e.removeSpan(sp);
+                            }
+                            if (remEnd > 0) {
+                                e.delete(0, Math.min(remEnd, e.length()));
+                            }
+                            if (e.length() > 0 && e.charAt(0) == ' ') {
+                                e.delete(0, 1);
+                            }
+                        } finally {
+                            syncingInlineSlashSpan = false;
+                        }
+                    } else {
+                        syncInlineSlashTokens(e);
+                    }
+                }
                 boolean noAttach;
                 synchronized (pendingAttachments) { noAttach = pendingAttachments.isEmpty(); }
                 if (editingBubbleIndex >= 0 && e.length() == 0 && noAttach) clearMessageEdit(false);
@@ -5971,7 +6008,9 @@ public class MainActivity extends Activity {
                     false, bubbleModel, reasoningText, uiMeta);
             View bubble = AndroidBubbleRenderer.create(this, item, themePalette,
                     new AndroidBubbleRenderer.TextFormatter() {
-                        @Override public CharSequence format(String value) { return markdownText(value); }
+                        @Override public CharSequence format(String value) {
+                            return user ? formatUserBubbleText(value) : markdownText(value);
+                        }
                     },
                     new AndroidBubbleRenderer.CopyHandler() {
                         @Override public void copy(String value) { copyMessage(value); }
@@ -8385,46 +8424,133 @@ public class MainActivity extends Activity {
         ctrlCard.addView(tempRow);
 
         LinearLayout.LayoutParams crlp = new LinearLayout.LayoutParams(-1, -2);
-        crlp.setMargins(0, 0, 0, dp(12));
+        crlp.setMargins(0, 0, 0, 0);
         sheet.addView(ctrlCard, crlp);
-
-        // Compact context button
-        LinearLayout compactCard = new LinearLayout(this);
-        compactCard.setOrientation(LinearLayout.HORIZONTAL);
-        compactCard.setGravity(Gravity.CENTER_VERTICAL);
-        compactCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        compactCard.setBackground(ripple(themePalette.surfaceCard, themePalette.border, 14));
-        ImageView cmpIc = new ImageView(this);
-        cmpIc.setImageResource(R.drawable.ic_tune_24);
-        cmpIc.setImageTintList(ColorStateList.valueOf(MUTED));
-        LinearLayout.LayoutParams cilp = new LinearLayout.LayoutParams(dp(18), dp(18));
-        cilp.setMargins(0, 0, dp(10), 0);
-        compactCard.addView(cmpIc, cilp);
-        TextView cmpLbl = tv(14, FG, Typeface.NORMAL);
-        cmpLbl.setText(uiText(R.string.composer_compact_context));
-        compactCard.addView(cmpLbl, new LinearLayout.LayoutParams(0, -2, 1f));
-        compactCard.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (holder[0] != null) holder[0].dismiss();
-                runManualCompaction("");
-            }
-        });
-        sheet.addView(compactCard, new LinearLayout.LayoutParams(-1, -2));
 
         holder[0] = AppSheetDialog.showCustomSheet(this, themePalette, true, sheet, null, null);
     }
 
+    private com.aissistant.app.ui.render.InlineCommandTokenSpan createInlineSlashSpan(
+            com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch match) {
+        boolean isCompact = match.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.COMPACT;
+        int bgColor = Color.argb(themePalette.dark ? 30 : 20,
+                themePalette.dark ? 255 : 0,
+                themePalette.dark ? 255 : 0,
+                themePalette.dark ? 255 : 0);
+        int iconCol = themePalette.muted;
+        int textCol = themePalette.fg;
+        return new com.aissistant.app.ui.render.InlineCommandTokenSpan(
+                match.label(), isCompact, iconCol, textCol, bgColor,
+                getResources().getDisplayMetrics().density);
+    }
+
+    private CharSequence formatUserBubbleText(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch match =
+                com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken(raw);
+        if (match == null) return raw;
+        android.text.SpannableString ss = new android.text.SpannableString(raw);
+        ss.setSpan(createInlineSlashSpan(match), 0, match.end,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return ss;
+    }
+
+    private void syncInlineSlashTokens(android.text.Editable e) {
+        if (e == null || syncingInlineSlashSpan) return;
+        syncingInlineSlashSpan = true;
+        try {
+            com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch match =
+                    com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken(e);
+            com.aissistant.app.ui.render.InlineCommandTokenSpan[] existing =
+                    e.getSpans(0, e.length(),
+                            com.aissistant.app.ui.render.InlineCommandTokenSpan.class);
+            if (match == null) {
+                for (com.aissistant.app.ui.render.InlineCommandTokenSpan sp : existing) {
+                    e.removeSpan(sp);
+                }
+                return;
+            }
+            boolean alreadyExact = existing.length == 1
+                    && e.getSpanStart(existing[0]) == 0
+                    && e.getSpanEnd(existing[0]) == match.end
+                    && existing[0].label().equals(match.label());
+            if (!alreadyExact) {
+                for (com.aissistant.app.ui.render.InlineCommandTokenSpan sp : existing) {
+                    e.removeSpan(sp);
+                }
+                e.setSpan(createInlineSlashSpan(match), 0, match.end,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        } finally {
+            syncingInlineSlashSpan = false;
+        }
+    }
+
+    private void insertInlineSlashToken(String tokenWithSpace) {
+        if (input == null || tokenWithSpace == null || tokenWithSpace.isEmpty()) return;
+        syncingInlineSlashSpan = true;
+        try {
+            android.text.Editable e = input.getText();
+            com.aissistant.app.ui.render.InlineCommandTokenSpan[] existing =
+                    e.getSpans(0, e.length(),
+                            com.aissistant.app.ui.render.InlineCommandTokenSpan.class);
+            for (com.aissistant.app.ui.render.InlineCommandTokenSpan sp : existing) {
+                e.removeSpan(sp);
+            }
+            String curText = e.toString();
+            if ("/".equals(curText)) {
+                e.replace(0, 1, tokenWithSpace);
+            } else {
+                com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch old =
+                        com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken(curText);
+                if (old != null) {
+                    int replaceEnd = Math.min(e.length(), old.end + 1);
+                    e.replace(0, replaceEnd, tokenWithSpace);
+                } else {
+                    e.insert(0, tokenWithSpace);
+                }
+            }
+            com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch match =
+                    com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken(e);
+            if (match != null) {
+                e.setSpan(createInlineSlashSpan(match), 0, match.end,
+                        android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            int cursor = Math.min(e.length(), tokenWithSpace.length());
+            input.setSelection(cursor);
+        } finally {
+            syncingInlineSlashSpan = false;
+        }
+        refreshSendBtn();
+        showComposerKeyboard();
+    }
+
     private void setExplicitPlanMode(boolean enabled) {
         explicitPlanMode = enabled;
-        if (planModePill != null) {
-            planModePill.setBackground(round(themePalette.accentBg, ACCENT, 12));
-            planModePill.setVisibility(enabled ? View.VISIBLE : View.GONE);
+        if (enabled) {
+            insertInlineSlashToken("/plan ");
+            return;
         }
         if (input != null) {
-            input.setHint(uiText(enabled ? R.string.chat_input_hint_plan : R.string.chat_input_hint));
+            android.text.Editable e = input.getText();
+            com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch match =
+                    com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken(e);
+            if (match != null && match.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN) {
+                syncingInlineSlashSpan = true;
+                try {
+                    com.aissistant.app.ui.render.InlineCommandTokenSpan[] existing =
+                            e.getSpans(0, e.length(),
+                                    com.aissistant.app.ui.render.InlineCommandTokenSpan.class);
+                    for (com.aissistant.app.ui.render.InlineCommandTokenSpan sp : existing) {
+                        e.removeSpan(sp);
+                    }
+                    e.delete(0, Math.min(e.length(), match.end + 1));
+                } finally {
+                    syncingInlineSlashSpan = false;
+                }
+            }
         }
-        toast(uiText(R.string.composer_agent_mode,
-                uiText(enabled ? R.string.composer_mode_plan : R.string.composer_mode_build)));
+        refreshSendBtn();
     }
 
     private void executeApprovedPlan() {
@@ -8457,20 +8583,13 @@ public class MainActivity extends Activity {
         sheet.addView(slashCommandCard("/plan", uiText(R.string.slash_cmd_plan_desc), true, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (holder[0] != null) holder[0].dismiss();
-                if (input != null && "/".equals(input.getText() == null ? "" : input.getText().toString())) {
-                    input.setText("");
-                }
-                setExplicitPlanMode(true);
-                showComposerKeyboard();
+                insertInlineSlashToken("/plan ");
             }
         }));
         sheet.addView(slashCommandCard("/compact", uiText(R.string.slash_cmd_compact_desc), false, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (holder[0] != null) holder[0].dismiss();
-                if (input != null && "/".equals(input.getText() == null ? "" : input.getText().toString())) {
-                    input.setText("");
-                }
-                runManualCompaction("");
+                insertInlineSlashToken("/compact ");
             }
         }));
 
@@ -10734,7 +10853,9 @@ public class MainActivity extends Activity {
     /** During a provider rate-limit wait, the run button becomes one explicit early retry probe. */
     private void refreshSendBtn() {
         if (sendBtn == null) return;
-        boolean hasText = input != null && input.getText().toString().trim().length() > 0;
+        boolean hasText = input != null
+                && com.aissistant.app.runtime.ComposerSlashCommand.hasNonEmptySubmission(
+                        input.getText().toString());
         boolean hasAttach;
         synchronized (pendingAttachments) { hasAttach = !pendingAttachments.isEmpty(); }
         boolean canSend = hasText || hasAttach;
@@ -11027,12 +11148,16 @@ public class MainActivity extends Activity {
             runManualCompaction(focus);
             return;
         }
+        boolean showPlanTokenInBubble = false;
         if (slash.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN) {
             if (slash.argument.isEmpty()) {
-                setExplicitPlanMode(true);
+                toast(uiText(R.string.plan_prompt_required));
+                showComposerKeyboard();
                 return;
             }
             turnOneShotPlanMode = true;
+            explicitPlanMode = false;
+            showPlanTokenInBubble = true;
             text = slash.argument;
         }
         final JSONArray turnAttachments = new JSONArray();
@@ -11042,12 +11167,13 @@ public class MainActivity extends Activity {
             }
         }
         String cleanCaption = text == null ? "" : text.trim();
+        String bubbleDisplayCaption = showPlanTokenInBubble ? ("/plan " + cleanCaption) : cleanCaption;
         String modelText = turnAttachments.length() > 0
                 ? AttachmentHelper.buildModelText(turnAttachments.toString(), cleanCaption)
                 : cleanCaption;
         if (!hasActiveModel()) {
             ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, modelText, turnAttachments);
-            if (intent == null || !addIntentUserBubble(intent, cleanCaption, turnAttachments)) return;
+            if (intent == null || !addIntentUserBubble(intent, bubbleDisplayCaption, turnAttachments)) return;
             runCoordinator.dispatchComposerIntent(cur, intent.intentId());
             runCoordinator.acknowledgeComposerIntent(cur, intent.intentId());
             runCoordinator.completeComposerIntent(cur, intent.intentId());
@@ -11095,7 +11221,7 @@ public class MainActivity extends Activity {
             }
         }
         ComposerIntent intent = enqueueComposerIntent(ComposerIntent.TYPE_SEND, modelText, turnAttachments);
-        if (intent == null || !addIntentUserBubble(intent, cleanCaption, turnAttachments)) return;
+        if (intent == null || !addIntentUserBubble(intent, bubbleDisplayCaption, turnAttachments)) return;
         if (turnAttachments.length() > 0) {
             synchronized (pendingAttachments) { pendingAttachments.clear(); }
             renderAttachBar();

@@ -417,7 +417,7 @@ public final class LocalModelTest {
                         && main.contains("ToolBatchExecutor.prefetchReadOnly")
                         && main.contains("explicitPlanMode")
                         && main.contains("setExplicitPlanMode")
-                        && main.contains("R.string.composer_compact_context")
+                        && main.contains("R.string.slash_cmd_compact_desc")
                         && main.contains("sessionScratchDir()")
                         && main.contains("WorkspaceRegistry.isManagedScratchDir")
                         && main.contains("openWorkspaceFolder(")

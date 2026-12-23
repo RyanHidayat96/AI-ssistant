@@ -971,18 +971,46 @@ public final class AgentReliabilityTest {
         check(!com.aissistant.app.runtime.ComposerSlashCommand.shouldTriggerSlashPicker("a/", 1, 0, 1)
                         && !com.aissistant.app.runtime.ComposerSlashCommand.shouldTriggerSlashPicker("/p", 1, 0, 1),
                 "mid-sentence or multi-char slash input does not trigger picker");
+        com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch tmPlan =
+                com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken("/plan buat kode java");
+        check(tmPlan != null && tmPlan.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN
+                        && tmPlan.end == 5 && "plan".equals(tmPlan.label()),
+                "matchInlineToken matches '/plan ' at [0,5)");
+        com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch tmCompact =
+                com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken("/compact ");
+        check(tmCompact != null && tmCompact.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.COMPACT
+                        && tmCompact.end == 8 && "compact".equals(tmCompact.label()),
+                "matchInlineToken matches '/compact ' at [0,8)");
+        com.aissistant.app.runtime.ComposerSlashCommand.TokenMatch tmCompactArg =
+                com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken("/compact fokus ui");
+        check(tmCompactArg != null && tmCompactArg.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.COMPACT
+                        && tmCompactArg.end == 8,
+                "matchInlineToken matches '/compact ' with focus text");
+        check(com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken("/plan") == null
+                        && com.aissistant.app.runtime.ComposerSlashCommand.matchInlineToken("/etc/hosts ") == null,
+                "incomplete /plan and filesystem paths do not turn into inline chips");
+        check(!com.aissistant.app.runtime.ComposerSlashCommand.hasNonEmptySubmission("/plan ")
+                        && com.aissistant.app.runtime.ComposerSlashCommand.hasNonEmptySubmission("/plan buat kode")
+                        && com.aissistant.app.runtime.ComposerSlashCommand.hasNonEmptySubmission("/compact ")
+                        && com.aissistant.app.runtime.ComposerSlashCommand.hasNonEmptySubmission("/compact fokus")
+                        && !com.aissistant.app.runtime.ComposerSlashCommand.hasNonEmptySubmission("   "),
+                "hasNonEmptySubmission requires request text for /plan but allows bare /compact");
         String toolsRs = Files.readString(Path.of("rust/crates/aissistant-agent/src/domain/tools.rs"));
         check(toolsRs.contains("PLAN_BLOCKED_TOOLS") && toolsRs.contains("let is_plan = agent_mode == \"PLAN_READONLY\";"),
                 "tools.rs filters mutating tools in unrestricted PLAN_READONLY mode");
         check(main.contains("TASK SCOPE HINT: PLANNING")
                         && main.contains("NEVER emit Status: BLOCKED")
                         && main.contains("openSlashCommandPicker")
+                        && main.contains("InlineCommandTokenSpan")
+                        && main.contains("insertInlineSlashToken")
+                        && main.contains("R.string.plan_prompt_required")
                         && main.contains("R.string.plan_execute_btn")
                         && main.contains("turnOneShotPlanMode")
+                        && !main.contains("R.string.composer_compact_context")
                         && !main.contains("slash_cmd_build_desc")
                         && !main.contains("R.string.composer_mode_label")
                         && !main.contains("[RUNTIME BLOCKED: PLAN_READONLY"),
-                "MainActivity overrides REPAIR scope with PLANNING, adds /plan & /compact picker, removes /build and + sheet toggle, and exposes Execute Plan button");
+                "MainActivity uses inline /plan and /compact chips, removes compact and Build/Plan from + sheet, and keeps Execute Plan button");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();

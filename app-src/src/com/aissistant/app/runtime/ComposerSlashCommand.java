@@ -23,6 +23,21 @@ public final class ComposerSlashCommand {
         }
     }
 
+    /** Prefix match for an inline slash command token rendered inside the composer or user bubble. */
+    public static final class TokenMatch {
+        public final Kind kind;
+        public final int end;
+
+        public TokenMatch(Kind kind, int end) {
+            this.kind = kind == null ? Kind.NONE : kind;
+            this.end = end;
+        }
+
+        public String label() {
+            return kind == Kind.COMPACT ? "compact" : (kind == Kind.PLAN ? "plan" : "");
+        }
+    }
+
     private ComposerSlashCommand() { }
 
     /**
@@ -47,6 +62,46 @@ public final class ComposerSlashCommand {
         if ("/plan".equals(head)) return new Parsed(Kind.PLAN, rest);
         if ("/compact".equals(head)) return new Parsed(Kind.COMPACT, rest);
         return new Parsed(Kind.NONE, raw);
+    }
+
+    /**
+     * Matches a leading `/plan ` or `/compact ` token terminated by whitespace so typing
+     * or restoring a draft converts the command into an inline Antigravity-style chip.
+     */
+    public static TokenMatch matchInlineToken(CharSequence text) {
+        if (text == null) return null;
+        int len = text.length();
+        if (len >= 6 && startsWithIgnoreCase(text, "/plan") && isTokenTerminator(text.charAt(5))) {
+            return new TokenMatch(Kind.PLAN, 5);
+        }
+        if (len >= 9 && startsWithIgnoreCase(text, "/compact") && isTokenTerminator(text.charAt(8))) {
+            return new TokenMatch(Kind.COMPACT, 8);
+        }
+        return null;
+    }
+
+    /**
+     * Returns true when the composer holds a valid submittable message:
+     * `/plan` requires non-empty request text after it, whereas `/compact` may run with or without a focus topic.
+     */
+    public static boolean hasNonEmptySubmission(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return false;
+        Parsed parsed = parse(raw);
+        if (parsed.kind == Kind.PLAN) return !parsed.argument.isEmpty();
+        return true;
+    }
+
+    private static boolean isTokenTerminator(char c) {
+        return c == ' ' || c == '\n' || c == '\t';
+    }
+
+    private static boolean startsWithIgnoreCase(CharSequence text, String lowerPrefix) {
+        int plen = lowerPrefix.length();
+        if (text.length() < plen) return false;
+        for (int i = 0; i < plen; i++) {
+            if (Character.toLowerCase(text.charAt(i)) != lowerPrefix.charAt(i)) return false;
+        }
+        return true;
     }
 
     /**
