@@ -11669,6 +11669,7 @@ public class MainActivity extends Activity {
                         }
                         @Override public void onProgress(String status) {
                             setRunStatus(status);
+                            AgentBorder.setStatusLabel(status);
                         }
                         @Override public boolean isSnapshotFresh(String pkg, int windowId) {
                             if (ocrModeActive[0] || windowId < 0) {
@@ -11698,8 +11699,14 @@ public class MainActivity extends Activity {
                             AgentA11y.waitForUiSettle(pkg, sinceElapsed, quietMs, maxWaitMs);
                         }
                     };
-            String result = com.aissistant.app.execution.FastUiDriver.runLoop(
-                    requestedPkg, goal, valuesObj, cfg, bridge, null);
+            boolean fastBorder = AgentBorder.beginAccessibilityOperation(MainActivity.this, "Fast UI\u2026");
+            String result;
+            try {
+                result = com.aissistant.app.execution.FastUiDriver.runLoop(
+                        requestedPkg, goal, valuesObj, cfg, bridge, null);
+            } finally {
+                if (fastBorder) AgentBorder.endOperation();
+            }
             String pkgKey = packageKey(requestedPkg);
             if (result != null && (result.contains("hides Accessibility tree")
                     || result.contains("accessibility_tree=restricted")

@@ -67,6 +67,8 @@ public final class AgentBorder {
     private static boolean targetOperationCompleted;
     /** Ref-counted screenshot suppression lock. Main-thread only. */
     private static int captureSuppressedCount;
+    /** Ref-counted pass-through lock so gestures never tap the stop button. Main-thread only. */
+    private static int stopPassThroughCount;
     private static final int MODE_ACTIVE = 1;
     private static final int MODE_HOLD = 2;
     private static final int MODE_OBSERVING = 3;
@@ -168,6 +170,12 @@ public final class AgentBorder {
         return beginAccessibilityWithMode(ctx, MODE_ACTIVE, "Acting\u2026");
     }
 
+    /** Begin a target-window Accessibility action with an explicit micro status pill label. */
+    public static boolean beginAccessibilityOperation(Context ctx, final String label) {
+        String clean = (label == null || label.trim().isEmpty()) ? "Acting\u2026" : label.trim();
+        return beginAccessibilityWithMode(ctx, MODE_ACTIVE, clean);
+    }
+
     /** Begin an Accessibility screen-reading phase with the calm observing palette. */
     public static boolean beginObservingOperation(Context ctx, final String label) {
         String clean = (label == null || label.trim().isEmpty()) ? "Observing screen" : label.trim();
@@ -176,9 +184,11 @@ public final class AgentBorder {
 
     private static boolean beginAccessibilityWithMode(Context ctx, final int mode, final String label) {
         try {
-            if (ctx == null || OverlayHub.agentIsolation()) return false;
+            if (ctx == null) return false;
             final Context ac = ctx.getApplicationContext();
             lastContext = ac;
+            final String fg = AgentA11y.foregroundPackageName();
+            final boolean anotherAppForeground = !fg.isEmpty() && !fg.equals(ac.getPackageName());
             final java.util.concurrent.atomic.AtomicBoolean done =
                     new java.util.concurrent.atomic.AtomicBoolean(false);
             boolean completed = onMainAndWait(new Runnable() { @Override public void run() {
@@ -188,12 +198,33 @@ public final class AgentBorder {
                 activeOperations++;
                 visualMode = mode;
                 if (label != null && !label.isEmpty()) statusLabel = label;
-                show(ac);
+                show(ac, anotherAppForeground);
                 done.set(true);
             } }, 700L);
             return completed && done.get();
         } catch (Throwable ignored) { }
         return false;
+    }
+
+    /** Temporarily make only the Stop button non-touchable during coordinate gestures while keeping visuals lit. */
+    static void setStopButtonPassThrough(final boolean passThrough) {
+        H.post(new Runnable() {
+            @Override public void run() {
+                if (passThrough) stopPassThroughCount++;
+                else if (stopPassThroughCount > 0) stopPassThroughCount--;
+                applyStopPassThroughOnMain();
+            }
+        });
+    }
+
+    private static void applyStopPassThroughOnMain() {
+        if (stopView == null || stopLp == null || wm == null) return;
+        int nextFlags = stopPassThroughCount > 0
+                ? (stopLp.flags | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+                : (stopLp.flags & ~WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        if (nextFlags == stopLp.flags) return;
+        stopLp.flags = nextFlags;
+        try { wm.updateViewLayout(stopView, stopLp); } catch (Throwable ignored) { }
     }
 
     /** Short visual hold for one-click Accessibility actions; repeated calls merge into one pulse. */
@@ -404,6 +435,7 @@ public final class AgentBorder {
     public static void hide() {
         H.post(new Runnable() { @Override public void run() {
             activeOperations = 0;
+            stopPassThroughCount = 0;
             visualMode = 0;
             drop();
         } });
@@ -416,6 +448,7 @@ public final class AgentBorder {
     public static void finishRun() {
         H.post(new Runnable() { @Override public void run() {
             activeOperations = 0;
+            stopPassThroughCount = 0;
             visualMode = 0;
             drop();
             returnToSessionIfIdleOnMain();
@@ -656,6 +689,9 @@ public final class AgentBorder {
             int sizePx = Math.round(36f * density);
             View sv = createStopButtonView(ctx);
             WindowManager.LayoutParams lp = buildStopOverlayParams(attachedWindowType, sizePx);
+            if (stopPassThroughCount > 0) {
+                lp.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            }
             wm.addView(sv, lp);
             stopView = sv;
             stopLp = lp;

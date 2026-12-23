@@ -778,6 +778,18 @@ public final class AgentReliabilityTest {
                         && main.contains("AgentBorder.beginScreenshotSuppression")
                         && main.contains("AgentBorder.endScreenshotSuppression"),
                 "all screenshot capture paths use paired screenshot suppression");
+        check(border.contains("setStopButtonPassThrough")
+                        && border.contains("stopPassThroughCount")
+                        && border.contains("beginAccessibilityOperation(Context ctx, final String label)"),
+                "AgentBorder exposes stop-button pass-through and labeled accessibility operations");
+        check(!a11y.contains("AgentBorder.suppressForAgentRun()")
+                        && a11y.contains("AgentBorder.setStopButtonPassThrough(true)")
+                        && a11y.contains("AgentBorder.beginAccessibilityOperation(s, \"Scrolling")
+                        && a11y.contains("AgentBorder.beginAccessibilityOperation(borderCtx, gestureLabel)")
+                        && a11y.contains("submit ? \"Submitting\\u2026\" : \"Typing\\u2026\"")
+                        && main.contains("AgentBorder.beginAccessibilityOperation(MainActivity.this, \"Fast UI")
+                        && main.contains("AgentBorder.setStatusLabel(status)"),
+                "scroll, gesture, type_text, and drive_app_fast keep border visible without suppression");
         check(border.contains("drop();\r\n        MainActivity host = MainActivity.instance")
                         || border.contains("drop();\n        MainActivity host = MainActivity.instance"),
                 "long-thinking return drops border before restoring session page");

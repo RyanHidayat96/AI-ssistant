@@ -551,6 +551,12 @@ public class AgentA11y extends AccessibilityService {
         return observeForFastUi(packageName).rawObserveText;
     }
 
+    private static boolean isSelfForeground(Context ctx) {
+        if (ctx == null) return false;
+        String fg = foregroundPackageName();
+        return !fg.isEmpty() && fg.equals(ctx.getPackageName());
+    }
+
     static ObservedSnapshot observeForFastUi(String packageName) {
         if (cancelled) {
             return new ObservedSnapshot(false, false, packageName, "[observe_app stopped: cancelled]", "{}");
@@ -560,23 +566,29 @@ public class AgentA11y extends AccessibilityService {
             boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
             Context ctx = MainActivity.instance;
             if (hasRoot && ctx != null) {
-                ObservedSnapshot priv = observeViaPrivilegedUi(ctx, packageName);
-                if (priv == null && !empty(packageName)) {
-                    long settleDeadline = android.os.SystemClock.elapsedRealtime() + 1200L;
-                    while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < settleDeadline) {
-                        pause(250L);
-                        priv = observeViaPrivilegedUi(ctx, packageName);
+                boolean borderActive = (!empty(packageName) || !isSelfForeground(ctx))
+                        && AgentBorder.beginObservingOperation(ctx, "Observing screen");
+                try {
+                    ObservedSnapshot priv = observeViaPrivilegedUi(ctx, packageName);
+                    if (priv == null && !empty(packageName)) {
+                        long settleDeadline = android.os.SystemClock.elapsedRealtime() + 1200L;
+                        while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < settleDeadline) {
+                            pause(250L);
+                            priv = observeViaPrivilegedUi(ctx, packageName);
+                        }
                     }
-                }
-                if (priv == null && !empty(packageName)) {
-                    relaunchTarget(ctx, packageName);
-                    long deadline = android.os.SystemClock.elapsedRealtime() + 4500L;
-                    while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < deadline) {
-                        pause(350L);
-                        priv = observeViaPrivilegedUi(ctx, packageName);
+                    if (priv == null && !empty(packageName)) {
+                        relaunchTarget(ctx, packageName);
+                        long deadline = android.os.SystemClock.elapsedRealtime() + 4500L;
+                        while (!cancelled && priv == null && android.os.SystemClock.elapsedRealtime() < deadline) {
+                            pause(350L);
+                            priv = observeViaPrivilegedUi(ctx, packageName);
+                        }
                     }
+                    if (priv != null) return priv;
+                } finally {
+                    if (borderActive) AgentBorder.endOperation();
                 }
-                if (priv != null) return priv;
             }
             return new ObservedSnapshot(false, false, packageName, unavailable(), "{}");
         }
@@ -585,7 +597,9 @@ public class AgentA11y extends AccessibilityService {
         }
         boolean borderActive = false;
         try {
-            if (!empty(packageName)) borderActive = AgentBorder.beginObservingOperation(s, "Observing screen");
+            if (!empty(packageName) || !isSelfForeground(s)) {
+                borderActive = AgentBorder.beginObservingOperation(s, "Observing screen");
+            }
             boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
             Target target = waitForTarget(s, packageName, empty(packageName) ? 800L : 1200L);
             if (target == null) {
@@ -1309,6 +1323,8 @@ public class AgentA11y extends AccessibilityService {
                                              int durationMs, int intervalMs) {
         Context borderCtx = s != null ? s : MainActivity.instance;
         boolean borderActive = borderCtx != null && AgentBorder.beginOperation(borderCtx, "input swipe");
+        if (borderActive) AgentBorder.setStatusLabel("Scrolling\u2026");
+        AgentBorder.setStopButtonPassThrough(true);
         try {
             if (s != null && !empty(packageName)) {
                 relaunchTarget(s, packageName);
@@ -1367,6 +1383,7 @@ public class AgentA11y extends AccessibilityService {
                     + " direction=" + way + " elapsed_ms=" + elapsed
                     + " steps=" + steps + " stopped=duration reached" + doneNote;
         } finally {
+            AgentBorder.setStopButtonPassThrough(false);
             if (borderActive) AgentBorder.endOperation();
         }
     }
@@ -1393,7 +1410,9 @@ public class AgentA11y extends AccessibilityService {
         int yEnd = "forward".equals(way) ? (int) (h * 0.28) : (int) (h * 0.72);
         int swipeMs = Math.max(180, Math.min(380, intervalMs));
 
-        boolean isolated = OverlayView.ensureAgentIsolation(s) && AgentBorder.suppressForAgentRun();
+        boolean passThrough = OverlayView.beginRawInputPassThrough(s);
+        boolean borderActive = AgentBorder.beginAccessibilityOperation(s, "Scrolling\u2026");
+        AgentBorder.setStopButtonPassThrough(true);
         try {
             long started = android.os.SystemClock.elapsedRealtime();
             long deadline = started + durationMs;
@@ -1412,9 +1431,14 @@ public class AgentA11y extends AccessibilityService {
                 if (!pause(Math.min((long) Math.max(120, intervalMs - swipeMs), remain))) break;
             }
             if (steps == 0 && Boolean.TRUE.equals(RootShell.state())) {
-                if (isolated) {
-                    try { OverlayView.finishAgentObservation(s); } catch (Throwable ignored) { }
-                    isolated = false;
+                AgentBorder.setStopButtonPassThrough(false);
+                if (borderActive) {
+                    AgentBorder.endOperation();
+                    borderActive = false;
+                }
+                if (passThrough) {
+                    try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
+                    passThrough = false;
                 }
                 return scrollViaRootShell(s, packageName, way, durationMs, intervalMs);
             }
@@ -1424,8 +1448,10 @@ public class AgentA11y extends AccessibilityService {
                     + " mode=a11y_gesture_swipe direction=" + way + " elapsed_ms=" + elapsed
                     + " steps=" + steps + " stopped=" + (steps > 0 ? "duration reached" : "gesture failed");
         } finally {
-            if (isolated) {
-                try { OverlayView.finishAgentObservation(s); } catch (Throwable ignored) { }
+            AgentBorder.setStopButtonPassThrough(false);
+            if (borderActive) AgentBorder.endOperation();
+            if (passThrough) {
+                try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
             }
         }
     }
@@ -1531,8 +1557,14 @@ public class AgentA11y extends AccessibilityService {
         AgentA11y s = live != null ? live : awaitLive(500L);
         String exp = expectedPkg == null ? "" : expectedPkg.trim();
         String selfPkg = ctx != null ? ctx.getPackageName() : "";
+        Context borderCtx = ctx != null ? ctx : (s != null ? s : MainActivity.instance);
 
         if ("back".equals(act) || "home".equals(act) || "recents".equals(act)) {
+            if (borderCtx != null) {
+                String globalLabel = "home".equals(act) ? "Home\u2026"
+                        : ("recents".equals(act) ? "Recents\u2026" : "Back\u2026");
+                AgentBorder.pulseAccessibilityOperation(borderCtx, globalLabel);
+            }
             boolean ok = false;
             String mode = "global";
             if (s != null) {
@@ -1565,7 +1597,14 @@ public class AgentA11y extends AccessibilityService {
                     + ". Bring the target app back to foreground before dispatching coordinates.]";
         }
 
-        boolean isolated = ctx != null && OverlayView.ensureAgentIsolation(ctx) && AgentBorder.suppressForAgentRun();
+        String gestureLabel = "tap".equals(act) ? "Tapping\u2026"
+                : ("double_tap".equals(act) ? "Double tapping\u2026"
+                : ("long_press".equals(act) ? "Long pressing\u2026"
+                : ("swipe".equals(act) ? "Swiping\u2026"
+                : ("drag".equals(act) ? "Dragging\u2026" : "Acting\u2026"))));
+        boolean passThrough = ctx != null && OverlayView.beginRawInputPassThrough(ctx);
+        boolean borderActive = borderCtx != null && AgentBorder.beginAccessibilityOperation(borderCtx, gestureLabel);
+        AgentBorder.setStopButtonPassThrough(true);
         boolean ok = false;
         String mode = "none";
         try {
@@ -1649,8 +1688,10 @@ public class AgentA11y extends AccessibilityService {
                 ok = out != null && !com.aissistant.app.runtime.TaskRunPolicy.failed(out);
             }
         } finally {
-            if (isolated) {
-                try { OverlayView.finishAgentObservation(ctx); } catch (Throwable ignored) { }
+            AgentBorder.setStopButtonPassThrough(false);
+            if (borderActive) AgentBorder.endOperation();
+            if (passThrough) {
+                try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
             }
         }
         if (ok) clearSnapshot(exp);
@@ -1679,6 +1720,10 @@ public class AgentA11y extends AccessibilityService {
         String method = "none";
         boolean submitted = false;
         AccessibilityNodeInfo editNode = null;
+        Context borderCtx = ctx != null ? ctx : (s != null ? s : MainActivity.instance);
+        boolean borderActive = borderCtx != null && AgentBorder.beginAccessibilityOperation(
+                borderCtx, submit ? "Submitting\u2026" : "Typing\u2026");
+        try {
         NodeRef explicitRef = null;
         if (!empty(nodeId)) {
             synchronized (LOCK) { explicitRef = lastNodes.get(nodeId.trim()); }
@@ -1873,6 +1918,9 @@ public class AgentA11y extends AccessibilityService {
                 + " submit=" + (submit ? submitted : false)
                 + " ok=" + ok + " kb=" + isKeyboardVisible()
                 + imeHint;
+        } finally {
+            if (borderActive) AgentBorder.endOperation();
+        }
     }
 
     private static void walkCaptured(AccessibilityNodeInfo n, String path, int depth,
