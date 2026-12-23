@@ -51,6 +51,9 @@ final class OverlayView {
      */
     private static final float PASS_THROUGH_ALPHA = 0.70f;
 
+    /** the live connection / panel */
+    private static volatile boolean lastIsolationDetachedPanel;
+
     private static OverlayView current;
 
     private final Context ctx;
@@ -200,6 +203,7 @@ final class OverlayView {
             @Override public void run() {
                 try {
                     OverlayView ov = current;
+                    lastIsolationDetachedPanel = ov != null && ov.panel != null;
                     if (ov != null) {
                         ov.useIme(false);
                         ov.setAgentPassThrough(true);
@@ -212,6 +216,12 @@ final class OverlayView {
             }
         }, 700L);
         return completed && ready.get();
+    }
+
+    static boolean consumeLastIsolationDetachedPanel() {
+        boolean detached = lastIsolationDetachedPanel;
+        lastIsolationDetachedPanel = false;
+        return detached;
     }
 
     /** Keep overlay visible but make it non-touchable for one raw coordinate-input command. */
@@ -354,7 +364,10 @@ final class OverlayView {
     private void detach() {
         stopTimer();
         if (panel != null) {
-            try { wm.removeView(panel); } catch (Throwable ignored) { }
+            try { wm.removeViewImmediate(panel); }
+            catch (Throwable ignored) {
+                try { wm.removeView(panel); } catch (Throwable ignored2) { }
+            }
             panel = null;
         }
         OverlayHub.setVisible(false);

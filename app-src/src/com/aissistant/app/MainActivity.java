@@ -13472,9 +13472,13 @@ public class MainActivity extends Activity {
         boolean captured = false;
         boolean hasRoot = Boolean.TRUE.equals(RootShell.state()) || RootShell.ensureDetected();
         OverlayView.releaseFocus();
-        boolean isolated = OverlayView.ensureAgentIsolation(this) && AgentBorder.suppressForAgentRun();
-        if (!isolated) {
-            try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+        boolean panelIsolated = OverlayView.ensureAgentIsolation(this);
+        boolean borderSuppressed = panelIsolated
+                && AgentBorder.beginScreenshotSuppression(OverlayView.consumeLastIsolationDetachedPanel());
+        if (!borderSuppressed) {
+            if (panelIsolated) {
+                try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+            }
             return "[take_screenshot paused: AI-ssistant overlay is still settling; retry once.]";
         }
         try {
@@ -13491,6 +13495,7 @@ public class MainActivity extends Activity {
                 captured = dest.isFile() && dest.length() > 100;
             }
         } finally {
+            try { AgentBorder.endScreenshotSuppression(this); } catch (Throwable ignored) { }
             try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
         }
         if (!captured || !dest.isFile() || dest.length() <= 100) {
@@ -13987,8 +13992,13 @@ public class MainActivity extends Activity {
         } else {
             if (!targetScreenCommand && !retainTargetForFollowup) AgentBorder.handoffToSessionIfIdle();
             boolean isolated = true;
+            boolean panelIsolated = false;
+            boolean borderSuppressed = false;
             if (rawVisual) {
-                isolated = OverlayView.ensureAgentIsolation(this) && AgentBorder.suppressForAgentRun();
+                panelIsolated = OverlayView.ensureAgentIsolation(this);
+                borderSuppressed = panelIsolated
+                        && AgentBorder.beginScreenshotSuppression(OverlayView.consumeLastIsolationDetachedPanel());
+                isolated = borderSuppressed;
             } else if (rawInput) {
                 isolated = OverlayView.beginRawInputPassThrough(this);
             }
@@ -13998,7 +14008,12 @@ public class MainActivity extends Activity {
                 raw = "[AGENT UI ISOLATION NOT READY: command was not executed. "
                         + "Wait for the interface to settle, then retry once.]";
                 if (rawVisual) {
-                    try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+                    if (borderSuppressed) {
+                        try { AgentBorder.endScreenshotSuppression(this); } catch (Throwable ignored) { }
+                    }
+                    if (panelIsolated) {
+                        try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+                    }
                 } else if (rawInput) {
                     try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
                 }
@@ -14009,7 +14024,12 @@ public class MainActivity extends Activity {
                 } finally {
                     if (borderOperation) AgentBorder.endOperationAfterCommand(cmd);
                     if (rawVisual) {
-                        try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+                        if (borderSuppressed) {
+                            try { AgentBorder.endScreenshotSuppression(this); } catch (Throwable ignored) { }
+                        }
+                        if (panelIsolated) {
+                            try { OverlayView.finishAgentObservation(this); } catch (Throwable ignored) { }
+                        }
                     } else if (rawInput) {
                         try { OverlayView.finishRawInputPassThrough(); } catch (Throwable ignored) { }
                     }

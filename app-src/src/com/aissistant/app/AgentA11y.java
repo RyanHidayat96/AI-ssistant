@@ -353,19 +353,26 @@ public class AgentA11y extends AccessibilityService {
         if (!dir.exists()) dir.mkdirs();
         File tmp = new File(dir, "screen_" + System.currentTimeMillis() + ".png");
         boolean ok = false;
-        boolean isolated = OverlayView.ensureAgentIsolation(ctx) && AgentBorder.suppressForAgentRun();
+        boolean panelIsolated = OverlayView.ensureAgentIsolation(ctx);
+        boolean borderSuppressed = panelIsolated
+                && AgentBorder.beginScreenshotSuppression(OverlayView.consumeLastIsolationDetachedPanel());
         try {
-            if (ready()) {
-                StringBuilder err = new StringBuilder();
-                ok = takeScreenshotToFile(tmp, err);
-            }
-            if (!ok && hasRoot) {
-                RootShell.run("screencap -p " + shQuoteStatic(tmp.getAbsolutePath())
-                        + " && chmod 644 " + shQuoteStatic(tmp.getAbsolutePath()), 8);
-                ok = tmp.isFile() && tmp.length() > 100;
+            if (borderSuppressed) {
+                if (ready()) {
+                    StringBuilder err = new StringBuilder();
+                    ok = takeScreenshotToFile(tmp, err);
+                }
+                if (!ok && hasRoot) {
+                    RootShell.run("screencap -p " + shQuoteStatic(tmp.getAbsolutePath())
+                            + " && chmod 644 " + shQuoteStatic(tmp.getAbsolutePath()), 8);
+                    ok = tmp.isFile() && tmp.length() > 100;
+                }
             }
         } finally {
-            if (isolated) {
+            if (borderSuppressed) {
+                try { AgentBorder.endScreenshotSuppression(ctx); } catch (Throwable ignored) { }
+            }
+            if (panelIsolated) {
                 try { OverlayView.finishAgentObservation(ctx); } catch (Throwable ignored) { }
             }
         }

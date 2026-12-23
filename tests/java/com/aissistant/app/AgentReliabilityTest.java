@@ -761,6 +761,23 @@ public final class AgentReliabilityTest {
                         && border.contains("setStatusLabel") && border.contains("markThinking")
                         && border.contains("beginObservingOperation"),
                 "border uses orbital aurora shader, seamless SweepGradient fallback, and live status pill");
+        String overlay = Files.readString(Path.of("app-src/src/com/aissistant/app/OverlayView.java"));
+        String a11y = Files.readString(Path.of("app-src/src/com/aissistant/app/AgentA11y.java"));
+        check(border.contains("captureSuppressedCount")
+                        && border.contains("beginScreenshotSuppression")
+                        && border.contains("endScreenshotSuppression")
+                        && border.contains("dropPreservingState")
+                        && border.contains("awaitDisplayCommitBarrier")
+                        && border.contains("Choreographer.getInstance()"),
+                "AgentBorder provides ref-counted screenshot suppression with Choreographer VSync barrier");
+        check(overlay.contains("removeViewImmediate")
+                        && overlay.contains("consumeLastIsolationDetachedPanel"),
+                "OverlayView detaches panel synchronously and reports whether a VSync wait is needed");
+        check(a11y.contains("AgentBorder.beginScreenshotSuppression")
+                        && a11y.contains("AgentBorder.endScreenshotSuppression")
+                        && main.contains("AgentBorder.beginScreenshotSuppression")
+                        && main.contains("AgentBorder.endScreenshotSuppression"),
+                "all screenshot capture paths use paired screenshot suppression");
         check(border.contains("drop();\r\n        MainActivity host = MainActivity.instance")
                         || border.contains("drop();\n        MainActivity host = MainActivity.instance"),
                 "long-thinking return drops border before restoring session page");

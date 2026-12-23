@@ -65,6 +65,8 @@ public final class AgentBorder {
     private static boolean targetAppSession;
     /** At least one foreground target operation, including a launch, happened in this session. */
     private static boolean targetOperationCompleted;
+    /** Ref-counted screenshot suppression lock. Main-thread only. */
+    private static int captureSuppressedCount;
     private static final int MODE_ACTIVE = 1;
     private static final int MODE_HOLD = 2;
     private static final int MODE_OBSERVING = 3;
@@ -308,6 +310,75 @@ public final class AgentBorder {
         return completed && done.get();
     }
 
+    /** Hide border, pill, and stop button synchronously and block re-attach during screenshot capture. */
+    static boolean beginScreenshotSuppression() {
+        return beginScreenshotSuppression(false);
+    }
+
+    static boolean beginScreenshotSuppression(final boolean forceVsyncWait) {
+        final java.util.concurrent.atomic.AtomicBoolean done =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        final java.util.concurrent.atomic.AtomicBoolean hadSurface =
+                new java.util.concurrent.atomic.AtomicBoolean(false);
+        boolean completed = onMainAndWait(new Runnable() {
+            @Override public void run() {
+                try {
+                    captureSuppressedCount++;
+                    boolean hadBorder = dropPreservingState();
+                    hadSurface.set(hadBorder || forceVsyncWait);
+                    done.set(true);
+                } catch (Throwable t) {
+                    android.util.Log.e("AIssistant", "border screenshot suppress failed: " + t);
+                }
+            }
+        }, 700L);
+        if (!completed || !done.get()) return false;
+        if (hadSurface.get()) awaitDisplayCommitBarrier();
+        return true;
+    }
+
+    /** Release screenshot suppression and restore active or hold border if still operating target app. */
+    static void endScreenshotSuppression(final Context ctx) {
+        H.post(new Runnable() {
+            @Override public void run() {
+                if (captureSuppressedCount > 0) captureSuppressedCount--;
+                if (captureSuppressedCount > 0 || MainActivity.appVisible) return;
+                Context ac = ctx != null ? ctx.getApplicationContext() : lastContext;
+                if (ac == null) return;
+                if (activeOperations > 0) show(ac, true);
+                else if (targetAppSession) hold();
+            }
+        });
+    }
+
+    private static void awaitDisplayCommitBarrier() {
+        if (Looper.myLooper() == Looper.getMainLooper()) return;
+        final java.util.concurrent.CountDownLatch frames =
+                new java.util.concurrent.CountDownLatch(1);
+        H.post(new Runnable() {
+            @Override public void run() {
+                try {
+                    final Choreographer ch = Choreographer.getInstance();
+                    ch.postFrameCallback(new Choreographer.FrameCallback() {
+                        @Override public void doFrame(long frameTimeNanos) {
+                            ch.postFrameCallback(new Choreographer.FrameCallback() {
+                                @Override public void doFrame(long nextFrameTimeNanos) {
+                                    frames.countDown();
+                                }
+                            });
+                        }
+                    });
+                } catch (Throwable ignored) {
+                    frames.countDown();
+                }
+            }
+        });
+        try { frames.await(160L, java.util.concurrent.TimeUnit.MILLISECONDS); }
+        catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+        try { Thread.sleep(25L); }
+        catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+    }
+
 
     private static long lastFocusCheck;
 
@@ -429,6 +500,7 @@ public final class AgentBorder {
 
     private static void hold() {
         visualMode = MODE_HOLD;
+        if (captureSuppressedCount > 0) return;
         try {
             if (!(view instanceof Edge) && lastContext != null && !MainActivity.appVisible) showReserved(lastContext);
             if (view instanceof Edge) {
@@ -577,6 +649,7 @@ public final class AgentBorder {
 
     private static void attachStopWindow(Context ctx) {
         removeStopWindow();
+        if (captureSuppressedCount > 0) return;
         if (ctx == null || wm == null || attachedWindowType == 0) return;
         try {
             float density = ctx.getResources().getDisplayMetrics().density;
@@ -595,22 +668,27 @@ public final class AgentBorder {
         }
     }
 
-    private static void removeStopWindow() {
+    private static boolean removeStopWindow() {
+        boolean hadStop = stopView != null;
         try {
             if (stopView != null && wm != null) {
-                wm.removeViewImmediate(stopView);
+                try { wm.removeViewImmediate(stopView); }
+                catch (Throwable ignored) {
+                    try { wm.removeView(stopView); } catch (Throwable ignored2) { }
+                }
             }
         } catch (Throwable ignored) { }
         stopView = null;
         stopLp = null;
         lastStopWinX = Integer.MIN_VALUE;
         lastStopWinY = Integer.MIN_VALUE;
+        return hadStop;
     }
 
     private static void syncStopButtonPosition(final Edge owner, final int winX, final int winY) {
         H.post(new Runnable() {
             @Override public void run() {
-                if (view != owner || stopView == null || stopLp == null || wm == null) return;
+                if (captureSuppressedCount > 0 || view != owner || stopView == null || stopLp == null || wm == null) return;
                 if (lastStopWinX != winX || lastStopWinY != winY) {
                     lastStopWinX = winX;
                     lastStopWinY = winY;
@@ -637,6 +715,10 @@ public final class AgentBorder {
     /** Reserved target-app state: visible cue without claiming an input/scroll is currently firing. */
     private static void showReserved(Context ctx) {
         try {
+            if (captureSuppressedCount > 0) {
+                if (ctx != null) lastContext = ctx;
+                return;
+            }
             if (ctx == null || MainActivity.appVisible || view != null) return;
             lastContext = ctx;
             if (statusLabel == null || statusLabel.isEmpty()) statusLabel = "Thinking\u2026";
@@ -652,15 +734,27 @@ public final class AgentBorder {
         } catch (Throwable t) { android.util.Log.w("AIssistant", "border hold show FAILED: " + t); }
     }
 
-    private static void drop() {
-        visualMode = 0;
-        removeStopWindow();
+    private static boolean dropPreservingState() {
+        boolean hadStop = removeStopWindow();
+        boolean hadView = view != null;
         try {
             if (pulse != null) { pulse.stop(); pulse = null; }
-            if (view != null && wm != null) { wm.removeViewImmediate(view); android.util.Log.i("AIssistant", "border gone"); }
+            if (view != null && wm != null) {
+                try { wm.removeViewImmediate(view); }
+                catch (Throwable ignored) {
+                    try { wm.removeView(view); } catch (Throwable ignored2) { }
+                }
+                android.util.Log.i("AIssistant", "border gone");
+            }
         } catch (Throwable ignored) { }
         view = null;
         attachedWindowType = 0;
+        return hadView || hadStop;
+    }
+
+    private static void drop() {
+        visualMode = 0;
+        dropPreservingState();
     }
 
     private static void show(Context ctx) { show(ctx, false); }
@@ -673,6 +767,8 @@ public final class AgentBorder {
             if (activeOperations <= 0 || (MainActivity.appVisible && !duringBackgroundTransition)) return;
             int targetMode = visualMode == MODE_OBSERVING ? MODE_OBSERVING : MODE_ACTIVE;
             visualMode = targetMode;
+            lastContext = ctx;
+            if (captureSuppressedCount > 0) return;
             if (view instanceof Edge) {
                 Edge edge = (Edge) view;
                 edge.setMode(targetMode);
