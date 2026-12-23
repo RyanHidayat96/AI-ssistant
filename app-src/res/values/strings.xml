@@ -685,10 +685,16 @@
     <string name="runtime_context_compacted">Context compacted: %1$d \u2192 %2$d chars.</string>
     <string name="composer_agent_mode">Mode: %1$s</string>
     <string name="composer_mode_build">Build</string>
-    <string name="composer_mode_plan">Plan (read-only)</string>
-    <string name="composer_mode_plan_pill">Plan</string>
+    <string name="composer_mode_plan">Plan</string>
+    <string name="composer_mode_plan_pill">Plan \u00d7</string>
     <string name="composer_compact_context">Compact context (/compact)</string>
-    <string name="chat_input_hint_plan">Plan mode (read-only) \u2014 ask to inspect or design</string>
+    <string name="chat_input_hint_plan">Ask to plan\u2026</string>
+    <string name="slash_picker_title">Commands</string>
+    <string name="slash_cmd_plan_desc">Switch to Plan mode or draft a plan first</string>
+    <string name="slash_cmd_compact_desc">Summarize older context to free memory</string>
+    <string name="plan_execute_btn">Execute Plan</string>
+    <string name="plan_execute_a11y">Switch to Build mode and execute this plan</string>
+    <string name="plan_execute_prompt">Execute the approved plan above.</string>
     <string name="workspace_title">Workspace</string>
     <string name="workspace_open_folder">Open folder\u2026</string>
     <string name="workspace_enter_path">Enter folder path\u2026</string>
@@ -746,7 +752,6 @@
     <string name="composer_quick_workspace">Workspace</string>
     <string name="composer_section_controls">Session controls</string>
     <string name="composer_thinking_label">Thinking effort</string>
-    <string name="composer_mode_label">Agent mode</string>
     <string name="composer_approval_label">Auto-approve risky commands</string>
     <string name="composer_temp_chat_label">Temporary chat</string>
     <string name="review_command_label">Command to review</string>

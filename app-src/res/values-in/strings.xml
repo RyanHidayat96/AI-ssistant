@@ -685,10 +685,16 @@
     <string name="runtime_context_compacted">Konteks diringkas: %1$d \u2192 %2$d karakter.</string>
     <string name="composer_agent_mode">Mode: %1$s</string>
     <string name="composer_mode_build">Build</string>
-    <string name="composer_mode_plan">Plan (baca saja)</string>
-    <string name="composer_mode_plan_pill">Plan</string>
+    <string name="composer_mode_plan">Plan</string>
+    <string name="composer_mode_plan_pill">Plan \u00d7</string>
     <string name="composer_compact_context">Ringkas konteks (/compact)</string>
-    <string name="chat_input_hint_plan">Mode Plan (baca saja) \u2014 minta analisa atau rencana</string>
+    <string name="chat_input_hint_plan">Minta rencana\u2026</string>
+    <string name="slash_picker_title">Perintah</string>
+    <string name="slash_cmd_plan_desc">Aktifkan Mode Plan atau susun rencana dulu</string>
+    <string name="slash_cmd_compact_desc">Ringkas konteks lama untuk hemat memori</string>
+    <string name="plan_execute_btn">Eksekusi Rencana</string>
+    <string name="plan_execute_a11y">Pindah ke Mode Build dan eksekusi rencana ini</string>
+    <string name="plan_execute_prompt">Lanjutkan dan eksekusi rencana yang sudah disetujui di atas.</string>
     <string name="workspace_title">Workspace</string>
     <string name="workspace_open_folder">Buka folder\u2026</string>
     <string name="workspace_enter_path">Ketik path folder\u2026</string>
@@ -746,7 +752,6 @@
     <string name="composer_quick_workspace">Workspace</string>
     <string name="composer_section_controls">Kontrol sesi</string>
     <string name="composer_thinking_label">Kedalaman berpikir</string>
-    <string name="composer_mode_label">Mode agen</string>
     <string name="composer_approval_label">Otomatis setujui perintah berisiko</string>
     <string name="composer_temp_chat_label">Chat sementara</string>
     <string name="review_command_label">Perintah yang perlu ditinjau</string>

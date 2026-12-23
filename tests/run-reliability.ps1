@@ -52,6 +52,7 @@ $sources = @(
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\RunStreamCursor.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\ComposerIntent.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\ComposerIntentQueue.java"),
+  (Join-Path $Root "app-src\src\com\aissistant\app\runtime\ComposerSlashCommand.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TurnSnapshot.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\AgentRunCoordinator.java"),
   (Join-Path $Root "app-src\src\com\aissistant\app\runtime\TaskStepController.java"),

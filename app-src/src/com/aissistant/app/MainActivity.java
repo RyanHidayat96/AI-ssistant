@@ -288,6 +288,8 @@ public class MainActivity extends Activity {
     private LinearLayout inputRow;
     private LinearLayout attachBar;
     private volatile boolean explicitPlanMode = false;
+    private volatile boolean turnOneShotPlanMode = false;
+    private boolean slashPickerOpen = false;
     private TextView planModePill;
     private int lastIme = -1;
     private int lastNavigationInset = -1;
@@ -4975,6 +4977,9 @@ public class MainActivity extends Activity {
                 if (count == 1 && before == 0 && start < s.length() && s.charAt(start) == '@') {
                     final int at = start;
                     input.postDelayed(new Runnable() { @Override public void run() { openAppPicker(at); } }, 120);
+                } else if (com.aissistant.app.runtime.ComposerSlashCommand.shouldTriggerSlashPicker(
+                        s, start, before, count)) {
+                    input.postDelayed(new Runnable() { @Override public void run() { openSlashCommandPicker(); } }, 120);
                 }
             }
             @Override public void afterTextChanged(android.text.Editable e) {
@@ -6081,11 +6086,25 @@ public class MainActivity extends Activity {
                 }));
 
         if (!user && !busy) {
+            final JSONObject bubbleObj = bubbleAtIndex(bubbleIndex);
+            if (bubbleObj != null && bubbleObj.optBoolean("plan_mode", false)) {
+                TextView execBtn = tv(11, ACCENT, Typeface.BOLD);
+                execBtn.setText(uiText(R.string.plan_execute_btn));
+                execBtn.setGravity(Gravity.CENTER);
+                execBtn.setPadding(dp(10), 0, dp(10), 0);
+                execBtn.setBackground(round(themePalette.accentBg, ACCENT, 14));
+                setButtonA11y(execBtn, uiText(R.string.plan_execute_a11y));
+                execBtn.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { executeApprovedPlan(); }
+                });
+                LinearLayout.LayoutParams elp = new LinearLayout.LayoutParams(-2, dp(30));
+                elp.setMargins(0, 0, dp(6), 0);
+                meta.addView(execBtn, elp);
+            }
             meta.addView(bubbleActionSmall(R.drawable.ic_undo_20, MUTED, uiText(R.string.a11y_undo_turn),
                     new View.OnClickListener() {
                         @Override public void onClick(View v) { confirmUndoTurn(bubbleIndex); }
                     }));
-            final JSONObject bubbleObj = bubbleAtIndex(bubbleIndex);
             int totalVariants = ChatBranch.variantCount(bubbleObj);
             if (totalVariants > 1) {
                 final int curIdx = ChatBranch.activeVariantIndex(bubbleObj);
@@ -8267,27 +8286,6 @@ public class MainActivity extends Activity {
         ctrlCard.addView(thinkBox);
         ctrlCard.addView(cardDivider());
 
-        // Agent mode segmented control
-        LinearLayout modeBox = new LinearLayout(this);
-        modeBox.setOrientation(LinearLayout.VERTICAL);
-        modeBox.setPadding(dp(14), dp(12), dp(14), dp(12));
-        TextView modeLbl = tv(13, FG, Typeface.NORMAL);
-        modeLbl.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        modeLbl.setText(uiText(R.string.composer_mode_label));
-        LinearLayout.LayoutParams mdlp = new LinearLayout.LayoutParams(-1, -2);
-        mdlp.setMargins(0, 0, 0, dp(8));
-        modeBox.addView(modeLbl, mdlp);
-        modeBox.addView(segmentedTrack(
-                new String[] { uiText(R.string.composer_mode_build), uiText(R.string.composer_mode_plan) },
-                explicitPlanMode ? 1 : 0,
-                new SegmentedSelectListener() {
-                    @Override public void onSelect(int idx) {
-                        setExplicitPlanMode(idx == 1);
-                    }
-                }));
-        ctrlCard.addView(modeBox);
-        ctrlCard.addView(cardDivider());
-
         // Auto-approve switch row
         final boolean[] ignoreAutoSwitch = { false };
         LinearLayout autoRow = new LinearLayout(this);
@@ -8427,6 +8425,82 @@ public class MainActivity extends Activity {
         }
         toast(uiText(R.string.composer_agent_mode,
                 uiText(enabled ? R.string.composer_mode_plan : R.string.composer_mode_build)));
+    }
+
+    private void executeApprovedPlan() {
+        if (busy) { toast(uiText(R.string.toast_busy_stop)); return; }
+        turnOneShotPlanMode = false;
+        if (explicitPlanMode) {
+            setExplicitPlanMode(false);
+        }
+        send(uiText(R.string.plan_execute_prompt));
+    }
+
+    private void openSlashCommandPicker() {
+        if (slashPickerOpen || input == null) return;
+        String current = input.getText() == null ? "" : input.getText().toString();
+        if (!"/".equals(current)) return;
+        slashPickerOpen = true;
+
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        final Dialog[] holder = new Dialog[1];
+
+        TextView title = tv(17, FG, Typeface.BOLD);
+        title.setText(uiText(R.string.slash_picker_title));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(-1, -2);
+        tlp.setMargins(dp(2), 0, 0, dp(10));
+        sheet.addView(title, tlp);
+
+        sheet.addView(slashCommandCard("/plan", uiText(R.string.slash_cmd_plan_desc), true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                if (input != null && "/".equals(input.getText() == null ? "" : input.getText().toString())) {
+                    input.setText("");
+                }
+                setExplicitPlanMode(true);
+                showComposerKeyboard();
+            }
+        }));
+        sheet.addView(slashCommandCard("/compact", uiText(R.string.slash_cmd_compact_desc), false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (holder[0] != null) holder[0].dismiss();
+                if (input != null && "/".equals(input.getText() == null ? "" : input.getText().toString())) {
+                    input.setText("");
+                }
+                runManualCompaction("");
+            }
+        }));
+
+        holder[0] = AppSheetDialog.showCustomSheet(this, themePalette, true, sheet, null,
+                new DialogInterface.OnDismissListener() {
+                    @Override public void onDismiss(DialogInterface d) {
+                        slashPickerOpen = false;
+                    }
+                });
+    }
+
+    private View slashCommandCard(String cmd, String desc, boolean accent, View.OnClickListener onClick) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(ripple(accent ? themePalette.accentBg : themePalette.surfaceCard,
+                accent ? ACCENT : themePalette.border, 14));
+        card.setOnClickListener(onClick);
+        TextView cmdTv = tv(14, accent ? ACCENT : FG, Typeface.BOLD);
+        cmdTv.setText(cmd);
+        card.addView(cmdTv);
+        TextView descTv = tv(12, MUTED, Typeface.NORMAL);
+        descTv.setText(desc);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, -2);
+        dlp.setMargins(0, dp(2), 0, 0);
+        card.addView(descTv, dlp);
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+        clp.setMargins(0, 0, 0, dp(8));
+        card.setLayoutParams(clp);
+        return card;
     }
 
     private interface ModelPickListener {
@@ -10943,10 +11017,23 @@ public class MainActivity extends Activity {
             return;
         }
         String trimmedSlash = text.trim();
-        if ("/compact".equals(trimmedSlash) || trimmedSlash.startsWith("/compact ")) {
-            String focus = trimmedSlash.length() > 8 ? trimmedSlash.substring(8).trim() : "";
+        com.aissistant.app.runtime.ComposerSlashCommand.Parsed slash =
+                com.aissistant.app.runtime.ComposerSlashCommand.parse(trimmedSlash);
+        if ("/compact".equals(trimmedSlash) || trimmedSlash.startsWith("/compact ")
+                || slash.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.COMPACT) {
+            String focus = slash.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.COMPACT
+                    ? slash.argument
+                    : (trimmedSlash.length() > 8 ? trimmedSlash.substring(8).trim() : "");
             runManualCompaction(focus);
             return;
+        }
+        if (slash.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN) {
+            if (slash.argument.isEmpty()) {
+                setExplicitPlanMode(true);
+                return;
+            }
+            turnOneShotPlanMode = true;
+            text = slash.argument;
         }
         final JSONArray turnAttachments = new JSONArray();
         synchronized (pendingAttachments) {
@@ -11388,7 +11475,7 @@ public class MainActivity extends Activity {
                     || (("run_shell".equals(name) || "inspect_dispatch".equals(name))
                     && TaskStepController.mayHaveSideEffect(name, requestedAction));
             if (blockedMutation) {
-                return "[RUNTIME BLOCKED: PLAN_READONLY mode permits read, inspect, and search tools only; do not mutate state.]";
+                return "[PLAN MODE: write/mutation tools are deferred until user approval. Include this proposed change in your implementation plan instead of executing it now; do not report Status: BLOCKED.]";
             }
         }
         updateToolProgress(name, args);
@@ -12609,6 +12696,7 @@ public class MainActivity extends Activity {
                                         if (!rs.isEmpty()) meta.put("reasoning", rs);
                                         if (streamMeta.thinkingMs > 0L) meta.put("thinking_ms", streamMeta.thinkingMs);
                                         if (mLabel != null && !mLabel.isEmpty()) meta.put("model", mLabel);
+                                        if (planReadOnly) meta.put("plan_mode", true);
                                     } catch (Throwable ignored) { }
                                     attachAssistantImages(visible, meta);
                                     addBubble("assistant", visible, meta);
@@ -12622,6 +12710,7 @@ public class MainActivity extends Activity {
                                 if (!rs.isEmpty()) meta.put("reasoning", rs);
                                 if (streamMeta.thinkingMs > 0L) meta.put("thinking_ms", streamMeta.thinkingMs);
                                 if (mLabel != null && !mLabel.isEmpty()) meta.put("model", mLabel);
+                                if (planReadOnly) meta.put("plan_mode", true);
                             } catch (Throwable ignored) { }
                             attachAssistantImages(visible, meta);
                             addBubble("assistant", visible, meta);
@@ -13099,6 +13188,7 @@ public class MainActivity extends Activity {
             }
             busy = false;
             stop = false;
+            turnOneShotPlanMode = false;
             stepNow = 0;
             regeneratingBubbleIndex = -1;
             persist();
@@ -16039,7 +16129,9 @@ public class MainActivity extends Activity {
                 model, provider, runTaskText, taskPolicy.mode(),
                 hasAttach, cloudAgentPromptWarm, defaultLocalCtxTokens(),
                 hasCustomWorkspace());
-        return explicitPlanMode ? profile.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY) : profile;
+        return (explicitPlanMode || turnOneShotPlanMode)
+                ? profile.withAgentMode(AgentExecutionRouter.AgentMode.PLAN_READONLY)
+                : profile;
     }
 
     private void attachRecentUserImagesIfSupported() {
@@ -16165,13 +16257,17 @@ public class MainActivity extends Activity {
             }
             if (profile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY) {
                 if (userPrefs.length() > 0) userPrefs.append('\n');
-                userPrefs.append("[PLAN MODE ACTIVE: You are in read-only planning mode. "
-                        + "Read or inspect existing files only when needed to understand the workspace; never attempt to run shell commands or modify files, "
-                        + "and never mention internal mode names like 'PLAN_READONLY' or complain that write tools are blocked. "
-                        + "Directly write a clear, structured, actionable implementation plan in the user's language covering: "
-                        + "(1) Goal & architecture overview, (2) Proposed folder/file structure and responsibilities of each file/class, "
-                        + "(3) Ordered step-by-step implementation details, and (4) Verification steps. "
-                        + "Do not output executable shell scripts to create files right now; end briefly by asking if the user approves the plan and wants to switch to Build mode to execute it.]");
+                userPrefs.append("[PLAN MODE ACTIVE: Plan Mode is a collaborative design step before execution, NOT a failure or block. "
+                        + "Use read-only tools (`read_file`, `glob_files`, `grep_files`, `observe_app`, `take_screenshot`, `delegate_explore`, "
+                        + "and read-only `run_shell` commands like `ls`, `git status`, `git diff`) to gather facts when needed. "
+                        + "Never attempt to modify files or run mutating commands, never mention internal mode names like 'PLAN_READONLY', "
+                        + "and NEVER emit 'Status: BLOCKED', apologize, or refuse because write tools are deferred. "
+                        + "Completing a clear, actionable plan IS the DONE outcome for this turn. "
+                        + "Write the plan in the user's language covering: "
+                        + "(1) Goal & Approach, (2) Affected Files / Components, (3) Ordered Implementation Steps, "
+                        + "and (4) Verification & Open Questions. "
+                        + "If the request is broad or ambiguous, propose a concrete recommended plan with sensible defaults and at most 2-3 concise clarifying questions. "
+                        + "End briefly by inviting the user to approve (reply 'gas' or tap Execute Plan) to switch to Build mode and execute it.]");
             }
             if (store != null && store.agentTeamworkEnabled()
                     && !profile.usesBoundedLocalBudget()
@@ -16193,6 +16289,11 @@ public class MainActivity extends Activity {
         }
         String userPrefsStr = userPrefs.toString();
 
+        String effectiveScopeInstruction = profile.agentMode == AgentExecutionRouter.AgentMode.PLAN_READONLY
+                ? ("TASK SCOPE HINT: PLANNING (user enabled Plan Mode; deliver a complete, decision-ready plan BEFORE any edits).\n"
+                + "Inspect existing files/UI with read-only tools as needed, then output the structured plan. "
+                + "Producing the plan IS the completed outcome — NEVER emit Status: BLOCKED, apologize, or complain that write tools are deferred.\n")
+                : taskPolicy.systemInstruction();
         String prompt;
         if (profile.promptProfile == AgentExecutionRouter.PromptProfile.LOCAL_CHAT
                 || profile.promptProfile == AgentExecutionRouter.PromptProfile.CLOUD_CHAT) {
@@ -16219,7 +16320,7 @@ public class MainActivity extends Activity {
                     AgentA11y.ready(),
                     profile.includeUiTools,
                     profile.includeInspectTools,
-                    taskPolicy.systemInstruction(),
+                    effectiveScopeInstruction,
                     compactFacts,
                     compactTools,
                     userPrefsStr);
@@ -16267,7 +16368,7 @@ public class MainActivity extends Activity {
                         AgentA11y.ready(),
                         liveFacts ? store.toolProbe() : "",
                         facts,
-                        taskPolicy.systemInstruction(),
+                        effectiveScopeInstruction,
                         learnings,
                         selectedSkills,
                         knownTools,
@@ -16277,7 +16378,7 @@ public class MainActivity extends Activity {
                     cloudAgentPromptWarm = true;
                 }
                 prompt = AgentPrompt.build(workDir(), liveFacts ? store.toolProbe() : "", facts,
-                        taskPolicy.systemInstruction(), learnings, selectedSkills, knownTools, userPrefsStr);
+                        effectiveScopeInstruction, learnings, selectedSkills, knownTools, userPrefsStr);
             }
         }
         // the volatile blocks must sit at the very END: verify the offsets instead of trusting the code

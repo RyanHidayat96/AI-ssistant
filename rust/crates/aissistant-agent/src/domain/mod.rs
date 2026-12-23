@@ -593,6 +593,60 @@ mod tests {
             tools::tools_idempotency_key(Some("observe_app"), Some("pkg")),
             ""
         );
+
+        let plan_all = tools::tools_definitions_for(
+            "github.com",
+            &tools::ToolScope {
+                subset: "ALL",
+                include_ui: true,
+                include_inspect: true,
+                agent_mode: "PLAN_READONLY",
+                allow_subagent: true,
+                enable_teamwork: true,
+                enable_fast_ui: true,
+            },
+        );
+        let plan_names: std::collections::HashSet<&str> = plan_all
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|item| {
+                item.get("function")
+                    .and_then(|f| f.get("name"))
+                    .and_then(Value::as_str)
+            })
+            .collect();
+        for blocked in [
+            "edit_file",
+            "write_file",
+            "revert_file",
+            "act_app",
+            "scroll_app",
+            "gesture_app",
+            "type_text",
+            "drive_app_fast",
+        ] {
+            assert!(
+                !plan_names.contains(blocked),
+                "unrestricted PLAN_READONLY leaked mutating tool {blocked}"
+            );
+        }
+        for kept in [
+            "read_file",
+            "glob_files",
+            "grep_files",
+            "observe_app",
+            "take_screenshot",
+            "run_shell",
+            "delegate_explore",
+            "search_reference",
+            "read_reference",
+        ] {
+            assert!(
+                plan_names.contains(kept),
+                "unrestricted PLAN_READONLY unexpectedly dropped {kept}"
+            );
+        }
     }
 
     #[test]

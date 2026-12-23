@@ -934,6 +934,55 @@ public final class AgentReliabilityTest {
                         && main.contains("boolean actionTask = !planReadOnly && taskPolicy.mode() != TaskRunPolicy.Mode.INFORMATION;")
                         && main.contains("[PLAN MODE ACTIVE:"),
                 "PLAN_READONLY skips prose shell extraction/refusal pushback and emits Antigravity-style planning directive");
+        testPlanModeSlashAndHandoff(main);
+    }
+
+    private static void testPlanModeSlashAndHandoff(String main) throws Exception {
+        com.aissistant.app.runtime.ComposerSlashCommand.Parsed p1 =
+                com.aissistant.app.runtime.ComposerSlashCommand.parse("/plan");
+        check(p1.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN && p1.argument.isEmpty(),
+                "/plan toggles plan mode without argument");
+        com.aissistant.app.runtime.ComposerSlashCommand.Parsed p2 =
+                com.aissistant.app.runtime.ComposerSlashCommand.parse("/plan coba buatkan ui ux user friendly");
+        check(p2.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN
+                        && "coba buatkan ui ux user friendly".equals(p2.argument),
+                "/plan strips prefix and preserves prompt");
+        com.aissistant.app.runtime.ComposerSlashCommand.Parsed p3 =
+                com.aissistant.app.runtime.ComposerSlashCommand.parse("/PLAN\nstep 1");
+        check(p3.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.PLAN
+                        && "step 1".equals(p3.argument),
+                "/PLAN supports uppercase and newline delimiter");
+        check(com.aissistant.app.runtime.ComposerSlashCommand.parse("/build").kind
+                        == com.aissistant.app.runtime.ComposerSlashCommand.Kind.NONE
+                        && com.aissistant.app.runtime.ComposerSlashCommand.parse("/build gas").kind
+                        == com.aissistant.app.runtime.ComposerSlashCommand.Kind.NONE,
+                "/build is no longer a slash command (normal chat executes directly)");
+        com.aissistant.app.runtime.ComposerSlashCommand.Parsed p6 =
+                com.aissistant.app.runtime.ComposerSlashCommand.parse("/compact ui");
+        check(p6.kind == com.aissistant.app.runtime.ComposerSlashCommand.Kind.COMPACT && "ui".equals(p6.argument),
+                "/compact parses focus argument");
+        check(com.aissistant.app.runtime.ComposerSlashCommand.parse("/etc/hosts").kind
+                        == com.aissistant.app.runtime.ComposerSlashCommand.Kind.NONE
+                        && com.aissistant.app.runtime.ComposerSlashCommand.parse("hello").kind
+                        == com.aissistant.app.runtime.ComposerSlashCommand.Kind.NONE,
+                "paths and plain messages are not misclassified as slash commands");
+        check(com.aissistant.app.runtime.ComposerSlashCommand.shouldTriggerSlashPicker("/", 0, 0, 1),
+                "leading '/' triggers slash command picker");
+        check(!com.aissistant.app.runtime.ComposerSlashCommand.shouldTriggerSlashPicker("a/", 1, 0, 1)
+                        && !com.aissistant.app.runtime.ComposerSlashCommand.shouldTriggerSlashPicker("/p", 1, 0, 1),
+                "mid-sentence or multi-char slash input does not trigger picker");
+        String toolsRs = Files.readString(Path.of("rust/crates/aissistant-agent/src/domain/tools.rs"));
+        check(toolsRs.contains("PLAN_BLOCKED_TOOLS") && toolsRs.contains("let is_plan = agent_mode == \"PLAN_READONLY\";"),
+                "tools.rs filters mutating tools in unrestricted PLAN_READONLY mode");
+        check(main.contains("TASK SCOPE HINT: PLANNING")
+                        && main.contains("NEVER emit Status: BLOCKED")
+                        && main.contains("openSlashCommandPicker")
+                        && main.contains("R.string.plan_execute_btn")
+                        && main.contains("turnOneShotPlanMode")
+                        && !main.contains("slash_cmd_build_desc")
+                        && !main.contains("R.string.composer_mode_label")
+                        && !main.contains("[RUNTIME BLOCKED: PLAN_READONLY"),
+                "MainActivity overrides REPAIR scope with PLANNING, adds /plan & /compact picker, removes /build and + sheet toggle, and exposes Execute Plan button");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();

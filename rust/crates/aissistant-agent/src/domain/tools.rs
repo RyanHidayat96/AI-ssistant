@@ -704,16 +704,7 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
             ]);
         }
         if agent_mode == "PLAN_READONLY" {
-            for blocked in [
-                "edit_file",
-                "write_file",
-                "revert_file",
-                "act_app",
-                "scroll_app",
-                "gesture_app",
-                "type_text",
-                "drive_app_fast",
-            ] {
+            for blocked in PLAN_BLOCKED_TOOLS {
                 allow.remove(blocked);
             }
         }
@@ -730,19 +721,36 @@ pub fn tools_definitions_for(reference_hosts: &str, scope: &ToolScope<'_>) -> Va
         let Value::Array(items) = all else {
             return Value::Array(Vec::new());
         };
+        let is_plan = agent_mode == "PLAN_READONLY";
         let filtered: Vec<Value> = items
             .into_iter()
             .filter(|item| {
-                item.get("function")
+                let name = item
+                    .get("function")
                     .and_then(|f| f.get("name"))
-                    .and_then(Value::as_str)
-                    != Some("drive_app_fast")
+                    .and_then(Value::as_str);
+                if is_plan {
+                    !name.is_some_and(|n| PLAN_BLOCKED_TOOLS.contains(&n))
+                } else {
+                    name != Some("drive_app_fast")
+                }
             })
             .collect();
         return Value::Array(filtered);
     }
     filter_defs(all, &allow)
 }
+
+const PLAN_BLOCKED_TOOLS: &[&str] = &[
+    "edit_file",
+    "write_file",
+    "revert_file",
+    "act_app",
+    "scroll_app",
+    "gesture_app",
+    "type_text",
+    "drive_app_fast",
+];
 
 pub fn tools_definitions_for_teammate(
     reference_hosts: &str,
