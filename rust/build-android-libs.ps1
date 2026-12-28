@@ -45,7 +45,10 @@ if ($unifiedDefault) {
     $abiDir = Join-Path $JniLibs $t.Abi
     if (Test-Path $abiDir) {
       Get-ChildItem -LiteralPath $abiDir -File -Filter "*.so" | Where-Object {
-        $_.Name -notin @("libaissistant_core.so", "libllama_server.so")
+        $_.Name -ne "libaissistant_core.so" -and
+        $_.Name -notlike "libllama*.so" -and
+        $_.Name -notlike "libggml*.so" -and
+        $_.Name -notlike "libmtmd*.so"
       } | Remove-Item -Force
     }
   }
