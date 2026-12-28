@@ -6025,6 +6025,11 @@ public class MainActivity extends Activity {
                     },
                     new AndroidBubbleRenderer.AttachmentHandler() {
                         @Override public void onOpenImage(String path, String name) { openAttachmentImage(path, name); }
+                        @Override public void onOpenImageGallery(java.util.List<String> paths,
+                                                                 java.util.List<String> names,
+                                                                 int index) {
+                            openAttachmentImageGallery(paths, names, index);
+                        }
                         @Override public void onOpenFile(String path, String name, String mimeType) {
                             openAttachmentFile(path, name, mimeType);
                         }
@@ -20191,6 +20196,18 @@ public class MainActivity extends Activity {
         int fileCount = 0;
         int inlineDocCount = 0;
         int visualPdfCount = 0;
+        final ArrayList<String> pendingGalleryPaths = new ArrayList<>();
+        final ArrayList<String> pendingGalleryNames = new ArrayList<>();
+        for (JSONObject snapItem : snapshot) {
+            String p = snapItem.optString("path", "");
+            String n = snapItem.optString("name", "attachment");
+            if (snapItem.optBoolean("isImage", AttachmentHelper.isImagePath(p))
+                    && new java.io.File(p).isFile()) {
+                pendingGalleryPaths.add(p);
+                pendingGalleryNames.add(n);
+            }
+        }
+        int pendingImgCursor = 0;
         for (int i = 0; i < snapshot.size(); i++) {
             final int removeIndex = i;
             final JSONObject item = snapshot.get(i);
@@ -20217,8 +20234,15 @@ public class MainActivity extends Activity {
                 iv.setBackground(round(TOOL_BG, LINE, 10));
                 AndroidBubbleRenderer.applyRoundedClip(iv, dp(10));
                 iv.setContentDescription(fname);
+                final int galleryIdx = new java.io.File(path).isFile() ? pendingImgCursor++ : -1;
                 iv.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { openAttachmentImage(path, fname); }
+                    @Override public void onClick(View v) {
+                        if (pendingGalleryPaths.size() > 1 && galleryIdx >= 0) {
+                            openAttachmentImageGallery(pendingGalleryPaths, pendingGalleryNames, galleryIdx);
+                        } else {
+                            openAttachmentImage(path, fname);
+                        }
+                    }
                 });
                 AndroidBubbleRenderer.loadThumbnailAsync(iv, path, dp(72));
                 thumbWrap.addView(iv, new FrameLayout.LayoutParams(thumbSize, thumbSize));
@@ -20337,15 +20361,39 @@ public class MainActivity extends Activity {
             toast(uiText(R.string.attachment_file_missing));
             return;
         }
-        final java.io.File file = new java.io.File(path);
-        if (!file.isFile()) {
+        openAttachmentImageGallery(
+                java.util.Collections.singletonList(path),
+                java.util.Collections.singletonList(name),
+                0);
+    }
+
+    private void openAttachmentImageGallery(final java.util.List<String> paths,
+                                            final java.util.List<String> names,
+                                            final int initialIndex) {
+        if (paths == null || paths.isEmpty()) {
             toast(uiText(R.string.attachment_file_missing));
             return;
         }
-        com.aissistant.app.ui.render.ImageViewerDialog.show(
+        ArrayList<com.aissistant.app.ui.model.ImageGalleryModel.Item> items = new ArrayList<>();
+        int startIdx = 0;
+        for (int i = 0; i < paths.size(); i++) {
+            String p = paths.get(i);
+            if (p == null || p.trim().isEmpty()) continue;
+            java.io.File f = new java.io.File(p);
+            if (!f.isFile()) continue;
+            if (i == initialIndex) startIdx = items.size();
+            String n = (names != null && i < names.size() && names.get(i) != null)
+                    ? names.get(i) : f.getName();
+            items.add(new com.aissistant.app.ui.model.ImageGalleryModel.Item(p, n));
+        }
+        if (items.isEmpty()) {
+            toast(uiText(R.string.attachment_file_missing));
+            return;
+        }
+        com.aissistant.app.ui.render.ImageViewerDialog.showGallery(
                 this,
-                path,
-                name,
+                items,
+                startIdx,
                 themePalette,
                 new com.aissistant.app.ui.render.ImageViewerDialog.Actions() {
                     @Override public void onDownload(String p, String n, Runnable onSaved) {

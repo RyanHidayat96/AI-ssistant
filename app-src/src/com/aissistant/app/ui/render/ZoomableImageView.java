@@ -109,6 +109,11 @@ public final class ZoomableImageView extends ImageView {
             @Override public boolean onScroll(MotionEvent e1, MotionEvent e2, float distanceX, float distanceY) {
                 if (isPinching || isDraggingDismiss || e2.getPointerCount() > 1) return false;
                 if (currentScale <= 1.02f) return false;
+                if (Math.abs(distanceX) > Math.abs(distanceY) * 1.1f
+                        && !canPanHorizontally(distanceX > 0f ? 1 : -1)) {
+                    requestParentIntercept(false);
+                    return false;
+                }
                 requestParentIntercept(true);
                 drawMatrix.postTranslate(-distanceX, -distanceY);
                 clampTranslation();
@@ -120,6 +125,18 @@ public final class ZoomableImageView extends ImageView {
 
     public void setViewerGestureListener(ViewerGestureListener listener) {
         this.listener = listener;
+    }
+
+    /** Returns true if this zoomed image can still pan horizontally in {@code direction} (>0 left, <0 right). */
+    public boolean canPanHorizontally(int direction) {
+        Drawable d = getDrawable();
+        if (d == null || currentScale <= 1.02f || getWidth() <= 0) return false;
+        displayRect.set(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
+        drawMatrix.mapRect(displayRect);
+        if (displayRect.width() <= getWidth() + 1f) return false;
+        if (direction < 0) return displayRect.left < -1.5f;
+        if (direction > 0) return displayRect.right > getWidth() + 1.5f;
+        return false;
     }
 
     public void resetZoom() {

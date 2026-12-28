@@ -154,6 +154,7 @@ $sources = @(
   (Join-Path $Root "tests/java/com/aissistant/app/InspectToolLoopIntegrationTest.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/ui/theme/AppTheme.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/ui/model/UiMessageItem.java"),
+  (Join-Path $Root "app-src/src/com/aissistant/app/ui/model/ImageGalleryModel.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/ui/model/ToolPresentation.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/ui/render/MarkdownBlockParser.java"),
   (Join-Path $Root "app-src/src/com/aissistant/app/ui/render/InlineMarkdownParser.java"),

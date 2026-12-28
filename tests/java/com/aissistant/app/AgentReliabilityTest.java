@@ -1011,6 +1011,34 @@ public final class AgentReliabilityTest {
                         && !main.contains("R.string.composer_mode_label")
                         && !main.contains("[RUNTIME BLOCKED: PLAN_READONLY"),
                 "MainActivity uses inline /plan and /compact chips, removes compact and Build/Plan from + sheet, and keeps Execute Plan button");
+        testImageGalleryModelAndContracts(main);
+    }
+
+    private static void testImageGalleryModelAndContracts(String main) throws Exception {
+        check(com.aissistant.app.ui.model.ImageGalleryModel.clampIndex(-2, 3) == 0
+                        && com.aissistant.app.ui.model.ImageGalleryModel.clampIndex(5, 3) == 2
+                        && com.aissistant.app.ui.model.ImageGalleryModel.clampIndex(1, 0) == 0,
+                "ImageGalleryModel.clampIndex clamps safely");
+        check("".equals(com.aissistant.app.ui.model.ImageGalleryModel.formatCounter(0, 1))
+                        && "1 / 2".equals(com.aissistant.app.ui.model.ImageGalleryModel.formatCounter(0, 2))
+                        && "2 / 3".equals(com.aissistant.app.ui.model.ImageGalleryModel.formatCounter(1, 3)),
+                "ImageGalleryModel.formatCounter hides single-image count and formats multi-image counters");
+        check(com.aissistant.app.ui.model.ImageGalleryModel.resolveSwipeTarget(0, 3, -350f, 1000, 0f, 800f) == 1
+                        && com.aissistant.app.ui.model.ImageGalleryModel.resolveSwipeTarget(1, 3, 350f, 1000, 0f, 800f) == 0
+                        && com.aissistant.app.ui.model.ImageGalleryModel.resolveSwipeTarget(1, 3, -100f, 1000, 0f, 800f) == 1
+                        && com.aissistant.app.ui.model.ImageGalleryModel.resolveSwipeTarget(0, 3, -40f, 1000, -1200f, 800f) == 1
+                        && com.aissistant.app.ui.model.ImageGalleryModel.resolveSwipeTarget(0, 3, 400f, 1000, 1500f, 800f) == 0
+                        && com.aissistant.app.ui.model.ImageGalleryModel.resolveSwipeTarget(2, 3, -400f, 1000, -1500f, 800f) == 2,
+                "ImageGalleryModel.resolveSwipeTarget handles drag threshold, flings, snap-back, and bounds");
+        String viewer = Files.readString(Path.of("app-src/src/com/aissistant/app/ui/render/ImageViewerDialog.java"));
+        String zoom = Files.readString(Path.of("app-src/src/com/aissistant/app/ui/render/ZoomableImageView.java"));
+        String renderer = Files.readString(Path.of("app-src/src/com/aissistant/app/ui/render/AndroidBubbleRenderer.java"));
+        check(viewer.contains("showGallery(") && viewer.contains("HorizontalGalleryPager"),
+                "ImageViewerDialog provides zero-dependency HorizontalGalleryPager gallery");
+        check(zoom.contains("canPanHorizontally(int direction)"),
+                "ZoomableImageView exposes zoom-aware horizontal pan query");
+        check(renderer.contains("onOpenImageGallery(") && main.contains("openAttachmentImageGallery("),
+                "AndroidBubbleRenderer and MainActivity wire multi-image gallery navigation");
     }
     private static void testRunGuard() {
         RunGuard guard = new RunGuard();

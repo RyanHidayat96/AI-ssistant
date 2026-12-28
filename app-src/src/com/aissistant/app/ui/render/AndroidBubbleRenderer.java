@@ -62,6 +62,12 @@ public final class AndroidBubbleRenderer {
     public interface RunShellHandler { void runShell(String command); }
     public interface AttachmentHandler {
         void onOpenImage(String path, String name);
+        default void onOpenImageGallery(List<String> paths, List<String> names, int index) {
+            if (paths != null && index >= 0 && index < paths.size()) {
+                String n = (names != null && index < names.size()) ? names.get(index) : "image.jpg";
+                onOpenImage(paths.get(index), n);
+            }
+        }
         void onOpenFile(String path, String name, String mimeType);
         default void onDownloadImage(String path, String name, Runnable onSaved) { }
         default void onShareImage(String path, String name) { }
@@ -964,10 +970,26 @@ public final class AndroidBubbleRenderer {
         }
 
         if (!images.isEmpty()) {
+            final List<String> galleryPaths = new ArrayList<>();
+            final List<String> galleryNames = new ArrayList<>();
+            final int[] imageToGalleryIdx = new int[images.size()];
+            for (int i = 0; i < images.size(); i++) {
+                JSONObject imgObj = images.get(i);
+                String p = imgObj.optString("path", "");
+                String n = imgObj.optString("name", "image.jpg");
+                if (new File(p).isFile()) {
+                    imageToGalleryIdx[i] = galleryPaths.size();
+                    galleryPaths.add(p);
+                    galleryNames.add(n);
+                } else {
+                    imageToGalleryIdx[i] = -1;
+                }
+            }
             if (images.size() == 1) {
                 JSONObject img = images.get(0);
                 View tile = createImagePreviewView(context, img, Math.min(maxInnerWidth, singleMaxW),
-                        singleMaxH, false, showDownloadOverlay, pal, handler);
+                        singleMaxH, false, showDownloadOverlay, pal, handler,
+                        galleryPaths, galleryNames, imageToGalleryIdx[0]);
                 parent.addView(tile, new LinearLayout.LayoutParams(-2, -2));
             } else {
                 LinearLayout grid = new LinearLayout(context);
@@ -984,7 +1006,8 @@ public final class AndroidBubbleRenderer {
                         grid.addView(row, rlp);
                     }
                     View tile = createImagePreviewView(context, images.get(i), tileSize, tileSize,
-                            true, showDownloadOverlay, pal, handler);
+                            true, showDownloadOverlay, pal, handler,
+                            galleryPaths, galleryNames, imageToGalleryIdx[i]);
                     LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(tileSize, tileSize);
                     if (i % 2 == 1) tlp.setMargins(gap, 0, 0, 0);
                     row.addView(tile, tlp);
@@ -1008,7 +1031,10 @@ public final class AndroidBubbleRenderer {
                                                final boolean squareCrop,
                                                final boolean showDownloadOverlay,
                                                final AppTheme.ThemePalette pal,
-                                               final AttachmentHandler handler) {
+                                               final AttachmentHandler handler,
+                                               final List<String> galleryPaths,
+                                               final List<String> galleryNames,
+                                               final int galleryIndex) {
         final String path = img.optString("path", "");
         final String name = img.optString("name", "image.jpg");
         final File f = new File(path);
@@ -1034,7 +1060,12 @@ public final class AndroidBubbleRenderer {
         iv.setClickable(true);
         iv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (handler != null) handler.onOpenImage(path, name);
+                if (handler == null) return;
+                if (galleryPaths != null && galleryPaths.size() > 1 && galleryIndex >= 0) {
+                    handler.onOpenImageGallery(galleryPaths, galleryNames, galleryIndex);
+                } else {
+                    handler.onOpenImage(path, name);
+                }
             }
         });
         iv.setOnLongClickListener(new View.OnLongClickListener() {

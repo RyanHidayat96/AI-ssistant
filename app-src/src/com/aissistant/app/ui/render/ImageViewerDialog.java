@@ -14,26 +14,37 @@ import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.OverScroller;
 import android.widget.TextView;
 
 import com.aissistant.app.R;
 import com.aissistant.app.data.ImageMediaExporter;
+import com.aissistant.app.ui.model.ImageGalleryModel;
 import com.aissistant.app.ui.theme.AppTheme;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /**
- * Fullscreen immersive image viewer:
- * pinch/double-tap zoom, swipe-down dismiss, translucent top metadata bar,
- * floating bottom action pill (Download, Share, Copy, Open), and image info sheet.
+ * Fullscreen immersive image viewer & swipeable multi-image gallery:
+ * horizontal paging with smooth snap (zero AndroidX dependency), pinch/double-tap zoom,
+ * swipe-down dismiss, translucent top metadata bar, page counter pill, floating bottom action
+ * pill (Download, Share, Copy, Open), and image info sheet.
  */
 public final class ImageViewerDialog {
 
@@ -42,6 +53,10 @@ public final class ImageViewerDialog {
         void onShare(String path, String name);
         void onCopy(String path, String name);
         void onOpenExternal(String path, String name);
+    }
+
+    private interface OnPageChangedListener {
+        void onPageChanged(int newIndex, int previousIndex);
     }
 
     private static final Handler UI = new Handler(Looper.getMainLooper());
@@ -53,16 +68,43 @@ public final class ImageViewerDialog {
                             final String name,
                             final AppTheme.ThemePalette palette,
                             final Actions actions) {
-        if (context == null || path == null || path.trim().isEmpty()
+        if (path == null || path.trim().isEmpty()) return;
+        showGallery(context, Collections.singletonList(new ImageGalleryModel.Item(path, name)),
+                0, palette, actions);
+    }
+
+    public static void showGallery(final Context context,
+                                   final List<ImageGalleryModel.Item> items,
+                                   final int initialIndex,
+                                   final AppTheme.ThemePalette palette,
+                                   final Actions actions) {
+        if (context == null || items == null || items.isEmpty()
                 || !AppSheetDialog.isActivityAlive(context)) return;
-        final File file = new File(path);
-        if (!file.isFile()) return;
+
+        final ArrayList<ImageGalleryModel.Item> valid = new ArrayList<ImageGalleryModel.Item>();
+        int startIndex = 0;
+        for (int i = 0; i < items.size(); i++) {
+            ImageGalleryModel.Item it = items.get(i);
+            if (it == null || it.path.trim().isEmpty()) continue;
+            File f = new File(it.path);
+            if (!f.isFile()) continue;
+            if (i == initialIndex) startIndex = valid.size();
+            String safeName = (it.name == null || it.name.trim().isEmpty()) ? f.getName() : it.name;
+            valid.add(new ImageGalleryModel.Item(it.path, safeName));
+        }
+        if (valid.isEmpty()) return;
+        startIndex = ImageGalleryModel.clampIndex(startIndex, valid.size());
 
         final AppTheme.ThemePalette pal = palette != null
                 ? palette : AppTheme.ThemePalette.forMode(AppTheme.MODE_OLED, AppTheme.AccentPreset.EMERALD.id());
-        final ImageMediaExporter.ImageInfo info = ImageMediaExporter.probeImage(path, name);
-        final String titleText = (info.displayName == null || info.displayName.isEmpty())
-                ? file.getName() : info.displayName;
+        final int count = valid.size();
+        final ImageMediaExporter.ImageInfo[] infos = new ImageMediaExporter.ImageInfo[count];
+        final String[] titles = new String[count];
+        final Bitmap[] loadedBitmaps = new Bitmap[count];
+        final boolean[] loadingFlags = new boolean[count];
+        final int[] activeIdx = { startIndex };
+
+        final ImageMediaExporter.ImageInfo firstInfo = getOrProbeInfo(valid, infos, titles, startIndex);
 
         final Dialog dialog = new Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen);
         Window win = dialog.getWindow();
@@ -77,9 +119,15 @@ public final class ImageViewerDialog {
         final FrameLayout root = new FrameLayout(context);
         root.setBackgroundColor(0xFF000000);
 
-        final ZoomableImageView zoomIv = new ZoomableImageView(context);
-        zoomIv.setContentDescription(titleText);
-        root.addView(zoomIv, new FrameLayout.LayoutParams(-1, -1));
+        final ZoomableImageView[] pages = new ZoomableImageView[count];
+        final HorizontalGalleryPager pager = new HorizontalGalleryPager(context, pages, startIndex);
+        for (int i = 0; i < count; i++) {
+            ZoomableImageView zoomIv = new ZoomableImageView(context);
+            zoomIv.setContentDescription(valid.get(i).name);
+            pages[i] = zoomIv;
+            pager.addView(zoomIv, new ViewGroup.LayoutParams(-1, -1));
+        }
+        root.addView(pager, new FrameLayout.LayoutParams(-1, -1));
 
         // Top translucent gradient bar
         final LinearLayout topBar = new LinearLayout(context);
@@ -101,8 +149,8 @@ public final class ImageViewerDialog {
 
         LinearLayout titleCol = new LinearLayout(context);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        TextView titleTv = new TextView(context);
-        titleTv.setText(titleText);
+        final TextView titleTv = new TextView(context);
+        titleTv.setText(titles[startIndex]);
         titleTv.setTextColor(0xFFF2F4F8);
         titleTv.setTextSize(15);
         titleTv.setTypeface(null, Typeface.BOLD);
@@ -110,17 +158,17 @@ public final class ImageViewerDialog {
         titleTv.setEllipsize(TextUtils.TruncateAt.MIDDLE);
         titleCol.addView(titleTv);
 
-        if (info.summary != null && !info.summary.isEmpty()) {
-            TextView subTv = new TextView(context);
-            subTv.setText(info.summary);
-            subTv.setTextColor(0xB8F2F4F8);
-            subTv.setTextSize(12);
-            subTv.setSingleLine(true);
-            subTv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
-            slp.setMargins(0, dp(context, 2), 0, 0);
-            titleCol.addView(subTv, slp);
-        }
+        final TextView subTv = new TextView(context);
+        subTv.setText(firstInfo.summary == null ? "" : firstInfo.summary);
+        subTv.setVisibility(firstInfo.summary == null || firstInfo.summary.isEmpty() ? View.GONE : View.VISIBLE);
+        subTv.setTextColor(0xB8F2F4F8);
+        subTv.setTextSize(12);
+        subTv.setSingleLine(true);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.setMargins(0, dp(context, 2), 0, 0);
+        titleCol.addView(subTv, slp);
+
         LinearLayout.LayoutParams tclp = new LinearLayout.LayoutParams(0, -2, 1f);
         tclp.setMargins(dp(context, 4), 0, dp(context, 6), 0);
         topBar.addView(titleCol, tclp);
@@ -135,11 +183,32 @@ public final class ImageViewerDialog {
 
         root.addView(topBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
 
-        // Bottom thumb-friendly action pill bar
-        final FrameLayout bottomWrap = new FrameLayout(context);
+        // Bottom container: optional page counter pill + thumb-friendly action pill bar
+        final LinearLayout bottomWrap = new LinearLayout(context);
+        bottomWrap.setOrientation(LinearLayout.VERTICAL);
+        bottomWrap.setGravity(Gravity.CENTER_HORIZONTAL);
         final int botPadH = dp(context, 16);
         final int botPadBottom = dp(context, 20);
         bottomWrap.setPadding(botPadH, dp(context, 10), botPadH, botPadBottom);
+
+        final TextView counterPill = new TextView(context);
+        if (count > 1) {
+            counterPill.setText(ImageGalleryModel.formatCounter(startIndex, count));
+            counterPill.setTextColor(0xFFF2F4F8);
+            counterPill.setTextSize(12);
+            counterPill.setTypeface(null, Typeface.BOLD);
+            counterPill.setPadding(dp(context, 12), dp(context, 5), dp(context, 12), dp(context, 5));
+            GradientDrawable counterBg = new GradientDrawable();
+            counterBg.setColor(0xCC14171E);
+            counterBg.setStroke(dp(context, 1), 0x2EFFFFFF);
+            counterBg.setCornerRadius(dp(context, 14));
+            counterPill.setBackground(counterBg);
+            LinearLayout.LayoutParams cplp = new LinearLayout.LayoutParams(-2, -2);
+            cplp.setMargins(0, 0, 0, dp(context, 10));
+            bottomWrap.addView(counterPill, cplp);
+        } else {
+            counterPill.setVisibility(View.GONE);
+        }
 
         LinearLayout pill = new LinearLayout(context);
         pill.setOrientation(LinearLayout.HORIZONTAL);
@@ -169,7 +238,7 @@ public final class ImageViewerDialog {
         pill.addView(copyCell.root, new LinearLayout.LayoutParams(-2, -2));
         pill.addView(openCell.root, new LinearLayout.LayoutParams(-2, -2));
 
-        bottomWrap.addView(pill, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_HORIZONTAL));
+        bottomWrap.addView(pill, new LinearLayout.LayoutParams(-2, -2));
         root.addView(bottomWrap, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
 
         final Runnable markSavedUi = new Runnable() {
@@ -193,7 +262,9 @@ public final class ImageViewerDialog {
 
         View.OnClickListener downloadClick = new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (actions != null) actions.onDownload(path, titleText, markSavedUi);
+                int idx = activeIdx[0];
+                getOrProbeInfo(valid, infos, titles, idx);
+                if (actions != null) actions.onDownload(valid.get(idx).path, titles[idx], markSavedUi);
             }
         };
         topDownloadBtn.setOnClickListener(downloadClick);
@@ -201,43 +272,53 @@ public final class ImageViewerDialog {
 
         shareCell.root.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (actions != null) actions.onShare(path, titleText);
+                int idx = activeIdx[0];
+                getOrProbeInfo(valid, infos, titles, idx);
+                if (actions != null) actions.onShare(valid.get(idx).path, titles[idx]);
             }
         });
         copyCell.root.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (actions != null) actions.onCopy(path, titleText);
+                int idx = activeIdx[0];
+                getOrProbeInfo(valid, infos, titles, idx);
+                if (actions != null) actions.onCopy(valid.get(idx).path, titles[idx]);
             }
         });
         openCell.root.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (actions != null) actions.onOpenExternal(path, titleText);
+                int idx = activeIdx[0];
+                getOrProbeInfo(valid, infos, titles, idx);
+                if (actions != null) actions.onOpenExternal(valid.get(idx).path, titles[idx]);
             }
         });
 
         moreBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                java.util.ArrayList<AppPopupMenu.MenuItem> items = new java.util.ArrayList<AppPopupMenu.MenuItem>();
-                items.add(new AppPopupMenu.MenuItem(1, context.getString(R.string.image_action_info),
+                final int idx = activeIdx[0];
+                getOrProbeInfo(valid, infos, titles, idx);
+                final String curPath = valid.get(idx).path;
+                final String curTitle = titles[idx];
+                ArrayList<AppPopupMenu.MenuItem> menuItems = new ArrayList<AppPopupMenu.MenuItem>();
+                menuItems.add(new AppPopupMenu.MenuItem(1, context.getString(R.string.image_action_info),
                         R.drawable.ic_info_20, false, new Runnable() {
-                            @Override public void run() { showInfoDialog(context, path, titleText, pal); }
+                            @Override public void run() { showInfoDialog(context, curPath, curTitle, pal); }
                         }));
-                items.add(new AppPopupMenu.MenuItem(2, context.getString(R.string.attachment_open_external),
+                menuItems.add(new AppPopupMenu.MenuItem(2, context.getString(R.string.attachment_open_external),
                         R.drawable.ic_open_in_new_20, false, new Runnable() {
                             @Override public void run() {
-                                if (actions != null) actions.onOpenExternal(path, titleText);
+                                if (actions != null) actions.onOpenExternal(curPath, curTitle);
                             }
                         }));
-                AppPopupMenu.show(context, v, pal, items);
+                AppPopupMenu.show(context, v, pal, menuItems);
             }
         });
 
         final boolean[] chromeVisible = { true };
-        zoomIv.setViewerGestureListener(new ZoomableImageView.ViewerGestureListener() {
+        ZoomableImageView.ViewerGestureListener gestureListener = new ZoomableImageView.ViewerGestureListener() {
             @Override public void onSingleTap() {
                 chromeVisible[0] = !chromeVisible[0];
-                float targetAlpha = chromeVisible[0] ? 1f : 0f;
-                int vis = chromeVisible[0] ? View.VISIBLE : View.INVISIBLE;
+                final float targetAlpha = chromeVisible[0] ? 1f : 0f;
+                final int vis = chromeVisible[0] ? View.VISIBLE : View.INVISIBLE;
                 if (chromeVisible[0]) {
                     topBar.setVisibility(View.VISIBLE);
                     bottomWrap.setVisibility(View.VISIBLE);
@@ -260,6 +341,82 @@ public final class ImageViewerDialog {
 
             @Override public void onSwipeDismiss() {
                 dialog.dismiss();
+            }
+        };
+        for (int i = 0; i < count; i++) {
+            pages[i].setViewerGestureListener(gestureListener);
+        }
+
+        final int maxDim = Math.max(1080, Math.min(2048,
+                Math.max(context.getResources().getDisplayMetrics().widthPixels,
+                        context.getResources().getDisplayMetrics().heightPixels)));
+
+        final Runnable[] refreshPageWindow = new Runnable[1];
+        refreshPageWindow[0] = new Runnable() {
+            @Override public void run() {
+                final int cur = activeIdx[0];
+                for (int i = 0; i < count; i++) {
+                    boolean near = Math.abs(i - cur) <= 1;
+                    if (!near && count > 3 && loadedBitmaps[i] != null) {
+                        Bitmap old = loadedBitmaps[i];
+                        loadedBitmaps[i] = null;
+                        pages[i].setImageDrawable(null);
+                        if (!old.isRecycled()) old.recycle();
+                    } else if (near && loadedBitmaps[i] == null && !loadingFlags[i]) {
+                        loadingFlags[i] = true;
+                        final int pageIndex = i;
+                        final String imgPath = valid.get(i).path;
+                        new Thread(new Runnable() {
+                            @Override public void run() {
+                                Bitmap decoded = null;
+                                try {
+                                    BitmapFactory.Options b = new BitmapFactory.Options();
+                                    b.inJustDecodeBounds = true;
+                                    BitmapFactory.decodeFile(imgPath, b);
+                                    int sample = 1;
+                                    while (b.outWidth / (sample * 2) >= maxDim
+                                            || b.outHeight / (sample * 2) >= maxDim) {
+                                        sample *= 2;
+                                    }
+                                    BitmapFactory.Options o = new BitmapFactory.Options();
+                                    o.inSampleSize = sample;
+                                    decoded = BitmapFactory.decodeFile(imgPath, o);
+                                } catch (Throwable ignored) { }
+                                final Bitmap bm = decoded;
+                                UI.post(new Runnable() {
+                                    @Override public void run() {
+                                        loadingFlags[pageIndex] = false;
+                                        if (bm != null && dialog.isShowing()
+                                                && (count <= 3 || Math.abs(pageIndex - activeIdx[0]) <= 1)) {
+                                            loadedBitmaps[pageIndex] = bm;
+                                            pages[pageIndex].setImageBitmap(bm);
+                                        } else if (bm != null && !bm.isRecycled()) {
+                                            bm.recycle();
+                                        }
+                                    }
+                                });
+                            }
+                        }, "img-viewer-" + pageIndex).start();
+                    }
+                }
+            }
+        };
+
+        pager.setOnPageChangedListener(new OnPageChangedListener() {
+            @Override public void onPageChanged(int newIndex, int previousIndex) {
+                if (previousIndex >= 0 && previousIndex < count && previousIndex != newIndex) {
+                    pages[previousIndex].resetZoom();
+                }
+                activeIdx[0] = newIndex;
+                ImageMediaExporter.ImageInfo curInfo = getOrProbeInfo(valid, infos, titles, newIndex);
+                titleTv.setText(titles[newIndex]);
+                String sum = curInfo.summary == null ? "" : curInfo.summary;
+                subTv.setText(sum);
+                subTv.setVisibility(sum.isEmpty() ? View.GONE : View.VISIBLE);
+                if (count > 1) {
+                    counterPill.setText(ImageGalleryModel.formatCounter(newIndex, count));
+                }
+                refreshPageWindow[0].run();
             }
         });
 
@@ -284,49 +441,36 @@ public final class ImageViewerDialog {
             });
         }
 
-        final Bitmap[] loadedRef = new Bitmap[1];
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override public void onDismiss(DialogInterface d) {
-                Bitmap bm = loadedRef[0];
-                loadedRef[0] = null;
-                if (bm != null && !bm.isRecycled()) bm.recycle();
+                for (int i = 0; i < count; i++) {
+                    Bitmap bm = loadedBitmaps[i];
+                    loadedBitmaps[i] = null;
+                    if (bm != null && !bm.isRecycled()) bm.recycle();
+                }
             }
         });
-
-        final int maxDim = Math.max(1080, Math.min(2048,
-                Math.max(context.getResources().getDisplayMetrics().widthPixels,
-                        context.getResources().getDisplayMetrics().heightPixels)));
-        new Thread(new Runnable() {
-            @Override public void run() {
-                try {
-                    BitmapFactory.Options b = new BitmapFactory.Options();
-                    b.inJustDecodeBounds = true;
-                    BitmapFactory.decodeFile(path, b);
-                    int sample = 1;
-                    while (b.outWidth / (sample * 2) >= maxDim || b.outHeight / (sample * 2) >= maxDim) {
-                        sample *= 2;
-                    }
-                    BitmapFactory.Options o = new BitmapFactory.Options();
-                    o.inSampleSize = sample;
-                    final Bitmap bm = BitmapFactory.decodeFile(path, o);
-                    UI.post(new Runnable() {
-                        @Override public void run() {
-                            if (bm != null && dialog.isShowing()) {
-                                loadedRef[0] = bm;
-                                zoomIv.setImageBitmap(bm);
-                            } else if (bm != null && !bm.isRecycled()) {
-                                bm.recycle();
-                            }
-                        }
-                    });
-                } catch (Throwable ignored) { }
-            }
-        }, "img-viewer").start();
 
         dialog.setContentView(root);
         try {
             dialog.show();
+            refreshPageWindow[0].run();
         } catch (WindowManager.BadTokenException ignored) { }
+    }
+
+    private static ImageMediaExporter.ImageInfo getOrProbeInfo(
+            List<ImageGalleryModel.Item> valid,
+            ImageMediaExporter.ImageInfo[] infos,
+            String[] titles,
+            int index) {
+        if (infos[index] == null) {
+            ImageGalleryModel.Item it = valid.get(index);
+            ImageMediaExporter.ImageInfo probed = ImageMediaExporter.probeImage(it.path, it.name);
+            infos[index] = probed;
+            titles[index] = (probed.displayName == null || probed.displayName.isEmpty())
+                    ? new File(it.path).getName() : probed.displayName;
+        }
+        return infos[index];
     }
 
     public static void showInfoDialog(Context context, String path, String name, AppTheme.ThemePalette palette) {
@@ -351,6 +495,174 @@ public final class ImageViewerDialog {
                 context.getString(R.string.image_info_title),
                 sb.toString(),
                 context.getString(android.R.string.ok));
+    }
+
+    /** Zero-dependency horizontal gallery pager with rubber-band edge drag and zoom-aware intercept. */
+    private static final class HorizontalGalleryPager extends ViewGroup {
+        private final ZoomableImageView[] pages;
+        private final OverScroller scroller;
+        private final int touchSlop;
+        private final int minFlingVel;
+        private VelocityTracker velocityTracker;
+        private OnPageChangedListener pageChangedListener;
+
+        private int currentPage;
+        private int lastLaidOutWidth = 0;
+        private float downX;
+        private float downY;
+        private float lastX;
+        private boolean isDragging;
+
+        HorizontalGalleryPager(Context context, ZoomableImageView[] pages, int initialPage) {
+            super(context);
+            this.pages = pages;
+            this.currentPage = ImageGalleryModel.clampIndex(initialPage, pages.length);
+            this.scroller = new OverScroller(context, new DecelerateInterpolator());
+            ViewConfiguration vc = ViewConfiguration.get(context);
+            this.touchSlop = vc.getScaledTouchSlop();
+            this.minFlingVel = vc.getScaledMinimumFlingVelocity();
+        }
+
+        void setOnPageChangedListener(OnPageChangedListener listener) {
+            this.pageChangedListener = listener;
+        }
+
+        @Override
+        protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+            int w = MeasureSpec.getSize(widthMeasureSpec);
+            int h = MeasureSpec.getSize(heightMeasureSpec);
+            setMeasuredDimension(w, h);
+            int childW = MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY);
+            int childH = MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY);
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).measure(childW, childH);
+            }
+        }
+
+        @Override
+        protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            int w = r - l;
+            int h = b - t;
+            for (int i = 0; i < getChildCount(); i++) {
+                getChildAt(i).layout(i * w, 0, (i + 1) * w, h);
+            }
+            if (w > 0 && w != lastLaidOutWidth) {
+                lastLaidOutWidth = w;
+                scroller.abortAnimation();
+                scrollTo(currentPage * w, 0);
+            }
+        }
+
+        @Override
+        public boolean onInterceptTouchEvent(MotionEvent ev) {
+            if (pages.length <= 1) return false;
+            int action = ev.getActionMasked();
+            if (ev.getPointerCount() > 1) {
+                isDragging = false;
+                return false;
+            }
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (!scroller.isFinished()) scroller.abortAnimation();
+                downX = ev.getX();
+                downY = ev.getY();
+                lastX = downX;
+                isDragging = false;
+                resetVelocityTracker();
+                velocityTracker.addMovement(ev);
+                return false;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float dx = ev.getX() - downX;
+                float dy = ev.getY() - downY;
+                if (Math.abs(dx) > touchSlop && Math.abs(dx) > Math.abs(dy) * 1.15f) {
+                    int panDir = dx > 0f ? -1 : 1;
+                    if (currentPage >= 0 && currentPage < pages.length
+                            && pages[currentPage].canPanHorizontally(panDir)) {
+                        return false;
+                    }
+                    isDragging = true;
+                    lastX = ev.getX();
+                    if (velocityTracker != null) velocityTracker.addMovement(ev);
+                    return true;
+                }
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                isDragging = false;
+                releaseVelocityTracker();
+            }
+            return isDragging;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            if (pages.length <= 1) return super.onTouchEvent(ev);
+            if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+            velocityTracker.addMovement(ev);
+
+            int action = ev.getActionMasked();
+            int w = getWidth();
+            int maxScroll = Math.max(0, (pages.length - 1) * w);
+
+            if (action == MotionEvent.ACTION_DOWN) {
+                if (!scroller.isFinished()) scroller.abortAnimation();
+                downX = ev.getX();
+                lastX = downX;
+                return true;
+            }
+            if (action == MotionEvent.ACTION_MOVE) {
+                float curX = ev.getX();
+                float deltaX = lastX - curX;
+                lastX = curX;
+                float nextScroll = getScrollX() + deltaX;
+                if (nextScroll < 0f || nextScroll > maxScroll) {
+                    nextScroll = getScrollX() + deltaX * 0.35f;
+                }
+                scrollTo(Math.round(nextScroll), 0);
+                isDragging = true;
+                return true;
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                float totalDx = ev.getX() - downX;
+                velocityTracker.computeCurrentVelocity(1000);
+                float vx = velocityTracker.getXVelocity();
+                releaseVelocityTracker();
+                isDragging = false;
+
+                int prevPage = currentPage;
+                int nextPage = ImageGalleryModel.resolveSwipeTarget(
+                        currentPage, pages.length, totalDx, Math.max(1, w), vx, minFlingVel * 2f);
+                currentPage = nextPage;
+                int targetScrollX = nextPage * w;
+                int dx = targetScrollX - getScrollX();
+                scroller.startScroll(getScrollX(), 0, dx, 0, 220);
+                postInvalidateOnAnimation();
+                if (nextPage != prevPage && pageChangedListener != null) {
+                    pageChangedListener.onPageChanged(nextPage, prevPage);
+                }
+                return true;
+            }
+            return true;
+        }
+
+        @Override
+        public void computeScroll() {
+            if (scroller.computeScrollOffset()) {
+                scrollTo(scroller.getCurrX(), 0);
+                postInvalidateOnAnimation();
+            }
+        }
+
+        private void resetVelocityTracker() {
+            if (velocityTracker == null) velocityTracker = VelocityTracker.obtain();
+            else velocityTracker.clear();
+        }
+
+        private void releaseVelocityTracker() {
+            if (velocityTracker != null) {
+                velocityTracker.recycle();
+                velocityTracker = null;
+            }
+        }
     }
 
     private static final class ActionCell {
@@ -397,7 +709,7 @@ public final class ImageViewerDialog {
     }
 
     private static ImageButton chromeIconButton(Context context, int iconRes, int tint, String a11y,
-                                              View.OnClickListener listener) {
+                                                View.OnClickListener listener) {
         ImageButton btn = new ImageButton(context);
         btn.setImageResource(iconRes);
         btn.setImageTintList(ColorStateList.valueOf(tint));
