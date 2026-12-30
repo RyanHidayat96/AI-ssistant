@@ -146,6 +146,8 @@
     <string name="chat_no_model">No model configured · ⋮ → Settings</string>
     <string name="chat_choose_model">Choose model</string>
     <string name="chat_choose_model_a11y">Choose model for next turn</string>
+    <string name="model_picker_search_hint">Search models…</string>
+    <string name="model_picker_search_empty">No matching models</string>
     <string name="chat_requesting_root">Requesting root… approve KernelSU/Magisk prompt if it appears</string>
     <string name="toast_root_granted">Root access active</string>
     <string name="root_restart_required_title">Root not active in current process</string>

@@ -321,6 +321,86 @@ public final class ModelRepository {
         return stored.toString();
     }
 
+    /**
+     * Filters and ranks models for the Choose Model picker on every typed character.
+     * Matches all whitespace-delimited tokens across label, model id/name, and provider name,
+     * ranking prefix and path-segment matches ahead of substring matches while keeping order stable.
+     */
+    public static java.util.List<JSONObject> filterPickerModels(
+            java.util.List<JSONObject> enabled,
+            java.util.Map<String, String> providerNamesById,
+            String rawQuery) {
+        java.util.ArrayList<JSONObject> out = new java.util.ArrayList<>();
+        if (enabled == null || enabled.isEmpty()) return out;
+        String q = rawQuery == null ? "" : rawQuery.trim().toLowerCase(java.util.Locale.ENGLISH);
+        if (q.isEmpty()) {
+            out.addAll(enabled);
+            return out;
+        }
+        String[] tokens = q.split("\\s+");
+        java.util.ArrayList<JSONObject> rank0 = new java.util.ArrayList<>();
+        java.util.ArrayList<JSONObject> rank1 = new java.util.ArrayList<>();
+        java.util.ArrayList<JSONObject> rank2 = new java.util.ArrayList<>();
+        java.util.ArrayList<JSONObject> rank3 = new java.util.ArrayList<>();
+        for (int i = 0; i < enabled.size(); i++) {
+            JSONObject m = enabled.get(i);
+            if (m == null) continue;
+            String label = m.optString("label", "").trim().toLowerCase(java.util.Locale.ENGLISH);
+            String name = m.optString("name", "").trim().toLowerCase(java.util.Locale.ENGLISH);
+            String prov = providerNamesById == null ? "" : providerNamesById.getOrDefault(
+                    m.optString("providerId", ""), "");
+            prov = prov == null ? "" : prov.trim().toLowerCase(java.util.Locale.ENGLISH);
+            boolean allMatched = true;
+            for (String tok : tokens) {
+                if (tok.isEmpty()) continue;
+                if (!label.contains(tok) && !name.contains(tok) && !prov.contains(tok)) {
+                    allMatched = false;
+                    break;
+                }
+            }
+            if (!allMatched) continue;
+            if (label.startsWith(q) || name.startsWith(q) || hasSlashSegmentPrefix(name, q)) {
+                rank0.add(m);
+            } else if (hasWordBoundaryPrefix(label, q) || hasWordBoundaryPrefix(name, q)) {
+                rank1.add(m);
+            } else if (prov.startsWith(q)) {
+                rank2.add(m);
+            } else {
+                rank3.add(m);
+            }
+        }
+        out.addAll(rank0);
+        out.addAll(rank1);
+        out.addAll(rank2);
+        out.addAll(rank3);
+        return out;
+    }
+
+    private static boolean hasSlashSegmentPrefix(String value, String prefix) {
+        if (value.isEmpty() || prefix.isEmpty()) return false;
+        String[] parts = value.split("/");
+        for (String part : parts) {
+            if (part.startsWith(prefix)) return true;
+        }
+        return false;
+    }
+
+    private static boolean hasWordBoundaryPrefix(String value, String prefix) {
+        if (value.isEmpty() || prefix.isEmpty()) return false;
+        int len = value.length();
+        int plen = prefix.length();
+        for (int i = 0; i <= len - plen; i++) {
+            boolean atBoundary = i == 0;
+            if (!atBoundary) {
+                char prev = value.charAt(i - 1);
+                atBoundary = prev == '/' || prev == '-' || prev == '_'
+                        || prev == ':' || prev == '.' || prev == ' ';
+            }
+            if (atBoundary && value.startsWith(prefix, i)) return true;
+        }
+        return false;
+    }
+
     private static JSONObject parseNullableObject(String raw) {
         if (raw == null || raw.isEmpty()) return null;
         try {

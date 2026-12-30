@@ -146,6 +146,8 @@
     <string name="chat_no_model">Belum ada model · ⋮ → Pengaturan</string>
     <string name="chat_choose_model">Pilih model</string>
     <string name="chat_choose_model_a11y">Pilih model untuk giliran berikutnya</string>
+    <string name="model_picker_search_hint">Cari model…</string>
+    <string name="model_picker_search_empty">Tidak ada model yang cocok</string>
     <string name="chat_requesting_root">Meminta root… setujui prompt KernelSU/Magisk bila muncul</string>
     <string name="toast_root_granted">Akses root aktif</string>
     <string name="root_restart_required_title">Root belum aktif di proses ini</string>

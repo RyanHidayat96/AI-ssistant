@@ -8675,66 +8675,12 @@ public class MainActivity extends Activity {
         div.setBackgroundColor(themePalette.divider);
         root.addView(div, new LinearLayout.LayoutParams(-1, 1));
 
-        ScrollView scroll = new ScrollView(this) {
-            @Override protected void onMeasure(int wSpec, int hSpec) {
-                int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.58f);
-                super.onMeasure(wSpec, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST));
-            }
-        };
-        scroll.setVerticalScrollBarEnabled(true);
-
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(14), dp(12), dp(14), dp(14));
-
-        final Dialog[] dialogHolder = new Dialog[1];
-        closeBtn.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { if (dialogHolder[0] != null) dialogHolder[0].dismiss(); }
-        });
-
-        String activeId = store.activeModelId();
+        final java.util.Map<String, String> provNamesById = new java.util.HashMap<>();
         for (int i = 0; i < enabled.size(); i++) {
-            final JSONObject m = enabled.get(i);
-            boolean isActive = m.optString("id", "").equals(activeId);
-            boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(m);
+            JSONObject m = enabled.get(i);
+            String pid = m.optString("providerId", "");
+            if (provNamesById.containsKey(pid)) continue;
             JSONObject prov = providerOf(m);
-
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setBackground(ripple(
-                    isActive ? themePalette.surfaceElevated : themePalette.surfaceCard,
-                    isActive ? themePalette.accent : themePalette.border,
-                    14));
-            card.setPadding(dp(14), dp(11), dp(14), dp(11));
-
-            LinearLayout row1 = new LinearLayout(this);
-            row1.setOrientation(LinearLayout.HORIZONTAL);
-            row1.setGravity(Gravity.CENTER_VERTICAL);
-
-            String primary = shortLabel(m);
-            TextView nameTv = tv(14, FG, Typeface.NORMAL);
-            nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-            nameTv.setText(primary);
-            nameTv.setMaxLines(2);
-            nameTv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0, -2, 1f);
-            nameLp.setMargins(0, 0, dp(8), 0);
-            row1.addView(nameTv, nameLp);
-
-            if (isActive) {
-                row1.addView(statusPill(uiText(R.string.models_badge_active), OK, themePalette.diffAddBg));
-            } else if (isLocal) {
-                boolean localMissing = !new java.io.File(m.optString("localPath", "")).isFile();
-                if (!LocalLlmManager.isRuntimeBinaryAvailable(this)) {
-                    row1.addView(statusPill(uiText(R.string.local_badge_arm64_required), DANGER, themePalette.diffDelBg));
-                } else if (localMissing) {
-                    row1.addView(statusPill(uiText(R.string.local_badge_missing_file), WARN, themePalette.surfaceElevated));
-                } else {
-                    row1.addView(statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg));
-                }
-            }
-            card.addView(row1);
-
             String provName = prov == null ? "" : prov.optString("name", "").trim();
             if (provName.isEmpty() && prov != null) {
                 provName = prov.optString("baseUrl", "").trim();
@@ -8742,34 +8688,150 @@ public class MainActivity extends Activity {
             if (provName.isEmpty()) {
                 provName = uiText(R.string.models_default_provider);
             }
-            String sub;
-            if (isLocal) {
-                long sz = m.optLong("sizeBytes", 0L);
-                sub = sz > 0L ? (provName + " \u00b7 " + LocalModelCatalog.formatSizeGb(sz)) : provName;
-            } else {
-                String rawName = m.optString("name", "").trim();
-                sub = (!rawName.isEmpty() && !rawName.equals(primary))
-                        ? (provName + " \u00b7 " + rawName) : provName;
-            }
-            TextView provTv = tv(12, MUTED, Typeface.NORMAL);
-            provTv.setText(sub);
-            provTv.setSingleLine(true);
-            provTv.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams provLp = new LinearLayout.LayoutParams(-1, -2);
-            provLp.setMargins(0, dp(3), 0, 0);
-            card.addView(provTv, provLp);
-
-            card.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    if (dialogHolder[0] != null) dialogHolder[0].dismiss();
-                    if (listener != null) listener.onPick(m);
-                }
-            });
-
-            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
-            clp.setMargins(0, 0, 0, i == enabled.size() - 1 ? 0 : dp(8));
-            list.addView(card, clp);
+            provNamesById.put(pid, provName);
         }
+
+        LinearLayout searchWrap = new LinearLayout(this);
+        searchWrap.setOrientation(LinearLayout.VERTICAL);
+        searchWrap.setPadding(dp(14), dp(10), dp(14), dp(6));
+
+        FrameLayout searchBox = new FrameLayout(this);
+        final EditText search = AppSheetDialog.styledInput(this, themePalette, uiText(R.string.model_picker_search_hint));
+        search.setSingleLine(true);
+        search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        search.setPadding(search.getPaddingLeft(), search.getPaddingTop(), dp(38), search.getPaddingBottom());
+        searchBox.addView(search, new FrameLayout.LayoutParams(-1, -2));
+
+        final TextView clearBtn = tv(16, MUTED, Typeface.NORMAL);
+        clearBtn.setText("\u00d7");
+        clearBtn.setGravity(Gravity.CENTER);
+        clearBtn.setBackground(circle(Color.TRANSPARENT));
+        clearBtn.setContentDescription(uiText(R.string.common_cancel));
+        clearBtn.setVisibility(View.GONE);
+        FrameLayout.LayoutParams clearLp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.END | Gravity.CENTER_VERTICAL);
+        clearLp.setMargins(0, 0, dp(4), 0);
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { search.setText(""); }
+        });
+        searchBox.addView(clearBtn, clearLp);
+        searchWrap.addView(searchBox, new LinearLayout.LayoutParams(-1, -2));
+        root.addView(searchWrap, new LinearLayout.LayoutParams(-1, -2));
+
+        final ScrollView scroll = new ScrollView(this) {
+            @Override protected void onMeasure(int wSpec, int hSpec) {
+                int maxH = Math.round(getResources().getDisplayMetrics().heightPixels * 0.52f);
+                super.onMeasure(wSpec, View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST));
+            }
+        };
+        scroll.setVerticalScrollBarEnabled(true);
+
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setPadding(dp(14), dp(6), dp(14), dp(14));
+
+        final Dialog[] dialogHolder = new Dialog[1];
+        closeBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (dialogHolder[0] != null) dialogHolder[0].dismiss(); }
+        });
+
+        final String activeId = store.activeModelId();
+        final Runnable renderList = new Runnable() {
+            @Override public void run() {
+                java.util.List<JSONObject> filtered = ModelRepository.filterPickerModels(
+                        enabled, provNamesById, search.getText().toString());
+                list.removeAllViews();
+                scroll.scrollTo(0, 0);
+                if (filtered.isEmpty()) {
+                    TextView emptyTv = tv(13, MUTED, Typeface.NORMAL);
+                    emptyTv.setText(uiText(R.string.model_picker_search_empty));
+                    emptyTv.setGravity(Gravity.CENTER);
+                    emptyTv.setPadding(dp(12), dp(22), dp(12), dp(22));
+                    list.addView(emptyTv, new LinearLayout.LayoutParams(-1, -2));
+                    return;
+                }
+                for (int i = 0; i < filtered.size(); i++) {
+                    final JSONObject m = filtered.get(i);
+                    boolean isActive = m.optString("id", "").equals(activeId);
+                    boolean isLocal = com.aissistant.app.data.ModelRepository.isLocalModel(m);
+
+                    LinearLayout card = new LinearLayout(MainActivity.this);
+                    card.setOrientation(LinearLayout.VERTICAL);
+                    card.setBackground(ripple(
+                            isActive ? themePalette.surfaceElevated : themePalette.surfaceCard,
+                            isActive ? themePalette.accent : themePalette.border,
+                            14));
+                    card.setPadding(dp(14), dp(11), dp(14), dp(11));
+
+                    LinearLayout row1 = new LinearLayout(MainActivity.this);
+                    row1.setOrientation(LinearLayout.HORIZONTAL);
+                    row1.setGravity(Gravity.CENTER_VERTICAL);
+
+                    String primary = shortLabel(m);
+                    TextView nameTv = tv(14, FG, Typeface.NORMAL);
+                    nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                    nameTv.setText(primary);
+                    nameTv.setMaxLines(2);
+                    nameTv.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams nameLp = new LinearLayout.LayoutParams(0, -2, 1f);
+                    nameLp.setMargins(0, 0, dp(8), 0);
+                    row1.addView(nameTv, nameLp);
+
+                    if (isActive) {
+                        row1.addView(statusPill(uiText(R.string.models_badge_active), OK, themePalette.diffAddBg));
+                    } else if (isLocal) {
+                        boolean localMissing = !new java.io.File(m.optString("localPath", "")).isFile();
+                        if (!LocalLlmManager.isRuntimeBinaryAvailable(MainActivity.this)) {
+                            row1.addView(statusPill(uiText(R.string.local_badge_arm64_required), DANGER, themePalette.diffDelBg));
+                        } else if (localMissing) {
+                            row1.addView(statusPill(uiText(R.string.local_badge_missing_file), WARN, themePalette.surfaceElevated));
+                        } else {
+                            row1.addView(statusPill(uiText(R.string.models_badge_local), ACCENT, themePalette.accentBg));
+                        }
+                    }
+                    card.addView(row1);
+
+                    String provName = provNamesById.getOrDefault(
+                            m.optString("providerId", ""), uiText(R.string.models_default_provider));
+                    String sub;
+                    if (isLocal) {
+                        long sz = m.optLong("sizeBytes", 0L);
+                        sub = sz > 0L ? (provName + " \u00b7 " + LocalModelCatalog.formatSizeGb(sz)) : provName;
+                    } else {
+                        String rawName = m.optString("name", "").trim();
+                        sub = (!rawName.isEmpty() && !rawName.equals(primary))
+                                ? (provName + " \u00b7 " + rawName) : provName;
+                    }
+                    TextView provTv = tv(12, MUTED, Typeface.NORMAL);
+                    provTv.setText(sub);
+                    provTv.setSingleLine(true);
+                    provTv.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams provLp = new LinearLayout.LayoutParams(-1, -2);
+                    provLp.setMargins(0, dp(3), 0, 0);
+                    card.addView(provTv, provLp);
+
+                    card.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            if (dialogHolder[0] != null) dialogHolder[0].dismiss();
+                            if (listener != null) listener.onPick(m);
+                        }
+                    });
+
+                    LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-1, -2);
+                    clp.setMargins(0, 0, 0, i == filtered.size() - 1 ? 0 : dp(8));
+                    list.addView(card, clp);
+                }
+            }
+        };
+        renderList.run();
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                clearBtn.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
+                renderList.run();
+            }
+            @Override public void afterTextChanged(android.text.Editable s) { }
+        });
 
         scroll.addView(list, new ScrollView.LayoutParams(-1, -2));
         root.addView(scroll, new LinearLayout.LayoutParams(-1, -2));

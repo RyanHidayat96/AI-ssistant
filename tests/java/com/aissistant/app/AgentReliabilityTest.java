@@ -379,6 +379,49 @@ public final class AgentReliabilityTest {
                         && ksSource.contains("cipher.getIV()")
                         && !ksSource.contains("IV_BYTES"),
                 "AndroidKeystoreProviderSecretStore uses Keystore-generated GCM IV instead of caller IV");
+
+        // Instant first-character Choose Model search & ranking.
+        List<JSONObject> pickerModels = Arrays.asList(
+                new JSONObject().put("id", "m1").put("name", "deepseek-flash").put("label", "").put("providerId", "p-ds"),
+                new JSONObject().put("id", "m2").put("name", "gcolab/auto").put("label", "").put("providerId", "p-9r"),
+                new JSONObject().put("id", "m3").put("name", "gcolab/huihui_ai/qwen3-abliterated:30b").put("label", "").put("providerId", "p-9r"),
+                new JSONObject().put("id", "m4").put("name", "gcolab/huihui_ai/glm-4.7-flash-abliterated").put("label", "").put("providerId", "p-9r"),
+                new JSONObject().put("id", "m5").put("name", "oc/mimo-v2.6-flash-free").put("label", "MiMo Flash").put("providerId", "p-9r")
+        );
+        Map<String, String> provNames = new HashMap<>();
+        provNames.put("p-ds", "Deepseek");
+        provNames.put("p-9r", "9router");
+        check(ModelRepository.filterPickerModels(pickerModels, provNames, "").size() == 5,
+                "empty search preserves full model list");
+        List<JSONObject> qHits = ModelRepository.filterPickerModels(pickerModels, provNames, "q");
+        check(qHits.size() == 1 && "m3".equals(qHits.get(0).optString("id")),
+                "single-char 'q' immediately matches qwen path segment");
+        List<JSONObject> gHits = ModelRepository.filterPickerModels(pickerModels, provNames, "g");
+        check(gHits.size() == 3 && "m2".equals(gHits.get(0).optString("id")),
+                "single-char 'g' matches and ranks gcolab prefix matches first");
+        List<JSONObject> nineHits = ModelRepository.filterPickerModels(pickerModels, provNames, "9");
+        check(nineHits.size() == 4,
+                "single-char '9' immediately matches all 9router models");
+        List<JSONObject> dHits = ModelRepository.filterPickerModels(pickerModels, provNames, "d");
+        check(dHits.size() == 3 && "m1".equals(dHits.get(0).optString("id")),
+                "single-char 'd' ranks prefix deepseek-flash ahead of mid-string matches");
+        List<JSONObject> multiHits = ModelRepository.filterPickerModels(pickerModels, provNames, "9router glm");
+        check(multiHits.size() == 1 && "m4".equals(multiHits.get(0).optString("id")),
+                "multi-token query matches across provider and model name");
+        check(ModelRepository.filterPickerModels(pickerModels, provNames, "qwen 30").size() == 1,
+                "multi-token query 'qwen 30' narrows to qwen3-abliterated:30b");
+        check(ModelRepository.filterPickerModels(pickerModels, provNames, "zzznotfound").isEmpty(),
+                "non-matching query returns empty list");
+        String mainSrc = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+        String strEn = Files.readString(Path.of("app-src/res/values/strings.xml"));
+        String strId = Files.readString(Path.of("app-src/res/values-in/strings.xml"));
+        check(mainSrc.contains("model_picker_search_hint")
+                        && mainSrc.contains("model_picker_search_empty")
+                        && mainSrc.contains("ModelRepository.filterPickerModels"),
+                "MainActivity wires instant model search in Choose Model picker");
+        check(strEn.contains("model_picker_search_hint") && strEn.contains("model_picker_search_empty")
+                        && strId.contains("model_picker_search_hint") && strId.contains("model_picker_search_empty"),
+                "EN and ID resources define Choose Model search strings");
     }
 
     private static void testSessionRepository() throws Exception {
