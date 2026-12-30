@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use regex::Regex;
+use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
 fn java_trim(s: &str) -> &str {
@@ -745,6 +746,419 @@ pub fn tool_acquisition_integrity_error(cmd: Option<String>) -> Result<String, S
     Ok(String::new())
 }
 
+fn embedded_script_write_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(
+            r#"(?i)(?:open\s*\([^)]*['"](?:[wa]|r\+)|shutil\.(?:copy|move)|os\.(?:replace|rename|remove|unlink)|\.write_(?:bytes|text)\s*\()"#,
+        )
+        .unwrap()
+    })
+}
+
+fn is_valid_shell_var(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn strip_outer_quotes(tok: &str) -> &str {
+    let t = tok.trim();
+    if t.len() >= 2
+        && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+    {
+        &t[1..t.len() - 1]
+    } else {
+        t
+    }
+}
+
+fn is_live_data_app_path(tok: &str) -> bool {
+    strip_outer_quotes(tok)
+        .to_ascii_lowercase()
+        .contains("/data/app/")
+}
+
+fn is_oat_only_subpath(tok: &str) -> bool {
+    let low = strip_outer_quotes(tok).to_ascii_lowercase();
+    low.contains("/oat/")
+        || low.ends_with("/oat")
+        || low.ends_with(".odex")
+        || low.ends_with(".vdex")
+        || low.ends_with(".art")
+}
+
+fn references_var(text: &str, var: &str) -> bool {
+    let bytes = text.as_bytes();
+    let vbytes = var.as_bytes();
+    let is_ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'$' {
+            if i + 1 < bytes.len() && bytes[i + 1] == b'{' {
+                let start = i + 2;
+                let end = start + vbytes.len();
+                if end < bytes.len()
+                    && &bytes[start..end] == vbytes
+                    && matches!(bytes[end], b'}' | b'/' | b':' | b'%' | b'#')
+                {
+                    return true;
+                }
+            } else {
+                let start = i + 1;
+                let end = start + vbytes.len();
+                if end <= bytes.len()
+                    && &bytes[start..end] == vbytes
+                    && (end == bytes.len() || !is_ident(bytes[end]))
+                {
+                    return true;
+                }
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+fn references_any_live_var(text: &str, live_vars: &BTreeSet<String>) -> bool {
+    live_vars.iter().any(|v| references_var(text, v))
+}
+
+fn parse_assignment_segment(seg: &str) -> Option<(&str, &str)> {
+    let mut s = seg.trim_start();
+    for prefix in ["export ", "local ", "readonly "] {
+        if let Some(rest) = s.strip_prefix(prefix) {
+            s = rest.trim_start();
+            break;
+        }
+    }
+    let eq = s.find('=')?;
+    let name = s[..eq].trim();
+    if !is_valid_shell_var(name) {
+        return None;
+    }
+    let rhs = s[eq + 1..].trim();
+    Some((name, rhs))
+}
+
+fn apply_assignment_to_vars(seg: &str, live_vars: &mut BTreeSet<String>) {
+    let Some((name, rhs)) = parse_assignment_segment(seg) else {
+        return;
+    };
+    let rhs_low = rhs.to_ascii_lowercase();
+    let from_data_app = rhs_low.contains("/data/app/");
+    let from_pm_path = rhs_low.contains("pm path") || rhs_low.contains("cmd package path");
+    let from_tracked = references_any_live_var(rhs, live_vars) && !is_oat_only_subpath(rhs);
+    if from_data_app || from_pm_path || from_tracked {
+        if live_vars.len() < 32 || live_vars.contains(name) {
+            live_vars.insert(name.to_string());
+        }
+    } else {
+        live_vars.remove(name);
+    }
+}
+
+fn init_live_apk_vars(tracked_vars: Option<&[String]>) -> BTreeSet<String> {
+    let mut live_vars = BTreeSet::new();
+    if let Some(vars) = tracked_vars {
+        for v in vars {
+            let name = v.trim();
+            if is_valid_shell_var(name) && live_vars.len() < 32 {
+                live_vars.insert(name.to_string());
+            }
+        }
+    }
+    live_vars
+}
+
+fn token_targets_live_apk(tok: &str, live_vars: &BTreeSet<String>) -> bool {
+    let trimmed = strip_outer_quotes(tok);
+    if trimmed.is_empty() {
+        return false;
+    }
+    if is_live_data_app_path(trimmed) {
+        return true;
+    }
+    for v in live_vars {
+        let plain = format!("${v}");
+        let braced = format!("${{{v}}}");
+        if trimmed == plain
+            || trimmed == braced
+            || trimmed.starts_with(&format!("{plain}/"))
+            || trimmed.starts_with(&format!("{braced}/"))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn extract_redirection_targets(raw: &str) -> Vec<String> {
+    let bytes = raw.as_bytes();
+    let mut targets = Vec::new();
+    let mut i = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && !in_single {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' && !in_double {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if b == b'"' && !in_single {
+            in_double = !in_double;
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double && b == b'>' {
+            let is_fd_dup = i + 1 < bytes.len() && bytes[i + 1] == b'&';
+            let is_clobber_or_append = i + 1 < bytes.len() && (bytes[i + 1] == b'>' || bytes[i + 1] == b'|');
+            if is_fd_dup {
+                i += 2;
+                continue;
+            }
+            i += if is_clobber_or_append { 2 } else { 1 };
+            while i < bytes.len() && matches!(bytes[i], b' ' | b'\t') {
+                i += 1;
+            }
+            let mut tok = String::new();
+            let mut t_single = false;
+            let mut t_double = false;
+            let mut t_esc = false;
+            while i < bytes.len() {
+                let c = bytes[i];
+                if t_esc {
+                    tok.push(c as char);
+                    t_esc = false;
+                    i += 1;
+                    continue;
+                }
+                if c == b'\\' && !t_single {
+                    t_esc = true;
+                    i += 1;
+                    continue;
+                }
+                if c == b'\'' && !t_double {
+                    t_single = !t_single;
+                    i += 1;
+                    continue;
+                }
+                if c == b'"' && !t_single {
+                    t_double = !t_double;
+                    i += 1;
+                    continue;
+                }
+                if !t_single
+                    && !t_double
+                    && matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'|' | b'&' | b'<' | b'>')
+                {
+                    break;
+                }
+                tok.push(c as char);
+                i += 1;
+            }
+            let clean = tok.trim();
+            if !clean.is_empty() && clean != "/dev/null" {
+                targets.push(clean.to_string());
+            }
+            continue;
+        }
+        i += 1;
+    }
+    targets
+}
+
+fn strip_command_wrappers(stmt: &[String]) -> &[String] {
+    let mut idx = 0usize;
+    while idx < stmt.len() {
+        let tok = &stmt[idx];
+        if let Some(eq) = tok.find('=')
+            && is_valid_shell_var(&tok[..eq])
+        {
+            idx += 1;
+            continue;
+        }
+        let base = tok.rsplit('/').next().unwrap_or(tok).to_ascii_lowercase();
+        match base.as_str() {
+            "command" | "env" | "busybox" | "toybox" | "sudo" => {
+                idx += 1;
+            }
+            "su" => {
+                idx += 1;
+                while idx < stmt.len() && stmt[idx].starts_with('-') {
+                    if stmt[idx] == "-c" {
+                        idx += 1;
+                        break;
+                    }
+                    idx += 1;
+                }
+            }
+            "timeout" => {
+                idx += 1;
+                while idx < stmt.len() && stmt[idx].starts_with('-') {
+                    idx += 1;
+                }
+                if idx < stmt.len() {
+                    idx += 1; // skip duration
+                }
+            }
+            _ => break,
+        }
+    }
+    &stmt[idx..]
+}
+
+fn stmt_mutates_live_apk(stmt: &[String], live_vars: &BTreeSet<String>) -> bool {
+    let stripped = strip_command_wrappers(stmt);
+    let Some((head_raw, args)) = stripped.split_first() else {
+        return false;
+    };
+    let head = head_raw
+        .rsplit('/')
+        .next()
+        .unwrap_or(head_raw)
+        .to_ascii_lowercase();
+    match head.as_str() {
+        "tee" => args
+            .iter()
+            .filter(|a| !a.starts_with('-'))
+            .any(|a| token_targets_live_apk(a, live_vars)),
+        "dd" => args.iter().any(|a| {
+            let low = a.to_ascii_lowercase();
+            low.strip_prefix("of=")
+                .is_some_and(|val| token_targets_live_apk(val, live_vars))
+        }),
+        "cp" | "mv" | "install" => {
+            let mut positionals: Vec<&str> = Vec::new();
+            let mut end_opts = false;
+            let mut skip_next = false;
+            for (i, a) in args.iter().enumerate() {
+                if skip_next {
+                    skip_next = false;
+                    continue;
+                }
+                if !end_opts && a == "--" {
+                    end_opts = true;
+                    continue;
+                }
+                if !end_opts && a == "-t" {
+                    if let Some(dir) = args.get(i + 1)
+                        && token_targets_live_apk(dir, live_vars)
+                    {
+                        return true;
+                    }
+                    skip_next = true;
+                    continue;
+                }
+                if !end_opts && let Some(dir) = a.strip_prefix("--target-directory=") {
+                    if token_targets_live_apk(dir, live_vars) {
+                        return true;
+                    }
+                    continue;
+                }
+                if !end_opts && a.starts_with('-') && a != "-" {
+                    continue;
+                }
+                positionals.push(a.as_str());
+            }
+            if positionals.len() >= 2 {
+                let dest = positionals[positionals.len() - 1];
+                return token_targets_live_apk(dest, live_vars);
+            }
+            false
+        }
+        "rm" | "unlink" | "truncate" | "shred" => {
+            let mut end_opts = false;
+            for a in args {
+                if !end_opts && a == "--" {
+                    end_opts = true;
+                    continue;
+                }
+                if !end_opts && a.starts_with('-') {
+                    continue;
+                }
+                if token_targets_live_apk(a, live_vars) && !is_oat_only_subpath(a) {
+                    return true;
+                }
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
+fn segment_uses_embedded_script_writer(seg: &str, live_vars: &BTreeSet<String>) -> bool {
+    let low = seg.to_ascii_lowercase();
+    let has_interp = low.contains("python") || low.contains("perl") || low.contains("ruby");
+    if !has_interp {
+        return false;
+    }
+    let touches_data_app = low.contains("/data/app/") || references_any_live_var(seg, live_vars);
+    touches_data_app && embedded_script_write_re().is_match(seg)
+}
+
+/// Updates tracked shell variables that hold installed APK paths under `/data/app/`.
+pub fn update_live_apk_vars(
+    cmd: Option<String>,
+    tracked_vars: Option<Vec<String>>,
+) -> Result<Vec<String>, String> {
+    let mut live_vars = init_live_apk_vars(tracked_vars.as_deref());
+    let Some(raw) = cmd.as_deref() else {
+        return Ok(live_vars.into_iter().collect());
+    };
+    for seg in split_shell_segments(raw) {
+        apply_assignment_to_vars(seg, &mut live_vars);
+    }
+    Ok(live_vars.into_iter().collect())
+}
+
+/// Blocks direct in-place overwrites or deletions of installed APKs under `/data/app/`.
+pub fn live_installed_apk_overwrite(
+    cmd: Option<String>,
+    tracked_vars: Option<Vec<String>>,
+) -> Result<bool, String> {
+    let Some(raw) = cmd.as_deref() else {
+        return Ok(false);
+    };
+    if raw.trim().is_empty() {
+        return Ok(false);
+    }
+    let mut live_vars = init_live_apk_vars(tracked_vars.as_deref());
+    // Embedded heredoc/script checks run against the full command once all leading assignments are visible.
+    let mut heredoc_vars = live_vars.clone();
+    for seg in split_shell_segments(raw) {
+        if extract_redirection_targets(seg)
+            .iter()
+            .any(|t| token_targets_live_apk(t, &live_vars))
+        {
+            return Ok(true);
+        }
+        for stmt in parse_shell_statements(seg) {
+            if stmt_mutates_live_apk(&stmt, &live_vars) {
+                return Ok(true);
+            }
+        }
+        apply_assignment_to_vars(seg, &mut live_vars);
+        apply_assignment_to_vars(seg, &mut heredoc_vars);
+    }
+    if segment_uses_embedded_script_writer(raw, &heredoc_vars) {
+        return Ok(true);
+    }
+    Ok(false)
+}
+
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
     match name {
         "usesToolInventory" => {
@@ -794,6 +1208,22 @@ pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
         }
         "toolAcquisitionIntegrityError" => {
             let out = tool_acquisition_integrity_error(crate::codec::arg(args, 0)?)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
+        "updateLiveApkVars" => {
+            let tracked: Option<Vec<String>> = match args.get(1) {
+                Some(v) if !v.is_null() => Some(crate::codec::arg(args, 1)?),
+                _ => None,
+            };
+            let out = update_live_apk_vars(crate::codec::arg(args, 0)?, tracked)?;
+            Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
+        }
+        "liveInstalledApkOverwrite" => {
+            let tracked: Option<Vec<String>> = match args.get(1) {
+                Some(v) if !v.is_null() => Some(crate::codec::arg(args, 1)?),
+                _ => None,
+            };
+            let out = live_installed_apk_overwrite(crate::codec::arg(args, 0)?, tracked)?;
             Ok(serde_json::to_value(out).map_err(|e| e.to_string())?)
         }
         _ => Err(format!("no function `{name}`")),
@@ -894,5 +1324,162 @@ mod tests {
             ))
             .unwrap()
         );
+    }
+
+    #[test]
+    fn blocks_live_installed_apk_overwrite_without_blocking_safe_routes() {
+        // Direct and variable-tracked overwrites/deletes under /data/app/ must be blocked.
+        assert!(
+            live_installed_apk_overwrite(
+                Some("cat base_patched.apk > /data/app/~~abc/com.example/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some(
+                    "P=$(pm path com.example | grep base.apk | cut -d: -f2); cat base_patched.apk > \"$P\""
+                        .into()
+                ),
+                None
+            )
+            .unwrap()
+        );
+        let tracked = update_live_apk_vars(
+            Some("P=$(pm path com.example | head -1 | cut -d: -f2)".into()),
+            None,
+        )
+        .unwrap();
+        assert_eq!(tracked, vec!["P".to_string()]);
+        assert!(
+            live_installed_apk_overwrite(
+                Some("D=$(dirname \"$P\"); cat base_patched.apk > \"$P\"".into()),
+                Some(tracked.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("cp base_patched.apk /data/app/~~abc/com.example/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("mv base_patched.apk \"$P\"".into()),
+                Some(tracked.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("dd if=base_patched.apk of=/data/app/~~abc/com.example/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("cat base_patched.apk | tee /data/app/~~abc/com.example/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("rm -f /data/app/~~abc/com.example/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("python3 -c \"import shutil; shutil.copyfile('b.apk','/data/app/~~abc/com.example/base.apk')\"".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            live_installed_apk_overwrite(
+                Some("cp -t /data/app/~~abc/com.example/ base_patched.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        // Safe reads, staging, OAT cleanup, pm install, app data edits, and reassigned vars stay allowed.
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("cp /data/app/~~abc/com.example/base.apk $WD/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("cp \"$P\" /data/adb/ai-ssistant/backups/orig.apk".into()),
+                Some(tracked.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("cat /data/app/~~abc/com.example/base.apk > $WD/base.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("md5sum \"$P\" && stat -c '%U %G %a %s' \"$P\"".into()),
+                Some(tracked.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("D=$(dirname \"$P\"); rm -rf \"$D/oat/arm64/\"*".into()),
+                Some(tracked.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("pm install -r base_aligned.apk".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("pm install-create -r -d && pm install-write 1 base base_aligned.apk && pm install-commit 1".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("cat prefs.xml > /data/user/0/com.example/shared_prefs/app.xml".into()),
+                None
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("P=/tmp/out.txt; echo hi > \"$P\"".into()),
+                Some(tracked.clone())
+            )
+            .unwrap()
+        );
+        assert!(
+            !live_installed_apk_overwrite(
+                Some("python3 -c \"import zipfile; z=zipfile.ZipFile('/data/app/~~abc/com.example/base.apk'); print(len(z.namelist()))\"".into()),
+                None
+            )
+            .unwrap()
+        );
+        let cleared = update_live_apk_vars(Some("P=/tmp/out.txt".into()), Some(tracked)).unwrap();
+        assert!(cleared.is_empty());
     }
 }

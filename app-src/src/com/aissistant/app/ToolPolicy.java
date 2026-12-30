@@ -24,6 +24,30 @@ public final class ToolPolicy {
         return com.aissistant.core.NativeCore.callBoolean("execution.tool_policy", "toolAcquisitionAttempt", cmd);
     }
 
+    /** Blocks direct in-place overwrites or deletions of installed APKs under `/data/app/`. */
+    public static boolean liveInstalledApkOverwrite(String cmd) {
+        return liveInstalledApkOverwrite(cmd, null);
+    }
+
+    /** Blocks direct in-place overwrites or deletions of installed APKs under `/data/app/`. */
+    public static boolean liveInstalledApkOverwrite(String cmd, java.util.List<String> trackedVars) {
+        if (cmd == null || cmd.isEmpty()) return false;
+        return com.aissistant.core.NativeCore.callBoolean(
+                "execution.tool_policy", "liveInstalledApkOverwrite", cmd, trackedVars);
+    }
+
+    /** Tracks shell variables assigned to `/data/app/` paths across commands in one session shell. */
+    public static java.util.List<String> updateLiveApkVars(
+            String cmd, java.util.List<String> trackedVars) {
+        if (cmd == null || cmd.isEmpty()) {
+            return trackedVars == null
+                    ? java.util.Collections.emptyList()
+                    : new java.util.ArrayList<>(trackedVars);
+        }
+        return com.aissistant.core.NativeCore.callStringList(
+                "execution.tool_policy", "updateLiveApkVars", cmd, trackedVars);
+    }
+
     /**
      * Rejects plainly malformed helper invocations before a shell runs. Quoted or computed values
      * remain checked by the helper itself, which is the authoritative boundary at download time.

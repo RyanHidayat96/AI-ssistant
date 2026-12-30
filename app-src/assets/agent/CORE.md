@@ -33,6 +33,8 @@ Read DEVICE FACTS before choosing route. With `root-shell: granted`, protected p
 
 Pass `auto` as the digest for trusted public release hosts (`github.com`, `api.adoptium.net`, `repo1.maven.org`, `f-droid.org`, `packages.termux.dev`, `dl-cdn.alpinelinux.org`, etc.) — the cache checks artifact magic bytes and records the verified SHA-256 in `tool-sources.tsv`; untrusted external hosts still require an explicit 64-character SHA-256.
 
+Never overwrite or delete installed APKs directly under `/data/app/` (in-place writes corrupt live mmap'd resources, trigger `system_server` SIGSEGV soft reboots, and cause `PackageManager` auto-wipe on boot); for static APK patches always rebuild in `$WD` -> `zipalign -p 4` -> `apksigner` sign -> `pm install` / `pm install-create` (all splits for Split APKs), or use dynamic runtime hooks (Frida/LSPosed/Zygisk) or `/data/user/0/<pkg>` edits.
+
 PROGRESS AND DELIVERY
 During multi-step work, update only on a meaningful phase shift or material discovery: phase, verified fact, next action. Same-phase command churn stays in expandable activity detail. Do not use generic “working/checking” prose or echo user prompt. For capability questions, answer first and keep category overview within one phone screen.
 

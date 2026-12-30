@@ -575,6 +575,37 @@ public final class AgentReliabilityTest {
                         + "unrelated code. Completion signal: a line-numbered match verifies the route. A smaller bounded "
                         + "check cannot answer because the current UI exposes no source identifier."),
                 "focused plan records evidence, hypothesis, decision, completion and bounded rationale");
+        check(ToolPolicy.liveInstalledApkOverwrite("cat base_patched.apk > /data/app/~~x/com.example/base.apk"),
+                "direct overwrite of /data/app APK is blocked");
+        check(ToolPolicy.liveInstalledApkOverwrite(
+                        "P=$(pm path com.example | grep base.apk | cut -d: -f2); cat base_patched.apk > \"$P\""),
+                "same-command pm path variable overwrite of /data/app APK is blocked");
+        List<String> trackedApkVars = ToolPolicy.updateLiveApkVars(
+                "P=$(pm path com.example | head -1 | cut -d: -f2)", Collections.emptyList());
+        check(ToolPolicy.liveInstalledApkOverwrite(
+                        "D=$(dirname \"$P\"); cat base_patched.apk > \"$P\"", trackedApkVars),
+                "cross-turn tracked pm path variable overwrite of /data/app APK is blocked");
+        check(ToolPolicy.liveInstalledApkOverwrite("cp base_patched.apk /data/app/~~x/com.example/base.apk"),
+                "cp destination under /data/app is blocked");
+        check(!ToolPolicy.liveInstalledApkOverwrite("cp /data/app/~~x/com.example/base.apk $WD/base.apk"),
+                "staging cp from /data/app into workspace remains allowed");
+        check(!ToolPolicy.liveInstalledApkOverwrite(
+                        "cp \"$P\" /data/adb/ai-ssistant/backups/orig.apk", trackedApkVars),
+                "backup cp from tracked /data/app var remains allowed");
+        check(!ToolPolicy.liveInstalledApkOverwrite("pm install -r base_aligned.apk"),
+                "pm install remains allowed");
+        check(!ToolPolicy.liveInstalledApkOverwrite("cat prefs.xml > /data/user/0/com.example/shared_prefs/app.xml"),
+                "app-private data edit under /data/user/0 remains allowed");
+        try {
+            String coreMd = Files.readString(Path.of("app-src/assets/agent/CORE.md"));
+            String mainJava = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+            check(coreMd.contains("zipalign -p 4") && coreMd.contains("/data/app/"),
+                    "CORE.md documents live /data/app overwrite prohibition and zipalign route");
+            check(mainJava.contains("LIVE_APK_OVERWRITE_BLOCKED") && mainJava.contains("zipalign -p 4"),
+                    "MainActivity enforces LIVE_APK_OVERWRITE_BLOCKED with zipalign guidance");
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
     }
     private static void testMemory() throws Exception {
         Path root = Files.createTempDirectory("aissistant-memory-");

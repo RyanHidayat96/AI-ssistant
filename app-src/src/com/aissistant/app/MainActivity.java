@@ -486,6 +486,8 @@ public class MainActivity extends Activity {
 
     /** how many times each exact command ran during the current run (anti-repeat-loop guard) */
     private final java.util.Map<String, Integer> runCounts = new java.util.HashMap<>();
+    /** shell variables known to hold `/data/app/` paths in the persistent shell of the active session */
+    private final java.util.List<String> liveApkPathVars = new java.util.ArrayList<>();
     /** how many times each exact (id, offset) read_evidence call ran in the current run */
     private final java.util.Map<String, Integer> readEvidenceCounts = new java.util.HashMap<>();
     /** first output of each command, replayed when the model insists on repeating it */
@@ -9256,6 +9258,7 @@ public class MainActivity extends Activity {
         clearMessageEdit();
         pending.clear();
         allowInChat.clear();
+        synchronized (liveApkPathVars) { liveApkPathVars.clear(); }
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         if (input != null) input.setText("");
         showChat();
@@ -9297,6 +9300,7 @@ public class MainActivity extends Activity {
         clearMessageEdit();
         pending.clear();
         allowInChat.clear();
+        synchronized (liveApkPathVars) { liveApkPathVars.clear(); }
         if (pendingBar != null) pendingBar.setVisibility(View.GONE);
         if (input != null) input.setText("");
         showChat();
@@ -9323,6 +9327,7 @@ public class MainActivity extends Activity {
                 messages.clear();
                 clearMessageEdit();
                 allowInChat.clear();
+                synchronized (liveApkPathVars) { liveApkPathVars.clear(); }
                 rebuildModelMessages();
                 restoreActiveRunForCurrentSession();
                 if (runTaskText == null || runTaskText.trim().isEmpty()) {
@@ -14243,6 +14248,21 @@ public class MainActivity extends Activity {
             addBubble("tool", integrityError);
             return integrityError;
         }
+        boolean liveApkOverwrite;
+        synchronized (liveApkPathVars) {
+            liveApkOverwrite = ToolPolicy.liveInstalledApkOverwrite(cmd, liveApkPathVars);
+        }
+        if (liveApkOverwrite) {
+            String blocked = "[RUNTIME NOT_EXECUTED: LIVE_APK_OVERWRITE_BLOCKED. Do not overwrite or delete installed APKs directly under `/data/app/` (`cat > $P`, `cp/mv/dd/tee/rm` into `/data/app/`). "
+                    + "In-place writes corrupt the live inode mmap'd by `SystemUI`/`system_server`, crashing `libandroidfw.so` (SIGSEGV soft reboot) and causing Android R+ `PackageManager` to delete the app and wipe its data on boot when 4-byte `resources.arsc` alignment or signature validation fails. "
+                    + "Use an effective route instead: "
+                    + "(1) Static patch: rebuild in `$WD` -> `zipalign -p 4` -> sign with `apksigner` (or `uber-apk-signer`) -> install via `pm install -r` (or `pm install-create` / `pm install-write` / `pm install-commit` with all splits for Split APKs; back up `/data/user/0/<pkg>` first if signature changes require uninstall+reinstall), "
+                    + "(2) Dynamic runtime hook: Frida / LSPosed / Zygisk (no `/data/app` modification, original signature preserved), or "
+                    + "(3) App-private data edit under `/data/user/0/<pkg>` (`shared_prefs`, SQLite DB).]";
+            if (echoCommand) addToolCommandBubble(cmd);
+            addBubble("tool", blocked);
+            return blocked;
+        }
         String cmdLower = cmd.toLowerCase(Locale.ENGLISH);
         if (cmdLower.contains("agent_tool_list")
                 || cmdLower.contains("agent_tool_find")
@@ -14511,6 +14531,13 @@ public class MainActivity extends Activity {
                 boolean borderOperation = AgentBorder.beginOperation(this, cmd);
                 try {
                     raw = RootShell.run(exec, store.timeoutSec());
+                    try {
+                        synchronized (liveApkPathVars) {
+                            java.util.List<String> updatedVars = ToolPolicy.updateLiveApkVars(cmd, liveApkPathVars);
+                            liveApkPathVars.clear();
+                            if (updatedVars != null) liveApkPathVars.addAll(updatedVars);
+                        }
+                    } catch (Throwable ignored) { }
                 } finally {
                     if (borderOperation) AgentBorder.endOperationAfterCommand(cmd);
                     if (rawVisual) {

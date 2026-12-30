@@ -8,7 +8,7 @@ Use after an Android symptom has a specific, evidence-backed repair route.
 ## Procedure
 1. Make one narrow, reversible change. Do not combine package, permission, process, data, and build changes in one unexplained step.
 2. Preserve the original first: `cp <file> <file>.bak`, record `settings get <ns> <key>`, note version/`lastUpdateTime`, or keep the previous APK/APK pair for an app you are replacing.
-3. Rebuild/install/relaunch only when the route requires it. APK path: build -> `zipalign` -> `apksigner verify` -> `pm install -r` -> launch.
+3. Rebuild/install/relaunch only when the route requires it. Never overwrite `/data/app/.../*.apk` in-place; always build in `$WD` -> `zipalign -p 4` -> `apksigner sign/verify` -> `pm install -r` (or `pm install-create`/`pm install-write`/`pm install-commit` for Split APKs) -> launch.
 4. Verify the original trigger and one adjacent regression condition from current device state - not from the command exit code.
 
 ## Common routes and their verification
