@@ -400,7 +400,7 @@ pub fn compute_cpu_topology_plan(max_khz_json: Option<String>) -> Result<String,
         if is_hetero && !is_all_big && perf_indices.len() >= 2 && perf_indices.len() < n && n <= 64
         {
             perf_indices.sort_by(|&a, &b| parsed[b].cmp(&parsed[a]).then_with(|| b.cmp(&a)));
-            let max_decode = (n - 1).max(1).min(6);
+            let max_decode = (n - 1).clamp(1, 6);
             let mut decode_cores: Vec<usize> =
                 perf_indices.iter().copied().take(max_decode).collect();
             decode_cores.sort_unstable();

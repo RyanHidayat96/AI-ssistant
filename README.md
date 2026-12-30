@@ -5,10 +5,13 @@
 <h1 align="center">AI-ssistant</h1>
 
 <p align="center">
-  On-device AI agent for Android with a Java UI layer and a Rust JNI core.
+  Autonomous on-device AI agent for Android — coding, UI automation, APK/binary inspection, and local GGUF or cloud models, with or without root.
 </p>
 
 <p align="center">
+  <a href="https://github.com/RyanHidayat96/AI-ssistant/actions/workflows/ci.yml"><img src="https://github.com/RyanHidayat96/AI-ssistant/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/RyanHidayat96/AI-ssistant/releases/latest"><img src="https://img.shields.io/github/v/release/RyanHidayat96/AI-ssistant?style=flat-square&color=10B981" alt="Latest Release" /></a>
+  <a href="https://github.com/RyanHidayat96/AI-ssistant/releases"><img src="https://img.shields.io/github/downloads/RyanHidayat96/AI-ssistant/total?style=flat-square&color=2563EB" alt="Total Downloads" /></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026%2B)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+ (API 26+)" />
   <img src="https://img.shields.io/badge/Rust-1.97%2B%20%C2%B7%20JNI-000000?style=flat-square&logo=rust&logoColor=white" alt="Rust 1.97+ JNI" />
   <img src="https://img.shields.io/badge/ABI-arm64--v8a%20%7C%20armeabi--v7a-4B5563?style=flat-square" alt="ABI arm64-v8a and armeabi-v7a" />
@@ -16,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="#what-you-can-do">What You Can Do</a> ·
   <a href="#features">Features</a> ·
   <a href="#compatibility">Compatibility</a> ·
   <a href="#installation">Installation</a> ·
@@ -23,6 +27,12 @@
   <a href="#architecture">Architecture</a> ·
   <a href="#building-from-source">Building</a> ·
   <a href="#documentation">Docs</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/RyanHidayat96/AI-ssistant/releases/latest"><strong>Download Latest APK</strong></a> ·
+  <a href="https://github.com/RyanHidayat96/AI-ssistant/discussions">Discussions</a> ·
+  <a href="https://github.com/RyanHidayat96/AI-ssistant/issues/new/choose">Report an Issue</a>
 </p>
 
 ---
@@ -37,15 +47,23 @@ AI-ssistant runs OpenAI- and Anthropic-compatible cloud models or local `.gguf` 
   <img src="docs/assets/screenshot-settings.png" width="240" alt="Settings screen" />
 </p>
 
+## What You Can Do
+
+- **Code directly inside an Android folder:** bind any workspace directory, inspect files, draft a read-only plan with `/plan`, tap **Execute Plan**, apply patches, and rewind per-turn snapshots.
+- **Operate other Android apps hands-free:** read UI trees or capture stitched scrolling screenshots (`scroll_pages`) with automatic overlay/border hiding, then tap, scroll, or type via Accessibility.
+- **Run models 100% offline + share them with Termux:** download or import `.gguf` models accelerated by Arm KleidiAI CPU, OpenCL (Adreno), or Vulkan (Mali/Exynos/Tensor/Adreno), and expose `http://127.0.0.1:4891/v1` to local apps.
+- **Inspect APKs, binaries, and documents on device:** analyze APK manifests, AXML, DEX bytecode, ELF/WASM/ASAR/PCAP files, and extract text from PDF, DOCX, and XLSX attachments using native Rust parsers.
+- **Stay in control with safe execution guards:** risky shell commands open a scrollable approval dialog; shutdown/reboot/soft-reboot commands (`power`) always require explicit confirmation even in **AUTO** mode, and unsafe in-place `/data/app/` APK overwrites are blocked and redirected to `zipalign` + `apksigner` + `pm install`.
+
 ## Features
 
-- **Cloud, on-device GGUF, and Local API.** Organizes model setup into three tabs under **Models & providers** (**Cloud**, **On-Device**, and **Local API**). Works with any OpenAI-compatible (`/chat/completions`) or Anthropic-compatible (`/v1/messages`) endpoint (with per-provider error cooldowns, refusal recovery, and per-item `TEST` checks) or runs local `.gguf` models on device via `llama.cpp`, backed by a full-screen **Local Model Library** sorted by device RAM fit, resumable downloads, and local `.gguf` import. The dedicated **Local API** tab exposes a loopback OpenAI-compatible gateway (`127.0.0.1:4891/v1`) so Termux or other local apps can call either your Cloud or On-Device models.
+- **Cloud, on-device GGUF, and Local API.** Organizes model setup into three tabs under **Models & providers** (**Cloud**, **On-Device**, and **Local API**). Works with any OpenAI-compatible (`/chat/completions`) or Anthropic-compatible (`/v1/messages`) endpoint (with per-provider error cooldowns, refusal recovery, and per-item `TEST` checks) or runs local `.gguf` models on device via `llama.cpp`, backed by a full-screen **Local Model Library** sorted by device RAM fit, resumable downloads, and local `.gguf` import. The **Choose model** picker supports instant first-character search ranked by prefix, path segment, and provider name. The dedicated **Local API** tab exposes a loopback OpenAI-compatible gateway (`127.0.0.1:4891/v1`) so Termux or other local apps can call either your Cloud or On-Device models.
 - **Local hardware acceleration (`arm64-v8a`).** Ships multi-variant ARM64 CPU backends (`ARMv8.0`–`ARMv9.2` + Arm KleidiAI) with automatic performance-core pinning (`--cpu-mask`) and `Q8_0` KV caching, plus optional **OpenCL** (Snapdragon/Adreno) and **Vulkan** (Mali, Immortalis, Exynos Xclipse, Tensor, and Adreno, experimental) GPU backends. Configure globally under **On-Device** or override per model with a `0–99` GPU offload layer slider, live `--list-devices` probing, persistent OpenCL kernel caching, the Adreno 830 `GGML_OPENCL_COOPK_DP4A=0` fix, and automatic one-shot fallback to CPU on backend crashes, timeouts, or corrupted output.
-- **Build and Plan modes.** Switch between active edits/commands and read-only planning (`Plan`), where the agent inspects the workspace and writes a plan without modifying files or running shell commands until approved.
+- **Inline `/plan` and `/compact` workflows.** Type `/plan` in the composer to insert an inline read-only planning token where the agent inspects the workspace and produces a structured plan with a 1-tap **Execute Plan** action, or `/compact` to summarize long conversations directly from the input bar without interrupting flow.
 - **Workspaces, snapshots, and Non-Root / Root parity.** Bind any directory as a project workspace, apply source patches with per-turn file snapshots for rewind, run direct `$` shell commands, and bootstrap portable CLI tools on demand. Workspaces, tools, and chat history use a shared layout so switching between Non-Root and Root keeps your setup intact.
-- **Sessions and mobile controls.** Project-grouped history drawer, bulk delete, incognito temporary chats, response branching, and session export. The composer `+` menu switches thinking effort, agent mode, teamwork, auto-approve, and context compaction; risky actions open a scrollable command approval sheet with per-action or per-chat permission rules, and commands open in a full-screen viewer with syntax highlighting and line wrapping. Supports OLED dark/light themes, accent presets, English/Indonesian UI, and app lock.
-- **Documents and images.** Attach up to 10 files or images per message. On-device Rust parsers extract text from PDF, DOCX, XLSX, CSV, JSON, logs, and source files, while images are downscaled for vision models and saved to gallery storage when requested.
-- **Device automation and binary inspection.** Optional Android Accessibility service with a floating control overlay and a translucent screen-edge border plus Stop button, along with an optional fast UI driver for multi-step navigation. Includes built-in inspectors for APK/AXML, DEX, ELF, PCAP, ASAR, WASM, Frida templates, modular markdown skills, and multi-agent teamwork.
+- **Sessions, safety gates, and mobile controls.** Project-grouped history drawer, bulk delete, incognito temporary chats, response branching, and session export. The composer `+` menu switches thinking effort, teamwork, and auto-approve. Risky actions open a scrollable command approval sheet with per-action or per-chat permission rules, while device shutdown/reboot/soft-reboot (`power`) commands always require one-shot confirmation even in **AUTO** mode, and direct in-place `/data/app/` APK overwrites are redirected to safe `zipalign` + `apksigner` + `pm install` routes. Commands open in a full-screen viewer with syntax highlighting and line wrapping. Supports OLED dark/light themes, accent presets, English/Indonesian UI, and app lock.
+- **Documents and images.** Attach up to 10 files or images per message. On-device Rust parsers extract text from PDF, DOCX, XLSX, CSV, JSON, logs, and source files, while images are downscaled for vision models, viewed in a swipeable multi-image fullscreen gallery, and saved to gallery storage when requested.
+- **Device automation and binary inspection.** Optional Android Accessibility service with a floating control overlay and a translucent screen-edge border plus Stop button, anti-fling scrolling screenshots (`scroll_pages`) with automatic overlay/border suppression during capture, and an optional fast UI driver for multi-step navigation. Includes built-in inspectors for APK/AXML, DEX, ELF, PCAP, ASAR, WASM, Frida templates, modular markdown skills, and multi-agent teamwork.
 
 ## Compatibility
 
@@ -63,6 +81,14 @@ Download signed APKs from [GitHub Releases](https://github.com/RyanHidayat96/AI-
 
 > [!NOTE]
 > Install only builds published on the official releases page or compiled from this repository.
+
+### Auto-Update with Obtainium
+
+Add this repository URL in [Obtainium](https://github.com/ImranR98/Obtainium) to track and install signed APK updates directly from GitHub Releases:
+
+```text
+https://github.com/RyanHidayat96/AI-ssistant
+```
 
 ### Quick Start
 

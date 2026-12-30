@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest a capability, provider improvement, or UX change
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow is missing or harder than it should be?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how this feature should work on Android.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Mode applicability
+      options:
+        - Both (Non-Root and Root)
+        - Non-Root only
+        - Root only
+    validations:
+      required: true

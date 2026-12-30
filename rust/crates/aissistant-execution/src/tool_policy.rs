@@ -221,24 +221,19 @@ fn is_shell_which_probe(seg: &str) -> bool {
             .unwrap_or(head_raw)
             .to_ascii_lowercase();
         match head.as_str() {
-            "which" | "whereis" => {
-                if args.iter().any(|a| !a.starts_with('-') && !a.is_empty()) {
-                    return true;
-                }
+            "which" | "whereis" if args.iter().any(|a| !a.starts_with('-') && !a.is_empty()) => {
+                return true;
             }
-            "command" => {
-                if args.iter().any(|a| a == "-v" || a == "-V") {
-                    return true;
-                }
+            "command" if args.iter().any(|a| a == "-v" || a == "-V") => {
+                return true;
             }
-            "type" => {
+            "type"
                 if args
                     .iter()
                     .find(|a| !a.starts_with('-'))
-                    .is_some_and(|a| !a.is_empty() && !a.starts_with('='))
-                {
-                    return true;
-                }
+                    .is_some_and(|a| !a.is_empty() && !a.starts_with('=')) =>
+            {
+                return true;
             }
             _ => {}
         }
@@ -1118,7 +1113,8 @@ fn extract_redirection_targets(raw: &str) -> Vec<String> {
         }
         if !in_single && !in_double && b == b'>' {
             let is_fd_dup = i + 1 < bytes.len() && bytes[i + 1] == b'&';
-            let is_clobber_or_append = i + 1 < bytes.len() && (bytes[i + 1] == b'>' || bytes[i + 1] == b'|');
+            let is_clobber_or_append =
+                i + 1 < bytes.len() && (bytes[i + 1] == b'>' || bytes[i + 1] == b'|');
             if is_fd_dup {
                 i += 2;
                 continue;
@@ -1156,7 +1152,10 @@ fn extract_redirection_targets(raw: &str) -> Vec<String> {
                 }
                 if !t_single
                     && !t_double
-                    && matches!(c, b' ' | b'\t' | b'\r' | b'\n' | b';' | b'|' | b'&' | b'<' | b'>')
+                    && matches!(
+                        c,
+                        b' ' | b'\t' | b'\r' | b'\n' | b';' | b'|' | b'&' | b'<' | b'>'
+                    )
                 {
                     break;
                 }
@@ -1639,11 +1638,8 @@ mod tests {
             .unwrap()
         );
         assert!(
-            !live_installed_apk_overwrite(
-                Some("pm install -r base_aligned.apk".into()),
-                None
-            )
-            .unwrap()
+            !live_installed_apk_overwrite(Some("pm install -r base_aligned.apk".into()), None)
+                .unwrap()
         );
         assert!(
             !live_installed_apk_overwrite(

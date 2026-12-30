@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  rust-checks:
+    name: Rust fmt, clippy, and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust -> target
+
+      - name: Check formatting
+        run: cargo fmt --all --check --manifest-path rust/Cargo.toml
+
+      - name: Run clippy
+        run: cargo clippy --workspace --all-targets --manifest-path rust/Cargo.toml -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace --manifest-path rust/Cargo.toml

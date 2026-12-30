@@ -1169,13 +1169,24 @@ mod tests {
         // Scattered failures interleaved with distinct productive outputs must never exhaust the run.
         let h = guard_new();
         for i in 0..8 {
-            let f_note = guard_observe(h, Some(format!("cmd_fail_{i}")), Some("[exit 1]".into()), 1000 + i * 20);
-            assert!(!f_note.contains("RE-ASKED"), "unexpected RE-ASKED at scattered failure {i}: {f_note}");
+            let f_note = guard_observe(
+                h,
+                Some(format!("cmd_fail_{i}")),
+                Some("[exit 1]".into()),
+                1000 + i * 20,
+            );
+            assert!(
+                !f_note.contains("RE-ASKED"),
+                "unexpected RE-ASKED at scattered failure {i}: {f_note}"
+            );
             assert!(!guard_report_only(h));
             let ok_note = guard_observe(
                 h,
                 Some(format!("cmd_ok_{i}")),
-                Some(format!("observed unique record #{i} size={} status=verified", 100 + i)),
+                Some(format!(
+                    "observed unique record #{i} size={} status=verified",
+                    100 + i
+                )),
                 1010 + i * 20,
             );
             assert!(!ok_note.contains("RE-ASKED"));
@@ -1185,7 +1196,12 @@ mod tests {
         let h2 = guard_new();
         let mut saw_nudge = false;
         for i in 0..6 {
-            let note = guard_observe(h2, Some(format!("probe_{i}")), Some("[exit 1]".into()), 2000 + i * 10);
+            let note = guard_observe(
+                h2,
+                Some(format!("probe_{i}")),
+                Some("[exit 1]".into()),
+                2000 + i * 10,
+            );
             if note.contains("RE-ASKED") {
                 saw_nudge = true;
             }

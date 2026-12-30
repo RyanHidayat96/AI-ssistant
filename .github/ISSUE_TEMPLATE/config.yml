@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: GitHub Discussions (Device & GGUF compatibility, Q&A)
+    url: https://github.com/RyanHidayat96/AI-ssistant/discussions
+    about: Share working GGUF models, Android hardware backends, workflows, or ask general questions.

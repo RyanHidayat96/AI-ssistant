@@ -1,0 +1,78 @@
+name: Bug report
+description: Report a crash, runtime bug, or unexpected behavior in AI-ssistant
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Please confirm you are on the latest release and redact any API keys or personal data before posting logs.
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Briefly describe what went wrong.
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: APK version (versionName)
+      placeholder: "1.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device, Android version, and ROM
+      placeholder: "e.g. Pixel 8 / Android 15 / Stock, or Xiaomi 15 / Android 16 / HyperOS 3"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Operating mode
+      options:
+        - Non-Root
+        - Root (KernelSU)
+        - Root (Magisk)
+        - Root (APatch)
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model & provider (or local GGUF + backend)
+      placeholder: "e.g. OpenAI-compatible / DeepSeek, or Qwen3.5-4B Q4_K_M (OpenCL)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Run / send ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs (adb logcat)
+      description: Paste relevant snippets from `adb logcat -s AIssistant:V AndroidRuntime:E`.
+      render: text
