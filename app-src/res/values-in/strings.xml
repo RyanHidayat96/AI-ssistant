@@ -168,10 +168,11 @@
     <string name="chat_clear_title">Bersihkan chat ini?</string>
     <string name="chat_clear_message">Pesan di chat ini akan dihapus.</string>
     <string name="review_auto_title">Setujui otomatis tindakan berisiko?</string>
-    <string name="review_auto_message">Perintah instalasi, sistem, data, jaringan, dan pesan berisiko dapat berjalan tanpa prompt lagi pada sesi chat ini.</string>
+    <string name="review_auto_message">Perintah instalasi, sistem, data, jaringan, dan pesan berisiko dapat berjalan tanpa prompt lagi pada sesi chat ini. Shutdown dan reboot perangkat tetap meminta konfirmasi.</string>
     <string name="review_enable_auto">Aktifkan auto-approve</string>
     <string name="review_keep">Tetap review</string>
     <string name="review_permission_title">Perlu izin: %1$s</string>
+    <string name="permission_power">Matikan atau reboot perangkat</string>
     <string name="permission_install">Pasang atau ubah app</string>
     <string name="permission_system">Ubah pengaturan sistem</string>
     <string name="permission_data">Baca, ubah, atau hapus data</string>

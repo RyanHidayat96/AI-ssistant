@@ -1182,12 +1182,297 @@ fn re_raw_fg_allow() -> &'static Regex {
     })
 }
 
+fn is_critical_userspace_target(val: &str) -> bool {
+    matches!(
+        val,
+        "zygote"
+            | "zygote64"
+            | "zygote_secondary"
+            | "surfaceflinger"
+            | "servicemanager"
+            | "system_server"
+    )
+}
+
+fn is_shell_ident(name: &str) -> bool {
+    let mut bytes = name.bytes();
+    matches!(bytes.next(), Some(b'A'..=b'Z' | b'a'..=b'z' | b'_'))
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+fn split_power_segments(raw: &str) -> Vec<&str> {
+    let bytes = raw.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && !in_single {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' && !in_double {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if b == b'"' && !in_single {
+            in_double = !in_double;
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double {
+            let delim_len = if b == b';' || b == b'\n' || b == b'|' {
+                if b == b'|' && i + 1 < bytes.len() && bytes[i + 1] == b'|' {
+                    2
+                } else {
+                    1
+                }
+            } else if b == b'&' && i + 1 < bytes.len() && bytes[i + 1] == b'&' {
+                2
+            } else {
+                0
+            };
+            if delim_len > 0 {
+                let seg = raw[start..i].trim();
+                if !seg.is_empty() {
+                    out.push(seg);
+                }
+                i += delim_len;
+                start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let tail = raw[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
+fn tokenize_power_segment(seg: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut has_tok = false;
+    let mut quote: Option<char> = None;
+    let mut chars = seg.chars();
+    while let Some(ch) = chars.next() {
+        match quote {
+            Some('\'') => {
+                if ch == '\'' {
+                    quote = None;
+                } else {
+                    cur.push(ch);
+                    has_tok = true;
+                }
+            }
+            Some('"') => {
+                if ch == '"' {
+                    quote = None;
+                } else if ch == '\\' {
+                    if let Some(nx) = chars.next() {
+                        cur.push(nx);
+                    } else {
+                        cur.push('\\');
+                    }
+                    has_tok = true;
+                } else {
+                    cur.push(ch);
+                    has_tok = true;
+                }
+            }
+            Some(_) => {}
+            None => match ch {
+                '\'' | '"' => {
+                    quote = Some(ch);
+                    has_tok = true;
+                }
+                '\\' => {
+                    if let Some(nx) = chars.next() {
+                        cur.push(nx);
+                        has_tok = true;
+                    }
+                }
+                ' ' | '\t' | '\r' | '\x0B' | '\x0C' => {
+                    if has_tok {
+                        out.push(std::mem::take(&mut cur));
+                        has_tok = false;
+                    }
+                }
+                _ => {
+                    cur.push(ch);
+                    has_tok = true;
+                }
+            },
+        }
+    }
+    if has_tok {
+        out.push(cur);
+    }
+    out
+}
+
+fn is_power_or_soft_reboot_command_depth(raw: &str, depth: usize) -> bool {
+    if depth > 4 {
+        return false;
+    }
+    let low = raw.to_ascii_lowercase();
+    if low.contains("/proc/sysrq-trigger")
+        && (low.contains('>') || low.contains("tee") || low.contains("dd "))
+    {
+        return true;
+    }
+    for seg in split_power_segments(raw) {
+        let tokens = tokenize_power_segment(seg);
+        let mut idx = 0usize;
+        while idx < tokens.len() {
+            let tok = &tokens[idx];
+            if let Some(eq) = tok.find('=')
+                && is_shell_ident(&tok[..eq])
+            {
+                idx += 1;
+                continue;
+            }
+            let base = tok.rsplit('/').next().unwrap_or(tok).to_ascii_lowercase();
+            match base.as_str() {
+                "command" | "env" | "busybox" | "toybox" | "sudo" | "nohup" | "setsid" => {
+                    idx += 1;
+                }
+                "timeout" => {
+                    idx += 1;
+                    while idx < tokens.len() && tokens[idx].starts_with('-') {
+                        idx += 1;
+                    }
+                    if idx < tokens.len() {
+                        idx += 1;
+                    }
+                }
+                _ => break,
+            }
+        }
+        let Some((head_raw, args)) = tokens.get(idx..).and_then(|s| s.split_first()) else {
+            continue;
+        };
+        let head = head_raw
+            .rsplit('/')
+            .next()
+            .unwrap_or(head_raw)
+            .to_ascii_lowercase();
+        if matches!(head.as_str(), "su" | "sh" | "bash" | "ash" | "mksh") {
+            let mut ai = 0usize;
+            while ai < args.len() {
+                let a = args[ai].as_str();
+                if matches!(a, "-c" | "--command") {
+                    if let Some(inner) = args.get(ai + 1)
+                        && is_power_or_soft_reboot_command_depth(inner, depth + 1)
+                    {
+                        return true;
+                    }
+                    break;
+                }
+                ai += 1;
+            }
+            continue;
+        }
+        match head.as_str() {
+            "reboot" | "shutdown" | "poweroff" | "halt" | "killall5" => return true,
+            "stop" => {
+                let non_flags: Vec<String> = args
+                    .iter()
+                    .filter(|a| !a.starts_with('-'))
+                    .map(|a| a.to_ascii_lowercase())
+                    .collect();
+                if non_flags.is_empty()
+                    || non_flags
+                        .iter()
+                        .any(|a| is_critical_userspace_target(a.as_str()))
+                {
+                    return true;
+                }
+            }
+            "svc" => {
+                let non_flags: Vec<String> = args
+                    .iter()
+                    .filter(|a| !a.starts_with('-'))
+                    .map(|a| a.to_ascii_lowercase())
+                    .collect();
+                if non_flags
+                    .windows(2)
+                    .any(|w| w[0] == "power" && matches!(w[1].as_str(), "reboot" | "shutdown"))
+                {
+                    return true;
+                }
+            }
+            "setprop" | "resetprop" => {
+                let non_flags: Vec<String> = args
+                    .iter()
+                    .filter(|a| !a.starts_with('-'))
+                    .map(|a| a.to_ascii_lowercase())
+                    .collect();
+                if let Some(prop) = non_flags.first() {
+                    if prop == "sys.powerctl" {
+                        return true;
+                    }
+                    if matches!(prop.as_str(), "ctl.restart" | "ctl.stop")
+                        && non_flags
+                            .get(1)
+                            .is_some_and(|v| is_critical_userspace_target(v.as_str()))
+                    {
+                        return true;
+                    }
+                }
+            }
+            "am" | "cmd" => {
+                let joined = args.join(" ").to_ascii_lowercase();
+                if joined.contains("action_request_shutdown")
+                    || joined.contains("action_shutdown")
+                    || joined.contains("action_reboot")
+                    || joined.contains("request_shutdown")
+                {
+                    return true;
+                }
+            }
+            "kill" | "killall" | "pkill" => {
+                for a in args {
+                    let al = a.to_ascii_lowercase();
+                    if al.contains("zygote")
+                        || al.contains("system_server")
+                        || al.contains("surfaceflinger")
+                        || al.contains("servicemanager")
+                    {
+                        return true;
+                    }
+                    if head == "kill" && al == "-1" {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 pub fn permission_category(cmd: Option<String>) -> Result<String, String> {
     let Some(raw) = cmd else {
         return Ok(String::new());
     };
     if raw.is_empty() {
         return Ok(String::new());
+    }
+    if is_power_or_soft_reboot_command_depth(&raw, 0) {
+        return Ok("power".to_string());
     }
     for (key, re) in cat_regexes() {
         if re.is_match(&raw) {
@@ -1456,5 +1741,56 @@ mod tests {
             ))
             .unwrap()
         );
+    }
+
+    #[test]
+    fn power_and_soft_reboot_commands_always_map_to_power_category() {
+        for cmd in [
+            "reboot",
+            "reboot recovery",
+            "/system/bin/reboot",
+            "shutdown -h now",
+            "poweroff",
+            "halt",
+            "svc power reboot",
+            "svc power shutdown",
+            "setprop sys.powerctl reboot",
+            "setprop sys.powerctl shutdown",
+            "setprop ctl.restart zygote",
+            "setprop ctl.stop zygote64",
+            "stop && start",
+            "stop zygote",
+            "killall system_server",
+            "pkill -f zygote",
+            "kill -9 $(pidof system_server)",
+            "kill -9 -1",
+            "killall5",
+            "am start -a android.intent.action.ACTION_REQUEST_SHUTDOWN",
+            "su -c \"reboot\"",
+            "sh -c 'setprop sys.powerctl shutdown'",
+            "echo c > /proc/sysrq-trigger",
+            "rm -rf /tmp/a && reboot",
+        ] {
+            assert_eq!(
+                permission_category(Some(cmd.into())).unwrap(),
+                "power",
+                "expected power category for: {cmd}"
+            );
+        }
+        for safe in [
+            "logcat -d | grep -i reboot",
+            "getprop sys.boot.reason",
+            "am force-stop com.example.app",
+            "svc wifi disable",
+            "svc power stayon true",
+            "ps -ef | grep system_server",
+            "setprop debug.layout true",
+        ] {
+            assert_ne!(
+                permission_category(Some(safe.into())).unwrap(),
+                "power",
+                "unexpected power category for: {safe}"
+            );
+        }
     }
 }

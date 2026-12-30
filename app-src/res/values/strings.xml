@@ -168,10 +168,11 @@
     <string name="chat_clear_title">Clear this chat?</string>
     <string name="chat_clear_message">Messages in this chat will be removed.</string>
     <string name="review_auto_title">Auto-approve risky actions?</string>
-    <string name="review_auto_message">Risky install, system, data, network, and messaging commands can run without another prompt for this chat session.</string>
+    <string name="review_auto_message">Risky install, system, data, network, and messaging commands can run without another prompt for this chat session. Device shutdown and reboot still require confirmation.</string>
     <string name="review_enable_auto">Enable auto-approve</string>
     <string name="review_keep">Keep review</string>
     <string name="review_permission_title">Permission needed: %1$s</string>
+    <string name="permission_power">Shutdown or reboot device</string>
     <string name="permission_install">Install or change apps</string>
     <string name="permission_system">Change system settings</string>
     <string name="permission_data">Read, change, or remove data</string>

@@ -352,11 +352,16 @@ public class MainActivity extends Activity {
     /** permission gate: 0 = once, 1 = this chat, 2 = always, 3 = denied */
     private static final int PERM_ONCE = 0, PERM_CHAT = 1, PERM_ALWAYS = 2, PERM_DENY = 3;
     /** risky-action categories that need a human OK before running (index-aligned) */
-    private static final String[] CAT_KEYS = { "install", "destructive", "system", "egress", "messaging", "call" };
+    private static final String[] CAT_KEYS = { "power", "install", "destructive", "system", "egress", "messaging", "call" };
     private static final int[] CAT_LABEL_RES = {
-            R.string.permission_install, R.string.permission_data, R.string.permission_system,
+            R.string.permission_power, R.string.permission_install, R.string.permission_data, R.string.permission_system,
             R.string.permission_network, R.string.permission_message, R.string.permission_message
     };
+
+    /** Device shutdown, reboot, and soft-reboot commands always require explicit confirmation, even in AUTO mode. */
+    private static boolean requiresAlwaysConfirmCategory(String cat) {
+        return "power".equals(cat);
+    }
     /** Stable persisted value; displayed title comes from resources. */
     private static final String NEW_CHAT_TITLE = "New chat";
     private final java.util.Set<String> allowInChat = new java.util.HashSet<>();
@@ -14397,10 +14402,12 @@ public class MainActivity extends Activity {
         }
         String cat = permissionCategory(cmd);
         boolean gated = cat != null;
-        if (gated && autoApprove) {
+        boolean alwaysConfirm = requiresAlwaysConfirmCategory(cat);
+        if (gated && !alwaysConfirm && autoApprove) {
             audit(cat, "ALLOW-AUTO", cmd);
-        } else if (gated && !store.allowAlways(cat)
-                && !store.allowChat(cat, cur == null ? "" : cur.optString("id", ""))) {
+        } else if (gated && (alwaysConfirm
+                || (!store.allowAlways(cat)
+                        && !store.allowChat(cat, cur == null ? "" : cur.optString("id", ""))))) {
             int verdict = askPermission(cat, cmd);
             if (verdict == PERM_DENY) {
                 audit(cat, "DENY", cmd);
@@ -15644,6 +15651,7 @@ public class MainActivity extends Activity {
                 mlp.setMargins(0, dp(12), 0, dp(14));
                 sheet.addView(cmdCard, mlp);
 
+                final boolean alwaysConfirm = requiresAlwaysConfirmCategory(cat);
                 final Dialog[] holder = new Dialog[1];
                 final android.view.View.OnClickListener[] pickListeners = new android.view.View.OnClickListener[4];
                 for (int i = 0; i < 4; i++) {
@@ -15651,8 +15659,12 @@ public class MainActivity extends Activity {
                     pickListeners[i] = new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             res.set(choice);
-                            if (choice == PERM_CHAT) store.setAllowChat(cat, cur == null ? "" : cur.optString("id", ""), true);
-                            if (choice == PERM_ALWAYS) store.setAllowAlways(cat, true);
+                            if (!alwaysConfirm && choice == PERM_CHAT) {
+                                store.setAllowChat(cat, cur == null ? "" : cur.optString("id", ""), true);
+                            }
+                            if (!alwaysConfirm && choice == PERM_ALWAYS) {
+                                store.setAllowAlways(cat, true);
+                            }
                             if (resolved.compareAndSet(false, true)) latch.countDown();
                             if (holder[0] != null) holder[0].dismiss();
                         }
@@ -15664,27 +15676,31 @@ public class MainActivity extends Activity {
                 setButtonA11y(allowOnceBtn, uiText(R.string.review_allow_once));
                 sheet.addView(allowOnceBtn, new LinearLayout.LayoutParams(-1, dp(46)));
 
-                LinearLayout midRow = new LinearLayout(MainActivity.this);
-                midRow.setOrientation(LinearLayout.HORIZONTAL);
-                TextView allowChatBtn = AppSheetDialog.secondaryButton(
-                        MainActivity.this, themePalette, uiText(R.string.review_allow_chat), pickListeners[PERM_CHAT]);
-                setButtonA11y(allowChatBtn, uiText(R.string.review_allow_chat));
-                LinearLayout.LayoutParams clp1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
-                clp1.setMargins(0, 0, dp(8), 0);
-                midRow.addView(allowChatBtn, clp1);
-                String alwaysLabel = uiText(R.string.review_allow_always, CAT_KEYS[ci]);
-                TextView allowAlwaysBtn = AppSheetDialog.secondaryButton(
-                        MainActivity.this, themePalette, alwaysLabel, pickListeners[PERM_ALWAYS]);
-                setButtonA11y(allowAlwaysBtn, alwaysLabel);
-                midRow.addView(allowAlwaysBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
-                LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(-1, -2);
-                mrlp.setMargins(0, dp(8), 0, dp(8));
-                sheet.addView(midRow, mrlp);
+                if (!alwaysConfirm) {
+                    LinearLayout midRow = new LinearLayout(MainActivity.this);
+                    midRow.setOrientation(LinearLayout.HORIZONTAL);
+                    TextView allowChatBtn = AppSheetDialog.secondaryButton(
+                            MainActivity.this, themePalette, uiText(R.string.review_allow_chat), pickListeners[PERM_CHAT]);
+                    setButtonA11y(allowChatBtn, uiText(R.string.review_allow_chat));
+                    LinearLayout.LayoutParams clp1 = new LinearLayout.LayoutParams(0, dp(44), 1f);
+                    clp1.setMargins(0, 0, dp(8), 0);
+                    midRow.addView(allowChatBtn, clp1);
+                    String alwaysLabel = uiText(R.string.review_allow_always, CAT_KEYS[ci]);
+                    TextView allowAlwaysBtn = AppSheetDialog.secondaryButton(
+                            MainActivity.this, themePalette, alwaysLabel, pickListeners[PERM_ALWAYS]);
+                    setButtonA11y(allowAlwaysBtn, alwaysLabel);
+                    midRow.addView(allowAlwaysBtn, new LinearLayout.LayoutParams(0, dp(44), 1f));
+                    LinearLayout.LayoutParams mrlp = new LinearLayout.LayoutParams(-1, -2);
+                    mrlp.setMargins(0, dp(8), 0, dp(8));
+                    sheet.addView(midRow, mrlp);
+                }
 
                 TextView denyBtn = AppSheetDialog.dangerButton(
                         MainActivity.this, themePalette, uiText(R.string.review_deny), pickListeners[PERM_DENY]);
                 setButtonA11y(denyBtn, uiText(R.string.review_deny));
-                sheet.addView(denyBtn, new LinearLayout.LayoutParams(-1, dp(44)));
+                LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-1, dp(44));
+                if (alwaysConfirm) dlp.setMargins(0, dp(8), 0, 0);
+                sheet.addView(denyBtn, dlp);
 
                 holder[0] = AppSheetDialog.showCustomSheet(
                         MainActivity.this,

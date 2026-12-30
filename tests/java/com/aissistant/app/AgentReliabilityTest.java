@@ -599,13 +599,41 @@ public final class AgentReliabilityTest {
         try {
             String coreMd = Files.readString(Path.of("app-src/assets/agent/CORE.md"));
             String mainJava = Files.readString(Path.of("app-src/src/com/aissistant/app/MainActivity.java"));
+            String stringsEn = Files.readString(Path.of("app-src/res/values/strings.xml"));
+            String stringsId = Files.readString(Path.of("app-src/res/values-in/strings.xml"));
             check(coreMd.contains("zipalign -p 4") && coreMd.contains("/data/app/"),
                     "CORE.md documents live /data/app overwrite prohibition and zipalign route");
             check(mainJava.contains("LIVE_APK_OVERWRITE_BLOCKED") && mainJava.contains("zipalign -p 4"),
                     "MainActivity enforces LIVE_APK_OVERWRITE_BLOCKED with zipalign guidance");
+            check(mainJava.contains("requiresAlwaysConfirmCategory") && mainJava.contains("\"power\".equals(cat)"),
+                    "MainActivity enforces always-confirm power approval even in AUTO mode");
+            check(stringsEn.contains("name=\"permission_power\"") && stringsId.contains("name=\"permission_power\""),
+                    "EN and ID string resources define permission_power");
         } catch (IOException e) {
             throw new RuntimeException(e);
         }
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "reboot")),
+                "reboot maps to power approval category");
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "svc power shutdown")),
+                "svc power shutdown maps to power approval category");
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "setprop sys.powerctl reboot")),
+                "setprop sys.powerctl reboot maps to power approval category");
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "setprop ctl.restart zygote")),
+                "setprop ctl.restart zygote maps to power approval category");
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "stop && start")),
+                "stop && start maps to power approval category");
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "killall system_server")),
+                "killall system_server maps to power approval category");
+        check("power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "rm -rf /tmp/x && reboot")),
+                "power category takes precedence over destructive");
+        check(!"power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "am force-stop com.example")),
+                "am force-stop is not treated as power/reboot");
+        check(!"power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "logcat -d | grep -i reboot")),
+                "logcat grep reboot is not treated as power/reboot");
+        check(!"power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "svc power stayon true")),
+                "svc power stayon true is not treated as power/reboot");
+        check(!"power".equals(NativeCore.callString("runtime.gates", "permissionCategory", "ps -ef | grep system_server")),
+                "ps grep system_server is not treated as power/reboot");
     }
     private static void testMemory() throws Exception {
         Path root = Files.createTempDirectory("aissistant-memory-");
