@@ -349,18 +349,83 @@ pub fn needs_raw_visual_isolation(cmd: Option<String>) -> Result<bool, String> {
     Ok(re_raw_vis().is_match(&cmd.to_lowercase()))
 }
 
+fn split_shell_segments_lower(cmd: &str) -> Vec<&str> {
+    let bytes = cmd.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && !in_single {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' && !in_double {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if b == b'"' && !in_single {
+            in_double = !in_double;
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double {
+            let delim_len = if b == b';' || b == b'\n' {
+                1
+            } else if i + 1 < bytes.len()
+                && ((b == b'&' && bytes[i + 1] == b'&') || (b == b'|' && bytes[i + 1] == b'|'))
+            {
+                2
+            } else {
+                0
+            };
+            if delim_len > 0 {
+                let seg = cmd[start..i].trim();
+                if !seg.is_empty() {
+                    out.push(seg);
+                }
+                i += delim_len;
+                start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let tail = cmd[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
 pub fn is_manual_tools_dir_listing(cmd_lower: Option<String>) -> Result<bool, String> {
     let Some(cmd_lower) = cmd_lower else {
         return Ok(false);
     };
-    if cmd_lower.is_empty()
-        || !(cmd_lower.contains("/ai-ssistant/tools") || cmd_lower.contains("$tools"))
-        || cmd_lower.contains("agent_tool_")
-        || cmd_lower.contains("agent_app_")
-    {
+    if cmd_lower.is_empty() {
         return Ok(false);
     }
-    Ok(re_tools_ls().is_match(&cmd_lower))
+    for seg in split_shell_segments_lower(&cmd_lower) {
+        if seg.contains("agent_tool_") || seg.contains("agent_app_") {
+            continue;
+        }
+        if (seg.contains("/ai-ssistant/tools") || seg.contains("$tools"))
+            && re_tools_ls().is_match(seg)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 pub fn is_root_module_inspection_only(cmd_lower: Option<String>) -> Result<bool, String> {
@@ -791,11 +856,11 @@ pub fn build_recovery_hints_for_mode(
     if !missing.is_empty() {
         if has_root {
             h.push_str(&format!(
-                "- `{missing}` is not available on this device yet. Call `agent_tool_resolve {missing}` ONCE (do NOT manually crawl `/data/data/com.termux`, `.recycle`, or `Packages.xz`; never run Termux `apt`/`pkg` as root or export global `LD_LIBRARY_PATH`). Use `agent_tool_pkg_search {missing}` + `agent_tool_pkg_install pkg <package> {missing}` when `pkg_mgr=termux`, or install persistently into `$TOOLS` via `agent_tool_acquire_known {missing}`, `agent_tool_pkg_install <pip|npm> <pkg> {missing}`, or `search_reference` + `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]`; verify `{missing}` once and continue.\n"
+                "- `{missing}` is not available on this device yet. Run inside `run_shell`: `agent_tool_resolve {missing}` ONCE (shell helper, NOT a JSON tool name; do NOT manually crawl `/data/data/com.termux`, `.recycle`, or `Packages.xz`; never run Termux `apt`/`pkg` as root or export global `LD_LIBRARY_PATH`). Use `agent_tool_pkg_search {missing}` + `agent_tool_pkg_install pkg <package> {missing}` when `pkg_mgr=termux`, or install persistently into `$TOOLS` via `agent_tool_acquire_known {missing}`, `agent_tool_pkg_install <pip|npm> <pkg> {missing}`, or `search_reference` + `agent_tool_setup {missing} <version> <abi> <https-url> auto [entry]`; verify `{missing}` once and continue.\n"
             ));
         } else {
             h.push_str(&format!(
-                "- `{missing}` is not available in non-root sandbox. Call `agent_tool_resolve {missing}` ONCE (never try `su` or Termux root UID-switch without root). Note: Android 10+ W^X blocks running downloaded native ELF binaries without root; prefer `/system/bin` / `toybox`, `sh` scripts, built-in tools (`read_file`, `write_file`, `edit_file`, `inspect_dispatch`, `take_screenshot`), or `agent_app_install` for Android APKs.\n"
+                "- `{missing}` is not available in non-root sandbox. Run inside `run_shell`: `agent_tool_resolve {missing}` ONCE (shell helper, NOT a JSON tool name; never try `su` or Termux root UID-switch without root). Note: Android 10+ W^X blocks running downloaded native ELF binaries without root; prefer `/system/bin` / `toybox`, `sh` scripts, built-in tools (`read_file`, `write_file`, `edit_file`, `inspect_dispatch`, `take_screenshot`), or `agent_app_install` for Android APKs.\n"
             ));
         }
     }
@@ -806,7 +871,7 @@ pub fn build_recovery_hints_for_mode(
         || (lo.contains("as root")
             && (lo.contains("termux") || lo.contains("apt") || lo.contains("pkg")))
     {
-        h.push_str("- Termux `apt`/`pkg` blocks execution as root (UID 0). Call `agent_tool_pkg_install pkg <package> [binary]` instead; it automatically switches to Termux's UID, sets `LD_LIBRARY_PATH` per-command, and wraps installed binaries into `$TOOLS/bin/`.\n");
+        h.push_str("- Termux `apt`/`pkg` blocks execution as root (UID 0). Run inside `run_shell`: `agent_tool_pkg_install pkg <package> [binary]` instead (shell helper, NOT a JSON tool); it automatically switches to Termux's UID, sets `LD_LIBRARY_PATH` per-command, and wraps installed binaries into `$TOOLS/bin/`.\n");
     }
     if lo.contains("no such device")
         || lo.contains("device not present")
@@ -1379,5 +1444,17 @@ mod tests {
         .unwrap();
         assert!(!non_root_denial.contains("nsenter"));
         assert!(non_root_denial.contains("non-root app sandbox"));
+
+        assert!(
+            is_manual_tools_dir_listing(Some("ls -la /data/adb/ai-ssistant/tools/bin".into()))
+                .unwrap()
+        );
+        assert!(
+            !is_manual_tools_dir_listing(Some(
+                "/data/adb/ai-ssistant/tools/bin/baksmali disassemble /data/user/0/com.aissistant.app/files/agent-work/1/classes.dex -o /data/user/0/com.aissistant.app/files/agent-work/1/smali && ls -l /data/user/0/com.aissistant.app/files/agent-work/1/smali"
+                    .into()
+            ))
+            .unwrap()
+        );
     }
 }

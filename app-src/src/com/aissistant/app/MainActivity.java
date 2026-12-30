@@ -12005,6 +12005,12 @@ public class MainActivity extends Activity {
                 if (borderOperation) AgentBorder.endOperationAfterCommand("am start");
             }
         }
+        if (name != null && (name.startsWith("agent_tool_")
+                || name.startsWith("agent_app_")
+                || "rt_exec".equals(name))) {
+            throw new IllegalArgumentException(
+                    "'" + name + "' is a shell helper, not a JSON tool — execute it inside run_shell");
+        }
         throw new IllegalArgumentException("Unknown tool");
     }
 
@@ -14255,11 +14261,11 @@ public class MainActivity extends Activity {
             manualToolDiscoveryRedirects++;
             String blocked = Boolean.TRUE.equals(RootShell.state())
                     ? "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not scan filesystems (`find /`, `which`, `ls $TOOLS`) manually before checking the persistent tool resolver. "
-                            + "Call `agent_tool_resolve <tool>` for each needed CLI tool (or `agent_app_resolve <app>` for Android apps) to check both device and persistent cache ($TOOLS) in one step. "
+                            + "Run inside `run_shell`: `agent_tool_resolve <tool>` (shell helper, NOT a JSON tool) for each needed CLI tool (or `agent_app_resolve <app>` for Android apps) to check both device and persistent cache ($TOOLS) in one step. "
                             + "Then install any missing tools persistently into `$TOOLS` via `agent_tool_pkg_install pkg <termux-pkg> <bin>` (find packages with `agent_tool_pkg_search <query>` when `pkg_mgr=termux`), "
                             + "`agent_tool_acquire_known <tool>`, or `agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]`.]"
                     : "[RUNTIME NOT_EXECUTED: USE_TOOL_RESOLVER. Do not scan filesystems (`find /`, `which`, `ls $TOOLS`) manually first. "
-                            + "Call `agent_tool_resolve <tool>` (or `agent_app_resolve <app>` for Android apps). "
+                            + "Run inside `run_shell`: `agent_tool_resolve <tool>` (shell helper, NOT a JSON tool; or `agent_app_resolve <app>` for Android apps). "
                             + "Without root on Android 10+, downloaded native ELF binaries are blocked by SELinux W^X; prefer `/system/bin`/`toybox`, `sh` scripts, built-in tools (`read_file`/`write_file`/`edit_file`/`inspect_dispatch`/`take_screenshot`), or `agent_app_install`.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
@@ -14277,7 +14283,7 @@ public class MainActivity extends Activity {
                             + "`agent_tool_acquire_known <tool>` (curated portable archives/fat-JARs), or "
                             + "`agent_tool_setup <name> <ver> <abi> <https-url> auto [entry]` (any official Android Bionic / static-musl / JAR HTTPS release; trusted release hosts accept `auto`).]"
                     : "[RUNTIME NOT_EXECUTED: USE_PERSISTENT_TOOL_INSTALLER. Do not manually curl/wget binaries into $WD. "
-                            + "Call `agent_tool_resolve <tool>` first, or use `agent_app_install <pkg> <https-url> auto` for Android APKs. Without root on Android 10+, use built-in tools, `/system/bin`/`toybox`, or `sh` scripts instead of native ELF binaries.]";
+                            + "Run inside `run_shell`: `agent_tool_resolve <tool>` first (shell helper, NOT a JSON tool), or use `agent_app_install <pkg> <https-url> auto` for Android APKs. Without root on Android 10+, use built-in tools, `/system/bin`/`toybox`, or `sh` scripts instead of native ELF binaries.]";
             if (echoCommand) addToolCommandBubble(cmd);
             addBubble("tool", blocked);
             return blocked;

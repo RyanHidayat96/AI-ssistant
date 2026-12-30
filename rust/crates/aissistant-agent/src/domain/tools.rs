@@ -820,7 +820,17 @@ pub fn tools_validate_arguments(reference_hosts: &str, call_json: &str) -> Value
             .cloned()
     });
     let Some(schema_obj) = schema else {
-        return err("Unknown tool name".into());
+        if fn_name.starts_with("agent_tool_")
+            || fn_name.starts_with("agent_app_")
+            || fn_name == "rt_exec"
+        {
+            return err(format!(
+                "'{fn_name}' is a shell helper function, not a JSON tool. Execute it via the `run_shell` tool instead (e.g. run_shell command: \"{fn_name} <args>\")."
+            ));
+        }
+        return err(format!(
+            "Unknown tool name '{fn_name}'. Use only registered JSON tools, or run CLI commands via `run_shell`."
+        ));
     };
     let Some(raw_val) = fn_obj.get("arguments").and_then(Value::as_str) else {
         return err("Arguments must be a JSON object string".into());

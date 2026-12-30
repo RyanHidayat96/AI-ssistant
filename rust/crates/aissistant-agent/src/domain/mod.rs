@@ -587,6 +587,22 @@ mod tests {
                 .contains("Invalid array argument")
         );
 
+        let helper_err = tools::tools_validate_arguments(
+            "github.com",
+            r#"{"type":"function","function":{"name":"agent_tool_resolve","arguments":"{\"name\":\"baksmali\"}"}}"#,
+        );
+        assert_eq!(helper_err["ok"], false);
+        assert!(
+            helper_err["error"].as_str().unwrap().contains("run_shell"),
+            "expected run_shell redirect for shell helper, got: {helper_err}"
+        );
+        let search_err = tools::tools_validate_arguments(
+            "github.com",
+            r#"{"type":"function","function":{"name":"agent_tool_pkg_search","arguments":"{\"query\":\"jadx\"}"}}"#,
+        );
+        assert_eq!(search_err["ok"], false);
+        assert!(search_err["error"].as_str().unwrap().contains("run_shell"));
+
         let key = tools::tools_idempotency_key(Some("run_shell"), Some("id"));
         assert!(key.starts_with("idemp_run_shell_"));
         assert_eq!(

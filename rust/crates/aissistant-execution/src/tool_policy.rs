@@ -258,39 +258,108 @@ pub fn uses_tool_inventory(cmd: Option<String>) -> Result<bool, String> {
         || c.contains("tool-candidates.tsv"))
 }
 
+/// Splits a shell command into top-level unquoted segments on `&&`, `||`, `;`, or `\n`.
+fn split_shell_segments(cmd: &str) -> Vec<&str> {
+    let bytes = cmd.as_bytes();
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut i = 0usize;
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && !in_single {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' && !in_double {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if b == b'"' && !in_single {
+            in_double = !in_double;
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double {
+            let delim_len = if b == b';' || b == b'\n' {
+                1
+            } else if i + 1 < bytes.len()
+                && ((b == b'&' && bytes[i + 1] == b'&') || (b == b'|' && bytes[i + 1] == b'|'))
+            {
+                2
+            } else {
+                0
+            };
+            if delim_len > 0 {
+                let seg = cmd[start..i].trim();
+                if !seg.is_empty() {
+                    out.push(seg);
+                }
+                i += delim_len;
+                start = i;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    let tail = cmd[start..].trim();
+    if !tail.is_empty() {
+        out.push(tail);
+    }
+    out
+}
+
 /// Port of `manualToolRouteDiscovery` (`app-src/src/com/aissistant/app/ToolPolicy.java:35`).
 pub fn manual_tool_route_discovery(cmd: Option<String>) -> Result<bool, String> {
     if cmd.is_none() || uses_tool_inventory(cmd.clone())? {
         return Ok(false);
     }
     let c = cmd.unwrap_or_default().to_lowercase();
-    if raw_which_probe_re().is_match(&c) && acq_tool_re().is_match(&c) {
+    // Preserve detection of shell for-loops probing multiple tool binaries (`for b in ...; do command -v $b; done`).
+    if c.contains("for ") && raw_which_probe_re().is_match(&c) && acq_tool_re().is_match(&c) {
         return Ok(true);
     }
-    if c.contains("find /")
-        && (c.contains("-name") || c.contains("-iname"))
-        && (acq_tool_re().is_match(&c) || c.contains("*.jar") || c.contains("libjvm"))
-    {
-        return Ok(true);
+    for seg in split_shell_segments(&c) {
+        if raw_which_probe_re().is_match(seg) && acq_tool_re().is_match(seg) {
+            return Ok(true);
+        }
+        if seg.contains("find /")
+            && (seg.contains("-name") || seg.contains("-iname"))
+            && (acq_tool_re().is_match(seg) || seg.contains("*.jar") || seg.contains("libjvm"))
+        {
+            return Ok(true);
+        }
+        let runtime_or_cache = seg.contains("/data_mirror/")
+            || seg.contains("/data/data/")
+            || seg.contains("/data/user/")
+            || seg.contains("/files/usr")
+            || seg.contains("/tools/shared")
+            || seg.contains("/tools/bin")
+            || seg.contains("$tools/");
+        if !runtime_or_cache {
+            continue;
+        }
+        let discovery = discovery_re().is_match(seg);
+        let executable_route = seg.contains("/bin/")
+            || seg.contains("/lib/jvm")
+            || seg.contains("/shared/")
+            || seg.contains("*.jar")
+            || seg.contains("-name '*")
+            || seg.contains("-iname '*");
+        if discovery && executable_route {
+            return Ok(true);
+        }
     }
-    let runtime_or_cache = c.contains("/data_mirror/")
-        || c.contains("/data/data/")
-        || c.contains("/data/user/")
-        || c.contains("/files/usr")
-        || c.contains("/tools/shared")
-        || c.contains("/tools/bin")
-        || c.contains("$tools/");
-    if !runtime_or_cache {
-        return Ok(false);
-    }
-    let discovery = discovery_re().is_match(&c);
-    let executable_route = c.contains("/bin/")
-        || c.contains("/lib/jvm")
-        || c.contains("/shared/")
-        || c.contains("*.jar")
-        || c.contains("-name '*")
-        || c.contains("-iname '*");
-    Ok(discovery && executable_route)
+    Ok(false)
 }
 
 /// Port of `toolAcquisitionAttempt` (`app-src/src/com/aissistant/app/ToolPolicy.java:49`).
@@ -816,6 +885,14 @@ mod tests {
         assert!(
             manual_tool_route_discovery(Some("find / -maxdepth 6 -name 'smali*.jar'".into()))
                 .unwrap()
+        );
+        // Executing a binary from /tools/bin followed by listing workspace output is NOT discovery.
+        assert!(
+            !manual_tool_route_discovery(Some(
+                "/data/adb/ai-ssistant/tools/bin/baksmali disassemble /data/user/0/com.aissistant.app/files/agent-work/1/classes.dex -o /data/user/0/com.aissistant.app/files/agent-work/1/smali && ls -l /data/user/0/com.aissistant.app/files/agent-work/1/smali"
+                    .into()
+            ))
+            .unwrap()
         );
     }
 }

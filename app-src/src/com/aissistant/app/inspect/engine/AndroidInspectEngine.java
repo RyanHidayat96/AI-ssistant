@@ -133,7 +133,10 @@ public final class AndroidInspectEngine {
                 res.put("dumpsys_version", verOut);
                 boolean ok = !commandFailed(pathOut) && !commandFailed(verOut);
                 res.put("success", ok);
-                if (!ok) res.put("error", "PACKAGE_INSPECTION_FAILED");
+                if (!ok) {
+                    res.put("error", "PACKAGE_INSPECTION_FAILED");
+                    res.put("hint", "Package not found or case mismatch. Call inspect_dispatch with operation='list_packages' and a short keyword filter to get the exact case-sensitive package name, then retry with the verified package_name or apk_path.");
+                }
             }
         } catch (Throwable ignored) { }
         return res;

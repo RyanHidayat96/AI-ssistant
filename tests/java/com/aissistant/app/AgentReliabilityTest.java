@@ -1270,7 +1270,7 @@ public final class AgentReliabilityTest {
         check(compactStatus.length() == 61 && compactStatus.endsWith("\u2026"),
                 "first line is safely compacted for status text");
     }
-    private static void testToolWorkspace() {
+    private static void testToolWorkspace() throws Exception {
         String bootstrap = ToolWorkspace.bootstrap("/data/local/tmp/session", "/data/adb/ai-ssistant/tools");
         check(bootstrap.contains("export WD='/data/local/tmp/session'")
                         && bootstrap.contains("export TOOLS='/data/adb/ai-ssistant/tools'")
@@ -1293,8 +1293,24 @@ public final class AgentReliabilityTest {
                         && ToolPolicy.manualToolRouteDiscovery("for b in apktool jadx frida; do command -v $b; done")
                         && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve apktool")
                         && !ToolPolicy.manualToolRouteDiscovery("agent_tool_resolve java")
-                        && !ToolPolicy.manualToolRouteDiscovery("grep -rn marker $WD/source"),
-                "manual cache/runtime executable and raw command -v probes route through generic resolver");
+                        && !ToolPolicy.manualToolRouteDiscovery("grep -rn marker $WD/source")
+                        && !ToolPolicy.manualToolRouteDiscovery("/data/adb/ai-ssistant/tools/bin/baksmali disassemble /data/user/0/com.aissistant.app/files/agent-work/1/classes.dex -o /data/user/0/com.aissistant.app/files/agent-work/1/smali && ls -l /data/user/0/com.aissistant.app/files/agent-work/1/smali"),
+                "manual cache/runtime executable and raw command -v probes route through generic resolver without blocking tool execution + workspace ls");
+        check(com.aissistant.core.NativeCore.callBoolean("runtime.gates", "isManualToolsDirListing",
+                        "ls -la /data/adb/ai-ssistant/tools/bin")
+                        && !com.aissistant.core.NativeCore.callBoolean("runtime.gates", "isManualToolsDirListing",
+                        "/data/adb/ai-ssistant/tools/bin/baksmali disassemble /data/user/0/com.aissistant.app/files/agent-work/1/classes.dex -o /data/user/0/com.aissistant.app/files/agent-work/1/smali && ls -l /data/user/0/com.aissistant.app/files/agent-work/1/smali"),
+                "isManualToolsDirListing evaluates per shell segment");
+        try {
+            AgentTools.arguments(call("agent_tool_resolve", "{\"name\":\"baksmali\"}"));
+            throw new AssertionError("shell helper agent_tool_resolve must not validate as JSON tool");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage() != null && expected.getMessage().contains("run_shell"),
+                    "shell helper JSON call redirects explicitly to run_shell: " + expected.getMessage());
+        }
+        String inspectEngine = Files.readString(Path.of("app-src/src/com/aissistant/app/inspect/engine/AndroidInspectEngine.java"));
+        check(inspectEngine.contains("PACKAGE_INSPECTION_FAILED") && inspectEngine.contains("list_packages"),
+                "AndroidInspectEngine emits list_packages recovery hint on PACKAGE_INSPECTION_FAILED");
     }
     private static void testCapabilityTriage() {
         RunGuard guard = new RunGuard();
