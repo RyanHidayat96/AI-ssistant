@@ -57,9 +57,193 @@ fn acq_tool_re() -> &'static Regex {
     })
 }
 
-fn raw_which_probe_re() -> &'static Regex {
+fn acq_named_tool_or_archive_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"(?s-u)\b(?:command\s+-v|which|type)\b").unwrap())
+    RE.get_or_init(|| {
+        Regex::new(
+            r"(?s-u)(?:\b(?:jdk|jre|openjdk|java|javac|python3?|node|npm|jq|apktool|jadx|smali|baksmali|frida|apksigner|uber-apk-signer|zipalign|android-sdk|gradle|nmap|tcpdump|clang|gcc|rustc|cargo|golang|ffmpeg|sqlite3?|busybox|bundletool)\b|\.(?:deb|apk|tar\.(?:gz|xz|bz2)|tgz|txz)\b)",
+        )
+        .unwrap()
+    })
+}
+
+fn jar_ext_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r"(?i)\.jar(?-u:\b)").unwrap())
+}
+
+fn is_maven_library_repo(seg: &str) -> bool {
+    const HOSTS: &[&str] = &[
+        "repo1.maven.org",
+        "repo.maven.apache.org",
+        "maven.google.com",
+        "dl.google.com",
+        "jitpack.io",
+        "central.sonatype.com",
+        "oss.sonatype.org",
+        "plugins.gradle.org",
+    ];
+    HOSTS.iter().any(|h| seg.contains(h))
+}
+
+fn strip_heredoc_bodies(raw: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let mut wait_delim: Option<(String, bool)> = None;
+    for line in raw.split('\n') {
+        let trimmed_cr = line.strip_suffix('\r').unwrap_or(line);
+        if let Some((ref delim, allow_tabs)) = wait_delim {
+            let candidate = if allow_tabs {
+                trimmed_cr.trim_start_matches('\t')
+            } else {
+                trimmed_cr
+            };
+            if candidate == delim.as_str() {
+                wait_delim = None;
+            }
+            continue;
+        }
+        out.push(trimmed_cr);
+        if let Some((delim, allow_tabs)) = parse_heredoc_delimiter(trimmed_cr) {
+            wait_delim = Some((delim, allow_tabs));
+        }
+    }
+    out.join("\n")
+}
+
+fn parse_heredoc_delimiter(line: &str) -> Option<(String, bool)> {
+    let bytes = line.as_bytes();
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+            continue;
+        }
+        if b == b'\\' && !in_single {
+            escaped = true;
+            i += 1;
+            continue;
+        }
+        if b == b'\'' && !in_double {
+            in_single = !in_single;
+            i += 1;
+            continue;
+        }
+        if b == b'"' && !in_single {
+            in_double = !in_double;
+            i += 1;
+            continue;
+        }
+        if !in_single && !in_double && b == b'<' && i + 1 < bytes.len() && bytes[i + 1] == b'<' {
+            if i + 2 < bytes.len() && bytes[i + 2] == b'<' {
+                i += 3;
+                continue;
+            }
+            let mut j = i + 2;
+            let allow_tabs = j < bytes.len() && bytes[j] == b'-';
+            if allow_tabs {
+                j += 1;
+            }
+            while j < bytes.len() && matches!(bytes[j], b' ' | b'\t') {
+                j += 1;
+            }
+            if j >= bytes.len() {
+                return None;
+            }
+            let quote = match bytes[j] {
+                b'\'' | b'"' => {
+                    let q = bytes[j];
+                    j += 1;
+                    Some(q)
+                }
+                _ => None,
+            };
+            let start = j;
+            while j < bytes.len() {
+                let c = bytes[j];
+                if let Some(q) = quote {
+                    if c == q {
+                        break;
+                    }
+                } else if matches!(c, b' ' | b'\t' | b';' | b'|' | b'&' | b'>' | b'<') {
+                    break;
+                }
+                j += 1;
+            }
+            if j > start {
+                let delim = line[start..j].trim();
+                if !delim.is_empty()
+                    && delim
+                        .bytes()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+                {
+                    return Some((delim.to_string(), allow_tabs));
+                }
+            }
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_shell_which_probe(seg: &str) -> bool {
+    for stmt in parse_shell_statements(seg) {
+        let mut idx = 0usize;
+        while idx < stmt.len() {
+            let tok = stmt[idx].as_str();
+            let base = tok.rsplit('/').next().unwrap_or(tok).to_ascii_lowercase();
+            match base.as_str() {
+                "do" | "then" | "else" | "elif" | "{" | "(" | "env" | "sudo" | "busybox"
+                | "toybox" => {
+                    idx += 1;
+                }
+                "command" => {
+                    let rest = &stmt[idx + 1..];
+                    if rest.iter().any(|a| a == "-v" || a == "-V") {
+                        return true;
+                    }
+                    idx += 1;
+                }
+                _ => break,
+            }
+        }
+        let Some((head_raw, args)) = stmt.get(idx..).and_then(|s| s.split_first()) else {
+            continue;
+        };
+        let head = head_raw
+            .rsplit('/')
+            .next()
+            .unwrap_or(head_raw)
+            .to_ascii_lowercase();
+        match head.as_str() {
+            "which" | "whereis" => {
+                if args.iter().any(|a| !a.starts_with('-') && !a.is_empty()) {
+                    return true;
+                }
+            }
+            "command" => {
+                if args.iter().any(|a| a == "-v" || a == "-V") {
+                    return true;
+                }
+            }
+            "type" => {
+                if args
+                    .iter()
+                    .find(|a| !a.starts_with('-'))
+                    .is_some_and(|a| !a.is_empty() && !a.starts_with('='))
+                {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn detour_tools_re() -> &'static Regex {
@@ -324,13 +508,18 @@ pub fn manual_tool_route_discovery(cmd: Option<String>) -> Result<bool, String> 
     if cmd.is_none() || uses_tool_inventory(cmd.clone())? {
         return Ok(false);
     }
-    let c = cmd.unwrap_or_default().to_lowercase();
+    let stripped = strip_heredoc_bodies(cmd.as_deref().unwrap_or_default());
+    let c = stripped.to_lowercase();
     // Preserve detection of shell for-loops probing multiple tool binaries (`for b in ...; do command -v $b; done`).
-    if c.contains("for ") && raw_which_probe_re().is_match(&c) && acq_tool_re().is_match(&c) {
+    if c.contains("for ")
+        && (c.contains("; do") || c.contains("\ndo") || c.contains(" do "))
+        && is_shell_which_probe(&c)
+        && acq_tool_re().is_match(&c)
+    {
         return Ok(true);
     }
     for seg in split_shell_segments(&c) {
-        if raw_which_probe_re().is_match(seg) && acq_tool_re().is_match(seg) {
+        if is_shell_which_probe(seg) && acq_tool_re().is_match(seg) {
             return Ok(true);
         }
         if seg.contains("find /")
@@ -368,19 +557,24 @@ pub fn tool_acquisition_attempt(cmd: Option<String>) -> Result<bool, String> {
     let Some(raw) = cmd else {
         return Ok(false);
     };
-    let c = raw.to_lowercase();
-    if c.contains("agent_tool_") || c.contains("agent_app_") {
-        return Ok(false);
+    let c = strip_heredoc_bodies(&raw).to_lowercase();
+    for seg in split_shell_segments(&c) {
+        if seg.contains("agent_tool_") || seg.contains("agent_app_") {
+            continue;
+        }
+        if installer_re().is_match(seg) {
+            return Ok(true);
+        }
+        if downloader_re().is_match(seg) {
+            if acq_named_tool_or_archive_re().is_match(seg) {
+                return Ok(true);
+            }
+            if jar_ext_re().is_match(seg) && !is_maven_library_repo(seg) {
+                return Ok(true);
+            }
+        }
     }
-    let installer = installer_re().is_match(&c);
-    let downloader = downloader_re().is_match(&c);
-    if !installer && !downloader {
-        return Ok(false);
-    }
-    if installer {
-        return Ok(true);
-    }
-    Ok(acq_tool_re().is_match(&c))
+    Ok(false)
 }
 
 /// Port of `unavailableExecutable` (`app-src/src/com/aissistant/app/ToolPolicy.java:91`).
@@ -1481,5 +1675,81 @@ mod tests {
         );
         let cleared = update_live_apk_vars(Some("P=/tmp/out.txt".into()), Some(tracked)).unwrap();
         assert!(cleared.is_empty());
+    }
+
+    #[test]
+    fn avoids_false_positives_on_heredocs_sql_and_maven_library_jars() {
+        // manual_tool_route_discovery allows Python heredocs & SQLite `type='table'`.
+        assert!(
+            !manual_tool_route_discovery(Some(
+                "python3 - <<'EOF'\nimport sqlite3\nc=sqlite3.connect('/data/adb/lspd/config/modules_config.db')\nfor t in ['modules','scope']:\n  q = \"select name from sqlite_master where type='table'\"\nEOF"
+                    .into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !manual_tool_route_discovery(Some(
+                "sqlite3 /data/adb/lspd/config/modules_config.db \"select name from sqlite_master where type='table'\""
+                    .into()
+            ))
+            .unwrap()
+        );
+        // Real shell tool probes remain blocked.
+        assert!(manual_tool_route_discovery(Some("which jadx".into())).unwrap());
+        assert!(manual_tool_route_discovery(Some("command -v apktool".into())).unwrap());
+        assert!(
+            manual_tool_route_discovery(Some(
+                "for b in java python3 jadx; do command -v $b; done".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            manual_tool_route_discovery(Some("find / -maxdepth 6 -name 'smali*.jar'".into()))
+                .unwrap()
+        );
+
+        // tool_acquisition_attempt allows Maven compile-time library JARs & unrelated compound commands.
+        assert!(
+            !tool_acquisition_attempt(Some(
+                "cd $WD/xposed && curl -sS -o api-82.jar https://repo1.maven.org/maven2/de/robv/android/xposed/api/82/api-82.jar"
+                    .into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !tool_acquisition_attempt(Some(
+                "python3 gen.py && curl -sL -o data.json https://example.com/data.json".into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            !tool_acquisition_attempt(Some(
+                "python3 - <<'EOF'\nmsg = \"curl -o foo.apk https://example.com/foo.apk\"\nEOF"
+                    .into()
+            ))
+            .unwrap()
+        );
+        // Real CLI tool JARs, non-Maven JARs, archives, and installers remain blocked.
+        assert!(
+            tool_acquisition_attempt(Some(
+                "curl -sL -o baksmali.jar https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2-fat.jar"
+                    .into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            tool_acquisition_attempt(Some(
+                "curl -sL -o tool.jar https://github.com/org/tool/releases/download/v1/tool.jar"
+                    .into()
+            ))
+            .unwrap()
+        );
+        assert!(
+            tool_acquisition_attempt(Some(
+                "curl -sL -o jre8.tar.xz https://example.com/jre8.tar.xz".into()
+            ))
+            .unwrap()
+        );
+        assert!(tool_acquisition_attempt(Some("pkg install python".into())).unwrap());
     }
 }

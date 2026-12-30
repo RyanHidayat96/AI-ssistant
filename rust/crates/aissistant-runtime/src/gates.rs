@@ -408,6 +408,56 @@ fn split_shell_segments_lower(cmd: &str) -> Vec<&str> {
     out
 }
 
+fn strip_heredoc_bodies_lower(raw: &str) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    let mut wait_delim: Option<(String, bool)> = None;
+    for line in raw.split('\n') {
+        let trimmed_cr = line.strip_suffix('\r').unwrap_or(line);
+        if let Some((ref delim, allow_tabs)) = wait_delim {
+            let candidate = if allow_tabs {
+                trimmed_cr.trim_start_matches('\t')
+            } else {
+                trimmed_cr
+            };
+            if candidate == delim.as_str() {
+                wait_delim = None;
+            }
+            continue;
+        }
+        out.push(trimmed_cr);
+        if let Some(pos) = trimmed_cr.find("<<")
+            && !trimmed_cr[pos..].starts_with("<<<")
+        {
+            let rest = &trimmed_cr[pos + 2..];
+            let (allow_tabs, after_dash) = match rest.strip_prefix('-') {
+                Some(s) => (true, s),
+                None => (false, rest),
+            };
+            let after_ws = after_dash.trim_start_matches([' ', '\t']);
+            let (quote, body) = match after_ws.as_bytes().first() {
+                Some(b'\'') => (Some('\''), &after_ws[1..]),
+                Some(b'"') => (Some('"'), &after_ws[1..]),
+                _ => (None, after_ws),
+            };
+            let end = body
+                .find(|c: char| match quote {
+                    Some(q) => c == q,
+                    None => matches!(c, ' ' | '\t' | ';' | '|' | '&' | '>' | '<'),
+                })
+                .unwrap_or(body.len());
+            let delim = body[..end].trim();
+            if !delim.is_empty()
+                && delim
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.'))
+            {
+                wait_delim = Some((delim.to_string(), allow_tabs));
+            }
+        }
+    }
+    out.join("\n").to_lowercase()
+}
+
 pub fn is_manual_tools_dir_listing(cmd_lower: Option<String>) -> Result<bool, String> {
     let Some(cmd_lower) = cmd_lower else {
         return Ok(false);
@@ -415,7 +465,8 @@ pub fn is_manual_tools_dir_listing(cmd_lower: Option<String>) -> Result<bool, St
     if cmd_lower.is_empty() {
         return Ok(false);
     }
-    for seg in split_shell_segments_lower(&cmd_lower) {
+    let cleaned = strip_heredoc_bodies_lower(&cmd_lower);
+    for seg in split_shell_segments_lower(&cleaned) {
         if seg.contains("agent_tool_") || seg.contains("agent_app_") {
             continue;
         }
@@ -1740,6 +1791,10 @@ mod tests {
                     .into()
             ))
             .unwrap()
+        );
+        assert!(
+            !is_manual_tools_dir_listing(Some("cat > run.sh <<'eof'\nls $tools\neof".into()))
+                .unwrap()
         );
     }
 

@@ -524,6 +524,23 @@ public final class AgentReliabilityTest {
                 "ordinary data downloads are not mistaken for tool acquisition");
         check(!ToolPolicy.toolAcquisitionAttempt("agent_tool_acquire weirdtool 1.0 arm64 https://example.invalid/weirdtool.tgz"),
                 "managed tool acquisition is already routed through the cache gate");
+        check(!ToolPolicy.toolAcquisitionAttempt(
+                        "cd $WD/xposed && curl -sS -o api-82.jar https://repo1.maven.org/maven2/de/robv/android/xposed/api/82/api-82.jar"),
+                "Maven compile-time library JAR downloads are not blocked as CLI tools");
+        check(!ToolPolicy.toolAcquisitionAttempt(
+                        "python3 gen.py && curl -sL -o data.json https://example.invalid/data.json"),
+                "compound command with unrelated python segment does not trigger tool acquisition");
+        check(ToolPolicy.toolAcquisitionAttempt(
+                        "curl -sL -o baksmali.jar https://repo1.maven.org/maven2/org/smali/baksmali/2.5.2/baksmali-2.5.2-fat.jar"),
+                "named CLI tool JARs remain routed through persistent tool installer");
+        check(!ToolPolicy.manualToolRouteDiscovery(
+                        "python3 - <<'EOF'\nimport sqlite3\nfor t in ['modules','scope']:\n  q = \"select name from sqlite_master where type='table'\"\nEOF"),
+                "Python heredocs with sqlite3 and for/type syntax do not trigger manual tool discovery");
+        check(!ToolPolicy.manualToolRouteDiscovery(
+                        "sqlite3 /data/adb/lspd/config/modules_config.db \"select name from sqlite_master where type='table'\""),
+                "SQLite type='table' query does not trigger manual tool discovery");
+        check(ToolPolicy.manualToolRouteDiscovery("for b in java jadx; do command -v $b; done"),
+                "real shell tool probe loop remains caught by manual tool discovery");
         check(ToolPolicy.usesToolInventory("agent_tool_list; agent_tool_find python3"),
                 "tool inventory commands are recognized");
         check("python3".equals(ToolPolicy.unavailableExecutable("sh: python3: not found")),
