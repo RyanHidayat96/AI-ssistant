@@ -1421,6 +1421,8 @@ public final class AgentReliabilityTest {
                 "workspace bootstrap binds session and shared tool cache");
         check(ToolWorkspace.resolverOverrides().contains("rt_find()")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_resolve()")
+                        && ToolWorkspace.resolverOverrides().contains("_agent_tool_resolve_one()")
+                        && ToolWorkspace.resolverOverrides().contains("for _AN in \"$@\"")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_exec()")
                         && ToolWorkspace.resolverOverrides().contains("agent_tool_setup()")
                         && ToolWorkspace.resolverOverrides().contains("tool_index_route")
@@ -1429,8 +1431,12 @@ public final class AgentReliabilityTest {
                         && ToolWorkspace.resolverOverrides().contains("INTEGRITY_REQUIRED")
                         && ToolWorkspace.resolverOverrides().contains("INTEGRITY_MISMATCH")
                         && ToolWorkspace.resolverOverrides().contains("sha256")
+                        && ToolWorkspace.lifecycleExtensions().contains("_agent_tool_resolve_one()")
+                        && ToolWorkspace.lifecycleExtensions().contains("for _AN in \"$@\"")
+                        && ToolWorkspace.lifecycleExtensions().contains("_agent_write_termux_wrapper()")
+                        && ToolWorkspace.lifecycleExtensions().contains("_agent_check_wrapper()")
                         && ToolWorkspace.normalizeKnownToolInvocation("jadx classes.dex").contains("jadx"),
-                "workspace resolver avoids recursive wrappers, requires verified artifacts, and normalizes known tool entry points");
+                "workspace resolver avoids recursive wrappers, supports multi-arg resolve and self-healing termux wrappers, requires verified artifacts, and normalizes known tool entry points");
         check(ToolPolicy.manualToolRouteDiscovery("ls /data_mirror/data_ce/null/0/com.termux/files/usr/bin/java")
                         && ToolPolicy.manualToolRouteDiscovery("find /data/adb/ai-ssistant/tools/shared -name '*.jar'")
                         && ToolPolicy.manualToolRouteDiscovery("for b in apktool jadx frida; do command -v $b; done")
@@ -1450,6 +1456,15 @@ public final class AgentReliabilityTest {
         } catch (IllegalArgumentException expected) {
             check(expected.getMessage() != null && expected.getMessage().contains("run_shell"),
                     "shell helper JSON call redirects explicitly to run_shell: " + expected.getMessage());
+        }
+        try {
+            AgentTools.arguments(call("shell", "{\"command\":\"id\"}"));
+            throw new AssertionError("unknown alias shell must not validate as JSON tool");
+        } catch (IllegalArgumentException expected) {
+            check(expected.getMessage() != null
+                            && expected.getMessage().contains("run_shell")
+                            && expected.getMessage().contains("\"command\""),
+                    "shell alias redirects explicitly to run_shell with command example: " + expected.getMessage());
         }
         String inspectEngine = Files.readString(Path.of("app-src/src/com/aissistant/app/inspect/engine/AndroidInspectEngine.java"));
         check(inspectEngine.contains("PACKAGE_INSPECTION_FAILED") && inspectEngine.contains("list_packages"),

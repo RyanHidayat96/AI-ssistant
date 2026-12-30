@@ -1368,17 +1368,74 @@ pub fn extract_class_names(path_str: &str) -> Result<Vec<String>, String> {
     Ok(classes)
 }
 
+enum ClassQueryMatcher {
+    All,
+    Literal(String),
+    Regex(regex::Regex),
+    AnyLiteral(Vec<String>),
+}
+
+impl ClassQueryMatcher {
+    fn matches(&self, cls: &str) -> bool {
+        match self {
+            Self::All => true,
+            Self::Literal(needle) => cls.to_lowercase().contains(needle),
+            Self::Regex(re) => re.is_match(cls),
+            Self::AnyLiteral(terms) => {
+                let low = cls.to_lowercase();
+                terms.iter().any(|term| low.contains(term))
+            }
+        }
+    }
+}
+
+fn build_class_query_matcher(query: &str) -> ClassQueryMatcher {
+    let trimmed = query.trim();
+    if trimmed.is_empty() {
+        return ClassQueryMatcher::All;
+    }
+    let has_regex_op = trimmed.chars().any(|c| {
+        matches!(
+            c,
+            '|' | '*' | '+' | '?' | '^' | '$' | '[' | ']' | '(' | ')' | '\\'
+        )
+    });
+    if !has_regex_op {
+        return ClassQueryMatcher::Literal(trimmed.to_lowercase());
+    }
+    match regex::RegexBuilder::new(trimmed)
+        .case_insensitive(true)
+        .size_limit(1 << 20)
+        .build()
+    {
+        Ok(re) => ClassQueryMatcher::Regex(re),
+        Err(_) if trimmed.contains('|') => {
+            let terms: Vec<String> = trimmed
+                .split('|')
+                .map(|part| part.trim().to_lowercase())
+                .filter(|part| !part.is_empty())
+                .collect();
+            if terms.is_empty() {
+                ClassQueryMatcher::All
+            } else {
+                ClassQueryMatcher::AnyLiteral(terms)
+            }
+        }
+        Err(_) => ClassQueryMatcher::Literal(trimmed.to_lowercase()),
+    }
+}
+
 pub fn search_classes(path_str: &str, query: &str, limit: i64) -> Result<Vec<String>, String> {
     let cap = if limit <= 0 {
         50
     } else {
         limit.min(500) as usize
     };
-    let needle = query.trim().to_lowercase();
+    let matcher = build_class_query_matcher(query);
     let all = extract_class_names(path_str)?;
     let mut matched = Vec::new();
     for cls in all {
-        if needle.is_empty() || cls.to_lowercase().contains(&needle) {
+        if matcher.matches(&cls) {
             matched.push(cls);
             if matched.len() >= cap {
                 break;
@@ -1975,6 +2032,40 @@ mod tests {
         assert_eq!(
             jni["native_methods"][0]["expected_jni_symbol"],
             "Java_com_example_Paywall_nativeVip"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn search_classes_supports_alternation_regex_and_fallback() {
+        let dir =
+            std::env::temp_dir().join(format!("aissistant-dex-search-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let dex_path = dir.join("classes.dex");
+        fs::write(&dex_path, build_multi_method_test_dex()).unwrap();
+        let path_s = dex_path.to_str().unwrap();
+
+        assert_eq!(
+            search_classes(path_s, "Paywall", 20).unwrap(),
+            vec!["com.example.Paywall"]
+        );
+        assert_eq!(
+            search_classes(path_s, "vip|paywall|subscri", 20).unwrap(),
+            vec!["com.example.Paywall"]
+        );
+        assert_eq!(
+            search_classes(path_s, r"^com\.example\.(caller|paywall)$", 20).unwrap(),
+            vec!["com.example.Caller", "com.example.Paywall"]
+        );
+        assert_eq!(
+            search_classes(path_s, "paywall|[unclosed", 20).unwrap(),
+            vec!["com.example.Paywall"]
+        );
+        assert!(
+            search_classes(path_s, "nonexistent|missing", 20)
+                .unwrap()
+                .is_empty()
         );
 
         let _ = fs::remove_dir_all(&dir);

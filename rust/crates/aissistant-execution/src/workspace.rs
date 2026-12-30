@@ -440,10 +440,19 @@ pub fn resolver_overrides() -> Result<String, String> {
         "  U=$(find \"$_T/shared\" -maxdepth 5 -type f \\( -name \"$N-*.jar\" -o -name \"$N.jar\" -o -name \"${N}_*.jar\" \\) 2>/dev/null | head -1 || true); [ -n \"$U\" ] && [ -f \"$U\" ] && { echo \"unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)\" >&2; printf '%s\\n' \"$U\"; return 0; }\n",
         "  rt_find \"$N\"\n",
         "}\n",
-        "agent_tool_resolve() {\n",
-        "  N=\"$1\"; [ -n \"$N\" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }; P=$(agent_tool_find \"$N\" 2>/dev/null || true)\n",
+        "_agent_tool_resolve_one() {\n",
+        "  N=\"$1\"; [ -n \"$N\" ] || return 2; P=$(agent_tool_find \"$N\" 2>/dev/null || true)\n",
         "  if [ -n \"$P\" ]; then case \"$P\" in *.jar) echo \"tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N\" ;; *) echo \"tool=$N kind=executable path=$P invoke=$P\" ;; esac; return 0; fi\n",
         "  echo \"tool=$N missing; research official release plus published SHA-256, then run: agent_tool_setup $N <version> <abi> <https-url> <sha256> [entry]. Never download without a digest.\"; return 127\n",
+        "}\n",
+        "agent_tool_resolve() {\n",
+        "  [ \"$#\" -gt 0 ] || { echo 'usage: agent_tool_resolve name [name ...]' >&2; return 2; }\n",
+        "  RC=0\n",
+        "  for _AN in \"$@\"; do\n",
+        "    [ -n \"$_AN\" ] || continue\n",
+        "    _agent_tool_resolve_one \"$_AN\" || RC=127\n",
+        "  done\n",
+        "  return \"$RC\"\n",
         "}\n",
         "agent_tool_known_source() {\n",
         "  N=\"$1\"; V=\"$2\"; case \"$N\" in\n",
@@ -799,13 +808,75 @@ agent_tool_setup() {
   fi
   echo "tool setup: entry $ENTRY not found under $D" >&2; return 1
 }
+_agent_write_termux_wrapper() {
+  WF="$1"; WT="$2"; EXTRA_LIB="${3:-}"
+  [ -n "$WF" ] && [ -n "$WT" ] || return 1
+  REL=""
+  case "$WT" in
+    */com.termux/files/usr/*) REL="${WT#*/com.termux/files/usr/}" ;;
+  esac
+  TL=$(rt_lib_path)
+  WLIB="${EXTRA_LIB:+$EXTRA_LIB:}$TL"
+  cat > "$WF" <<EOF
+#!/system/bin/sh
+T="$WT"
+L="$WLIB"
+if [ ! -x "\$T" ]; then
+  REL="$REL"
+  for P in /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr /data_mirror/data_ce/null/0/com.termux/files/usr /data_mirror/data_ce/default/0/com.termux/files/usr /data_mirror/data_ce/0/com.termux/files/usr /mnt/user/0/com.termux/files/usr; do
+    if [ -n "\$REL" ] && [ -x "\$P/\$REL" ]; then
+      T="\$P/\$REL"
+      B="\${T%/bin/*}"
+      L="\$P/lib\${L:+:\$L}"
+      [ -d "\$B/lib" ] && L="\$B/lib:\$L"
+      [ -d "\$B/lib/jli" ] && L="\$B/lib/jli:\$L"
+      break
+    fi
+  done
+fi
+LD_LIBRARY_PATH="\$L\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}" exec "\$T" "\$@"
+EOF
+  chmod 755 "$WF"
+}
+_agent_check_wrapper() {
+  WF="$1"
+  _T="${_AISS_TOOLS:-$TOOLS}"
+  case "$WF" in
+    "$_T"/bin/*|"$TOOLS"/bin/*) ;;
+    *) return 0 ;;
+  esac
+  [ -f "$WF" ] && [ -r "$WF" ] || return 0
+  L1=""; L2=""
+  { IFS= read -r L1; IFS= read -r L2; } < "$WF" 2>/dev/null || return 0
+  case "$L1" in
+    '#!/system/bin/sh'*) ;;
+    *) return 0 ;;
+  esac
+  case "$L2" in
+    *'exec "/data/'*'/com.termux/files/usr/'*'" "$@"'*) ;;
+    *) return 0 ;;
+  esac
+  WT="${L2#*exec \"}"; WT="${WT%%\"*}"
+  [ -x "$WT" ] && return 0
+  REL="${WT#*/com.termux/files/usr/}"
+  [ -n "$REL" ] || return 1
+  for P in "$RT" /data/data/com.termux/files/usr /data/user/0/com.termux/files/usr /data_mirror/data_ce/null/0/com.termux/files/usr /data_mirror/data_ce/default/0/com.termux/files/usr /data_mirror/data_ce/0/com.termux/files/usr /mnt/user/0/com.termux/files/usr; do
+    [ -n "$P" ] && [ -x "$P/$REL" ] || continue
+    if [ -w "$WF" ]; then
+      _agent_write_termux_wrapper "$WF" "$P/$REL" ""
+      return 0
+    fi
+    return 1
+  done
+  return 1
+}
 agent_tool_find() {
   N="$1"; _T="${_AISS_TOOLS:-$TOOLS}"; [ "$N" = python ] && N=python3 || true
   case "$N" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES="$N" ;; esac
-  P=$(tool_index_route "$N" 2>/dev/null || true); case "$P" in /*) { [ -x "$P" ] || [ -f "$P" ]; } && { printf '%s\n' "$P"; return 0; } ;; esac
+  P=$(tool_index_route "$N" 2>/dev/null || true); case "$P" in /*) { [ -x "$P" ] || [ -f "$P" ]; } && _agent_check_wrapper "$P" && { printf '%s\n' "$P"; return 0; } ;; esac
   for A in $CANDIDATES; do
     for F in "$_T/jdk/bin/$A" "$_T/bin/$A" "$_T/py/bin/$A" "$_T/npm/node_modules/.bin/$A" "$_T/shared/"*/*/*/"$A" "$_T/shared/"*/*/*/bin/"$A" "$_T/shared/"*/*/*/*/bin/"$A" "$TOOLS/bin/$A" "$TERMUX_BIN/$A" /system/bin/"$A" /system/xbin/"$A" /vendor/bin/"$A"; do
-      [ -x "$F" ] && { printf '%s\n' "$F"; return 0; }
+      [ -x "$F" ] && _agent_check_wrapper "$F" && { printf '%s\n' "$F"; return 0; }
     done
     P=$(command -v "$A" 2>/dev/null || true)
     case "$P" in /*) [ -x "$P" ] && { printf '%s\n' "$P"; return 0; } ;; esac
@@ -829,8 +900,8 @@ agent_tool_exec() {
     *) rt_exec "$P" "$@" ;;
   esac
 }
-agent_tool_resolve() {
-  N="$1"; [ -n "$N" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }
+_agent_tool_resolve_one() {
+  N="$1"; [ -n "$N" ] || return 2
   P=$(agent_tool_find "$N" 2>/dev/null || true)
   if [ -n "$P" ]; then
     case "$P" in *.jar) echo "tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N" ;; *) echo "tool=$N kind=executable path=$P invoke=$P" ;; esac
@@ -851,6 +922,15 @@ agent_tool_resolve() {
     echo "tool=$N missing (abi=$ABI pkg_mgr=$HAS_PKG xz=$HAS_XZ); install via 'agent_tool_pkg_install <pkg|pip|npm> <package> [bin]' (when runtime exists) OR find an official Android-compatible (Bionic / static-musl / JAR) HTTPS release via search_reference and run: agent_tool_setup $N <version> $ABI <https-url> auto [entry] (prefer .tar.gz/.zip/static binary when xz=no; saved persistently in \$TOOLS)."
   fi
   return 127
+}
+agent_tool_resolve() {
+  [ "$#" -gt 0 ] || { echo 'usage: agent_tool_resolve name [name ...]' >&2; return 2; }
+  RC=0
+  for _AN in "$@"; do
+    [ -n "$_AN" ] || continue
+    _agent_tool_resolve_one "$_AN" || RC=127
+  done
+  return "$RC"
 }
 _agent_termux_su() {
   TSU_UID="$1"; TSU_CMD="$2"
@@ -1035,10 +1115,7 @@ agent_tool_pkg_install() {
         WN="$1"; WT="$2"; EXTRA_LIB="${3:-}"; [ -x "$WT" ] || return 1
         mkdir -p "$TOOLS/bin"
         WF="$TOOLS/bin/$WN"
-        TL=$(rt_lib_path)
-        WLIB="${EXTRA_LIB:+$EXTRA_LIB:}$TL"
-        printf '#!/system/bin/sh\nLD_LIBRARY_PATH="%s${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" exec "%s" "$@"\n' "$WLIB" "$WT" > "$WF"
-        chmod 755 "$WF"
+        _agent_write_termux_wrapper "$WF" "$WT" "$EXTRA_LIB"
         agent_tool_register_shared "$WN" termux "$ABI" "$WF" termux-pkg
       }
       TLIB=$(rt_lib_path)
@@ -1728,5 +1805,12 @@ mod tests {
         assert!(ext.contains("tool_index_route \"$N\" 2>/dev/null || true"));
         assert!(ext.contains("[ \"$N\" = python ] && N=python3 || true"));
         assert!(ext.contains("agent_tool_find \"$N\" 2>/dev/null || true"));
+        assert!(ov.contains("_agent_tool_resolve_one()"));
+        assert!(ov.contains("for _AN in \"$@\""));
+        assert!(ext.contains("_agent_tool_resolve_one()"));
+        assert!(ext.contains("for _AN in \"$@\""));
+        assert!(ext.contains("_agent_write_termux_wrapper()"));
+        assert!(ext.contains("_agent_check_wrapper()"));
+        assert!(ext.contains("/data_mirror/data_ce/null/0/com.termux/files/usr"));
     }
 }

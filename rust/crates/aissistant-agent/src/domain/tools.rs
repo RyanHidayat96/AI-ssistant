@@ -828,6 +828,11 @@ pub fn tools_validate_arguments(reference_hosts: &str, call_json: &str) -> Value
                 "'{fn_name}' is a shell helper function, not a JSON tool. Execute it via the `run_shell` tool instead (e.g. run_shell command: \"{fn_name} <args>\")."
             ));
         }
+        if matches!(fn_name, "shell" | "bash" | "sh" | "exec" | "terminal") {
+            return err(format!(
+                "Unknown tool name '{fn_name}'. Use the registered `run_shell` tool to execute shell commands (e.g. run_shell with {{\"command\": \"...\"}})."
+            ));
+        }
         return err(format!(
             "Unknown tool name '{fn_name}'. Use only registered JSON tools, or run CLI commands via `run_shell`."
         ));
@@ -1093,4 +1098,40 @@ pub fn tools_idempotency_key(tool_name: Option<&str>, action: Option<&str>) -> S
     }
     let name = tool_name.unwrap_or("tool");
     format!("idemp_{name}_{:x}", h as u32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_call(name: &str, args: &str) -> String {
+        json!({
+            "type": "function",
+            "function": {
+                "name": name,
+                "arguments": args
+            }
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn unknown_shell_aliases_redirect_to_run_shell() {
+        for alias in ["shell", "bash", "sh", "exec", "terminal"] {
+            let res = tools_validate_arguments("", &mk_call(alias, r#"{"command":"id"}"#));
+            assert_eq!(res["ok"], Value::Bool(false), "alias={alias}");
+            let msg = res["error"].as_str().unwrap_or("");
+            assert!(msg.contains("run_shell"), "alias={alias} msg={msg}");
+            assert!(
+                msg.contains(r#"{"command": "..."}"#),
+                "alias={alias} msg={msg}"
+            );
+        }
+
+        let generic = tools_validate_arguments("", &mk_call("unknown_custom_tool", "{}"));
+        assert_eq!(generic["ok"], Value::Bool(false));
+        let msg = generic["error"].as_str().unwrap_or("");
+        assert!(msg.contains("Unknown tool name 'unknown_custom_tool'"));
+        assert!(!msg.contains(r#"{"command": "..."}"#));
+    }
 }

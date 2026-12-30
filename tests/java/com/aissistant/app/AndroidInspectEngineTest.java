@@ -187,6 +187,14 @@ public final class AndroidInspectEngineTest {
             check(foundClasses.length() == 1, "Expected 1 found class, got: " + foundClasses.length());
             check("com.example.targetapp.FeatureManager".equals(foundClasses.optString(0)),
                     "Expected com.example.targetapp.FeatureManager, got: " + foundClasses.optString(0));
+            JSONArray altClasses = engine.searchClasses(apkFile, "missing|FeatureManager|other", 10);
+            check(altClasses.length() == 1
+                            && "com.example.targetapp.FeatureManager".equals(altClasses.optString(0)),
+                    "Expected alternation query to match FeatureManager, got: " + altClasses);
+            JSONArray regexClasses = engine.searchClasses(apkFile, "targetapp\\.feature.*$", 10);
+            check(regexClasses.length() == 1
+                            && "com.example.targetapp.FeatureManager".equals(regexClasses.optString(0)),
+                    "Expected regex query to match FeatureManager, got: " + regexClasses);
 
             JSONObject inspectCls = engine.inspectClass(apkFile, "com.example.targetapp.FeatureManager");
             check(inspectCls.optBoolean("found"), "Class must report found");
