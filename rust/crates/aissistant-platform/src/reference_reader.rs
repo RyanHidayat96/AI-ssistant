@@ -168,10 +168,7 @@ pub fn is_public_ip_bytes(bytes: &[u8]) -> bool {
         if b0 >= 224 {
             return false; // multicast / reserved
         }
-        if b0 == 100 && (b1 & 0xC0) == 64 {
-            return false; // CGNAT 100.64.0.0/10
-        }
-        return true;
+        return !(b0 == 100 && (b1 & 0xC0) == 64); // CGNAT 100.64.0.0/10
     }
     if bytes.len() == 16 {
         let all_zero = bytes.iter().all(|&b| b == 0);
@@ -179,10 +176,7 @@ pub fn is_public_ip_bytes(bytes: &[u8]) -> bool {
         let is_link_local = bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80;
         let is_multicast = bytes[0] == 0xFF;
         let is_ula = (bytes[0] & 0xFE) == 0xFC;
-        if all_zero || is_loopback || is_link_local || is_multicast || is_ula {
-            return false;
-        }
-        return true;
+        return !(all_zero || is_loopback || is_link_local || is_multicast || is_ula);
     }
     false
 }

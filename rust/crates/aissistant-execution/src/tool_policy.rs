@@ -1346,10 +1346,7 @@ pub fn live_installed_apk_overwrite(
         apply_assignment_to_vars(seg, &mut live_vars);
         apply_assignment_to_vars(seg, &mut heredoc_vars);
     }
-    if segment_uses_embedded_script_writer(raw, &heredoc_vars) {
-        return Ok(true);
-    }
-    Ok(false)
+    Ok(segment_uses_embedded_script_writer(raw, &heredoc_vars))
 }
 
 pub(crate) fn dispatch(name: &str, args: &[Value]) -> Result<Value, String> {
