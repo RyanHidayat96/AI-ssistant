@@ -180,7 +180,8 @@ pub struct RunGuardState {
     empty_searches: i32,
     empty_search_gate: bool,
     empty_evidence_pivots: i32,
-    result_counts: Vec<(String, i32)>,
+    last_info_sig: String,
+    consecutive_info_count: i32,
     re_ask_gate: bool,
 }
 
@@ -211,7 +212,8 @@ impl RunGuardState {
             empty_searches: 0,
             empty_search_gate: false,
             empty_evidence_pivots: 0,
-            result_counts: Vec::new(),
+            last_info_sig: String::new(),
+            consecutive_info_count: 0,
             re_ask_gate: false,
         }
     }
@@ -235,7 +237,8 @@ impl RunGuardState {
         self.empty_searches = 0;
         self.empty_search_gate = false;
         self.empty_evidence_pivots = 0;
-        self.result_counts.clear();
+        self.last_info_sig.clear();
+        self.consecutive_info_count = 0;
         self.re_ask_gate = false;
     }
 
@@ -249,18 +252,6 @@ impl RunGuardState {
             self.latest.remove(0);
         }
         None
-    }
-
-    fn inc_result_count(&mut self, sig: &str) -> i32 {
-        if let Some(pos) = self.result_counts.iter().position(|(k, _)| k == sig) {
-            self.result_counts[pos].1 += 1;
-            return self.result_counts[pos].1;
-        }
-        self.result_counts.push((sig.to_string(), 1));
-        if self.result_counts.len() > 128 {
-            self.result_counts.remove(0);
-        }
-        1
     }
 
     pub fn observe(&mut self, action: Option<&str>, output: Option<&str>, now_ms: i64) -> String {
@@ -520,9 +511,22 @@ impl RunGuardState {
     fn observe_repeated_information(&mut self, output: &str) -> String {
         let sig = no_information_signature(output);
         if sig.is_empty() {
+            self.last_info_sig.clear();
+            self.consecutive_info_count = 0;
+            self.re_ask_gate = false;
             return String::new();
         }
-        let count = self.inc_result_count(&sig);
+        let same_streak = !self.last_info_sig.is_empty()
+            && (sig == self.last_info_sig
+                || (is_bare_non_info_sig(&sig) && is_bare_non_info_sig(&self.last_info_sig)));
+        if same_streak {
+            self.consecutive_info_count += 1;
+        } else {
+            self.last_info_sig = sig.clone();
+            self.consecutive_info_count = 1;
+            self.re_ask_gate = false;
+        }
+        let count = self.consecutive_info_count;
         self.re_ask_gate = count >= RESULT_REPEAT_NUDGE;
         if count == RESULT_REPEAT_NUDGE {
             return format!(
@@ -678,8 +682,12 @@ fn content_key(normalized: &str) -> String {
     format!("text:{}", fnv1a_hex(&compact))
 }
 
+fn is_bare_non_info_sig(sig: &str) -> bool {
+    matches!(sig, "empty" | "ack" | "no-match") || sig.starts_with("fail:")
+}
+
 fn is_bare_search_failure(low: &str) -> bool {
-    low.contains("no match")
+    let has_marker = low.contains("no match")
         || low.contains("no matches")
         || low.contains("no files matched")
         || low.contains("no such file")
@@ -687,7 +695,38 @@ fn is_bare_search_failure(low: &str) -> bool {
         || low.contains("not found")
         || low.contains("no results")
         || low.contains("nothing found")
-        || has_nonzero_exit_marker(low)
+        || has_nonzero_exit_marker(low);
+    if !has_marker {
+        return false;
+    }
+    let body = low
+        .find("\n[recovery hints")
+        .or_else(|| low.find("\n[runtime "))
+        .map_or(low, |idx| &low[..idx]);
+    let mut substantive_lines = 0usize;
+    let mut substantive_chars = 0usize;
+    for raw_line in body.lines() {
+        let line = raw_line.trim();
+        if line.is_empty()
+            || banner_sep_re().is_some_and(|re| re.is_match(line))
+            || dash_eq_only_re().is_some_and(|re| re.is_match(line))
+            || line.starts_with("[exit ")
+            || line.contains("no such file")
+            || line.contains("not found")
+            || line.contains("no match")
+            || line.contains("permission denied")
+            || line.contains("inaccessible")
+            || line.contains("run agent_tool_list")
+        {
+            continue;
+        }
+        substantive_lines += 1;
+        substantive_chars += line.len();
+        if substantive_lines >= 3 || substantive_chars >= 240 {
+            return false;
+        }
+    }
+    true
 }
 
 fn has_nonzero_exit_marker(low: &str) -> bool {
@@ -1119,5 +1158,39 @@ mod tests {
             1100,
         );
         assert!(!code_note.contains("RUNTIME GOAL CHECK"));
+    }
+
+    #[test]
+    fn repeated_information_resets_on_distinct_progress_and_ignores_rich_outputs() {
+        // Rich multi-line output containing one "No such file" line + [exit 1] is NOT bare no-match.
+        let rich = "== lspd dir ==\ndrwx------ 5 root root 3452 2026-12-19 /data/adb/lspd\nsrwxrwxrwx 1 root root 0 .cli_sock\n-rwx------ 1 root root 676 cli\nls: /data/adb/lspd/missing: No such file or directory\n[exit 1]";
+        assert!(!is_bare_search_failure(&rich.to_lowercase()));
+
+        // Scattered failures interleaved with distinct productive outputs must never exhaust the run.
+        let h = guard_new();
+        for i in 0..8 {
+            let f_note = guard_observe(h, Some(format!("cmd_fail_{i}")), Some("[exit 1]".into()), 1000 + i * 20);
+            assert!(!f_note.contains("RE-ASKED"), "unexpected RE-ASKED at scattered failure {i}: {f_note}");
+            assert!(!guard_report_only(h));
+            let ok_note = guard_observe(
+                h,
+                Some(format!("cmd_ok_{i}")),
+                Some(format!("observed unique record #{i} size={} status=verified", 100 + i)),
+                1010 + i * 20,
+            );
+            assert!(!ok_note.contains("RE-ASKED"));
+        }
+
+        // Consecutive bare failures must still trigger RE-ASKED nudge at 3 and stop at 6.
+        let h2 = guard_new();
+        let mut saw_nudge = false;
+        for i in 0..6 {
+            let note = guard_observe(h2, Some(format!("probe_{i}")), Some("[exit 1]".into()), 2000 + i * 10);
+            if note.contains("RE-ASKED") {
+                saw_nudge = true;
+            }
+        }
+        assert!(saw_nudge);
+        assert!(guard_report_only(h2));
     }
 }

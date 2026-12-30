@@ -193,7 +193,7 @@ pub fn bootstrap(wd: Option<String>, tools: Option<String>) -> Result<String, St
     let q_wd = shell_quote(wd.as_deref());
     let q_tools = shell_quote(tools.as_deref());
     Ok(format!(
-        "{{ [ -d {q_wd} ] || mkdir -p {q_wd} 2>/dev/null; }} && cd {q_wd} || echo \"[workspace cd failed: {q_wd}]\" >&2; umask 022; export WD={q_wd}; export TOOLS={q_tools}\n{}",
+        "set +e; {{ [ -d {q_wd} ] || mkdir -p {q_wd} 2>/dev/null; }} && cd {q_wd} || echo \"[workspace cd failed: {q_wd}]\" >&2; umask 022; export WD={q_wd}; export TOOLS={q_tools}; export _AISS_TOOLS={q_tools}\n{}",
         BOOTSTRAP_BODY
     ))
 }
@@ -209,7 +209,7 @@ const BOOTSTRAP_BODY: &str = r#"rt_prefix() {
   done
   return 1
 }
-RT=$(rt_prefix)
+RT=$(rt_prefix 2>/dev/null || true)
 export RT
 for J in "$TOOLS/jdk" "$RT"/lib/jvm/* "$RT"; do
   if [ -x "$J/bin/java" ]; then export JAVA_HOME="$J"; export PATH="$J/bin:$PATH"; break; fi
@@ -217,7 +217,9 @@ done
 rt_lib_path() {
   L=""
   [ -n "$RT" ] && [ -d "$RT/lib" ] && L="$RT/lib"
-  [ -d "$TOOLS/tlib" ] && L="${L:+$L:}$TOOLS/tlib"
+  _T="${_AISS_TOOLS:-$TOOLS}"
+  [ -d "$_T/tlib" ] && L="${L:+$L:}$_T/tlib"
+  [ "$_T" != "$TOOLS" ] && [ -d "$TOOLS/tlib" ] && L="${L:+$L:}$TOOLS/tlib"
   [ -n "$LD_LIBRARY_PATH" ] && L="${L:+$L:}$LD_LIBRARY_PATH"
   printf '%s' "$L"
 }
@@ -239,13 +241,14 @@ rt_java() {
 }
 rt_find() {
   N="$1"
-  P=$(command -v "$N" 2>/dev/null)
+  _T="${_AISS_TOOLS:-$TOOLS}"
+  P=$(command -v "$N" 2>/dev/null || true)
   if [ -n "$P" ]; then printf '%s\n' "$P"; return 0; fi
   if [ "$N" = java ]; then
-    P=$(rt_java 2>/dev/null)
+    P=$(rt_java 2>/dev/null || true)
     if [ -n "$P" ]; then printf '%s\n' "$P"; return 0; fi
   fi
-  for F in "$TOOLS/bin/$N" "$TOOLS/shared/"*/*/*/"$N" "$RT"/bin/"$N" "$RT"/lib/jvm/*/bin/"$N" /system/bin/"$N" /vendor/bin/"$N"; do
+  for F in "$_T/bin/$N" "$_T/shared/"*/*/*/"$N" "$TOOLS/bin/$N" "$TOOLS/shared/"*/*/*/"$N" "$RT"/bin/"$N" "$RT"/lib/jvm/*/bin/"$N" /system/bin/"$N" /vendor/bin/"$N"; do
     if [ -x "$F" ]; then printf '%s\n' "$F"; return 0; fi
   done
   return 1
@@ -281,9 +284,10 @@ if [ -z "$TESSDATA_PREFIX" ]; then
 fi
 agent_tool_find() {
   N="$1"
-  [ "$N" = python ] && N=python3
-  if [ "$N" = java ] && [ -x "$TOOLS/jdk/bin/java" ]; then printf '%s\n' "$TOOLS/jdk/bin/java"; return 0; fi
-  for F in "$TOOLS/bin/$N" "$TOOLS/shared/"*/*/*/"$N" "$TERMUX_BIN/$N" /system/bin/"$N" /system/xbin/"$N" /vendor/bin/"$N"; do
+  _T="${_AISS_TOOLS:-$TOOLS}"
+  [ "$N" = python ] && N=python3 || true
+  if [ "$N" = java ] && [ -x "$_T/jdk/bin/java" ]; then printf '%s\n' "$_T/jdk/bin/java"; return 0; fi
+  for F in "$_T/bin/$N" "$_T/shared/"*/*/*/"$N" "$TOOLS/bin/$N" "$TOOLS/shared/"*/*/*/"$N" "$TERMUX_BIN/$N" /system/bin/"$N" /system/xbin/"$N" /vendor/bin/"$N"; do
     if [ -x "$F" ]; then printf '%s\n' "$F"; return 0; fi
   done
   rt_find "$N"
@@ -392,7 +396,7 @@ agent_tool_register_shared() {
 /// Port of `resolverOverrides` (`app-src/src/com/aissistant/app/execution/ToolWorkspace.java:42`).
 pub fn resolver_overrides() -> Result<String, String> {
     Ok(concat!(
-        "\ntool_index_route() { N=\"$1\"; [ -s \"$TOOLS/tool-index.tsv\" ] || return 1; awk -F '\\t' -v n=\"$1\" 'tolower($1)==tolower(n) { print $4; exit }' \"$TOOLS/tool-index.tsv\" 2>/dev/null; }\n",
+        "\ntool_index_route() { N=\"$1\"; _T=\"${_AISS_TOOLS:-$TOOLS}\"; [ -s \"$_T/tool-index.tsv\" ] || return 1; awk -F '\\t' -v n=\"$1\" 'tolower($1)==tolower(n) { print $4; exit }' \"$_T/tool-index.tsv\" 2>/dev/null; }\n",
         "agent_tool_sha256() { sha256sum \"$1\" 2>/dev/null | cut -c1-64; }\n",
         "agent_tool_validate_source() {\n",
         "  URL=\"$1\"; SUM=\"$2\"; case \"$URL\" in https://*) ;; *) echo '[TOOL ERROR: UNTRUSTED_SOURCE - tool URL must use public HTTPS]' >&2; return 2 ;; esac\n",
@@ -407,37 +411,37 @@ pub fn resolver_overrides() -> Result<String, String> {
         "  ACT=$(agent_tool_sha256 \"$TMP\"); [ \"$ACT\" = \"$SUM\" ] || { rm -f \"$TMP\"; echo '[TOOL ERROR: INTEGRITY_MISMATCH - downloaded SHA-256 differs from expected official digest]' >&2; return 1; }; mv \"$TMP\" \"$OUT\" && chmod 600 \"$OUT\"; echo \"downloaded=$OUT\"; echo \"sha256=$ACT\"; echo \"dir=$D\"\n",
         "}\n",
         "tool_shared_jar() {\n",
-        "  N=\"$1\"; P=$(tool_index_route \"$N\"); case \"$P\" in *.jar) [ -f \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
-        "  for J in \"$TOOLS\"/lib/\"$N\"-*.jar \"$TOOLS\"/shared/\"$N\"/*/*/*.jar \"$TOOLS\"/shared/\"$N\"/*/*/lib/*.jar; do [ -f \"$J\" ] && { printf '%s\\n' \"$J\"; return 0; }; done; return 1\n",
+        "  N=\"$1\"; _T=\"${_AISS_TOOLS:-$TOOLS}\"; P=$(tool_index_route \"$N\" 2>/dev/null || true); case \"$P\" in *.jar) [ -f \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
+        "  for J in \"$_T\"/lib/\"$N\"-*.jar \"$_T\"/shared/\"$N\"/*/*/*.jar \"$_T\"/shared/\"$N\"/*/*/lib/*.jar \"$TOOLS\"/lib/\"$N\"-*.jar \"$TOOLS\"/shared/\"$N\"/*/*/*.jar \"$TOOLS\"/shared/\"$N\"/*/*/lib/*.jar; do [ -f \"$J\" ] && { printf '%s\\n' \"$J\"; return 0; }; done; return 1\n",
         "}\n",
         "jadx_jar() { tool_shared_jar jadx; }\n",
         "rt_find() {\n",
-        "  N=\"$1\"\n",
-        "  P=$(command -v \"$N\" 2>/dev/null)\n",
+        "  N=\"$1\"; _T=\"${_AISS_TOOLS:-$TOOLS}\"\n",
+        "  P=$(command -v \"$N\" 2>/dev/null || true)\n",
         "  case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
-        "  if [ \"$N\" = java ]; then P=$(rt_java 2>/dev/null); [ -n \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; }; fi\n",
-        "  for F in \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n",
+        "  if [ \"$N\" = java ]; then P=$(rt_java 2>/dev/null || true); [ -n \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; }; fi\n",
+        "  for F in \"$_T/bin/$N\" \"$_T/shared/\"*/*/*/\"$N\" \"$TOOLS/bin/$N\" \"$TOOLS/shared/\"*/*/*/\"$N\" \"$RT\"/bin/\"$N\" \"$RT\"/lib/jvm/*/bin/\"$N\" /system/bin/\"$N\" /vendor/bin/\"$N\"; do\n",
         "    [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n",
         "  done\n",
         "  return 1\n",
         "}\n",
         "agent_tool_find() {\n",
-        "  N=\"$1\"; [ \"$N\" = python ] && N=python3\n",
+        "  N=\"$1\"; _T=\"${_AISS_TOOLS:-$TOOLS}\"; [ \"$N\" = python ] && N=python3 || true\n",
         "  case \"$N\" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES=\"$N\" ;; esac\n",
-        "  [ \"$N\" = java ] && [ -x \"$TOOLS/jdk/bin/java\" ] && { printf '%s\\n' \"$TOOLS/jdk/bin/java\"; return 0; }\n",
-        "  P=$(tool_index_route \"$N\"); case \"$P\" in /*) { [ -x \"$P\" ] || [ -f \"$P\" ]; } && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
+        "  [ \"$N\" = java ] && [ -x \"$_T/jdk/bin/java\" ] && { printf '%s\\n' \"$_T/jdk/bin/java\"; return 0; }\n",
+        "  P=$(tool_index_route \"$N\" 2>/dev/null || true); case \"$P\" in /*) { [ -x \"$P\" ] || [ -f \"$P\" ]; } && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
         "  for A in $CANDIDATES; do\n",
-        "    for F in \"$TOOLS/bin/$A\" \"$TOOLS/shared/\"*/*/*/\"$A\" \"$TERMUX_BIN/$A\" /system/bin/\"$A\" /system/xbin/\"$A\" /vendor/bin/\"$A\"; do\n",
+        "    for F in \"$_T/bin/$A\" \"$_T/shared/\"*/*/*/\"$A\" \"$TOOLS/bin/$A\" \"$TOOLS/shared/\"*/*/*/\"$A\" \"$TERMUX_BIN/$A\" /system/bin/\"$A\" /system/xbin/\"$A\" /vendor/bin/\"$A\"; do\n",
         "      [ -x \"$F\" ] && { printf '%s\\n' \"$F\"; return 0; }\n",
         "    done\n",
-        "    P=$(command -v \"$A\" 2>/dev/null)\n",
+        "    P=$(command -v \"$A\" 2>/dev/null || true)\n",
         "    case \"$P\" in /*) [ -x \"$P\" ] && { printf '%s\\n' \"$P\"; return 0; } ;; esac\n",
         "  done\n",
-        "  U=$(find \"$TOOLS/shared\" -maxdepth 5 -type f \\( -name \"$N-*.jar\" -o -name \"$N.jar\" -o -name \"${N}_*.jar\" \\) 2>/dev/null | head -1); [ -n \"$U\" ] && [ -f \"$U\" ] && { echo \"unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)\" >&2; printf '%s\\n' \"$U\"; return 0; }\n",
+        "  U=$(find \"$_T/shared\" -maxdepth 5 -type f \\( -name \"$N-*.jar\" -o -name \"$N.jar\" -o -name \"${N}_*.jar\" \\) 2>/dev/null | head -1 || true); [ -n \"$U\" ] && [ -f \"$U\" ] && { echo \"unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)\" >&2; printf '%s\\n' \"$U\"; return 0; }\n",
         "  rt_find \"$N\"\n",
         "}\n",
         "agent_tool_resolve() {\n",
-        "  N=\"$1\"; [ -n \"$N\" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }; P=$(agent_tool_find \"$N\")\n",
+        "  N=\"$1\"; [ -n \"$N\" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }; P=$(agent_tool_find \"$N\" 2>/dev/null || true)\n",
         "  if [ -n \"$P\" ]; then case \"$P\" in *.jar) echo \"tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N\" ;; *) echo \"tool=$N kind=executable path=$P invoke=$P\" ;; esac; return 0; fi\n",
         "  echo \"tool=$N missing; research official release plus published SHA-256, then run: agent_tool_setup $N <version> <abi> <https-url> <sha256> [entry]. Never download without a digest.\"; return 127\n",
         "}\n",
@@ -796,28 +800,29 @@ agent_tool_setup() {
   echo "tool setup: entry $ENTRY not found under $D" >&2; return 1
 }
 agent_tool_find() {
-  N="$1"; [ "$N" = python ] && N=python3
+  N="$1"; _T="${_AISS_TOOLS:-$TOOLS}"; [ "$N" = python ] && N=python3 || true
   case "$N" in python3) CANDIDATES='python3 python' ;; node) CANDIDATES='node nodejs' ;; pip3) CANDIDATES='pip3 pip' ;; *) CANDIDATES="$N" ;; esac
-  P=$(tool_index_route "$N"); case "$P" in /*) { [ -x "$P" ] || [ -f "$P" ]; } && { printf '%s\n' "$P"; return 0; } ;; esac
+  P=$(tool_index_route "$N" 2>/dev/null || true); case "$P" in /*) { [ -x "$P" ] || [ -f "$P" ]; } && { printf '%s\n' "$P"; return 0; } ;; esac
   for A in $CANDIDATES; do
-    for F in "$TOOLS/jdk/bin/$A" "$TOOLS/bin/$A" "$TOOLS/py/bin/$A" "$TOOLS/npm/node_modules/.bin/$A" "$TOOLS/shared/"*/*/*/"$A" "$TOOLS/shared/"*/*/*/bin/"$A" "$TOOLS/shared/"*/*/*/*/bin/"$A" "$TERMUX_BIN/$A" /system/bin/"$A" /system/xbin/"$A" /vendor/bin/"$A"; do
+    for F in "$_T/jdk/bin/$A" "$_T/bin/$A" "$_T/py/bin/$A" "$_T/npm/node_modules/.bin/$A" "$_T/shared/"*/*/*/"$A" "$_T/shared/"*/*/*/bin/"$A" "$_T/shared/"*/*/*/*/bin/"$A" "$TOOLS/bin/$A" "$TERMUX_BIN/$A" /system/bin/"$A" /system/xbin/"$A" /vendor/bin/"$A"; do
       [ -x "$F" ] && { printf '%s\n' "$F"; return 0; }
     done
-    P=$(command -v "$A" 2>/dev/null)
+    P=$(command -v "$A" 2>/dev/null || true)
     case "$P" in /*) [ -x "$P" ] && { printf '%s\n' "$P"; return 0; } ;; esac
   done
-  if [ -d "$TOOLS/shared" ] && [ -n "$(ls -A "$TOOLS/shared" 2>/dev/null)" ]; then
-    U=$(find "$TOOLS/shared" -maxdepth 5 -type f \( -name "$N-*.jar" -o -name "$N.jar" -o -name "${N}_*.jar" \) ! -path '*/_downloads/*' 2>/dev/null | head -1)
+  if [ -d "$_T/shared" ] && [ -n "$(ls -A "$_T/shared" 2>/dev/null || true)" ]; then
+    U=$(find "$_T/shared" -maxdepth 5 -type f \( -name "$N-*.jar" -o -name "$N.jar" -o -name "${N}_*.jar" \) ! -path '*/_downloads/*' 2>/dev/null | head -1 || true)
     [ -n "$U" ] && [ -f "$U" ] && { echo "unregistered_artifact=$U (run agent_tool_register_shared after a harmless check)" >&2; printf '%s\n' "$U"; return 0; }
   fi
   rt_find "$N"
 }
 agent_tool_exec() {
   N="$1"; shift
-  P=$(agent_tool_find "$N") || { echo "$N: unavailable; run agent_tool_resolve $N" >&2; return 127; }
+  P=$(agent_tool_find "$N" 2>/dev/null || true)
+  [ -n "$P" ] || { echo "$N: unavailable; run agent_tool_resolve $N" >&2; return 127; }
   case "$P" in
     *.jar)
-      J=$(agent_tool_find java 2>/dev/null || rt_java 2>/dev/null)
+      J=$(agent_tool_find java 2>/dev/null || rt_java 2>/dev/null || true)
       [ -x "$J" ] || { echo 'java runtime unavailable for archive tool' >&2; return 127; }
       mkdir -p "$WD/tmp"
       rt_exec "$J" -Djava.io.tmpdir="$WD/tmp" -jar "$P" "$@" ;;
@@ -826,7 +831,7 @@ agent_tool_exec() {
 }
 agent_tool_resolve() {
   N="$1"; [ -n "$N" ] || { echo 'usage: agent_tool_resolve name' >&2; return 2; }
-  P=$(agent_tool_find "$N")
+  P=$(agent_tool_find "$N" 2>/dev/null || true)
   if [ -n "$P" ]; then
     case "$P" in *.jar) echo "tool=$N kind=java-archive path=$P invoke=agent_tool_exec $N" ;; *) echo "tool=$N kind=executable path=$P invoke=$P" ;; esac
     return 0
@@ -1704,5 +1709,24 @@ mod tests {
         assert!(ext.contains("ANDROID_WX_RESTRICTED"));
         assert!(ext.contains("exec_policy=android_wx_restricted"));
         assert!(!ext.contains("file://$APK"));
+    }
+
+    #[test]
+    fn wrappers_survive_set_e_and_tools_override() {
+        let boot = bootstrap(Some("/tmp/w".into()), Some("/tmp/t".into())).unwrap();
+        assert!(boot.starts_with("set +e;"));
+        assert!(boot.contains("export _AISS_TOOLS="));
+        assert!(boot.contains("RT=$(rt_prefix 2>/dev/null || true)"));
+
+        let ov = resolver_overrides().unwrap();
+        assert!(ov.contains("_AISS_TOOLS"));
+        assert!(ov.contains("tool_index_route \"$N\" 2>/dev/null || true"));
+        assert!(ov.contains("command -v \"$A\" 2>/dev/null || true"));
+
+        let ext = lifecycle_extensions().unwrap();
+        assert!(ext.contains("_T=\"${_AISS_TOOLS:-$TOOLS}\""));
+        assert!(ext.contains("tool_index_route \"$N\" 2>/dev/null || true"));
+        assert!(ext.contains("[ \"$N\" = python ] && N=python3 || true"));
+        assert!(ext.contains("agent_tool_find \"$N\" 2>/dev/null || true"));
     }
 }

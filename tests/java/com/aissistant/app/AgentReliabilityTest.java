@@ -1158,6 +1158,30 @@ public final class AgentReliabilityTest {
         }
         check(inventoryDetected,
                 "the same inventory from different commands counts as one repeated answer");
+        // Scattered failures separated by distinct productive results must never exhaust the run.
+        guard.reset();
+        for (int i = 0; i < 8; i++) {
+            String fNote = guard.observe("scatter_fail_" + i, "[exit 1]");
+            check(!fNote.contains("RE-ASKED") && !guard.reportOnly(),
+                    "scattered failure #" + i + " must not trip consecutive RE-ASKED stop");
+            guard.observe("scatter_ok_" + i, "unique observation payload #" + i + " bytes=" + (100 + i));
+        }
+        // Rich multi-line outputs containing one stray "No such file" + [exit 1] are real data, not bare no-match.
+        guard.reset();
+        for (int i = 0; i < 6; i++) {
+            String rich = "== dir ==\nfile_a_" + i + " 1024\nfile_b_" + i + " 2048\nfile_c_" + i + " 4096\n"
+                    + "ls: /missing_" + i + ": No such file or directory\n[exit 1]";
+            String rNote = guard.observe("rich_cmd_" + i, rich);
+            check(!rNote.contains("RE-ASKED") && !guard.reportOnly(),
+                    "rich multi-line output with stray No such file must not be treated as bare no-match");
+        }
+        // ToolWorkspace shell wrappers survive `set -e` and `$TOOLS` overrides.
+        String bootScript = ToolWorkspace.bootstrap("/tmp/w", "/tmp/t");
+        check(bootScript.startsWith("set +e;") && bootScript.contains("export _AISS_TOOLS="),
+                "ToolWorkspace.bootstrap resets set -e and exports _AISS_TOOLS");
+        String extScript = ToolWorkspace.lifecycleExtensions();
+        check(extScript.contains("tool_index_route \"$N\" 2>/dev/null || true"),
+                "ToolWorkspace.lifecycleExtensions guards tool_index_route under set -e");
         guard.reset();
         guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 0);
         guard.observe("sleep 30; tail job.log", "progress: 18002 of 19340", 45_000);
